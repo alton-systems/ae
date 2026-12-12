@@ -1,19 +1,18 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 493
 expression: rendered
 ---
 1 ola mundo                                                 
-                                                            
-                                                            
-                                                            
-                                                            
-                                                            
 [V] [sem nome] [+]                                      1:10
-d  apagar                                                   
-: até o fim da linha          ; até aqui                    
-J até o início da linha       K até o fim do arquivo        
-L até o início do arquivo     W parágrafo                   
-a o arquivo inteiro           j até aqui, pra trás          
-k a linha atual e a de baixo  l a linha atual e a de cima   
-w palavra
+d  delete                                                   
+: to the end of the line                                    
+; up to here                                                
+J to the start of the line                                  
+K to the end of the file                                    
+L to the start of the file                                  
+W paragraph                                                 
+a the whole file                                            
+j up to here, backward                                      
+k the current line and the one below                        
+l the current line and the one above                        
+w word

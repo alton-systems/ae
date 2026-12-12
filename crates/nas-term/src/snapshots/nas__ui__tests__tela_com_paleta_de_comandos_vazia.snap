@@ -3,12 +3,12 @@ source: crates/nas-term/src/ui.rs
 expression: rendered
 ---
 Paleta de comandos  »                             
-K         até o fim do arquivo                    
-L         até o início do arquivo                 
-j         até aqui, pra trás                      
-;         até aqui                                
-Ctrl+t a  autoria (histórico do arquivo)          
-Ctrl+t e  diff entre checkpoints                  
-Ctrl+t l  listar checkpoints                      
-Ctrl+t n  novo checkpoint                         
-Ctrl+t r  restaurar checkpoint
+K         to the end of the file                  
+L         to the start of the file                
+j         up to here, backward                    
+;         up to here                              
+Ctrl+t a  authorship (file history)               
+Ctrl+t e  diff between checkpoints                
+Ctrl+t l  list checkpoints                        
+Ctrl+t n  new checkpoint                          
+Ctrl+t r  restore checkpoint

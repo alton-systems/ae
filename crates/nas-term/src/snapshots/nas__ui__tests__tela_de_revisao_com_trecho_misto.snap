@@ -1,6 +1,5 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 1378
 expression: rendered
 ---
 1 linha1                                │1 Revisão — 1 arquivo(s), 1 trecho(s), 
@@ -18,8 +17,8 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
+                                        │                                       
+                                        │                                       
 /projeto/a.txt                2:8│[Revisão] [sem nome] [+]            1:1
-  revisão                                                                       
-H arquivo             RET aceitar o trecho  h trecho                            
-u rejeitar o trecho                                                             
+  review  »  H file  ·  RET accept the hunk  ·  h hunk  ·  u reject the hunk    
 g h ir até lá  ·  Esc sair da revisão

@@ -2,5 +2,5 @@
 source: crates/nas-term/src/ui.rs
 expression: rendered
 ---
-Paleta de comandos  »  proximo caractere          
-ç  próximo caractere
+Paleta de comandos  »  next character             
+ç  next character

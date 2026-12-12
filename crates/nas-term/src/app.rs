@@ -663,6 +663,14 @@ impl App {
         self.catalog = catalog;
     }
 
+    /// Used where a `Keymap`/`Machine` hint or catalog method needs
+    /// `&nas_i18n::Catalog` to translate a command name into a
+    /// description (docs/decisions/0016-i18n.md §2) — `ui.rs` never
+    /// holds the catalog itself.
+    pub fn catalog(&self) -> &nas_i18n::Catalog {
+        &self.catalog
+    }
+
     /// Mostra uma mensagem na echo area já na abertura (ADR 0007 §3:
     /// um erro de configuração "aparece na echo area — nunca só no
     /// log") — a única razão de existir é que `set_status_message`
@@ -2004,7 +2012,7 @@ impl App {
     /// vazia inicial já ordena pelos mais usados recentemente, via
     /// `self.recent_commands`.
     fn open_command_palette(&mut self) {
-        let catalog = self.modal.command_catalog();
+        let catalog = self.modal.command_catalog(&self.catalog);
         self.palette = Some(Palette::new(catalog, &self.recent_commands));
     }
 
@@ -2283,7 +2291,7 @@ impl App {
         };
         match command_line.mode() {
             CommandLineMode::Name { .. } => {
-                let catalog = self.modal.command_catalog();
+                let catalog = self.modal.command_catalog(&self.catalog);
                 if let Some(command_line) = &mut self.command_line {
                     command_line.complete_name(&catalog);
                 }
@@ -2472,7 +2480,7 @@ impl App {
             self.enter_command_line_arguments(real_name, String::new());
             return;
         }
-        let catalog = self.modal.command_catalog();
+        let catalog = self.modal.command_catalog(&self.catalog);
         if !catalog.iter().any(|entry| entry.name == real_name) {
             self.set_status_message(format!("comando desconhecido: {typed:?}"));
             return;
@@ -2499,7 +2507,7 @@ impl App {
     /// `false` se `name` não é um nome do catálogo atual — quem chama
     /// já resolveu qualquer apelido antes.
     fn execute_catalog_command(&mut self, name: &str) -> bool {
-        let catalog = self.modal.command_catalog();
+        let catalog = self.modal.command_catalog(&self.catalog);
         let Some(entry) = catalog.into_iter().find(|entry| entry.name == name) else {
             return false;
         };
@@ -5476,7 +5484,7 @@ mod tests {
         assert_eq!(text(&app), "abc");
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "desfazer".chars() {
+        for c in "undo".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         assert_eq!(
@@ -5494,14 +5502,14 @@ mod tests {
 
     #[test]
     fn enter_na_paleta_com_comando_composto_abre_o_prompt_que_ele_pede() {
-        // "ir para uma linha" (prompt-goto-line, "g l") deveria abrir o
+        // "go to a line" (prompt-goto-line, "g l") deveria abrir o
         // mesmo prompt que apertar "g l" abriria — não só mover o
         // cursor direto.
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres"); // já termina no Visual
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "ir para uma linha".chars() {
+        for c in "go to a line".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         app.handle_key(key(KeyCode::Enter));
@@ -5748,7 +5756,7 @@ mod tests {
         type_text(&mut app, "abc"); // já termina no Visual
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "desfazer".chars() {
+        for c in "undo".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         app.handle_key(key(KeyCode::Enter)); // executa "undo"
@@ -5773,7 +5781,7 @@ mod tests {
         // os alcançáveis por tecla.
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "a linha atual".chars() {
+        for c in "the current line".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         let entry = app
@@ -5805,7 +5813,7 @@ mod tests {
         app.modal.set_keymap(keymap);
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "apagar historico".chars() {
+        for c in "delete project history".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         let entry = app
@@ -5839,7 +5847,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('L'))); // move pro início do buffer
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "apagar".chars() {
+        for c in "delete".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         assert_eq!(
