@@ -1512,6 +1512,9 @@ z = "move-right"
         let zoom_window = find("zoom-window");
         assert_eq!(zoom_window.keys, vec![Key::alt_char('f')]);
 
+        let toggle_split_axis = find("toggle-split-axis");
+        assert_eq!(toggle_split_axis.keys, vec![Key::alt_char('e')]);
+
         let focus_left = find("focus-window-left");
         assert_eq!(focus_left.keys, vec![Key::alt_char('j')]);
 

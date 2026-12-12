@@ -9902,6 +9902,131 @@ mod tests {
     }
 
     #[test]
+    fn zoom_toggles_and_restores_the_exact_layout_and_ratios() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
+        app.handle_key(key(KeyCode::Char(';'))); // ;: resize-grow-width, an uneven ratio
+        app.handle_key(key(KeyCode::Esc));
+        let layout_before = app.layout.clone();
+
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        assert_eq!(app.zoomed, Some(app.active_window));
+        assert_eq!(
+            app.layout, layout_before,
+            "zooming never touches the layout or its ratios"
+        );
+
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f again: un-zoom
+        assert_eq!(app.zoomed, None);
+        assert_eq!(app.layout, layout_before);
+    }
+
+    #[test]
+    fn focus_move_or_split_while_zoomed_unzooms_first() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        assert_eq!(app.zoomed, Some(app.active_window));
+        app.handle_key(alt_key(KeyCode::Char('j'))); // Alt+j: focus-window-left
+        assert_eq!(app.zoomed, None, "focus move unzooms first");
+
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window again
+        assert_eq!(app.zoomed, Some(app.active_window));
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        assert_eq!(app.zoomed, None, "splitting unzooms first");
+    }
+
+    #[test]
+    fn closing_the_zoomed_window_unzooms() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        assert_eq!(app.zoomed, Some(app.active_window));
+
+        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        assert_eq!(app.windows.len(), 1);
+        assert_eq!(app.zoomed, None, "closing the zoomed window unzooms");
+    }
+
+    #[test]
+    fn toggle_split_axis_flips_only_the_innermost_split_around_the_active_window() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right, Horizontal
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below, Vertical
+
+        // split-right put the new (active) window in `second`;
+        // split-below then replaced that leaf with a nested split, so
+        // the nesting is Horizontal { first: window0, second:
+        // Vertical { first: window1, second: window2 (active) } }.
+        let crate::window::WindowTree::Split {
+            axis: outer_axis_before,
+            second,
+            ..
+        } = &app.layout
+        else {
+            panic!("expected a split, got {:?}", app.layout);
+        };
+        assert_eq!(*outer_axis_before, crate::window::Axis::Horizontal);
+        let crate::window::WindowTree::Split {
+            axis: inner_axis_before,
+            ..
+        } = second.as_ref()
+        else {
+            panic!("expected a nested split, got {:?}", second);
+        };
+        assert_eq!(*inner_axis_before, crate::window::Axis::Vertical);
+
+        app.handle_key(alt_key(KeyCode::Char('e'))); // Alt+e: toggle-split-axis
+
+        let crate::window::WindowTree::Split {
+            axis: outer_axis_after,
+            second,
+            ..
+        } = &app.layout
+        else {
+            panic!("expected a split, got {:?}", app.layout);
+        };
+        assert_eq!(
+            *outer_axis_after,
+            crate::window::Axis::Horizontal,
+            "the outer split, which doesn't directly contain the active window, is untouched"
+        );
+        let crate::window::WindowTree::Split {
+            axis: inner_axis_after,
+            ..
+        } = second.as_ref()
+        else {
+            panic!("expected a nested split, got {:?}", second);
+        };
+        assert_eq!(
+            *inner_axis_after,
+            crate::window::Axis::Horizontal,
+            "the innermost split, which directly contains the active window, flips"
+        );
+    }
+
+    #[test]
+    fn resize_mode_shows_a_status_message_when_theres_no_border_on_that_axis() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right, Horizontal only
+
+        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
+        app.handle_key(key(KeyCode::Char('k'))); // k: resize-grow-height, no Vertical split exists
+        let expected = tr!(app.catalog, "window-resize-no-border");
+        assert_eq!(app.status_message(), Some(expected.as_str()));
+        assert_eq!(
+            app.modal.state(),
+            ModalState::Resize,
+            "the message doesn't exit the mode"
+        );
+    }
+
+    #[test]
     fn alt_direction_focuses_the_geometrically_adjacent_window() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
