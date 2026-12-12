@@ -8,9 +8,9 @@ expression: rendered
                                                                                 
                                                                                 
 [V] [sem nome] [+]                                                          1:10
-Ctrl+t  tempo (checkpoints e histórico)                                         
-n novo checkpoint                      l listar checkpoints                     
-e diff entre checkpoints               r restaurar checkpoint                   
-a autoria (histórico do arquivo)       m histórico de mensagens                 
-v revisar a sessão de IA mais recente  V revisar — escolher o checkpoint        
-z apagar histórico do projeto
+Ctrl+t  time (checkpoints and history)                                          
+n new checkpoint                     l list checkpoints                         
+e diff between checkpoints           r restore checkpoint                       
+a authorship (file history)          m message history                          
+v review the most recent AI session  V review — choose the checkpoint           
+z delete project history

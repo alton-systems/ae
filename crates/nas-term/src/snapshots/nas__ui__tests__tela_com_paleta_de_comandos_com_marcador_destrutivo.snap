@@ -2,5 +2,5 @@
 source: crates/nas-term/src/ui.rs
 expression: rendered
 ---
-Paleta de comandos  »  apagar historico                     
-Ctrl+t z  ! apagar histórico do projeto
+Paleta de comandos  »  delete project history               
+Ctrl+t z  ! delete project history

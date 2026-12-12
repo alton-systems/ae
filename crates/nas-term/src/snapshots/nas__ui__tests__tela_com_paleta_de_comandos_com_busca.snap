@@ -1,11 +1,10 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 1710
 expression: rendered
 ---
-Paleta de comandos  »  linha                      
-     a linha atual                                
-g l  ir para uma linha                            
-k    a linha atual e a de baixo                   
-:    até o fim da linha                           
-J    até o início da linha
+Paleta de comandos  »  line                       
+     the current line                             
+g l  go to a line                                 
+k    the current line and the one below           
+:    to the end of the line                       
+J    to the start of the line

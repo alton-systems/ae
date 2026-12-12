@@ -765,10 +765,10 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     }
 
     if let Some(prefix) = app.pending_system_prefix() {
-        return which_key_lines(app.modal.system_prefix_hint(prefix), width);
+        return which_key_lines(app.modal.system_prefix_hint(prefix, app.catalog()), width);
     }
 
-    if let Some(hint) = app.modal.pending_hint() {
+    if let Some(hint) = app.modal.pending_hint(app.catalog()) {
         return which_key_lines(hint, width);
     }
 
@@ -777,7 +777,7 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     // contrário das de cima, aparece mesmo sem nada pendente. `g h` e
     // `Esc` não vivem em `[review]` (o primeiro é global, em
     // `[prefixes.go]`; o segundo é universal), por isso entram à mão.
-    if let Some(hint) = app.modal.review_hint() {
+    if let Some(hint) = app.modal.review_hint(app.catalog()) {
         let mut lines = which_key_lines(hint, width);
         lines.push(Line::from("g h ir até lá  ·  Esc sair da revisão"));
         return lines;
@@ -1931,7 +1931,7 @@ mod tests {
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
-        for c in "linha".chars() {
+        for c in "line".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
 
@@ -1945,9 +1945,9 @@ mod tests {
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
-        // "apagar o histórico do projeto" (Ctrl+t z) é o único comando
+        // "delete project history" (Ctrl+t z) é o único comando
         // destrutivo do keymap padrão — busca restrita a ele.
-        for c in "apagar historico".chars() {
+        for c in "delete project history".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
 
@@ -1963,7 +1963,7 @@ mod tests {
         // (docs/keys.md, "paleta de comandos": "no ABNT2, ç e não ;").
         let mut app = App::with_layout(Document::empty(), Layout::QwertyAbnt);
         app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
-        for c in "proximo caractere".chars() {
+        for c in "next character".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
 
