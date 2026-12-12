@@ -9165,7 +9165,7 @@ mod tests {
     /// must show the translated Portuguese text, not `ConfigError`'s
     /// own English-only `Display` (docs/decisions/0016-i18n.md §2).
     #[test]
-    fn salvar_config_toml_invalido_com_catalogo_pt_br_mostra_mensagem_traduzida() {
+    fn saving_invalid_config_toml_with_a_pt_br_catalog_shows_the_translated_message() {
         let dir = tempfile::tempdir().expect("diretório temporário");
         let config_path = dir.path().join("config.toml");
         fs::write(&config_path, "tab_width = 4\n").expect("criar config.toml inicial");
