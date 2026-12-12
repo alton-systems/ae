@@ -200,6 +200,41 @@ mod tests {
         );
     }
 
+    /// CLDR puts the count 0 in Portuguese's "one" plural category
+    /// (same category as 1) — a plural message with only `[one]`/
+    /// `*[other]` arms would render the `[one]` text for a count of
+    /// zero, "1 arquivo" instead of "nenhum arquivo". Every plural
+    /// message whose count can be zero needs an explicit `[0]` arm,
+    /// which Fluent always matches before falling through to a CLDR
+    /// category — PR 4b (docs/decisions/0016-i18n.md §2).
+    #[test]
+    fn pt_br_zero_count_plural_uses_the_explicit_zero_arm_not_cldr_one() {
+        let (catalog, _warnings) = Catalog::load("pt-BR", None);
+        let mut args = FluentArgs::new();
+        args.set("name", "sessão");
+        args.set("count", 0);
+        assert_eq!(
+            catalog.get_args("checkpoint-created", Some(&args)),
+            "Checkpoint \"sessão\" criado com nenhum arquivo."
+        );
+    }
+
+    /// Same check on the English side — chosen here because "no
+    /// files" reads better than "0 files" (the judgment call PR 4b's
+    /// plan called for), not because English plural categories have
+    /// a CLDR-zero pitfall of their own.
+    #[test]
+    fn english_zero_count_plural_uses_the_explicit_zero_arm() {
+        let (catalog, _warnings) = Catalog::load("en", None);
+        let mut args = FluentArgs::new();
+        args.set("name", "session");
+        args.set("count", 0);
+        assert_eq!(
+            catalog.get_args("checkpoint-created", Some(&args)),
+            "Checkpoint \"session\" created with no files."
+        );
+    }
+
     #[test]
     fn user_override_file_replaces_an_embedded_key() {
         let dir = tempfile::tempdir().unwrap();

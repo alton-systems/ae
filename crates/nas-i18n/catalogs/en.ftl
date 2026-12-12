@@ -201,3 +201,119 @@ buffer-external-change-pending = { $file } changed on disk — Ctrl+R reloads
 buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
+
+# Checkpoints & history (Ctrl+t n/l/e/a/r/z) — PR 4b.
+history-not-available = History isn't available.
+checkpoint-no-name-given = No name given.
+checkpoint-no-tracked-files = No tracked files yet.
+checkpoint-create-error = Error creating checkpoint: { $error }
+checkpoint-created = Checkpoint "{ $name }" created with { $count ->
+        [0] no files
+        [one] 1 file
+       *[other] { $count } files
+    }.
+checkpoint-created-excluded = Left out of the content: { $excluded }.
+checkpoint-excluded-too-large = too large
+checkpoint-excluded-not-utf8 = not UTF-8
+
+checkpoint-list-empty = No checkpoints yet.
+checkpoint-list-error = Error listing checkpoints: { $error }
+checkpoint-list-title = Checkpoints (newest first) — any key closes
+checkpoint-kind-automatic = automatic
+checkpoint-kind-named = named
+checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
+        [0] no files
+        [one] 1 file
+       *[other] { $count } files
+    })
+
+checkpoint-diff-need-two = Need at least two checkpoints to compare.
+checkpoint-diff-empty = No differences.
+checkpoint-diff-error = Error generating diff: { $error }
+checkpoint-diff-title = Diff: { $from } → { $to } — any key closes
+
+checkpoint-blame-empty = No edits recorded for { $file }.
+checkpoint-blame-error = Error reading history: { $error }
+checkpoint-blame-title = Authorship: { $file } — any key closes
+
+checkpoint-not-found-by-id = Checkpoint not found: { $id }
+checkpoint-no-checkpoint-given = No checkpoint given.
+checkpoint-not-found-by-query = No checkpoint found for "{ $query }".
+checkpoint-restore-confirm-unsaved = Unsaved: { $files }.
+checkpoint-restore-confirm-untracked = Not tracked by this checkpoint, going to original or trash: { $files }.
+checkpoint-restore-confirm-suffix = Ctrl+t r again with the same name confirms.
+checkpoint-restore-done = Restored checkpoint "{ $name }" ({ $count ->
+        [0] no files
+        [one] 1 file
+       *[other] { $count } files
+    }).
+checkpoint-restore-trashed = Sent to trash (not part of this checkpoint): { $files }.
+checkpoint-restore-skipped = Left out (no stored content): { $files }.
+checkpoint-restore-failed = FAILED: { $details }.
+
+history-deleted = History deleted.
+history-delete-wrong-confirmation = Wrong confirmation — history wasn't deleted.
+
+# Author/evidence labels (checkpoints, blame, review headers) — small
+# keys, joined into their caller's sentence directly in Rust rather
+# than as Fluent placeables, since the set of authors in a hunk is a
+# runtime-sized list (ADR 0016 §2 pattern 3).
+author-you = you
+author-ai = AI ({ $agent })
+author-ai-with-session = AI ({ $agent }, session { $session })
+author-extension = extension ({ $name })
+author-external = external
+author-unknown = unknown authorship
+authors-mixed = mixed ({ $parts })
+evidence-confirmed = confirmed
+evidence-unknown = unknown
+
+# Review (Ctrl+t v/V, g h, Esc, u) — PR 4b.
+review-no-ai-session = No AI session to review yet.
+review-live-update = review updated: { $sign }{ $count ->
+        [one] { $count } hunk
+       *[other] { $count } hunks
+    }
+review-no-hunk-under-cursor = No hunk under the cursor.
+review-hunk-accepted = Hunk accepted.
+review-file-gone = '{ $file }' no longer exists.
+review-file-changed-since-review = '{ $file }' changed since the review — reject refused.
+review-save-error = Error saving '{ $file }': { $error }
+review-reject-unsaved = Hunk rejected; file has unsaved changes.
+review-reject-saved = Hunk rejected and saved.
+review-removed-file-no-destination = Removed file — nowhere to go; reject recreates the file.
+review-picker-title = Review — choose a checkpoint  »  ↑/↓ chooses, Enter confirms, Esc cancels
+review-summary = Review — { $files ->
+        [0] no files
+        [one] 1 file
+       *[other] { $files } files
+    }{ $removed_note }, { $total ->
+        [0] no hunks
+        [one] 1 hunk
+       *[other] { $total } hunks
+    }, { $reviewed ->
+        [0] none
+       *[other] { $reviewed }
+    } already reviewed
+review-removed-count = { $count ->
+        [one] 1 removed
+       *[other] { $count } removed
+    }
+review-empty = Nothing to review.
+review-hunk-removed-file = { $file }  removed file  { $authors }
+review-hunk-at = { $file }:{ $line }  { $authors }
+review-marker-reviewed = [reviewed]
+review-marker-rejected = [rejected]
+review-footer-hint = g h go there  ·  Esc exit the review
+
+# Prompt labels for checkpoints/history (Ctrl+t n/r/z) — PR 4b.
+# The literal "apagar" stays untranslated on purpose: it's the exact
+# confirmation word `nas_history::delete_project_history` checks for,
+# regardless of interface language — nas-history sits outside the
+# interface catalog's scope (ADR 0016 §1).
+prompt-checkpoint-name = Checkpoint name
+prompt-restore-checkpoint = Restore checkpoint (name or id)
+prompt-delete-history-confirm = Delete this project's entire history — type "apagar" to confirm
+
+message-history-empty = No messages yet.
+message-history-title = Message history (newest first) — any key closes
