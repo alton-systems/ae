@@ -369,9 +369,13 @@ fn supported_languages_list() -> String {
         .join(" or ")
 }
 
-/// Formata uma lista de erros, um por linha — o que a echo area e
-/// `nas --check-config` mostram (ADR 0007 §3).
-pub fn format_errors(errors: &[ConfigError]) -> String {
+/// Formats a list of errors, one per line, using each one's
+/// English-only `Display` — for `tracing` logs and test assertions
+/// only (docs/decisions/0016-i18n.md §2). Anything shown to a human
+/// (the echo area, `nas --check-config`) goes through
+/// `catalog_key()`/`catalog_args()` instead — see
+/// `nas-term::config_render`.
+pub fn format_errors_for_log(errors: &[ConfigError]) -> String {
     errors
         .iter()
         .map(ToString::to_string)

@@ -2,6 +2,7 @@
 
 mod app;
 mod command_line;
+mod config_render;
 mod file_selector;
 mod history_cli;
 mod hook;
@@ -134,53 +135,45 @@ async fn main() -> io::Result<()> {
     let project_root = project.as_ref().map(|(p, _)| p.root().to_path_buf());
     let user_config_dir = nas_config::user_config_dir().ok();
 
-    let (config, theme, keymap, startup_message) = if no_config {
-        (
-            nas_config::Config::default(),
-            nas_config::Theme::default(),
-            None,
-            None,
-        )
-    } else {
-        match nas_config::load(user_config_dir.as_deref(), project_root.as_deref()) {
-            Ok(loaded) => {
-                let message = (!loaded.warnings.is_empty()).then(|| {
-                    format!(
-                        "Aviso(s) na configuração — {}",
-                        nas_config::format_errors(&loaded.warnings)
-                    )
-                });
-                (loaded.config, loaded.theme, Some(loaded.keymap), message)
-            }
-            Err(errors) => (
-                nas_config::Config::default(),
-                nas_config::Theme::default(),
-                None,
-                Some(format!(
-                    "Configuração inválida, usando o padrão — {}",
-                    nas_config::format_errors(&errors)
-                )),
-            ),
-        }
-    };
+    // `config_result` is kept around (instead of only its
+    // `config`/`theme`/`keymap` straight away) so the interface
+    // catalog, loaded right below from its `language` option, is
+    // ready before `startup_message` is built from it — a config
+    // error must show up translated here just like `nas
+    // --check-config` (docs/decisions/0016-i18n.md §2), not in
+    // `ConfigError`'s own English-only `Display`.
+    let config_result =
+        (!no_config).then(|| nas_config::load(user_config_dir.as_deref(), project_root.as_deref()));
 
     // Interface catalog (docs/decisions/0016-i18n.md): the
     // `language` option, unless `--no-config` already dropped it
     // along with the rest of the configuration, wins; otherwise the
     // system locale; otherwise English — never fails, never keeps
-    // nas from opening, same principle as `config`/`theme` above.
+    // nas from opening, same principle as `config`/`theme` below.
+    let language = config_result
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|loaded| loaded.config.language.clone());
     let (catalog, catalog_warnings) = load_catalog(
-        if no_config {
-            None
-        } else {
-            config.language.as_deref()
-        },
+        language.as_deref(),
         if no_config {
             None
         } else {
             user_config_dir.as_deref()
         },
     );
+
+    let startup_message = config_result
+        .as_ref()
+        .and_then(|result| startup_config_message(&catalog, result));
+    let (config, theme, keymap) = match config_result {
+        None | Some(Err(_)) => (
+            nas_config::Config::default(),
+            nas_config::Theme::default(),
+            None,
+        ),
+        Some(Ok(loaded)) => (loaded.config, loaded.theme, Some(loaded.keymap)),
+    };
     let startup_message = merge_catalog_warnings(startup_message, &catalog_warnings);
 
     let layout = keyboard_layout(config.keyboard_layout);
@@ -265,7 +258,10 @@ fn check_config() -> io::Result<()> {
             // tornam a configuração inválida — por isso continuam
             // separados de `Err` abaixo, e o código de saída fica 0.
             if !loaded.warnings.is_empty() {
-                println!("{}", render_config_errors(&catalog, &loaded.warnings));
+                println!(
+                    "{}",
+                    config_render::render_config_errors(&catalog, &loaded.warnings)
+                );
             }
             for warning in &catalog_warnings {
                 println!("{warning}");
@@ -273,7 +269,7 @@ fn check_config() -> io::Result<()> {
             Ok(())
         }
         Err(errors) => {
-            eprintln!("{}", render_config_errors(&catalog, &errors));
+            eprintln!("{}", config_render::render_config_errors(&catalog, &errors));
             for warning in &catalog_warnings {
                 eprintln!("{warning}");
             }
@@ -282,49 +278,28 @@ fn check_config() -> io::Result<()> {
     }
 }
 
-/// Renders one [`nas_config::ConfigError`] through the interface
-/// catalog (docs/decisions/0016-i18n.md §2) instead of its own
-/// English-only `Display` — same "file:line:column: message" shape,
-/// with the message itself, and the suggestion if any, coming from
-/// `catalog_key()`/`catalog_args()` instead.
-fn render_config_error(catalog: &nas_i18n::Catalog, error: &nas_config::ConfigError) -> String {
-    use std::fmt::Write as _;
-    let mut rendered = error.file.display().to_string();
-    if let (Some(line), Some(column)) = (error.line, error.column) {
-        let _ = write!(rendered, ":{line}:{column}");
-    }
-    let _ = write!(
-        rendered,
-        ": {}",
-        catalog.get_args(
-            error.catalog_key(),
-            Some(&nas_i18n::args_from(error.catalog_args()))
-        )
-    );
-    if let Some(suggestion) = &error.suggestion {
-        let _ = write!(
-            rendered,
-            " {}",
-            catalog.get_args(
-                "config-error-suggestion",
-                Some(&nas_i18n::args_from(vec![(
-                    "name",
-                    suggestion.clone().into()
-                )]))
+/// The startup echo-area message for `config_result`
+/// (`nas_config::load`'s own return type), translated through
+/// `catalog` — `None` when there's nothing to say (`Ok` with no
+/// warnings). Same catalog-based rendering as `nas --check-config`
+/// (docs/decisions/0016-i18n.md §2), not `ConfigError`'s own
+/// English-only `Display`.
+fn startup_config_message(
+    catalog: &nas_i18n::Catalog,
+    config_result: &Result<nas_config::Loaded, Vec<nas_config::ConfigError>>,
+) -> Option<String> {
+    match config_result {
+        Ok(loaded) => (!loaded.warnings.is_empty()).then(|| {
+            format!(
+                "Aviso(s) na configuração — {}",
+                config_render::render_config_errors(catalog, &loaded.warnings)
             )
-        );
+        }),
+        Err(errors) => Some(format!(
+            "Configuração inválida, usando o padrão — {}",
+            config_render::render_config_errors(catalog, errors)
+        )),
     }
-    rendered
-}
-
-/// [`render_config_error`], one per line — the translated equivalent
-/// of [`nas_config::format_errors`].
-fn render_config_errors(catalog: &nas_i18n::Catalog, errors: &[nas_config::ConfigError]) -> String {
-    errors
-        .iter()
-        .map(|error| render_config_error(catalog, error))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// Resolves and loads the interface catalog (docs/decisions/0016-
@@ -725,49 +700,49 @@ mod tests {
         assert!(merged_with_existing.contains("en.ftl"));
     }
 
+    /// With a pt-BR catalog, both halves of the startup message — a
+    /// fatal error and a non-fatal warning — show the translated
+    /// Portuguese text, not `ConfigError`'s own English-only
+    /// `Display` (docs/decisions/0016-i18n.md §2).
     #[test]
-    fn render_config_error_translates_the_catalog_key_and_appends_the_suggestion() {
-        let (catalog, warnings) = load_catalog(Some("en"), None);
+    fn startup_config_message_with_a_pt_br_catalog_is_in_portuguese() {
+        let (catalog, warnings) = load_catalog(Some("pt-BR"), None);
         assert!(warnings.is_empty());
 
-        let error = nas_config::ConfigError::at(
-            "config.toml",
-            3,
-            5,
-            nas_config::ConfigErrorKind::UnknownKey {
-                key: "tabwidth".to_string(),
-            },
-        )
-        .with_suggestion("tab_width");
-        let rendered = render_config_error(&catalog, &error);
+        let fatal: Result<nas_config::Loaded, Vec<nas_config::ConfigError>> =
+            Err(vec![nas_config::ConfigError::new(
+                "config.toml",
+                nas_config::ConfigErrorKind::UnknownKey {
+                    key: "tabwidth".to_string(),
+                },
+            )]);
+        let message = startup_config_message(&catalog, &fatal).expect("erro deveria ter mensagem");
+        assert!(message.contains("Configuração inválida"), "{message:?}");
+        assert!(
+            message.contains("chave desconhecida: tabwidth"),
+            "{message:?}"
+        );
 
-        assert!(
-            rendered.starts_with("config.toml:3:5: "),
-            "missing file:line:column prefix: {rendered:?}"
-        );
-        assert!(
-            rendered.contains("unknown key: tabwidth"),
-            "missing translated message: {rendered:?}"
-        );
-        assert!(
-            rendered.contains("did you mean tab_width?"),
-            "missing translated suggestion: {rendered:?}"
-        );
-    }
-
-    #[test]
-    fn render_config_error_delegates_a_wrapped_keymap_error_to_its_own_catalog_key() {
-        let (catalog, _) = load_catalog(Some("en"), None);
-        let error = nas_config::ConfigError::new(
-            "keymap.toml",
-            nas_config::ConfigErrorKind::Keymap(nas_keys::KeymapError::UnknownAction(
-                "voar".to_string(),
-            )),
-        );
-        let rendered = render_config_error(&catalog, &error);
-        assert!(
-            rendered.contains("unknown keymap action: voar"),
-            "{rendered:?}"
-        );
+        let with_warning: Result<nas_config::Loaded, Vec<nas_config::ConfigError>> =
+            Ok(nas_config::Loaded {
+                config: nas_config::Config::default(),
+                keymap: nas_keys::Keymap::default_keymap(),
+                theme: nas_config::Theme::default(),
+                warnings: vec![nas_config::ConfigError::new(
+                    "theme.toml",
+                    nas_config::ConfigErrorKind::ReservedColor {
+                        scope: "comment".to_string(),
+                        hex: "FF0000".to_string(),
+                    },
+                )],
+                user_config_path: None,
+                user_keymap_path: None,
+                user_theme_path: None,
+                project_config_path: None,
+            });
+        let message =
+            startup_config_message(&catalog, &with_warning).expect("aviso deveria ter mensagem");
+        assert!(message.contains("Aviso(s) na configuração"), "{message:?}");
+        assert!(message.contains("cor reservada pra estado"), "{message:?}");
     }
 }
