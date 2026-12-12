@@ -1059,7 +1059,7 @@ impl Machine {
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
             return self.run_binding(binding);
         }
-        if let Some(action) = universal_action(key) {
+        if let Some(action) = universal_action(&self.keymap, key) {
             return vec![action];
         }
         match key.code {
@@ -1101,7 +1101,7 @@ impl Machine {
             return self.run_binding(binding);
         }
 
-        universal_action(key).into_iter().collect()
+        universal_action(&self.keymap, key).into_iter().collect()
     }
 
     /// `Review` (docs/decisions/0008-modo-de-revisao.md §4): `[review]`
@@ -1133,7 +1133,7 @@ impl Machine {
             KeyResolution::Blocked => vec![Action::ReviewActionBlocked],
             KeyResolution::Found(Binding::Verb(verb)) => self.enter_verb(verb, has_selection),
             KeyResolution::Found(binding) => self.run_binding(binding),
-            KeyResolution::None => universal_action(key).into_iter().collect(),
+            KeyResolution::None => universal_action(&self.keymap, key).into_iter().collect(),
         }
     }
 
@@ -1347,42 +1347,25 @@ pub(crate) fn plain_motion_for(object: Object) -> Option<Action> {
     }
 }
 
-/// Teclas que, segundo `nas-map.el`, o nas-keys não intercepta em Insert
-/// nem em Visual (não estão em nenhum dos dois keymaps) — continuam
-/// fazendo a mesma coisa nos dois estados. Não se aplica em Sequential,
-/// que captura tudo via `[t]`.
-fn universal_action(key: Key) -> Option<Action> {
+/// Keys that work in Insert, Visual and Review — not Sequential,
+/// which captures everything via `[t]`. `[universal]` (docs/decisions/
+/// 0015-windows.md, amendment 2026-12-12) is consulted first — it's
+/// a real keymap table, not a hardcoded match, so every Alt binding
+/// in it (window management today, anything else a user adds) is
+/// discoverable in the palette (`command_catalog`,
+/// `collect_universal_catalog` in `keymap.rs`) and user-rebindable
+/// the same way `[visual]`/`[insert]` already are.
+///
+/// `Backspace`/`Delete`/arrows/`Tab` stay hardcoded below — unlike
+/// everything in `[universal]`, they aren't named commands (no
+/// `command_name`), just the base text editor, so there's nothing
+/// for a keymap table or the palette to show.
+fn universal_action(keymap: &Keymap, key: Key) -> Option<Action> {
+    if let Some(&action) = keymap.universal.get(&key) {
+        return Some(action);
+    }
     if key.alt {
-        // Window management (docs/keys.md §5.8, docs/decisions/
-        // 0015-windows.md, amendment 2026-12-12) — the whole Alt
-        // class, all moved here from the removed `Ctrl+w` prefix.
-        // Checked here, not a `[visual]`/`[insert]` table entry, so
-        // it resolves in every state that falls through to
-        // `universal_action` (Insert/Visual/Review), not just one.
-        //
-        // Navigation (unshifted) reuses the same direction radicals
-        // everywhere else uses (j/;/k/l = left/right/down/up).
-        // Splitting (Shift) intensifies the same radical — "go past
-        // the edge" instead of to the neighboring window — so
-        // `Alt+Shift+j` is `J` here, not a separate modifier: `Key`
-        // has no Shift field, Shift is always the letter's uppercase
-        // form (`key.rs`).
-        return match key.code {
-            KeyCode::Char('j') => Some(Action::FocusWindowLeft),
-            KeyCode::Char(';') => Some(Action::FocusWindowRight),
-            KeyCode::Char('k') => Some(Action::FocusWindowDown),
-            KeyCode::Char('l') => Some(Action::FocusWindowUp),
-            KeyCode::Char('J') => Some(Action::SplitLeft),
-            KeyCode::Char(':') => Some(Action::SplitRight),
-            KeyCode::Char('K') => Some(Action::SplitBelow),
-            KeyCode::Char('L') => Some(Action::SplitAbove),
-            KeyCode::Char('f') => Some(Action::CloseWindow),
-            KeyCode::Char('s') => Some(Action::OnlyWindow),
-            KeyCode::Char('i') => Some(Action::EqualizeWindows),
-            KeyCode::Char('a') => Some(Action::GrowWindow),
-            KeyCode::Char('d') => Some(Action::ShrinkWindow),
-            _ => None,
-        };
+        return None;
     }
     match key.code {
         KeyCode::Backspace => Some(Action::DeleteBackward),
@@ -2424,6 +2407,21 @@ mod tests {
         let qwerty_delete = find(&qwerty.command_catalog(&english_catalog()), "delete");
         let abnt_delete = find(&abnt.command_catalog(&english_catalog()), "delete");
         assert_eq!(qwerty_delete.keys, abnt_delete.keys);
+
+        // Same thing for a [universal] (Alt class) entry: split-right
+        // is Alt+Shift+; in qwerty terms — canonical `:` — which
+        // displays as the ABNT2 user's own physical key, `Ç` (Shift
+        // of the key that produces `ç`), not `:`.
+        let qwerty_split_right = find(&qwerty.command_catalog(&english_catalog()), "split-right");
+        assert_eq!(
+            qwerty_split_right.keys,
+            vec![Key::with_alt(KeyCode::Char(':'))]
+        );
+        let abnt_split_right = find(&abnt.command_catalog(&english_catalog()), "split-right");
+        assert_eq!(
+            abnt_split_right.keys,
+            vec![Key::with_alt(KeyCode::Char('Ç'))]
+        );
     }
 
     /// Dynamic-key CI check (docs/decisions/0016-i18n.md §5): every

@@ -141,6 +141,13 @@ pub(crate) enum KeyResolution {
 pub struct Keymap {
     pub insert: HashMap<Key, Binding>,
     pub visual: HashMap<Key, Binding>,
+    /// `[universal]` (docs/decisions/0015-windows.md, amendment
+    /// 2026-12-12): the Alt class, valid in every state that falls
+    /// through to `Machine::universal_action` (Insert/Visual/
+    /// Review — not Sequential). Only ever a plain `Action`, never a
+    /// verb/unit/prefix — there's no pending state tracked outside
+    /// the modal machine for those to attach to.
+    pub universal: HashMap<Key, Action>,
     /// `[review]` (docs/decisions/0008-modo-de-revisao.md §4): a
     /// camada do estado `Review`, consultada **antes** de `visual` —
     /// ver [`Keymap::review_resolution`]. Só declara o que é novo
@@ -461,6 +468,7 @@ impl Keymap {
         collect_modal_catalog(&self.visual, &[], self, &mut raw);
         collect_object_catalog(self, &mut raw);
         collect_system_catalog(self, &mut raw);
+        collect_universal_catalog(self, &mut raw);
         let global_names: HashSet<String> = raw.iter().map(|entry| entry.0.clone()).collect();
 
         let mut review_raw = Vec::new();
@@ -647,6 +655,18 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
     }
 }
 
+/// `[universal]` (docs/decisions/0015-windows.md, amendment
+/// 2026-12-12) — the Alt class. Never `ctrl` (Alt is already part of
+/// the `Key` itself, unlike Ctrl, which `Key` can't represent at all
+/// — see `key.rs`) and never destructive.
+fn collect_universal_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
+    for (key, action) in &keymap.universal {
+        if let Some(name) = action.command_name() {
+            out.push((name.to_string(), vec![*key], false, false));
+        }
+    }
+}
+
 /// Determinismo sobre um `HashMap`: ordena por (nome, teclas
 /// renderizadas) e mantém só a primeira ocorrência de cada nome —
 /// alguns comandos têm mais de um caminho até eles no keymap padrão
@@ -762,6 +782,11 @@ struct RawKeymap {
     /// `[review]` — docs/decisions/0008-modo-de-revisao.md §4.
     #[serde(default)]
     review: HashMap<String, RawBinding>,
+    /// `[universal]` — docs/decisions/0015-windows.md, amendment
+    /// 2026-12-12. A plain action name only (`String`, not
+    /// `RawBinding`) — never a verb/unit/prefix, see `Keymap::universal`.
+    #[serde(default)]
+    universal: HashMap<String, String>,
     #[serde(default)]
     prefixes: HashMap<String, HashMap<String, RawBinding>>,
     #[serde(default)]
@@ -804,6 +829,7 @@ impl RawKeymap {
             insert: resolve_bindings(self.insert)?,
             visual,
             review: resolve_bindings(self.review)?,
+            universal: resolve_universal(self.universal)?,
             prefixes: self
                 .prefixes
                 .into_iter()
@@ -868,6 +894,15 @@ fn derive_movement_objects(
         }
     }
     (horizontal, vertical)
+}
+
+/// `[universal]` — a plain action name per key, never a verb/unit/
+/// prefix (see `Keymap::universal`), so this is simpler than
+/// `resolve_bindings`: just `parse_action` on the string.
+fn resolve_universal(raw: HashMap<String, String>) -> Result<HashMap<Key, Action>, KeymapError> {
+    raw.into_iter()
+        .map(|(key_spec, name)| Ok((parse_key(&key_spec)?, parse_action(&name)?)))
+        .collect()
 }
 
 fn resolve_bindings(
@@ -1071,6 +1106,7 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::key::KeyCode;
 
     /// The embedded English catalog, no override — every test that
     /// needs a `&nas_i18n::Catalog` to call `describe`/`catalog` uses
@@ -1423,6 +1459,40 @@ z = "move-right"
             .find(|entry| entry.name == "history-delete")
             .expect("history-delete no catálogo");
         assert!(history_delete.destructive);
+    }
+
+    #[test]
+    fn universal_catalog_shows_the_alt_shortcut_for_each_window_command() {
+        // docs/decisions/0015-windows.md, amendment 2026-12-12:
+        // [universal] feeds the palette the same way [visual]/
+        // [system] do — before this, every window command here
+        // showed with no key at all (hard-coded in
+        // `universal_action`, never a keymap table).
+        let keymap = Keymap::default_keymap();
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
+        let find = |name: &str| {
+            catalog
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} not in the catalog"))
+        };
+
+        let close_window = find("close-window");
+        assert_eq!(close_window.keys, vec![Key::alt_char('f')]);
+        assert!(
+            !close_window.ctrl,
+            "Alt isn't Ctrl — key.rs models Alt directly in Key"
+        );
+
+        let focus_left = find("focus-window-left");
+        assert_eq!(focus_left.keys, vec![Key::alt_char('j')]);
+
+        let split_right = find("split-right");
+        assert_eq!(
+            split_right.keys,
+            vec![Key::with_alt(KeyCode::Char(':'))],
+            "Alt+Shift+; is Alt+: in nas-keys's vocabulary — Shift is the letter's case, not a separate modifier"
+        );
     }
 
     #[test]

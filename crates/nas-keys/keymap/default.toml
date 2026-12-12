@@ -35,6 +35,15 @@
 # [system] são os atalhos da classe sistema (Ctrl + tecla), válidos em
 # qualquer estado — nunca interceptados pela máquina modal.
 #
+# [universal] is the alternate class (Alt + key), also valid in
+# every state that falls through to the universal fallback (Insert/
+# Visual/Review — not Sequential): window management (navigate,
+# split, close, resize, docs/decisions/0015-windows.md) is what lives
+# here today, but the table isn't exclusive to windows — any action
+# can get an Alt key. `Backspace`/`Delete`/arrows/`Tab` stay fixed in
+# code (`nas_keys::machine::universal_action`) — they aren't named
+# commands, just the base text editor.
+#
 # A descrição curta de cada nome de ação/verbo/unidade/prefixo/objeto/
 # comando de sistema — usada pelas dicas que o nas-term mostra na barra
 # de status enquanto um verbo, prefixo ou unidade está pendente — não
@@ -175,11 +184,24 @@ V = "review-open-picker"
 z = { action = "history-delete", destructive = true }
 
 # Window management (docs/decisions/0015-windows.md §3, amendment
-# 2026-12-12) is entirely in the Alt class now, not here — navigation
-# (Alt+j/k/l/;), splitting (Alt+Shift+j/k/l/;) and the rest
-# (Alt+f/s/i/a/d) are all resolved by `universal_action` in
-# nas-keys::machine, the same mechanism `Alt+SPC` already uses, never
-# a table entry: it has to work in every state, not just one.
+# 2026-12-12) — the whole Alt class, same radicals everywhere else
+# uses (j/;/k/l = left/right/down/up). Shift intensifies the
+# direction (split instead of navigate) the same way it intensifies a
+# movement in [visual] — "M-J" is Alt+Shift+j, not a separate key.
+[universal]
+"M-j" = "focus-window-left"
+"M-;" = "focus-window-right"
+"M-k" = "focus-window-down"
+"M-l" = "focus-window-up"
+"M-J" = "split-left"
+"M-:" = "split-right"
+"M-K" = "split-below"
+"M-L" = "split-above"
+"M-f" = "close-window"
+"M-s" = "only-window"
+"M-i" = "equalize-windows"
+"M-a" = "grow-window"
+"M-d" = "shrink-window"
 
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou
