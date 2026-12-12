@@ -96,18 +96,28 @@ fn every_used_catalog_key_exists_in_english() {
     let mut files = Vec::new();
     rust_files(&workspace_root().join("crates"), &mut files);
 
+    let mut used_keys_count = 0;
     let mut missing = Vec::new();
     for file in files {
         let Ok(source) = fs::read_to_string(&file) else {
             continue;
         };
         for key in tr_keys_in(&source) {
+            used_keys_count += 1;
             if !known_keys.contains(&key) {
                 missing.push(format!("{key} (used in {})", file.display()));
             }
         }
     }
 
+    // If this ever finds zero `tr!(...)` call sites, the scanner
+    // itself is broken (e.g. a call-site convention changed and the
+    // pattern it looks for no longer matches anything) — a check
+    // that silently always passes is worse than no check at all.
+    assert!(
+        used_keys_count > 0,
+        "found zero tr!(...) call sites in the workspace — the scanner is broken, not the workspace"
+    );
     assert!(
         missing.is_empty(),
         "catalog key(s) used but missing from en.ftl:\n{}",

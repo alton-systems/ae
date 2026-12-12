@@ -6,9 +6,9 @@
 mod catalog;
 mod locale;
 
-pub use catalog::{Catalog, supported_languages};
+pub use catalog::{Catalog, CatalogWarning, supported_languages};
 pub use fluent_bundle::FluentArgs;
-pub use locale::resolve_language;
+pub use locale::{env_language, resolve_language};
 
 /// Looks a key up in a [`Catalog`], optionally with Fluent
 /// placeables:

@@ -1,7 +1,8 @@
 //! Loads the embedded Fluent catalogs plus an optional user override
 //! file — `docs/decisions/0016-i18n.md`.
 
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
@@ -24,6 +25,26 @@ pub struct Catalog {
     fallback: Option<FluentBundle<FluentResource>>,
 }
 
+/// A problem with a user's `~/.config/nas/i18n/<language>.ftl`
+/// override file — unlike the embedded catalogs, this is data a
+/// person wrote by hand, so it can be wrong. Never fatal: the
+/// offending file is simply not applied (same tolerant rule
+/// `docs/decisions/0007-configuracao-em-camadas.md` §3 has for a
+/// broken `.nas/config.toml`), but the caller is expected to show
+/// `Catalog::load`'s warnings in the echo area and in
+/// `nas --check-config`, same as a `config.toml` warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogWarning {
+    pub file: PathBuf,
+    pub message: String,
+}
+
+impl fmt::Display for CatalogWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.file.display(), self.message)
+    }
+}
+
 /// The exact language names `config.toml`'s `language` option
 /// accepts — stricter than [`crate::resolve_language`], which also
 /// tolerates a loose POSIX locale value (`pt_BR.UTF-8`) from the
@@ -44,11 +65,20 @@ impl Catalog {
     /// (`~/.config/nas/`, ADR 0007); a file at
     /// `<override_dir>/i18n/<language>.ftl` overrides individual
     /// keys of the embedded catalog for that language, same
-    /// mechanism as `keymap.toml` overriding `default.toml`.
-    pub fn load(language: &str, override_dir: Option<&Path>) -> Catalog {
-        let bundle = build_bundle(language, override_dir);
-        let fallback = (language != "en").then(|| build_bundle("en", override_dir));
-        Catalog { bundle, fallback }
+    /// mechanism as `keymap.toml` overriding `default.toml`. A
+    /// malformed override file is never applied; the warning
+    /// describing why is returned alongside the catalog instead of
+    /// being swallowed.
+    pub fn load(language: &str, override_dir: Option<&Path>) -> (Catalog, Vec<CatalogWarning>) {
+        let (bundle, mut warnings) = build_bundle(language, override_dir);
+        let fallback = if language == "en" {
+            None
+        } else {
+            let (fallback_bundle, fallback_warnings) = build_bundle("en", override_dir);
+            warnings.extend(fallback_warnings);
+            Some(fallback_bundle)
+        };
+        (Catalog { bundle, fallback }, warnings)
     }
 
     /// Looks up `key` with no arguments.
@@ -81,7 +111,10 @@ fn format_from(
     Some(value.into_owned())
 }
 
-fn build_bundle(language: &str, override_dir: Option<&Path>) -> FluentBundle<FluentResource> {
+fn build_bundle(
+    language: &str,
+    override_dir: Option<&Path>,
+) -> (FluentBundle<FluentResource>, Vec<CatalogWarning>) {
     let embedded = CATALOGS
         .iter()
         .find(|(name, _)| *name == language)
@@ -95,23 +128,44 @@ fn build_bundle(language: &str, override_dir: Option<&Path>) -> FluentBundle<Flu
     // U+2069) by default, meant for mixed-direction scripts in a
     // GUI — in a terminal they render as garbage or throw off column
     // widths. `nas` has no RTL text to isolate, so this is off for
-    // every bundle (covered by `tests::no_message_contains_bidi_isolation_marks`).
+    // every bundle (covered by
+    // `tests::every_formatted_placeable_has_no_bidi_isolation_marks`).
     bundle.set_use_isolating(false);
 
+    // The embedded catalog is our own data, built and tested by
+    // nas-i18n itself — a parse error here would be a bug caught by
+    // this crate's own tests, never something to report to a user at
+    // runtime.
     let resource = FluentResource::try_new(embedded.to_string())
         .unwrap_or_else(|(resource, _errors)| resource);
     let _ = bundle.add_resource(resource);
 
+    let mut warnings = Vec::new();
     if let Some(dir) = override_dir {
         let override_path = dir.join("i18n").join(format!("{language}.ftl"));
         if let Ok(text) = std::fs::read_to_string(&override_path) {
-            let resource =
-                FluentResource::try_new(text).unwrap_or_else(|(resource, _errors)| resource);
-            bundle.add_resource_overriding(resource);
+            match FluentResource::try_new(text) {
+                Ok(resource) => bundle.add_resource_overriding(resource),
+                Err((resource, errors)) => {
+                    warnings.push(CatalogWarning {
+                        file: override_path,
+                        message: errors
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    });
+                    // `resource` still holds whatever parsed fine
+                    // before the first error — same "apply the part
+                    // that's good" rule `Loaded::warnings` already
+                    // follows for `theme.toml`.
+                    bundle.add_resource_overriding(resource);
+                }
+            }
         }
     }
 
-    bundle
+    (bundle, warnings)
 }
 
 #[cfg(test)]
@@ -120,7 +174,8 @@ mod tests {
 
     #[test]
     fn known_key_resolves_in_its_own_language() {
-        let catalog = Catalog::load("pt-BR", None);
+        let (catalog, warnings) = Catalog::load("pt-BR", None);
+        assert!(warnings.is_empty());
         assert_eq!(
             catalog.get("window-close-only-window"),
             "Só há uma janela — nada para fechar."
@@ -129,7 +184,7 @@ mod tests {
 
     #[test]
     fn missing_key_falls_back_to_english_then_to_the_key_itself() {
-        let catalog = Catalog::load("pt-BR", None);
+        let (catalog, _warnings) = Catalog::load("pt-BR", None);
         assert_eq!(
             catalog.get("does-not-exist-anywhere"),
             "does-not-exist-anywhere"
@@ -138,7 +193,7 @@ mod tests {
 
     #[test]
     fn english_catalog_has_no_fallback_to_itself() {
-        let catalog = Catalog::load("en", None);
+        let (catalog, _warnings) = Catalog::load("en", None);
         assert_eq!(
             catalog.get("window-close-only-window"),
             "Only one window — nothing to close."
@@ -155,7 +210,8 @@ mod tests {
         )
         .unwrap();
 
-        let catalog = Catalog::load("en", Some(dir.path()));
+        let (catalog, warnings) = Catalog::load("en", Some(dir.path()));
+        assert!(warnings.is_empty());
         assert_eq!(
             catalog.get("window-close-only-window"),
             "Nothing else to close."
@@ -169,17 +225,71 @@ mod tests {
     }
 
     #[test]
-    fn no_message_contains_bidi_isolation_marks() {
-        for (language, _) in CATALOGS {
-            let catalog = Catalog::load(language, None);
-            for key in ["window-split-review-refused", "window-close-only-window"] {
-                let text = catalog.get(key);
+    fn malformed_override_file_is_ignored_but_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("i18n")).unwrap();
+        let override_path = dir.path().join("i18n").join("en.ftl");
+        std::fs::write(&override_path, "this is not valid fluent syntax {{{\n").unwrap();
+
+        let (catalog, warnings) = Catalog::load("en", Some(dir.path()));
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].file, override_path);
+        assert!(!warnings[0].message.is_empty());
+        // The embedded catalog is still fully usable — a broken
+        // override file is never fatal.
+        assert_eq!(
+            catalog.get("window-close-only-window"),
+            "Only one window — nothing to close."
+        );
+    }
+
+    #[test]
+    fn every_formatted_placeable_has_no_bidi_isolation_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("i18n")).unwrap();
+        std::fs::write(
+            dir.path().join("i18n").join("en.ftl"),
+            "placeable-test = Hello { $name }!\n",
+        )
+        .unwrap();
+
+        let (catalog, warnings) = Catalog::load("en", Some(dir.path()));
+        assert!(warnings.is_empty());
+        let mut args = FluentArgs::new();
+        args.set("name", "World");
+        let text = catalog.get_args("placeable-test", Some(&args));
+        assert_eq!(text, "Hello World!");
+        assert!(
+            !text.contains('\u{2068}') && !text.contains('\u{2069}'),
+            "placeable-test contains a bidi isolation mark: {text:?}"
+        );
+    }
+
+    #[test]
+    fn every_message_in_every_shipped_catalog_has_no_bidi_isolation_marks() {
+        for (language, source) in CATALOGS {
+            let (catalog, _warnings) = Catalog::load(language, None);
+            for key in message_ids(source) {
+                let text = catalog.get(&key);
                 assert!(
                     !text.contains('\u{2068}') && !text.contains('\u{2069}'),
                     "{language}/{key} contains a bidi isolation mark: {text:?}"
                 );
             }
         }
+    }
+
+    /// The top-level message identifiers a `.ftl` source declares —
+    /// a line starting at column 0 with `name = ...`; comments (`#`)
+    /// and continuation lines (indented) are skipped. Test-only: good
+    /// enough to drive the isolation-mark check above over every
+    /// message we actually ship, without a full Fluent AST parse.
+    fn message_ids(source: &str) -> Vec<String> {
+        source
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.starts_with(' ') && !line.is_empty())
+            .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim().to_string()))
+            .collect()
     }
 
     #[test]
