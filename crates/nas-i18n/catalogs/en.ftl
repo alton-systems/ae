@@ -151,3 +151,53 @@ config-error-expected-string = { $key }: expected a string
 config-error-unknown-keyboard-layout = { $key }: unknown keyboard layout { $value } — use "qwerty" or "qwerty-abnt"
 config-error-unknown-wrap-value = { $key }: unknown value { $value } — use "auto", "on" or "off"
 config-error-unknown-language = { $key }: unknown language { $value } — use { $supported }
+
+# App's palette & direct command-line dispatch (docs/decisions/
+# 0016-i18n.md §2) — PR 4a.
+command-line-steel-not-implemented = evaluating expressions is coming with Steel
+command-line-shell-not-implemented = the command runner with provenance doesn't exist yet
+command-line-ai-not-implemented = the AI isn't here yet
+command-line-unknown-command = unknown command: "{ $typed }"
+
+# Shared by App::goto_line and CommandArgs::validation_error — one
+# message, two call sites.
+goto-invalid-line-number = Invalid line number.
+
+# command_line.rs's argument signature ("name: type") — ArgKind's
+# short type label...
+arg-kind-path = path
+arg-kind-checkpoint = existing checkpoint
+arg-kind-number = number
+arg-kind-free-text = text
+arg-kind-enum = one of these values
+
+# ...and the argument's own display name, one per
+# COMMAND_LINE_ARG_SPECS row.
+arg-name-line = line
+arg-name-name = name
+arg-name-checkpoint = checkpoint
+arg-name-pattern = pattern
+
+# App's buffer/file lifecycle (open, close, save, reload, external
+# changes, undo) — PR 4a.
+buffer-no-file-given = No file given.
+buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
+buffer-open-error = Error opening '{ $path }': { $error }
+buffer-selector-no-file-found = No file found.
+buffer-no-buffer-given = No buffer given.
+buffer-not-found-for-query = No buffer found for "{ $query }".
+buffer-close-unsaved-confirm = { $name } has unsaved changes — Ctrl+K again closes without saving.
+buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — Ctrl+Q again quits without saving, Ctrl+S saves the current buffer
+buffer-read-only = Read-only buffer.
+buffer-save-overwrite-confirm = { $name } changed on disk since the last read — Ctrl+S again overwrites, Ctrl+R reloads.
+buffer-save-ok = Saved.
+buffer-save-no-name = No file name; nothing to save.
+buffer-save-error = Error saving: { $error }
+buffer-reload-confirm = { $name } has unsaved changes — Ctrl+R again discards them and reloads.
+buffer-reload-ok = Reloaded.
+buffer-reload-already-synced = Already in sync with disk.
+buffer-reload-error = Error reloading: { $error }
+buffer-external-change-pending = { $file } changed on disk — Ctrl+R reloads
+buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
+buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
+buffer-undo-none = Nothing to undo.
