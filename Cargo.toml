@@ -7,6 +7,7 @@ members = [
     "crates/nas-history",
     "crates/nas-commands",
     "crates/nas-config",
+    "crates/nas-i18n",
     "crates/nas-mcp",
     "crates/nas-syntax",
 ]
