@@ -347,8 +347,8 @@ mora aqui inteira (docs/decisions/0015-windows.md, emenda
 
 | Atalho | Ação | Por quê esta letra |
 |---|---|---|
-| `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) | — |
-| `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1 | — |
+| `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) — `[insert]`/`[visual]`, não `[universal]`: o destino depende do estado | — |
+| `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1; mesma tabela que `Alt+Espaço` | — |
 | `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1) |
 | `Alt+Shift+j` / `Alt+Shift+;` / `Alt+Shift+k` / `Alt+Shift+l` | dividir à esquerda / direita / embaixo / acima (nova janela, ganha o foco) | Shift intensifica o mesmo radical (regra 3: "passar do limite" em vez de ir pra janela vizinha) — a mesma tecla de navegar, só que criando a janela pra onde ela navegaria |
 | `Alt+f` | **f**echar esta janela (o buffer continua aberto) | livre; distinto de `Ctrl+k`, que fecha o *buffer* — fechar janela e fechar buffer são ações diferentes |
@@ -369,11 +369,18 @@ area, não um erro silencioso) — a revisão só é interativa como uma
 mostrando o mesmo buffer somente-leitura sem como conduzir a sessão
 por ali.
 
-Tudo isto funciona em todo estado que cai no fallback universal
-(Visual, Insert, Review — não Sequential, igual `Alt+Espaço`): não é
-uma entrada de tabela `[visual]`/`[insert]`, é `universal_action` em
-`nas-keys::machine`, resolvido antes do fallback de cada estado. Ver
-também §10 (decisão em aberto sobre `Ctrl+b`).
+A gerência de janelas vive em `[universal]`, em `default.toml` — não
+em `[visual]`/`[insert]`, porque precisa valer em todo estado que cai
+no fallback universal (Visual, Insert, Review — não Sequential), não
+só num. `Machine::universal_action` consulta essa tabela antes de
+qualquer coisa fixa no código — como qualquer outra tabela do
+keymap, é dados: aparece na paleta de comandos (§5.9) com o atalho
+de verdade, e um `keymap.toml` pode remapear ou remover qualquer
+entrada, mesmo formato de `[visual]` (docs/config.md). Só
+`Backspace`/`Delete`/setas/`Tab` continuam fixos — não são comandos
+com nome, são o próprio editor de texto de base, sem o que uma tabela
+ou a paleta mostrariam. Ver também §10 (decisão em aberto sobre
+`Ctrl+b`).
 
 ### 5.9 Paleta de comandos e linha de comando (Visual)
 

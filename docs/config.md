@@ -122,8 +122,18 @@ indent_with_spaces = true
 
 Aplicado **por cima** de `crates/nas-keys/keymap/default.toml` —
 você só escreve as diferenças, nunca o keymap inteiro. O merge é por
-tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[system_prefixes.tempo]`
-etc. se combinam uma a uma com a tabela correspondente do padrão.
+tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[system_prefixes.tempo]`,
+`[universal]` etc. se combinam uma a uma com a tabela correspondente
+do padrão — `[universal]` é a classe alternar (Alt), janela
+(navegar/dividir/fechar/redimensionar, docs/decisions/
+0015-windows.md) e qualquer outra tecla Alt que valha em todo
+estado, ver `docs/keys.md` §5.8:
+
+```toml
+[universal]
+"M-f" = false            # "Alt+f" não fecha mais a janela
+"M-z" = "close-window"   # "Alt+z" fecha, no lugar
+```
 
 ### Sobrescrever um atalho
 

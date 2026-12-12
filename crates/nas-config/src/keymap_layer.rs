@@ -250,6 +250,30 @@ mod tests {
     }
 
     #[test]
+    fn rebinds_a_universal_alt_binding_to_a_different_key() {
+        // docs/decisions/0015-windows.md, amendment 2026-12-12:
+        // [universal] merges like [visual]/[system] — a user
+        // keymap.toml can rebind close-window off Alt+f.
+        let padrao = Keymap::default_keymap();
+        assert_eq!(
+            padrao.universal.get(&Key::alt_char('f')),
+            Some(&Action::CloseWindow)
+        );
+
+        let (keymap, _) = load_keymap(&file(), Some("[universal]\n\"M-z\" = \"close-window\"\n"))
+            .expect("deveria carregar");
+        assert_eq!(
+            keymap.universal.get(&Key::alt_char('z')),
+            Some(&Action::CloseWindow)
+        );
+        // the rest of the default stays intact.
+        assert_eq!(
+            keymap.universal.get(&Key::alt_char('s')),
+            Some(&Action::OnlyWindow)
+        );
+    }
+
+    #[test]
     fn remove_e_sobrescreve_ao_mesmo_tempo() {
         let (keymap, _) = load_keymap(&file(), Some("[visual]\nj = false\nz = \"move-right\"\n"))
             .expect("deveria carregar");
