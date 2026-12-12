@@ -213,7 +213,7 @@ fn merge_bindings(base: toml::Value, over: toml::Value) -> toml::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nas_keys::{Action, Binding, Key};
+    use nas_keys::{Action, Binding, Key, KeyCode};
     use std::path::PathBuf;
 
     fn file() -> PathBuf {
@@ -256,20 +256,20 @@ mod tests {
         // keymap.toml can rebind close-window off Alt+f.
         let padrao = Keymap::default_keymap();
         assert_eq!(
-            padrao.universal.get(&Key::alt_char('f')),
-            Some(&Action::CloseWindow)
+            padrao.universal.get(&Key::with_alt(KeyCode::Char('Q'))),
+            Some(&Binding::Action(Action::CloseWindow))
         );
 
         let (keymap, _) = load_keymap(&file(), Some("[universal]\n\"M-z\" = \"close-window\"\n"))
             .expect("deveria carregar");
         assert_eq!(
             keymap.universal.get(&Key::alt_char('z')),
-            Some(&Action::CloseWindow)
+            Some(&Binding::Action(Action::CloseWindow))
         );
         // the rest of the default stays intact.
         assert_eq!(
             keymap.universal.get(&Key::alt_char('s')),
-            Some(&Action::OnlyWindow)
+            Some(&Binding::Action(Action::OnlyWindow))
         );
     }
 
