@@ -56,8 +56,8 @@ pub enum Verb {
 }
 
 impl Verb {
-    /// Todo verbo que existe — fonte de nomes pra
-    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    /// Every verb that exists — the name source for
+    /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
     pub(crate) const ALL: [Verb; 3] = [Verb::Delete, Verb::Copy, Verb::Cut];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -89,8 +89,8 @@ pub enum Unit {
 }
 
 impl Unit {
-    /// Toda unidade que existe — fonte de nomes pra
-    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    /// Every unit that exists — the name source for
+    /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
     pub(crate) const ALL: [Unit; 4] = [Unit::Word, Unit::Paragraph, Unit::Hunk, Unit::File];
 
     pub(crate) fn command_name(&self) -> &'static str {
@@ -135,8 +135,8 @@ pub enum Object {
 }
 
 impl Object {
-    /// Todo objeto que existe — fonte de nomes pra
-    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    /// Every object that exists — the name source for
+    /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
     pub(crate) const ALL: [Object; 18] = [
         Object::CharLeft,
         Object::CharRight,
@@ -257,8 +257,8 @@ pub enum SystemAction {
 }
 
 impl SystemAction {
-    /// Toda ação de sistema que existe — fonte de nomes pra
-    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    /// Every system action that exists — the name source for
+    /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
     pub(crate) const ALL: [SystemAction; 22] = [
         SystemAction::Save,
         SystemAction::Quit,
@@ -530,10 +530,10 @@ impl Action {
     }
 }
 
-/// As `Action` que têm um [`Action::command_name`] — toda variante que
-/// carrega dado (`InsertChar`, `VerbObject`, ...) fica de fora, porque
-/// `command_name` já devolve `None` pra elas. Fonte de
-/// [`all_command_names`], junto de `Verb::ALL`/`Unit::ALL`/
+/// The `Action` variants that have an [`Action::command_name`] — every
+/// variant that carries data (`InsertChar`, `VerbObject`, ...) is left
+/// out, since `command_name` already returns `None` for those. A name
+/// source for [`all_command_names`], alongside `Verb::ALL`/`Unit::ALL`/
 /// `Object::ALL`/`SystemAction::ALL`.
 const NAMED_ACTIONS: &[Action] = &[
     Action::MoveLeft,
@@ -570,20 +570,21 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::FocusWindowUp,
 ];
 
-/// Binding especiais que não são uma `Action` (ver [`Binding`] em
-/// `keymap.rs`), mas ainda são um nome de comando — cada um tem sua
-/// própria chave `command-desc-<nome>` no catálogo de interface.
+/// Special bindings that aren't an `Action` (see [`Binding`] in
+/// `keymap.rs`), but are still a command name — each has its own
+/// `command-desc-<name>` key in the interface catalog.
 const SPECIAL_BINDING_NAMES: &[&str] =
     &["enter-insert", "enter-visual", "enter-sequential", "repeat"];
 
-/// Todo nome de comando que existe (docs/decisions/0016-i18n.md §2) —
-/// a fonte de verdade de "quais comandos existem" pra
-/// [`Keymap::catalog`] e pra `validate_aliases`, desde que descrições
-/// deixaram de viver numa tabela `[commands]` do keymap. Nunca inclui
-/// nome de prefixo (`go`, `leader`, `tempo`, `janela`) — um prefixo não
-/// é, em si, um comando executável; ver `Keymap::catalog`, que ainda
-/// descreve prefixos por fora desta lista, consultando o mesmo
-/// catálogo pela chave `command-desc-<nome-do-prefixo>`.
+/// Every command name that exists (docs/decisions/0016-i18n.md §2) —
+/// the source of truth for "which commands exist" for
+/// [`Keymap::catalog`] and for `validate_aliases`, now that
+/// descriptions no longer live in a `[commands]` table of the keymap.
+/// Never includes a prefix name (`go`, `leader`, `tempo`, `janela`) —
+/// a prefix isn't, by itself, an executable command; see
+/// `Keymap::catalog`, which still describes prefixes outside this
+/// list, by looking the same catalog up under the
+/// `command-desc-<prefix-name>` key.
 pub(crate) fn all_command_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = NAMED_ACTIONS
         .iter()
@@ -824,27 +825,26 @@ impl Machine {
         }
     }
 
-    /// O catálogo da paleta de comandos (docs/keys.md "paleta de
-    /// comandos") — **todo** nome de comando que existe
-    /// (`nas_keys::all_command_names`, desde a ADR 0016 §2 — não mais
-    /// uma tabela `[commands]` do keymap), menos os próprios prefixos
-    /// (`go`, `leader`, `tempo`), com o atalho que o alcança sozinho a
-    /// partir do Visual, se houver um, e as teclas já traduzidas pro
-    /// layout físico em uso (pra exibição — a máquina continua
-    /// resolvendo tudo em qwerty canônico por dentro). Determinístico:
-    /// mesma entrada, mesma ordem, sempre (ver `Keymap::catalog`) —
-    /// quem chama decide a ordem de exibição (recência, busca) por
-    /// conta própria. `catalog` traduz cada nome pra uma descrição —
-    /// a máquina nunca guarda um catálogo, só o recebe por fora a cada
-    /// chamada.
+    /// The command palette's catalog (docs/keys.md "paleta de
+    /// comandos") — **every** command name that exists
+    /// (`nas_keys::all_command_names`, since ADR 0016 §2 — no longer a
+    /// `[commands]` table of the keymap), minus the prefixes
+    /// themselves (`go`, `leader`, `tempo`), with the shortcut that
+    /// reaches it on its own from Visual, if there is one, and keys
+    /// already translated to the physical layout in use (for display —
+    /// the machine still resolves everything in canonical qwerty
+    /// internally). Deterministic: same input, same order, every time
+    /// (see `Keymap::catalog`) — the caller decides display order
+    /// (recency, search) on its own. `catalog` translates each name
+    /// into a description — the machine never holds one, only
+    /// receives it from the caller on each call.
     ///
-    /// **Filtrado pelo estado atual** desde a ADR 0008 §4: comandos
-    /// que só existem em `[review]` (aceitar, navegar por trecho/
-    /// arquivo) só aparecem quando o estado é `Review` — fora da
-    /// revisão não há trecho nenhum pra essas ações agirem sobre.
-    /// Comandos globais (`[visual]`, classe sistema, `[prefixes.go]`
-    /// — incluindo `goto-hunk`) continuam aparecendo em qualquer
-    /// estado, como antes.
+    /// **Filtered by the current state** since ADR 0008 §4: commands
+    /// that only exist in `[review]` (accept, navigate by hunk/file)
+    /// only show up when the state is `Review` — outside review there
+    /// is no hunk for those actions to act on. Global commands
+    /// (`[visual]`, the system class, `[prefixes.go]` — including
+    /// `goto-hunk`) keep showing up in any state, as before.
     /// Resolve um apelido de `[aliases]` (docs/decisions/0013-linha-
     /// de-comando.md) pro nome real do comando — devolve `typed` sem
     /// mudança se não for um apelido conhecido.
@@ -1382,6 +1382,169 @@ mod tests {
     /// uses this one.
     fn english_catalog() -> nas_i18n::Catalog {
         nas_i18n::Catalog::load("en", None).0
+    }
+
+    /// Guards against a new `Verb` variant silently missing from
+    /// `Verb::ALL` (above) — a new variant fails to compile here
+    /// until it's added to this match too, which is the nudge to add
+    /// it to `Verb::ALL` and bump the count in the same change.
+    #[test]
+    fn verb_all_covers_every_variant_exhaustively() {
+        fn exhaustive(v: Verb) {
+            match v {
+                Verb::Delete | Verb::Copy | Verb::Cut => {}
+            }
+        }
+        for v in Verb::ALL {
+            exhaustive(v);
+        }
+        assert_eq!(Verb::ALL.len(), 3);
+    }
+
+    /// Same guard as `verb_all_covers_every_variant_exhaustively`, for
+    /// `Unit::ALL`.
+    #[test]
+    fn unit_all_covers_every_variant_exhaustively() {
+        fn exhaustive(u: Unit) {
+            match u {
+                Unit::Word | Unit::Paragraph | Unit::Hunk | Unit::File => {}
+            }
+        }
+        for u in Unit::ALL {
+            exhaustive(u);
+        }
+        assert_eq!(Unit::ALL.len(), 4);
+    }
+
+    /// Same guard as `verb_all_covers_every_variant_exhaustively`, for
+    /// `Object::ALL`.
+    #[test]
+    fn object_all_covers_every_variant_exhaustively() {
+        fn exhaustive(o: Object) {
+            match o {
+                Object::CharLeft
+                | Object::CharRight
+                | Object::LineStart
+                | Object::LineEnd
+                | Object::LineDown
+                | Object::LineUp
+                | Object::BufferEnd
+                | Object::BufferStart
+                | Object::WordBackward
+                | Object::WordForward
+                | Object::ParagraphForward
+                | Object::ParagraphBackward
+                | Object::CurrentLine
+                | Object::WholeBuffer
+                | Object::HunkForward
+                | Object::HunkBackward
+                | Object::FileForward
+                | Object::FileBackward => {}
+            }
+        }
+        for o in Object::ALL {
+            exhaustive(o);
+        }
+        assert_eq!(Object::ALL.len(), 18);
+    }
+
+    /// Same guard as `verb_all_covers_every_variant_exhaustively`, for
+    /// `SystemAction::ALL`.
+    #[test]
+    fn system_action_all_covers_every_variant_exhaustively() {
+        fn exhaustive(a: SystemAction) {
+            match a {
+                SystemAction::Save
+                | SystemAction::Quit
+                | SystemAction::OpenFile
+                | SystemAction::SwitchBuffer
+                | SystemAction::CloseBuffer
+                | SystemAction::ReloadBuffer
+                | SystemAction::CheckpointNew
+                | SystemAction::CheckpointList
+                | SystemAction::CheckpointDiff
+                | SystemAction::CheckpointRestore
+                | SystemAction::CheckpointBlame
+                | SystemAction::HistoryDelete
+                | SystemAction::MessageHistory
+                | SystemAction::ReviewOpen
+                | SystemAction::ReviewOpenPicker
+                | SystemAction::SplitRight
+                | SystemAction::SplitBelow
+                | SystemAction::CloseWindow
+                | SystemAction::OnlyWindow
+                | SystemAction::EqualizeWindows
+                | SystemAction::GrowWindow
+                | SystemAction::ShrinkWindow => {}
+            }
+        }
+        for a in SystemAction::ALL {
+            exhaustive(a);
+        }
+        assert_eq!(SystemAction::ALL.len(), 22);
+    }
+
+    /// Guards against a new `Action` variant silently missing from
+    /// `NAMED_ACTIONS` (above) — a new variant fails to compile here
+    /// until it's classified true (goes in `NAMED_ACTIONS` too) or
+    /// false (stays internal-only, like `Action::command_name`'s own
+    /// `None` group, which this mirrors) in this match.
+    #[test]
+    fn named_actions_covers_every_action_with_a_command_name() {
+        fn is_named(action: &Action) -> bool {
+            match action {
+                Action::MoveLeft
+                | Action::MoveRight
+                | Action::MoveUp
+                | Action::MoveDown
+                | Action::MoveLineStart
+                | Action::MoveLineEnd
+                | Action::MoveBufferStart
+                | Action::MoveBufferEnd
+                | Action::MoveWordBackward
+                | Action::MoveWordForward
+                | Action::MoveParagraphForward
+                | Action::MoveParagraphBackward
+                | Action::Undo
+                | Action::PromptSearch
+                | Action::PromptGotoLine
+                | Action::StartSelection
+                | Action::SelectAll
+                | Action::Paste
+                | Action::OpenCommandPalette
+                | Action::OpenCommandLine
+                | Action::ReviewAccept
+                | Action::ReviewReject
+                | Action::ReviewNextHunk
+                | Action::ReviewPrevHunk
+                | Action::ReviewNextFile
+                | Action::ReviewPrevFile
+                | Action::GotoHunk
+                | Action::ToggleWrap
+                | Action::FocusWindowLeft
+                | Action::FocusWindowRight
+                | Action::FocusWindowDown
+                | Action::FocusWindowUp => true,
+                Action::DeleteForward
+                | Action::DeleteBackward
+                | Action::InsertChar(_)
+                | Action::InsertNewline
+                | Action::Copy
+                | Action::Cut
+                | Action::DeleteSelection
+                | Action::VerbObject(_, _)
+                | Action::ClearSelection
+                | Action::ReviewExit
+                | Action::ReviewActionBlocked => false,
+            }
+        }
+        for action in NAMED_ACTIONS {
+            assert!(
+                is_named(action),
+                "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
+            );
+        }
+        assert_eq!(NAMED_ACTIONS.len(), 32);
     }
 
     fn keys(s: &str) -> Vec<Key> {
