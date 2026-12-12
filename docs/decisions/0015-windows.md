@@ -316,3 +316,36 @@ crates/nas-keys/src/machine.rs  # SystemAction::*Window*, Action::FocusWindow*, 
   (gutter/content/status drawn once per leaf) rather than being
   constant — expected and bounded by how many windows actually fit on
   a terminal.
+
+## Amendment (2026-12-12)
+
+Decided by Gabriel: the `Ctrl+w` prefix above is gone, no alias —
+every window command it held moves to the Alt class instead. `Ctrl`
+is the system class, and window navigation (`Alt+j`/`;`/`k`/`l`)
+already lived in Alt before this ADR was even accepted; keeping
+split/close/only/equalize/grow/shrink behind a second, separate
+prefix was the odd one out, not a deliberate split. Shift intensifies
+the same direction radicals navigation already uses — "go past the
+edge" (split) instead of moving to the neighboring window (focus) —
+so `Alt+Shift+j`/`;`/`k`/`l` replace `Ctrl+w ;`/`Ctrl+w k`, and gain
+the two directions the original table never had (`Alt+Shift+j` =
+split-left, `Alt+Shift+l` = split-above, alongside the renamed
+split-right/split-below). `Ctrl+w f`/`s`/`i`/`a`/`d` move verbatim to
+`Alt+f`/`s`/`i`/`a`/`d`.
+
+This also exposed a latent gap in how `nas-term` reads the terminal:
+`nas_keys::Key` has no Shift field (Shift is always the letter's own
+case, same rule as everywhere else in nas-keys), which costs nothing
+on a legacy terminal — it already sends the shifted character itself
+for an Alt combo — but the Kitty keyboard protocol with only
+`DISAMBIGUATE_ESCAPE_CODES` enabled (no `REPORT_ALTERNATE_KEYS`)
+reports the base, unshifted codepoint plus a separate Shift bit
+instead. `nas-term::translate_key` now uppercases the character when
+both bits are set, closing that gap for `Alt+Shift+<letter>`
+specifically (the only combination that goes through it) before it
+could ever ship.
+
+Everywhere else in this ADR's original decision and definition of
+done — the data model, the window tree, rendering, buffer-close
+fallback, review's own split handling — is unchanged by this
+amendment; only the access keys and `translate_key` move.
