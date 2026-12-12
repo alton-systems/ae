@@ -29,8 +29,8 @@ pub enum KeymapError {
     InvalidKey(String),
     UnknownAction(String),
     UnknownObject(String),
-    /// `[aliases]` (docs/decisions/0013-linha-de-comando.md) aponta
-    /// pra um nome que não existe em `all_command_names()`.
+    /// `[aliases]` (docs/decisions/0013-linha-de-comando.md) points at
+    /// a name that doesn't exist in `all_command_names()`.
     UnknownCommand(String),
     /// A chave de `[aliases]` já é um nome de comando existente —
     /// deixaria o nome ambíguo (o comando de verdade, ou o apelido?).
@@ -127,11 +127,11 @@ pub struct Keymap {
     /// completa as unidades "trecho"/"arquivo" de `[review]`.
     objects_hunk: HashMap<Key, Object>,
     objects_file: HashMap<Key, Object>,
-    /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): apelido
-    /// → nome real, um nome de `all_command_names()`. Sinônimo pra
-    /// buscar/digitar na linha de comando — nunca substitui o nome,
-    /// que a paleta sempre mostra junto (`Keymap::catalog`,
-    /// `CatalogEntry::aliases`).
+    /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): alias →
+    /// real name, a name from `all_command_names()`. A synonym for
+    /// searching/typing in the command line — never replaces the
+    /// name, which the palette always shows alongside it
+    /// (`Keymap::catalog`, `CatalogEntry::aliases`).
     aliases: HashMap<String, String>,
     system: HashMap<Key, SystemAction>,
     /// Teclas de `[system]` que entram num prefixo nomeado (`Ctrl+t`
@@ -390,32 +390,33 @@ impl Keymap {
         }
     }
 
-    /// O catálogo da paleta de comandos — ver [`crate::machine::Machine::command_catalog`],
-    /// que é quem expõe isto fora do crate (depois de traduzir as
-    /// teclas pro layout físico). **Todo** nome de
-    /// [`all_command_names`] — a fonte de verdade de "quais comandos
-    /// existem" desde que descrições deixaram de viver numa tabela
-    /// `[commands]` do keymap (docs/decisions/0016-i18n.md §2); já
-    /// exclui os próprios prefixos (`go`, `leader`, `tempo` —
-    /// docs/keys.md, "Prefixos não aparecem como itens") por
-    /// construção — não só os alcançáveis por tecla: um comando sem
-    /// atalho (por natureza, ou porque o keymap do usuário removeu o
-    /// único vínculo que havia) continua na lista, só com `keys`
-    /// vazio. `catalog` (o parâmetro — o catálogo de interface, não
-    /// confundir com este método) traduz cada nome pra uma descrição.
+    /// The command palette's catalog — see
+    /// [`crate::machine::Machine::command_catalog`], which is what
+    /// exposes this outside the crate (after translating keys to the
+    /// physical layout). **Every** [`all_command_names`] name — the
+    /// source of truth for "which commands exist" now that
+    /// descriptions no longer live in a `[commands]` table of the
+    /// keymap (docs/decisions/0016-i18n.md §2); already excludes the
+    /// prefixes themselves (`go`, `leader`, `tempo` — docs/keys.md,
+    /// "Prefixos não aparecem como itens") by construction — not just
+    /// the ones reachable by key: a command with no shortcut (by
+    /// nature, or because the user's keymap removed the only binding
+    /// it had) stays in the list, just with an empty `keys`. `catalog`
+    /// (the parameter — the interface catalog, not to be confused with
+    /// this method) translates each name into a description.
     ///
-    /// Monta primeiro um mapa nome → atalho a partir do próprio
-    /// keymap (`shortcut_map`, determinístico — `HashMap` não garante
-    /// ordem, então a lista crua é sempre ordenada e deduplicada antes
-    /// de virar mapa), depois percorre `all_command_names()`
-    /// consultando esse mapa — nunca o inverso, que deixaria de fora
-    /// qualquer nome sem tecla nenhuma. **Filtrado por `state`** desde
-    /// a ADR 0008 §4: nomes que só existem em `[review]` (e nas
-    /// unidades "trecho"/"arquivo") só entram quando `state` é
-    /// `Review` — fora dela não há trecho nenhum pra essas ações
-    /// agirem sobre. Nomes alcançáveis também por
-    /// `[visual]`/sistema/`[prefixes.*]` (globais — ex.: `goto-hunk`,
-    /// em `[prefixes.go]`) continuam em qualquer estado.
+    /// Builds a name → shortcut map from the keymap itself first
+    /// (`shortcut_map`, deterministic — `HashMap` doesn't guarantee
+    /// order, so the raw list is always sorted and deduplicated before
+    /// becoming a map), then walks `all_command_names()` looking each
+    /// one up in that map — never the other way around, which would
+    /// leave out any name with no key at all. **Filtered by `state`**
+    /// since ADR 0008 §4: names that only exist in `[review]` (and in
+    /// the "hunk"/"file" units) only get in when `state` is `Review` —
+    /// outside it there is no hunk for those actions to act on. Names
+    /// also reachable through `[visual]`/system/`[prefixes.*]`
+    /// (global — e.g. `goto-hunk`, in `[prefixes.go]`) keep showing up
+    /// in any state.
     pub(crate) fn catalog(
         &self,
         state: ModalState,
@@ -788,13 +789,13 @@ impl RawKeymap {
     }
 }
 
-/// `[aliases]` (docs/decisions/0013-linha-de-comando.md): cada chave
-/// não pode já ser um nome de comando existente (ficaria ambíguo — o
-/// comando de verdade, ou o apelido?), e cada valor precisa apontar
-/// pra um nome que exista. [`all_command_names`] é a fonte de nomes
-/// válidos (docs/decisions/0016-i18n.md §2) — derivada das próprias
-/// ações/verbos/unidades/objetos/comandos de sistema do código, não
-/// mais de uma tabela `[commands]` do keymap.
+/// `[aliases]` (docs/decisions/0013-linha-de-comando.md): each key
+/// can't already be an existing command name (it would be ambiguous —
+/// the real command, or the alias?), and each value needs to point at
+/// a name that exists. [`all_command_names`] is the source of valid
+/// names (docs/decisions/0016-i18n.md §2) — derived from the code's
+/// own actions/verbs/units/objects/system actions, no longer from a
+/// `[commands]` table of the keymap.
 fn validate_aliases(aliases: &HashMap<String, String>) -> Result<(), KeymapError> {
     let commands: HashSet<&str> = all_command_names().into_iter().collect();
     for (alias, target) in aliases {
