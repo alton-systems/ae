@@ -173,6 +173,20 @@ compatibilidade — `prompt-goto-line`/`prompt-search`, renomeados pra
 /home/alguem/.config/nas/keymap.toml: nome antigo "prompt-goto-line", use "goto-line"
 ```
 
+### `[commands]` não é mais lido daqui
+
+Até a ADR 0016, `[commands]` dava uma descrição curta pra cada nome
+de comando — hoje essa descrição vem do catálogo de interface
+(`~/.config/nas/i18n/<idioma>.ftl`, ver "Catálogos de interface
+(i18n)", abaixo), não mais do `keymap.toml`. Uma tabela `[commands]`
+deixada aqui por um `keymap.toml` antigo não tem efeito nenhum
+(não é mais lida ao montar o keymap) — só gera um aviso, nunca um
+erro:
+
+```
+/home/alguem/.config/nas/keymap.toml: [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
+```
+
 ### Apelidos (`[aliases]`)
 
 A linha de comando da paleta (docs/decisions/0013-linha-de-comando.md,
@@ -289,13 +303,19 @@ arquivo não mencionar continua vindo do catálogo embutido:
 window-close-only-window = Nothing else to close.
 ```
 
-Hoje só as duas mensagens de janela (`Ctrl+w`,
-docs/decisions/0015-windows.md §3) passam por este catálogo — o resto
-da interface ainda está em português, direto no código, migrando em
-PRs seguintes (ADR 0016). Quando a descrição de um comando
-(`[commands]` em `keymap.toml`) migrar também, uma sobrescrita de
-descrição passa a ser feita aqui, não mais em `keymap.toml` — ainda
-não é o caso.
+Hoje passam por este catálogo as duas mensagens de janela (`Ctrl+w`,
+docs/decisions/0015-windows.md §3) e a descrição curta de cada
+comando (`command-desc-<nome>`, docs/keys.md regra 7, usada nas
+dicas which-key e na paleta) — o resto da interface ainda está em
+português, direto no código, migrando em PRs seguintes (ADR 0016).
+Pra sobrescrever a descrição de um comando (ex.: "delete" pra algo
+mais claro pra você), é aqui — `~/.config/nas/i18n/<idioma>.ftl` —
+não mais em `keymap.toml`:
+
+```ftl
+# ~/.config/nas/i18n/en.ftl
+command-desc-delete = remove selection
+```
 
 ## Recarregar
 
