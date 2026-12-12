@@ -4986,10 +4986,10 @@ fn files_not_in_checkpoint(history_dir: &Path, checkpoint: &CheckpointManifest) 
 /// Mensagem final de uma restauração — nunca esconde o que deu
 /// errado: cada arquivo que falhou aparece com o motivo
 /// (docs/decisions/0005, correção: "nenhum erro de gravação pode ser
-/// ignorado"). Cada pedaço opcional (lixeira/fora/falhas) é sua
-/// própria frase completa, com pontuação própria, em vez de um
-/// fragmento que só faz sentido antes do próximo (ADR 0016 §2,
-/// padrão 3, PR 4b).
+/// ignorado"). Each optional piece (trashed/skipped/failed) is its
+/// own complete sentence with its own punctuation, instead of a
+/// fragment that only makes sense before the next one (ADR 0016 §2,
+/// pattern 3, PR 4b).
 fn restore_summary_message(
     catalog: &nas_i18n::Catalog,
     checkpoint_name: &str,
@@ -5035,10 +5035,10 @@ fn restore_summary_message(
     message
 }
 
-/// Mesmo padrão de frases completas de `restore_summary_message` —
-/// a lista de arquivos excluídos do conteúdo (grandes demais ou
-/// não-UTF8) é uma segunda frase opcional, não um fragmento emendado
-/// na primeira.
+/// Same complete-sentence pattern as `restore_summary_message` — the
+/// list of files left out of the content (too large or not UTF-8) is
+/// a second, optional sentence, not a fragment stitched onto the
+/// first.
 fn checkpoint_created_message(
     catalog: &nas_i18n::Catalog,
     created: &nas_history::CreatedCheckpoint,
@@ -5071,9 +5071,9 @@ fn checkpoint_created_message(
     message
 }
 
-/// A linha de um checkpoint, em `checkpoint_list` e
-/// `ui::draw_review_picker` (mesmos dados, `Ctrl+t l`/`Ctrl+t V`) —
-/// uma só função pras duas, pra não ter o mesmo formato duplicado.
+/// A checkpoint's row, in `checkpoint_list` and
+/// `ui::draw_review_picker` (same data, `Ctrl+t l`/`Ctrl+t V`) — one
+/// function for both, instead of the same row format duplicated.
 pub(crate) fn checkpoint_row(
     catalog: &nas_i18n::Catalog,
     checkpoint: &CheckpointManifest,
