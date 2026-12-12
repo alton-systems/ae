@@ -90,8 +90,10 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    física no qwerty e traduzidas para o layout real. No ABNT2, o `;`
    do qwerty é o `ç`, e o `:` é `Shift+ç`.
 7. **Tudo é um comando com nome e descrição.** Toda ação tem um nome
-   (usado no keymap) e uma descrição curta (usada nas dicas) — ver
-   `[commands]` em `default.toml`.
+   (usado no keymap) e uma descrição curta (usada nas dicas) — a
+   chave `command-desc-<nome>` dos catálogos de interface
+   (`crates/nas-i18n/catalogs/`, docs/decisions/0016-i18n.md §2), não
+   mais uma tabela `[commands]` em `default.toml`.
 8. **Descobrível.** Depois de um verbo, de um prefixo ou de uma
    unidade, o editor mostra quais teclas podem vir em seguida e o que
    cada uma faz — na **echo area**, uma linha separada logo abaixo da
@@ -298,10 +300,11 @@ sobrescreve uma mudança externa sem perguntar — pede a mesma
 confirmação (repetir a tecla) de `Ctrl+q`/`Ctrl+k`. Ver
 docs/decisions/0005-historico-com-autoria.md §1.
 
-Esta tabela é dados: vive em `[system]`, em `default.toml`, com a
-descrição de cada comando em `[commands]`. `nas-term` só sabe
-perguntar `Machine::system_action(tecla)` — nenhum atalho desta classe
-está escrito direto no código do nas-term.
+Esta tabela é dados: vive em `[system]`, em `default.toml`; a
+descrição de cada comando vem do catálogo de interface
+(`command-desc-<nome>`, docs/decisions/0016-i18n.md §2). `nas-term`
+só sabe perguntar `Machine::system_action(tecla)` — nenhum atalho
+desta classe está escrito direto no código do nas-term.
 
 **Prefixo `Ctrl+t` ("tempo"):** histórico com autoria e checkpoints
 do projeto (docs/decisions/0005-historico-com-autoria.md). A tecla
@@ -380,9 +383,11 @@ que `Alt+direção` navega (docs/decisions/0015-windows.md). Ver também
 | `Espaço p` | abre a mesma paleta, em qualquer terminal — a entrada que funciona sem o protocolo do Kitty |
 | `/` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
-A lista é **todo** nome de `[commands]` do keymap (já com o keymap do
-usuário aplicado) — não só os que têm um atalho. Um comando sem
-atalho (por natureza, como "a linha atual" — só existe como "o verbo
+A lista é **todo** nome de comando que existe
+(`nas_keys::all_command_names`, docs/decisions/0016-i18n.md §2 — já
+com o keymap do usuário aplicado) — não só os que têm um atalho. Um
+comando sem atalho (por natureza, como "a linha atual" — só existe
+como "o verbo
 repetido", nunca uma tecla própria; ou porque o usuário removeu a
 única tecla dele em `keymap.toml`, `chave = false`, docs/config.md)
 aparece com a coluna da tecla vazia, e `Enter` ainda executa: como
@@ -658,14 +663,17 @@ declaradas como dados.
    quebra uma regra da §3, pare e pense de novo — as regras existem
    pra manter o sistema previsível.
 2. **Depois, `crates/nas-keys/keymap/default.toml`** — a tecla, o
-   objeto ou o prefixo novo, e a descrição em `[commands]`. Um
-   movimento horizontal ou vertical novo só precisa de uma linha em
-   `[visual]`: o objeto correspondente é derivado dali (§5.3), não se
-   declara separado.
+   objeto ou o prefixo novo. Um movimento horizontal ou vertical novo
+   só precisa de uma linha em `[visual]`: o objeto correspondente é
+   derivado dali (§5.3), não se declara separado.
 3. Se a mudança precisar de lógica nova (não só de dados), ela vai em
-   `crates/nas-keys/src/machine.rs` — mas só se for genérica (vale pra
+   `crates/nas-keys/src/machine.rs` — só se for genérica (vale pra
    qualquer verbo/unidade/prefixo), nunca uma tecla específica
-   hardcoded.
+   hardcoded. Um nome de ação/verbo/unidade/objeto/comando de sistema
+   novo entra na lista de `all_command_names` (ADR 0016 §2), com a
+   descrição em inglês na chave `command-desc-<nome>` de
+   `crates/nas-i18n/catalogs/en.ftl` (pt-BR fica a cargo de quem
+   traduzir, não bloqueia o PR).
 4. **Mantenha os testes passando** (`cargo test -p nas-keys`) e cubra
    o comportamento novo com um teste. Se o comportamento de uma tecla
    existente mudar, ajuste o teste correspondente e explique por quê
