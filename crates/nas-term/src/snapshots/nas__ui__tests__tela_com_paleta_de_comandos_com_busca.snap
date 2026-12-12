@@ -5,6 +5,6 @@ expression: rendered
 Paleta de comandos  »  line                       
      the current line                             
 g l  go to a line                                 
-k    the current line and the one below           
+k    this line and the next                       
 :    to the end of the line                       
 J    to the start of the line
