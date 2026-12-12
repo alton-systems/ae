@@ -106,3 +106,14 @@ command-desc-focus-window-left = go to the window on the left
 command-desc-focus-window-right = go to the window on the right
 command-desc-focus-window-down = go to the window below
 command-desc-focus-window-up = go to the window above
+
+# nas-keys::KeymapError (docs/decisions/0016-i18n.md §2) — rendered by
+# whichever call site needs to show one of these to a human (today,
+# nas --check-config); KeymapError's own Display stays English-only,
+# for logs and test assertions.
+keymap-error-toml = malformed keymap: { $details }
+keymap-error-invalid-key = invalid keymap key: { $key }
+keymap-error-unknown-action = unknown keymap action: { $name }
+keymap-error-unknown-object = unknown keymap object: { $name }
+keymap-error-unknown-command = [aliases] points at a command that doesn't exist: { $name }
+keymap-error-alias-shadows-command = [aliases] can't use { $name }: already the name of an existing command
