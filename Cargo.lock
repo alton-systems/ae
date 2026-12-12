@@ -1178,6 +1178,7 @@ dependencies = [
 name = "nas-config"
 version = "0.1.0"
 dependencies = [
+ "nas-i18n",
  "nas-keys",
  "tempfile",
  "toml 1.2.1+spec-1.1.0",

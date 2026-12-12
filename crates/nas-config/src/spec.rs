@@ -76,6 +76,18 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_wrap,
         },
+        // Qual catálogo de interface usar (docs/decisions/0016-i18n.md)
+        // — sobre quem está editando, não sobre o projeto, mesma razão
+        // de `wrap`/`syntax`. Vazio por padrão: "nenhuma escolha
+        // explícita", pra que `nas_i18n::resolve_language` ainda tente
+        // o locale do sistema antes de cair pro inglês (`Config::
+        // language` documenta isso).
+        OptionSpec {
+            name: "language",
+            default: OptionValue::Str(String::new()),
+            project_allowed: false,
+            parse: parse_language,
+        },
     ]
 }
 
@@ -122,6 +134,24 @@ fn parse_wrap(item: &Item) -> Result<OptionValue, String> {
     if crate::config::WrapOption::from_name(value).is_none() {
         return Err(format!(
             "valor desconhecido {value:?} — use \"auto\", \"on\" ou \"off\""
+        ));
+    }
+    Ok(OptionValue::Str(value.to_string()))
+}
+
+fn parse_language(item: &Item) -> Result<OptionValue, String> {
+    let value = item
+        .as_str()
+        .ok_or_else(|| "esperava um texto".to_string())?;
+    let supported = nas_i18n::supported_languages();
+    if !supported.contains(&value) {
+        return Err(format!(
+            "idioma desconhecido {value:?} — use {}",
+            supported
+                .iter()
+                .map(|name| format!("{name:?}"))
+                .collect::<Vec<_>>()
+                .join(" ou ")
         ));
     }
     Ok(OptionValue::Str(value.to_string()))

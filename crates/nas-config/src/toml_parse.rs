@@ -132,6 +132,27 @@ mod tests {
     }
 
     #[test]
+    fn aceita_os_idiomas_suportados() {
+        for value in nas_i18n::supported_languages() {
+            let values = parse_config_toml(&file(), &format!("language = \"{value}\"\n"), false)
+                .unwrap_or_else(|errors| {
+                    panic!("language = {value:?} deveria validar: {errors:?}")
+                });
+            assert_eq!(
+                values.get("language"),
+                Some(&OptionValue::Str(value.to_string()))
+            );
+        }
+    }
+
+    #[test]
+    fn idioma_desconhecido_e_erro() {
+        let errors = parse_config_toml(&file(), "language = \"fr\"\n", false).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains("idioma desconhecido"));
+    }
+
+    #[test]
     fn wrap_com_valor_desconhecido_e_erro() {
         let errors = parse_config_toml(&file(), "wrap = \"sempre\"\n", false).unwrap_err();
         assert_eq!(errors.len(), 1);

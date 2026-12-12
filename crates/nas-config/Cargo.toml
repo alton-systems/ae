@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+nas-i18n = { path = "../nas-i18n" }
 nas-keys = { path = "../nas-keys" }
 toml = "1.2.1"
 toml_edit = "0.22"

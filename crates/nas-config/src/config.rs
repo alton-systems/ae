@@ -36,7 +36,7 @@ impl WrapOption {
 /// é adicionada à tabela única (ADR 0007 §3, "sem arquivos,
 /// comportamento idêntico ao de hoje"), porque vem do mesmo `default`
 /// que `crate::spec::OPTIONS` já declara pra cada opção.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub keyboard_layout: Layout,
     pub tab_width: usize,
@@ -48,6 +48,16 @@ pub struct Config {
     /// Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md)
     /// — ver [`WrapOption`].
     pub wrap: WrapOption,
+    /// O catálogo de interface escolhido explicitamente em
+    /// `config.toml` (docs/decisions/0016-i18n.md), sempre um dos
+    /// nomes de `nas_i18n::supported_languages()` — `parse_language`
+    /// já validou isso. `None` quando a opção não aparece em nenhuma
+    /// camada: `nas_i18n::resolve_language` ainda tenta o locale do
+    /// sistema (`$LANG`/`$LC_MESSAGES`) antes de cair pro inglês —
+    /// diferente de `keyboard_layout`, que já resolve pro padrão
+    /// embutido aqui mesmo, `language` precisa chegar a quem lê
+    /// variável de ambiente pra decidir.
+    pub language: Option<String>,
 }
 
 impl Default for Config {
@@ -83,6 +93,10 @@ impl Config {
             .as_str()
             .and_then(WrapOption::from_name)
             .unwrap_or(WrapOption::Auto);
+        let language = get("language")
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
 
         Config {
             keyboard_layout,
@@ -91,6 +105,7 @@ impl Config {
             line_numbers,
             syntax,
             wrap,
+            language,
         }
     }
 }
@@ -112,5 +127,23 @@ mod tests {
 
         values.insert("wrap".to_string(), OptionValue::Str("off".to_string()));
         assert_eq!(Config::from_values(&values).wrap, WrapOption::Off);
+    }
+
+    #[test]
+    fn language_e_none_por_padrao() {
+        assert_eq!(Config::default().language, None);
+    }
+
+    #[test]
+    fn language_explicito_fica_some() {
+        let mut values = HashMap::new();
+        values.insert(
+            "language".to_string(),
+            OptionValue::Str("pt-BR".to_string()),
+        );
+        assert_eq!(
+            Config::from_values(&values).language,
+            Some("pt-BR".to_string())
+        );
     }
 }
