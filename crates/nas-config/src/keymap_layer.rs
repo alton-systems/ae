@@ -27,6 +27,27 @@ const LEGACY_ACTION_NAMES: &[(&str, &str)] = &[
     ("prompt-search", "search"),
 ];
 
+/// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda tem
+/// uma tabela `[commands]` — desde a ADR 0016 §2, a descrição de cada
+/// comando deixou de viver no keymap e passou pro catálogo de
+/// interface (`~/.config/nas/i18n/<idioma>.ftl`); a tabela, se
+/// existir, é simplesmente ignorada ao montar o keymap resolvido
+/// (nenhum efeito, nem erro) — este aviso só avisa que ela não faz
+/// mais nada.
+fn legacy_commands_table_warning(file: &Path, user_value: &toml::Value) -> Option<ConfigError> {
+    let has_commands_table = matches!(
+        user_value.get("commands"),
+        Some(toml::Value::Table(table)) if !table.is_empty()
+    );
+    has_commands_table.then(|| {
+        ConfigError::new(
+            file,
+            "[commands] não é mais lido daqui — descrições de comando agora vêm de \
+             ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)",
+        )
+    })
+}
+
 /// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda usa
 /// um nome antigo de ação — varre todo valor-folha de `user_value`
 /// (antes do merge com o padrão, que não usa mais o nome antigo)
@@ -87,7 +108,8 @@ pub(crate) fn load_keymap(
         .expect("keymap/default.toml embutido deveria ser válido");
     let user_value: toml::Value = toml::from_str(user_source)
         .map_err(|err| ConfigError::new(file, format!("TOML inválido: {err}")))?;
-    let warnings = legacy_action_warnings(file, &user_value);
+    let mut warnings = legacy_action_warnings(file, &user_value);
+    warnings.extend(legacy_commands_table_warning(file, &user_value));
 
     let merged = merge_root(default_value, user_value);
     let merged_source = toml::to_string(&merged).map_err(|err| {
@@ -119,8 +141,12 @@ fn merge_root(base: toml::Value, over: toml::Value) -> toml::Value {
                 Some(existing) => merge_group_of_groups(existing, over_value),
                 None => over_value,
             },
-            // `[insert]`/`[visual]`/`[system]`/`[commands]` — tecla
-            // (ou nome de comando) direto pra um valor-folha.
+            // `[insert]`/`[visual]`/`[system]` — tecla direto pra um
+            // valor-folha. Uma tabela `[commands]` deixada por um
+            // keymap.toml antigo cai aqui também, mas o resultado é
+            // descartado: `RawKeymap` não tem mais um campo `commands`
+            // pra ler (ADR 0016 §2) — `legacy_commands_table_warning`,
+            // acima, é quem avisa que ela não serve mais pra nada.
             _ => match base.remove(&section) {
                 Some(existing) => merge_bindings(existing, over_value),
                 None => over_value,
@@ -152,8 +178,7 @@ fn merge_group_of_groups(base: toml::Value, over: toml::Value) -> toml::Value {
 
 /// Uma tabela de tecla → valor-folha (um atalho: `"move-right"`,
 /// `{ prefix = "go" }`, `{ verb = "delete" }`, `{ action = ...,
-/// destructive = ... }`; ou, em `[commands]`, nome de comando →
-/// descrição). **Cada valor é substituído por inteiro, nunca
+/// destructive = ... }`). **Cada valor é substituído por inteiro, nunca
 /// mesclado campo a campo** — um atalho não é um objeto aberto pra
 /// combinar com outro; `g = { verb = "delete" }` por cima de
 /// `g = { prefix = "go" }` apaga o `prefix` e fica só com o `verb`,
@@ -244,6 +269,36 @@ mod tests {
     }
 
     #[test]
+    fn tabela_commands_deixada_no_keymap_toml_gera_aviso_mas_nao_erro() {
+        // ADR 0016 §2: [commands] saiu do keymap — uma tabela
+        // deixada por um keymap.toml antigo é ignorada ao montar o
+        // keymap (o atalho "j" continua apontando pro padrão), e só
+        // avisa, nunca falha.
+        let (keymap, warnings) = load_keymap(
+            &file(),
+            Some("[commands]\nmove-left = \"caractere anterior\"\n"),
+        )
+        .expect("[commands] deixado não deveria impedir o carregamento");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].message.contains("[commands]"));
+        assert!(warnings[0].message.contains("i18n"));
+        assert_eq!(keymap, Keymap::default_keymap());
+
+        let (_, warnings) =
+            load_keymap(&file(), Some("[visual]\nj = \"move-right\"\n")).expect("deveria carregar");
+        assert!(
+            warnings.is_empty(),
+            "sem [commands] no keymap.toml do usuário, não há aviso nenhum"
+        );
+
+        let (_, warnings) = load_keymap(&file(), Some("[commands]\n")).expect("deveria carregar");
+        assert!(
+            warnings.is_empty(),
+            "uma [commands] vazia não é uma tabela \"deixada\" de verdade"
+        );
+    }
+
+    #[test]
     fn comando_sem_atalho_depois_de_remover_a_unica_tecla_continua_na_paleta() {
         // "[system_prefixes.tempo] z = false" — exatamente como um
         // usuário removeria a única tecla de "history-delete" em
@@ -255,7 +310,7 @@ mod tests {
 
         let mut machine = nas_keys::Machine::new();
         machine.set_keymap(keymap);
-        let catalog = machine.command_catalog();
+        let catalog = machine.command_catalog(&nas_i18n::Catalog::load("en", None).0);
 
         let entry = catalog
             .iter()
