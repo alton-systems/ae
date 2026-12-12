@@ -74,10 +74,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     app.set_last_window_area(windows_area);
 
-    let leaves = app.layout.leaf_rects(windows_area);
-    for separator in app.layout.separator_rects(windows_area) {
-        draw_window_separator(frame, separator);
-    }
+    // While zoomed (docs/decisions/0015-windows.md, i3 amendment),
+    // the active window alone fills `windows_area` and no separator
+    // is drawn — `app.layout` itself is never touched, so unzooming
+    // just goes back to drawing it normally.
+    let leaves = match app.zoomed {
+        Some(zoomed) => vec![(zoomed, windows_area)],
+        None => {
+            for separator in app.layout.separator_rects(windows_area) {
+                draw_window_separator(frame, separator);
+            }
+            app.layout.leaf_rects(windows_area)
+        }
+    };
 
     let mut active_content: Option<(Rect, Vec<crate::wrap::VisualRow>)> = None;
 
@@ -718,10 +727,18 @@ fn draw_status(
     let document = app.document_for_window(window_id);
     let name = buffer_name(document);
     let modified = if document.is_modified() { " [+]" } else { "" };
-    let name = if is_active {
-        format!("[{}] {name}{modified}", app.modal.status_label())
+    // A visible marker for the zoomed window (docs/decisions/
+    // 0015-windows.md, i3 amendment) — same bracket convention as
+    // the modal-state label below, not translated either.
+    let zoomed = if app.zoomed == Some(window_id) {
+        " [zoom]"
     } else {
-        format!("{name}{modified}")
+        ""
+    };
+    let name = if is_active {
+        format!("[{}] {name}{modified}{zoomed}", app.modal.status_label())
+    } else {
+        format!("{name}{modified}{zoomed}")
     };
 
     let position = document.cursor_position(app.cursor_for_window(window_id));
@@ -777,6 +794,15 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     if let Some(hint) = app.modal.review_hint(app.catalog()) {
         let mut lines = which_key_lines(hint, width);
         lines.push(Line::from(tr!(app.catalog(), "review-footer-hint")));
+        return lines;
+    }
+
+    // [resize]'s hint is persistent the same way (docs/decisions/
+    // 0015-windows.md, i3 amendment): it shows for as long as the
+    // state is Resize, not just while a key is pending.
+    if let Some(hint) = app.modal.resize_hint(app.catalog()) {
+        let mut lines = which_key_lines(hint, width);
+        lines.push(Line::from(tr!(app.catalog(), "resize-footer-hint")));
         return lines;
     }
 
