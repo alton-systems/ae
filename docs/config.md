@@ -67,8 +67,9 @@ de qualquer valor ser aplicado:
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
+| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Sem esta opção, o nas tenta `$LANG`/`$LC_MESSAGES`; sem nenhum dos dois, ou com um valor que não reconhece, usa inglês. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 
-`keyboard_layout`, `line_numbers`, `syntax` e `wrap` não valem em
+`keyboard_layout`, `line_numbers`, `syntax`, `wrap` e `language` não valem em
 `.nas/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
@@ -270,6 +271,32 @@ underline = true   # título de Markdown também sublinhado
 **Não existe `theme.toml` de projeto** — mesma razão de não existir
 `keymap.toml` de projeto (ver "Onde os arquivos ficam", acima).
 
+## Catálogos de interface (i18n)
+
+As mensagens da interface (echo area, paleta, `--check-config`...)
+vêm de um catálogo Fluent embutido no binário — inglês (referência) e
+pt-BR, hoje (docs/decisions/0016-i18n.md). Qual dos dois usar é a
+opção `language`, acima, com o mesmo locale do sistema
+(`$LANG`/`$LC_MESSAGES`) como respaldo.
+
+Pra sobrescrever uma mensagem individual sem esperar um PR no nas,
+`~/.config/nas/i18n/<idioma>.ftl` (mesma pasta de `config.toml`) some
+por cima do catálogo embutido daquele idioma — uma chave que o seu
+arquivo não mencionar continua vindo do catálogo embutido:
+
+```ftl
+# ~/.config/nas/i18n/en.ftl
+window-close-only-window = Nothing else to close.
+```
+
+Hoje só as duas mensagens de janela (`Ctrl+w`,
+docs/decisions/0015-windows.md §3) passam por este catálogo — o resto
+da interface ainda está em português, direto no código, migrando em
+PRs seguintes (ADR 0016). Quando a descrição de um comando
+(`[commands]` em `keymap.toml`) migrar também, uma sobrescrita de
+descrição passa a ser feita aqui, não mais em `keymap.toml` — ainda
+não é o caso.
+
 ## Recarregar
 
 Salvar `config.toml`, `keymap.toml` ou `theme.toml` de dentro do
@@ -311,10 +338,11 @@ se você versiona sua configuração).
 
 ## `nas --no-config`
 
-Abre ignorando `config.toml`, `keymap.toml`, `theme.toml` e
-`.nas/config.toml` por completo — só o padrão embutido do nas, como
-se nenhum arquivo de configuração existisse. Nenhum deles é lido,
-nem validado.
+Abre ignorando `config.toml`, `keymap.toml`, `theme.toml`,
+`.nas/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
+o padrão embutido do nas (inglês, no caso do catálogo de interface),
+como se nenhum arquivo de configuração existisse. Nenhum deles é
+lido, nem validado.
 
 É a saída pra quando a própria configuração deixa o nas inutilizável
 — um `keymap.toml` que desligou o atalho que você precisava pra

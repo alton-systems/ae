@@ -72,6 +72,7 @@ crates/
   nas-history/   # histórico com autoria, journal, checkpoints (ADR 0005); nível de evidência (ADR 0009 §4)
   nas-commands/  # registro de comandos tipados — nome, args, efeito (ADR 0006 §1)
   nas-config/    # configuração em camadas: config.toml, keymap.toml (ADR 0007)
+  nas-i18n/      # catálogos de interface (Project Fluent), locale (ADR 0016)
   nas-mcp/       # adaptador MCP (rmcp isolado) sobre nas-commands; nas --mcp (ADR 0006 §3)
   nas-syntax/    # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
