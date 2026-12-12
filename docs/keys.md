@@ -123,7 +123,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 |---|---|---|---|
 | Texto | tecla sem modificador | mover e editar o texto | Visual |
 | Intensidade | Shift | o mesmo significado, no extremo | Visual |
-| Alternar | Alt | trocar entre duas coisas — texto e comando (`Alt+Espaço`), ou janelas (`Alt+direção`, reservado) | todos |
+| Alternar | Alt | trocar entre duas coisas — texto e comando (`Alt+Espaço`), ou janela: navegar, dividir, e o resto da gerência (§5.8) | todos |
 | Sistema | Ctrl | o editor como programa: arquivos, buffers, sessão | todos |
 | Ir para | prefixo `g` | saltar para um destino | Visual |
 | Líder | prefixo `Espaço` | comandos de alto nível sobre o texto | Visual |
@@ -331,49 +331,49 @@ Não use combinações de Ctrl que cheguem iguais a outras teclas no
 terminal: `Ctrl+i` (Tab), `Ctrl+m` e `Ctrl+j` (Enter), `Ctrl+[` (Esc),
 `Ctrl+h` (Backspace em alguns terminais).
 
-**Prefixo `Ctrl+w` ("w"indow/janela):** dividir, fechar e
-redimensionar janelas (docs/decisions/0015-windows.md). Mesmo
-mecanismo do `Ctrl+t` acima, em `[system_prefixes.janela]`:
+A gerência de janelas (dividir, fechar, redimensionar) não é desta
+classe — é inteira da classe alternar (§5.8, docs/decisions/
+0015-windows.md, emenda 2026-12-12): Ctrl é a classe *sistema*, Alt
+já era onde janela vivia (navegação), então o resto junta ali, em vez
+de um segundo prefixo redundante.
+
+### 5.8 Classe alternar (Alt, em todos os estados)
+
+Alt é a classe de **alternar entre duas coisas** — não só janelas.
+`Alt+Espaço` (§5.4) é o exemplo central: alterna entre escrever texto
+e dar comandos. Janela — navegar, dividir, e o resto da gerência —
+mora aqui inteira (docs/decisions/0015-windows.md, emenda
+2026-12-12), não dividida com a classe sistema:
 
 | Atalho | Ação | Por quê esta letra |
 |---|---|---|
-| `Ctrl+w ;` | dividir ao lado (nova janela à direita, ganha o foco) | reusa o radical direcional `;` = direita, o mesmo que `Alt+;` já usa pra "ir pra janela à direita" (§5.8) — dividir na direção em que depois se navega é a mesma ideia |
-| `Ctrl+w k` | dividir embaixo (nova janela abaixo, ganha o foco) | mesma ideia com `k` = abaixo, espelhando `Alt+k` |
-| `Ctrl+w f` | **f**echar esta janela (o buffer continua aberto) | livre; distinto de `Ctrl+k`, que fecha o *buffer* — fechar janela e fechar buffer são ações diferentes |
-| `Ctrl+w s` | manter **s**ó esta janela | livre, mnemônico ("só") |
-| `Ctrl+w i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
-| `Ctrl+w a` | **a**umentar a janela ativa | livre, mnemônico |
-| `Ctrl+w d` | **d**iminuir a janela ativa | livre, mnemônico; não colide com o verbo global "apagar" (`d` em `[visual]`) — cada prefixo de sistema é sua própria tabela fechada, o mesmo já vale pra `a` em `[system_prefixes.tempo]` ("autoria") contra `a` em `[objects.whole]` |
+| `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) | — |
+| `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1 | — |
+| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1) |
+| `Alt+Shift+j` / `Alt+Shift+;` / `Alt+Shift+k` / `Alt+Shift+l` | dividir à esquerda / direita / embaixo / acima (nova janela, ganha o foco) | Shift intensifica o mesmo radical (regra 3: "passar do limite" em vez de ir pra janela vizinha) — a mesma tecla de navegar, só que criando a janela pra onde ela navegaria |
+| `Alt+f` | **f**echar esta janela (o buffer continua aberto) | livre; distinto de `Ctrl+k`, que fecha o *buffer* — fechar janela e fechar buffer são ações diferentes |
+| `Alt+s` | manter **s**ó esta janela | livre, mnemônico ("só") |
+| `Alt+i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
+| `Alt+a` | **a**umentar a janela ativa | livre, mnemônico |
+| `Alt+d` | **d**iminuir a janela ativa | livre, mnemônico; não colide com o verbo global "apagar" (`d` em `[visual]`) — classes diferentes (Alt vs. sem modificador) nunca colidem |
 
 A nova janela sempre fica com o mesmo cursor/rolagem da janela que a
 originou — editar depois em qualquer uma das duas não desloca o
 cursor da outra errado: a outra janela mapeia sua posição através da
 edição (`Cursor::after_change`), não refaz a edição do zero.
 
-`Ctrl+w ;`/`Ctrl+w k` com a janela de revisão ativa são recusados (com
-aviso na echo area, não um erro silencioso) — a revisão só é
-interativa como uma única janela (§5.10), então dividi-la deixaria um
-segundo lado mostrando o mesmo buffer somente-leitura sem como
-conduzir a sessão por ali.
+Qualquer uma das quatro direções de divisão (`Alt+Shift+j`/`;`/`k`/
+`l`) com a janela de revisão ativa é recusada (com aviso na echo
+area, não um erro silencioso) — a revisão só é interativa como uma
+única janela (§5.10), então dividi-la deixaria um segundo lado
+mostrando o mesmo buffer somente-leitura sem como conduzir a sessão
+por ali.
 
-### 5.8 Classe alternar (Alt, em todos os estados)
-
-Alt é a classe de **alternar entre duas coisas** — não só janelas.
-`Alt+Espaço` (§5.4) é o exemplo central: alterna entre escrever texto
-e dar comandos. `Alt+direção` alterna entre janelas, a mesma ideia
-aplicada à tela:
-
-| Atalho | Ação |
-|---|---|
-| `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) |
-| `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1 |
-| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima |
-
-`Alt+direção` funciona em todo estado que cai no fallback universal
-(Visual, Insert, Review — não Sequential, igual `Alt+Espaço`), e
-dentro da classe sistema `Ctrl+w` cria/fecha/redimensiona as janelas
-que `Alt+direção` navega (docs/decisions/0015-windows.md). Ver também
-§10 (decisão em aberto sobre `Ctrl+b`).
+Tudo isto funciona em todo estado que cai no fallback universal
+(Visual, Insert, Review — não Sequential, igual `Alt+Espaço`): não é
+uma entrada de tabela `[visual]`/`[insert]`, é `universal_action` em
+`nas-keys::machine`, resolvido antes do fallback de cada estado. Ver
+também §10 (decisão em aberto sobre `Ctrl+b`).
 
 ### 5.9 Paleta de comandos e linha de comando (Visual)
 
@@ -526,13 +526,13 @@ substituindo o buffer da janela ativa.
 
 **O estado modal segue o foco.** `Review` só vale enquanto a janela
 da revisão é a ativa: mudar o foco pra ela (`Ctrl+t v`, ou
-`Alt+direção`/`Ctrl+w` indo até ela) entra em `Review`; sair da janela
-da revisão por qualquer um desses mesmos caminhos volta pro `Visual`.
-As teclas da tabela abaixo (aceitar/rejeitar/navegar por trecho) só
+`Alt+direção` indo até ela) entra em `Review`; sair da janela da
+revisão por qualquer um desses mesmos caminhos volta pro `Visual`. As
+teclas da tabela abaixo (aceitar/rejeitar/navegar por trecho) só
 fazem algo com a janela de revisão ativa — na janela do código ao
 lado, as mesmas teclas valem como `[visual]` normalmente. Fechar essa
-janela (`Esc`, `Ctrl+w f`, ou `Ctrl+w s` a partir de outra janela)
-encerra a sessão.
+janela (`Esc`, `Alt+f`, ou `Alt+s` a partir de outra janela) encerra
+a sessão.
 
 **Mecanismo: uma camada sobre o `[visual]` resolvido, não uma cópia
 dele.** `[review]`, em `default.toml`, só declara o que é novo pra
