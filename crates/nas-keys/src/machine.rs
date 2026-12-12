@@ -34,16 +34,20 @@ use crate::key::{Key, KeyCode};
 use crate::keymap::{Binding, KeyResolution, Keymap};
 use crate::layout::{self, Layout};
 
-/// Em qual dos quatro estados a máquina está. `Review`
-/// (docs/decisions/0008-modo-de-revisao.md §4) é o quarto, mais novo:
-/// um buffer somente leitura, com sua própria tabela (`[review]`,
-/// consultada antes de `[visual]`) — ver [`Machine::handle_review`].
+/// Which of the five states the machine is in. `Review`
+/// (docs/decisions/0008-modo-de-revisao.md §4) is a read-only
+/// buffer, with its own table (`[review]`, consulted before
+/// `[visual]`) — see [`Machine::handle_review`]. `Resize`
+/// (docs/decisions/0015-windows.md, i3 amendment) is reached from
+/// Insert, Visual or Review via `[universal]`'s `enter-resize`, and
+/// returns to whichever one it left — see [`Machine::handle_resize`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalState {
     Insert,
     Visual,
     Sequential,
     Review,
+    Resize,
 }
 
 /// Um verbo (docs/keys.md §4.2): espera um objeto, ou age na hora
@@ -405,25 +409,52 @@ pub enum Action {
     SplitRight,
     SplitBelow,
     SplitAbove,
-    /// `Alt+f` — closes the active window (not the buffer it shows,
-    /// which stays open, like Emacs) — distinct from `Ctrl+k` (close
-    /// the *buffer*). Moved here from the `Ctrl+w` prefix (amendment
-    /// 2026-12-12): windows already lived in the Alt class for
-    /// navigation and splitting, so the rest of window management
-    /// joins them, and `Ctrl` stays the system class alone.
+    /// `Alt+Shift+q` (i3 amendment: i3's own `$mod+Shift+q`) — closes
+    /// the active window (not the buffer it shows, which stays open,
+    /// like Emacs) — distinct from `Ctrl+k` (close the *buffer*).
+    /// Shift guards against closing by accident, same reasoning as
+    /// i3's binding; was plain `Alt+f` before the amendment, now
+    /// `ZoomWindow`'s key.
     CloseWindow,
     /// `Alt+s` — keeps only the active window, closing every other
     /// one (buffers stay open).
     OnlyWindow,
     /// `Alt+i` — resets every split in the whole layout to an even
-    /// 50/50 ratio (matches Vim's `Ctrl+w =`).
+    /// 50/50 ratio (matches Vim's `Ctrl+w =`); also `i` inside
+    /// resize mode.
     EqualizeWindows,
-    /// `Alt+a` — grows the active window's share of its nearest
-    /// enclosing split.
+    /// Grows the active window's share of its nearest enclosing
+    /// split — no default key since the i3 amendment (resize mode
+    /// replaces it), kept as a palette-only command.
     GrowWindow,
-    /// `Alt+d` — shrinks the active window's share of its nearest
-    /// enclosing split.
+    /// Shrinks the active window's share of its nearest enclosing
+    /// split — same no-default-key status as `GrowWindow`.
     ShrinkWindow,
+    /// `Alt+f` (i3 amendment, like i3's `$mod+f` fullscreen / tmux's
+    /// zoom) — toggles whether the active window fills the whole
+    /// content area. Moved off `CloseWindow`, which needed a Shift
+    /// guard instead (i3's `$mod+Shift+q`).
+    ZoomWindow,
+    /// `Alt+e` (i3 amendment) — flips the split directly enclosing
+    /// the active window between side-by-side and stacked, same two
+    /// windows, same ratio.
+    ToggleSplitAxis,
+    /// `j` inside resize mode (i3 amendment: i3's `$mod+r` mode,
+    /// `j`/`k`/`l`/`;` bound the same as nas's own direction
+    /// radicals) — shrinks the active window's width, moving the
+    /// nearest `Horizontal` border. Produced only by `[resize]`
+    /// (`Keymap::resize`), never `universal_action` — it only means
+    /// anything while `ModalState::Resize` is active.
+    ResizeShrinkWidth,
+    /// `;` inside resize mode — grows the active window's width,
+    /// moving the nearest `Horizontal` border.
+    ResizeGrowWidth,
+    /// `k` inside resize mode — grows the active window's height,
+    /// moving the nearest `Vertical` border.
+    ResizeGrowHeight,
+    /// `l` inside resize mode — shrinks the active window's height,
+    /// moving the nearest `Vertical` border.
+    ResizeShrinkHeight,
 }
 
 impl Action {
@@ -481,6 +512,12 @@ impl Action {
             Action::EqualizeWindows => "equalize-windows",
             Action::GrowWindow => "grow-window",
             Action::ShrinkWindow => "shrink-window",
+            Action::ZoomWindow => "zoom-window",
+            Action::ToggleSplitAxis => "toggle-split-axis",
+            Action::ResizeShrinkWidth => "resize-shrink-width",
+            Action::ResizeGrowWidth => "resize-grow-width",
+            Action::ResizeGrowHeight => "resize-grow-height",
+            Action::ResizeShrinkHeight => "resize-shrink-height",
             Action::DeleteForward
             | Action::DeleteBackward
             | Action::InsertChar(_)
@@ -575,13 +612,24 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::EqualizeWindows,
     Action::GrowWindow,
     Action::ShrinkWindow,
+    Action::ZoomWindow,
+    Action::ToggleSplitAxis,
+    Action::ResizeShrinkWidth,
+    Action::ResizeGrowWidth,
+    Action::ResizeGrowHeight,
+    Action::ResizeShrinkHeight,
 ];
 
 /// Special bindings that aren't an `Action` (see [`Binding`] in
 /// `keymap.rs`), but are still a command name — each has its own
 /// `command-desc-<name>` key in the interface catalog.
-const SPECIAL_BINDING_NAMES: &[&str] =
-    &["enter-insert", "enter-visual", "enter-sequential", "repeat"];
+const SPECIAL_BINDING_NAMES: &[&str] = &[
+    "enter-insert",
+    "enter-visual",
+    "enter-sequential",
+    "enter-resize",
+    "repeat",
+];
 
 /// Every command name that exists (docs/decisions/0016-i18n.md §2) —
 /// the source of truth for "which commands exist" for
@@ -731,6 +779,12 @@ pub struct Machine {
     /// (docs/keys.md §4.2). `None` se nenhum composto desses ainda
     /// rodou nesta sessão.
     last_altering_compound: Option<(Verb, Object)>,
+    /// Which state `exit_resize` returns to — `enter_resize` can be
+    /// reached from Insert, Visual or Review (it's an entry in
+    /// `[universal]`, valid in all three), and resize mode must land
+    /// back in whichever one it left, not always Visual. Only
+    /// meaningful while `state == ModalState::Resize`.
+    resize_return: ModalState,
 }
 
 impl Default for Machine {
@@ -758,6 +812,7 @@ impl Machine {
             pending: None,
             sequence: Vec::new(),
             last_altering_compound: None,
+            resize_return: ModalState::Visual,
         }
     }
 
@@ -892,6 +947,22 @@ impl Machine {
         })
     }
 
+    /// The same persistent which-key hint as `review_hint`, for
+    /// `Resize` (docs/decisions/0015-windows.md, i3 amendment) —
+    /// `[resize]`'s own entries, always shown regardless of
+    /// `self.pending` (resize mode has none).
+    pub fn resize_hint(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
+        if self.state != ModalState::Resize {
+            return None;
+        }
+        Some(PendingHint {
+            keys: String::new(),
+            label: self.keymap.describe("resize", catalog),
+            entries: without_destructive(self.keymap.hint_for_resize(catalog)),
+            ordered: false,
+        })
+    }
+
     /// Executa diretamente o que a tecla ligada a `binding` faria —
     /// usado pela paleta de comandos quando `CatalogEntry::keys` está
     /// vazio (nenhuma tecla pra "repetir", ver `CommandTarget::Modal`).
@@ -982,6 +1053,7 @@ impl Machine {
             ModalState::Insert => "I".to_string(),
             ModalState::Visual => "V".to_string(),
             ModalState::Review => "Revisão".to_string(),
+            ModalState::Resize => "Resize".to_string(),
             ModalState::Sequential => {
                 if self.sequence.is_empty() {
                     "S".to_string()
@@ -1012,6 +1084,7 @@ impl Machine {
             ModalState::Visual => self.handle_visual(key, has_selection),
             ModalState::Sequential => self.handle_sequential(key, has_selection),
             ModalState::Review => self.handle_review(key, has_selection),
+            ModalState::Resize => self.handle_resize(key),
         }
     }
 
@@ -1052,6 +1125,22 @@ impl Machine {
         self.pending = None;
     }
 
+    /// `[universal]`'s `enter-resize` (`Alt+r`, docs/decisions/
+    /// 0015-windows.md, i3 amendment) — remembers `self.state` so
+    /// `exit_resize` can return to it, since this is reachable from
+    /// Insert, Visual or Review alike.
+    fn enter_resize(&mut self) {
+        self.resize_return = self.state;
+        self.state = ModalState::Resize;
+        self.pending = None;
+    }
+
+    /// `Esc`/`Enter`, or any key `[resize]` doesn't claim, inside
+    /// resize mode — back to whichever state `enter_resize` left.
+    fn exit_resize(&mut self) {
+        self.state = self.resize_return;
+    }
+
     /// Em insert, só as teclas do keymap (M-SPC) são interceptadas — o
     /// resto cai para a edição normal (`nas-insert-map` só sobrescreve a
     /// troca de modo).
@@ -1059,8 +1148,9 @@ impl Machine {
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
             return self.run_binding(binding);
         }
-        if let Some(action) = universal_action(&self.keymap, key) {
-            return vec![action];
+        let universal = self.universal(key);
+        if !universal.is_empty() {
+            return universal;
         }
         match key.code {
             KeyCode::Char(c) if !key.alt => vec![Action::InsertChar(c)],
@@ -1101,7 +1191,7 @@ impl Machine {
             return self.run_binding(binding);
         }
 
-        universal_action(&self.keymap, key).into_iter().collect()
+        self.universal(key)
     }
 
     /// `Review` (docs/decisions/0008-modo-de-revisao.md §4): `[review]`
@@ -1133,7 +1223,60 @@ impl Machine {
             KeyResolution::Blocked => vec![Action::ReviewActionBlocked],
             KeyResolution::Found(Binding::Verb(verb)) => self.enter_verb(verb, has_selection),
             KeyResolution::Found(binding) => self.run_binding(binding),
-            KeyResolution::None => universal_action(&self.keymap, key).into_iter().collect(),
+            KeyResolution::None => self.universal(key),
+        }
+    }
+
+    /// `Resize` (docs/decisions/0015-windows.md, i3 amendment):
+    /// `Esc`/`Enter` always leave the mode, with no action (commit
+    /// is implicit — every key already moved a real border); any
+    /// other key `[resize]` doesn't claim does the same, but without
+    /// running — "no border on that axis" and similar feedback is
+    /// `nas-term`'s to show, not this crate's to guess at.
+    fn handle_resize(&mut self, key: Key) -> Vec<Action> {
+        if matches!(key.code, KeyCode::Escape | KeyCode::Enter) && !key.alt {
+            self.exit_resize();
+            return Vec::new();
+        }
+        if let Some(binding) = self.keymap.resize.get(&key).cloned() {
+            return self.run_binding(binding);
+        }
+        self.exit_resize();
+        Vec::new()
+    }
+
+    /// Keys that work in Insert, Visual and Review — not Sequential,
+    /// which captures everything via `[t]`. `[universal]` (docs/decisions/
+    /// 0015-windows.md, amendment 2026-12-12) is consulted first — it's
+    /// a real keymap table, not a hardcoded match, so every binding
+    /// in it (window management today, anything else a user adds) is
+    /// discoverable in the palette (`command_catalog`) and
+    /// user-rebindable the same way `[visual]`/`[insert]` already
+    /// are. Going through `run_binding` (not just wrapping an
+    /// `Action`) is what lets `[universal]` declare `enter-resize`
+    /// (i3 amendment) alongside plain actions, the same as
+    /// `[insert]`/`[visual]` already mix actions with mode switches.
+    ///
+    /// `Backspace`/`Delete`/arrows/`Tab` stay hardcoded below — unlike
+    /// everything in `[universal]`, they aren't named commands (no
+    /// `command_name`), just the base text editor, so there's nothing
+    /// for a keymap table or the palette to show.
+    fn universal(&mut self, key: Key) -> Vec<Action> {
+        if let Some(binding) = self.keymap.universal.get(&key).cloned() {
+            return self.run_binding(binding);
+        }
+        if key.alt {
+            return Vec::new();
+        }
+        match key.code {
+            KeyCode::Backspace => vec![Action::DeleteBackward],
+            KeyCode::Delete => vec![Action::DeleteForward],
+            KeyCode::Left => vec![Action::MoveLeft],
+            KeyCode::Right => vec![Action::MoveRight],
+            KeyCode::Up => vec![Action::MoveUp],
+            KeyCode::Down => vec![Action::MoveDown],
+            KeyCode::Tab => vec![Action::InsertChar('\t')],
+            _ => Vec::new(),
         }
     }
 
@@ -1168,6 +1311,10 @@ impl Machine {
             }
             Binding::EnterSequential => {
                 self.enter_sequential();
+                Vec::new()
+            }
+            Binding::EnterResize => {
+                self.enter_resize();
                 Vec::new()
             }
             Binding::Prefix(name) => {
@@ -1360,25 +1507,6 @@ pub(crate) fn plain_motion_for(object: Object) -> Option<Action> {
 /// everything in `[universal]`, they aren't named commands (no
 /// `command_name`), just the base text editor, so there's nothing
 /// for a keymap table or the palette to show.
-fn universal_action(keymap: &Keymap, key: Key) -> Option<Action> {
-    if let Some(&action) = keymap.universal.get(&key) {
-        return Some(action);
-    }
-    if key.alt {
-        return None;
-    }
-    match key.code {
-        KeyCode::Backspace => Some(Action::DeleteBackward),
-        KeyCode::Delete => Some(Action::DeleteForward),
-        KeyCode::Left => Some(Action::MoveLeft),
-        KeyCode::Right => Some(Action::MoveRight),
-        KeyCode::Up => Some(Action::MoveUp),
-        KeyCode::Down => Some(Action::MoveDown),
-        KeyCode::Tab => Some(Action::InsertChar('\t')),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1532,7 +1660,13 @@ mod tests {
                 | Action::OnlyWindow
                 | Action::EqualizeWindows
                 | Action::GrowWindow
-                | Action::ShrinkWindow => true,
+                | Action::ShrinkWindow
+                | Action::ZoomWindow
+                | Action::ToggleSplitAxis
+                | Action::ResizeShrinkWidth
+                | Action::ResizeGrowWidth
+                | Action::ResizeGrowHeight
+                | Action::ResizeShrinkHeight => true,
                 Action::DeleteForward
                 | Action::DeleteBackward
                 | Action::InsertChar(_)
@@ -1552,7 +1686,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 41);
+        assert_eq!(NAMED_ACTIONS.len(), 47);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2203,10 +2337,15 @@ mod tests {
     #[test]
     fn alt_resolves_window_management_actions() {
         // Moved from the removed `Ctrl+w` prefix to the Alt class
-        // (amendment 2026-12-12) — same letters, same actions.
+        // (amendment 2026-12-12); `Alt+f`/`Alt+Shift+q` and the two
+        // new commands are the i3 amendment on top of that.
         let mut machine = Machine::new();
         assert_eq!(
             machine.handle_key(Key::alt_char('f'), false),
+            vec![Action::ZoomWindow]
+        );
+        assert_eq!(
+            machine.handle_key(Key::with_alt(KeyCode::Char('Q')), false),
             vec![Action::CloseWindow]
         );
         assert_eq!(
@@ -2218,13 +2357,14 @@ mod tests {
             vec![Action::EqualizeWindows]
         );
         assert_eq!(
-            machine.handle_key(Key::alt_char('a'), false),
-            vec![Action::GrowWindow]
+            machine.handle_key(Key::alt_char('e'), false),
+            vec![Action::ToggleSplitAxis]
         );
-        assert_eq!(
-            machine.handle_key(Key::alt_char('d'), false),
-            vec![Action::ShrinkWindow]
-        );
+        // `grow-window`/`shrink-window` lost their default key to
+        // resize mode — they're palette-only now, so an unadorned
+        // `Alt+a`/`Alt+d` resolves to nothing.
+        assert_eq!(machine.handle_key(Key::alt_char('a'), false), Vec::new());
+        assert_eq!(machine.handle_key(Key::alt_char('d'), false), Vec::new());
     }
 
     #[test]
@@ -2256,7 +2396,7 @@ mod tests {
 
     #[test]
     fn alt_window_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
-        // f/s/i/a/d/j/k/l are physically identical in both layouts
+        // f/s/i/e/j/k/l/Q are physically identical in both layouts
         // (`abnt_preserva_letras_iguais_nos_dois_layouts`, layout.rs)
         // — only `;`/`:` (qwerty) vs. `ç`/`Ç` (ABNT2, physical Shift+ç)
         // differ, so that's the one binding that needs its own
@@ -2265,11 +2405,11 @@ mod tests {
         let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
 
         for (physical, expected) in [
-            (Key::alt_char('f'), Action::CloseWindow),
+            (Key::alt_char('f'), Action::ZoomWindow),
+            (Key::with_alt(KeyCode::Char('Q')), Action::CloseWindow),
             (Key::alt_char('s'), Action::OnlyWindow),
             (Key::alt_char('i'), Action::EqualizeWindows),
-            (Key::alt_char('a'), Action::GrowWindow),
-            (Key::alt_char('d'), Action::ShrinkWindow),
+            (Key::alt_char('e'), Action::ToggleSplitAxis),
             (Key::alt_char('j'), Action::FocusWindowLeft),
             (Key::with_alt(KeyCode::Char('J')), Action::SplitLeft),
             (Key::alt_char('k'), Action::FocusWindowDown),
@@ -2340,6 +2480,91 @@ mod tests {
         assert_eq!(
             machine.handle_key(Key::alt_char('j'), false),
             vec![Action::FocusWindowLeft]
+        );
+    }
+
+    #[test]
+    fn enter_resize_persists_across_moves_and_returns_to_visual_on_esc() {
+        // docs/decisions/0015-windows.md, i3 amendment: `[universal]`'s
+        // "enter-resize" switches state via `run_binding`, same
+        // mechanism as `enter-insert`/`enter-visual`.
+        let mut machine = Machine::new();
+        assert_eq!(machine.handle_key(Key::alt_char('r'), false), Vec::new());
+        assert_eq!(machine.state(), ModalState::Resize);
+
+        // Every [resize] key runs its action and stays in the mode —
+        // unlike every other state's keys, which run once.
+        assert_eq!(
+            machine.handle_key(Key::char('j'), false),
+            vec![Action::ResizeShrinkWidth]
+        );
+        assert_eq!(machine.state(), ModalState::Resize);
+        assert_eq!(
+            machine.handle_key(Key::char(';'), false),
+            vec![Action::ResizeGrowWidth]
+        );
+        assert_eq!(
+            machine.handle_key(Key::char('k'), false),
+            vec![Action::ResizeGrowHeight]
+        );
+        assert_eq!(
+            machine.handle_key(Key::char('l'), false),
+            vec![Action::ResizeShrinkHeight]
+        );
+        assert_eq!(
+            machine.handle_key(Key::char('i'), false),
+            vec![Action::EqualizeWindows]
+        );
+        assert_eq!(machine.state(), ModalState::Resize);
+
+        assert_eq!(machine.handle_key(Key::escape(), false), Vec::new());
+        assert_eq!(machine.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn enter_resize_on_enter_also_exits_and_runs_nothing() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::alt_char('r'), false);
+        assert_eq!(machine.handle_key(Key::enter(), false), Vec::new());
+        assert_eq!(machine.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn resize_an_unrelated_key_exits_without_running_it() {
+        // "Any other key leaves resize mode and is NOT executed" — a
+        // key that would self-insert in Insert, or move the cursor in
+        // Visual, does neither here: it only exits.
+        let mut machine = Machine::new();
+        machine.handle_key(Key::alt_char('r'), false);
+        assert_eq!(machine.handle_key(Key::char('q'), false), Vec::new());
+        assert_eq!(machine.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn enter_resize_returns_to_whichever_state_it_left() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::enter(), false); // Visual -> Insert
+        assert_eq!(machine.state(), ModalState::Insert);
+        machine.handle_key(Key::alt_char('r'), false);
+        assert_eq!(machine.state(), ModalState::Resize);
+        machine.handle_key(Key::escape(), false);
+        assert_eq!(machine.state(), ModalState::Insert);
+
+        machine.handle_key(Key::alt_char(' '), false); // Insert -> Visual
+        machine.enter_review();
+        assert_eq!(machine.state(), ModalState::Review);
+        machine.handle_key(Key::alt_char('r'), false);
+        assert_eq!(machine.state(), ModalState::Resize);
+        machine.handle_key(Key::escape(), false);
+        assert_eq!(machine.state(), ModalState::Review);
+    }
+
+    #[test]
+    fn toggle_split_axis_resolves_from_alt_e() {
+        let mut machine = Machine::new();
+        assert_eq!(
+            machine.handle_key(Key::alt_char('e'), false),
+            vec![Action::ToggleSplitAxis]
         );
     }
 

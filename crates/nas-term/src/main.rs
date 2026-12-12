@@ -588,6 +588,10 @@ fn cursor_style_for(app: &App) -> SetCursorStyle {
         // Revisão (ADR 0008 §2/§4): buffer somente leitura, mesmo
         // bloco do Visual — não há texto sendo digitado.
         ModalState::Review => SetCursorStyle::SteadyBlock,
+        // Resize (docs/decisions/0015-windows.md, i3 amendment):
+        // same underscore as Sequential — another transient state,
+        // waiting for more keys before returning to normal.
+        ModalState::Resize => SetCursorStyle::SteadyUnderScore,
     }
 }
 
