@@ -134,3 +134,46 @@ config-error-expected-string = { $key }: esperava um texto
 config-error-unknown-keyboard-layout = { $key }: layout de teclado desconhecido { $value } — use "qwerty" ou "qwerty-abnt"
 config-error-unknown-wrap-value = { $key }: valor desconhecido { $value } — use "auto", "on" ou "off"
 config-error-unknown-language = { $key }: idioma desconhecido { $value } — use { $supported }
+
+# Mesmas chaves do bloco de en.ftl — paleta & linha de comando
+# direta (PR 4a).
+command-line-steel-not-implemented = avaliar expressões chega com o Steel
+command-line-shell-not-implemented = o executor de comandos com proveniência ainda não existe
+command-line-ai-not-implemented = a IA ainda não existe
+command-line-unknown-command = comando desconhecido: "{ $typed }"
+
+goto-invalid-line-number = Número de linha inválido.
+
+arg-kind-path = caminho
+arg-kind-checkpoint = checkpoint existente
+arg-kind-number = número
+arg-kind-free-text = texto
+arg-kind-enum = um destes valores
+
+arg-name-line = linha
+arg-name-name = nome
+arg-name-checkpoint = checkpoint
+arg-name-pattern = padrão
+
+# Mesmas chaves do bloco de en.ftl — buffers e arquivos (PR 4a).
+buffer-no-file-given = Nenhum arquivo informado.
+buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
+buffer-open-error = Erro ao abrir '{ $path }': { $error }
+buffer-selector-no-file-found = Nenhum arquivo encontrado.
+buffer-no-buffer-given = Nenhum buffer informado.
+buffer-not-found-for-query = Nenhum buffer encontrado para "{ $query }".
+buffer-close-unsaved-confirm = { $name } tem alterações não salvas — Ctrl+K de novo fecha sem salvar.
+buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — Ctrl+Q de novo sai sem salvar, Ctrl+S salva o buffer atual
+buffer-read-only = Buffer somente leitura.
+buffer-save-overwrite-confirm = { $name } mudou no disco desde a última leitura — Ctrl+S de novo sobrescreve, Ctrl+R recarrega.
+buffer-save-ok = Salvo.
+buffer-save-no-name = Sem nome de arquivo; nada para salvar.
+buffer-save-error = Erro ao salvar: { $error }
+buffer-reload-confirm = { $name } tem alterações não salvas — Ctrl+R de novo descarta e recarrega.
+buffer-reload-ok = Recarregado.
+buffer-reload-already-synced = Já estava sincronizado com o disco.
+buffer-reload-error = Erro ao recarregar: { $error }
+buffer-external-change-pending = { $file } mudou no disco — Ctrl+R recarrega
+buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
+buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
+buffer-undo-none = Nada para desfazer.
