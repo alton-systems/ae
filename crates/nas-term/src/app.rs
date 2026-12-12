@@ -726,14 +726,14 @@ impl App {
                 if !loaded.warnings.is_empty() {
                     message.push_str(&format!(
                         " Aviso(s) — {}",
-                        nas_config::format_errors(&loaded.warnings)
+                        crate::config_render::render_config_errors(&self.catalog, &loaded.warnings)
                     ));
                 }
                 Some(message)
             }
             Err(errors) => Some(format!(
                 "Salvo, mas a configuração não foi recarregada — {}",
-                nas_config::format_errors(&errors)
+                crate::config_render::render_config_errors(&self.catalog, &errors)
             )),
         }
     }
@@ -9157,6 +9157,42 @@ mod tests {
             app.status_message()
                 .unwrap_or_default()
                 .contains("não foi recarregada")
+        );
+    }
+
+    /// Same scenario as `salvar_config_toml_invalido_mantem_a_configuracao_anterior`,
+    /// but with a pt-BR catalog attached — the live-reload message
+    /// must show the translated Portuguese text, not `ConfigError`'s
+    /// own English-only `Display` (docs/decisions/0016-i18n.md §2).
+    #[test]
+    fn salvar_config_toml_invalido_com_catalogo_pt_br_mostra_mensagem_traduzida() {
+        let dir = tempfile::tempdir().expect("diretório temporário");
+        let config_path = dir.path().join("config.toml");
+        fs::write(&config_path, "tab_width = 4\n").expect("criar config.toml inicial");
+
+        let mut app = App::with_layout(
+            Document::open(&config_path).expect("abrir config.toml"),
+            Layout::Qwerty,
+        );
+        app.attach_config(
+            nas_config::Config::default(),
+            Some(dir.path().to_path_buf()),
+            None,
+        );
+        let (catalog, warnings) = nas_i18n::Catalog::load("pt-BR", None);
+        assert!(warnings.is_empty());
+        app.attach_catalog(catalog);
+
+        {
+            let (doc, cursor) = app.document_and_cursor_mut();
+            doc.replace_all(cursor, "tab_width = 999\n");
+        }
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+
+        let message = app.status_message().unwrap_or_default();
+        assert!(
+            message.contains("esperava um número entre"),
+            "missing portuguese message: {message:?}"
         );
     }
 
