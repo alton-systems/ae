@@ -2240,7 +2240,10 @@ mod tests {
             app.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT)); // Alt+f: close-window
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char('Q'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+q: close-window
 
         app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer: unsaved, asks to confirm first
         app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer again: closes without saving

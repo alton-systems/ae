@@ -7,6 +7,8 @@
 
 window-split-review-refused = Can't split the review window.
 window-close-only-window = Only one window — nothing to close.
+window-toggle-axis-only-window = Only one window — nothing to flip.
+window-resize-no-border = No border to move on that axis.
 
 # Command descriptions (docs/decisions/0016-i18n.md §2) — the short
 # text the which-key hints and the command palette show for each
@@ -104,6 +106,14 @@ command-desc-only-window = keep only this window
 command-desc-equalize-windows = equalize window sizes
 command-desc-grow-window = grow this window
 command-desc-shrink-window = shrink this window
+command-desc-zoom-window = zoom this window (fullscreen)
+command-desc-toggle-split-axis = flip this split between side-by-side and stacked
+command-desc-enter-resize = resize mode
+command-desc-resize = resize
+command-desc-resize-shrink-width = shrink width
+command-desc-resize-grow-width = grow width
+command-desc-resize-grow-height = grow height
+command-desc-resize-shrink-height = shrink height
 command-desc-focus-window-left = go to the window on the left
 command-desc-focus-window-right = go to the window on the right
 command-desc-focus-window-down = go to the window below
@@ -307,6 +317,7 @@ review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
 review-footer-hint = g h go there  ·  Esc exit the review
+resize-footer-hint = Esc/Enter done
 
 # Prompt labels for checkpoints/history (Ctrl+t n/r/z) — PR 4b.
 # The literal "apagar" stays untranslated on purpose: it's the exact

@@ -394,6 +394,15 @@ pub struct App {
     pub layout: crate::window::WindowTree,
     /// Which window receives keys and movement right now.
     pub active_window: crate::window::WindowId,
+    /// `Alt+f` (docs/decisions/0015-windows.md, i3 amendment): the
+    /// one window drawn full-area while zoomed, or `None`. A pure
+    /// rendering overlay — the layout tree and every ratio are left
+    /// untouched, so un-zooming shows exactly what was there before,
+    /// with no restore step needed. Always cleared by
+    /// `set_active_window`, so moving focus, splitting, closing a
+    /// window or opening review all zoom out first, as that method's
+    /// own callers already do for their own reasons.
+    pub zoomed: Option<crate::window::WindowId>,
     pub modal: Machine,
     pub should_quit: bool,
     pub quit_confirm_pending: bool,
@@ -582,6 +591,7 @@ impl App {
             windows,
             layout: crate::window::WindowTree::leaf(window_id),
             active_window: window_id,
+            zoomed: None,
             modal: Machine::with_layout(layout),
             should_quit: false,
             quit_confirm_pending: false,
@@ -1067,11 +1077,55 @@ impl App {
         }
     }
 
-    /// `Alt+a`/`Alt+d` — grows/shrinks the active window's share
-    /// of its nearest enclosing split.
+    /// `grow-window`/`shrink-window` — grows/shrinks the active
+    /// window's share of its nearest enclosing split. Palette-only
+    /// since the i3 amendment (docs/decisions/0015-windows.md):
+    /// resize mode (`resize_border`, below) replaced their default
+    /// key, but the commands themselves still work.
     fn resize_active_window(&mut self, grow: bool) {
         let active = self.active_window;
         self.layout.resize(active, grow);
+    }
+
+    /// `j`/`;`/`k`/`l` inside resize mode (docs/decisions/0015-windows.md,
+    /// i3 amendment) — shrinks/grows the active window's width/height
+    /// by moving the nearest border of the matching axis, skipping
+    /// over any nearer border of the other axis
+    /// (`WindowTree::resize_on_axis`). Tells the user instead of
+    /// silently doing nothing when the active window already spans
+    /// the whole screen on that axis (no such border exists).
+    fn resize_border(&mut self, axis: crate::window::Axis, grow: bool) {
+        let active = self.active_window;
+        if !self.layout.resize_on_axis(active, axis, grow) {
+            self.set_status_message(tr!(self.catalog, "window-resize-no-border"));
+        }
+    }
+
+    /// `toggle-split-axis` (`Alt+e`, i3 amendment) — flips the split
+    /// directly enclosing the active window between side-by-side and
+    /// stacked, same two windows, same ratio. Tells the user instead
+    /// of doing nothing silently when the active window is the only
+    /// one (no enclosing split to flip).
+    fn toggle_split_axis(&mut self) {
+        let active = self.active_window;
+        if !self.layout.toggle_split_axis(active) {
+            self.set_status_message(tr!(self.catalog, "window-toggle-axis-only-window"));
+        }
+    }
+
+    /// `zoom-window` (`Alt+f`, i3 amendment, like i3's `$mod+f`
+    /// fullscreen / tmux's zoom) — toggles whether the active window
+    /// fills the whole content area. A pure rendering overlay
+    /// (`ui::draw` checks `self.zoomed` before laying out the window
+    /// tree): the tree and every ratio are untouched, so zooming back
+    /// out restores exactly what was there, with no state to save or
+    /// restore by hand.
+    fn toggle_zoom(&mut self) {
+        self.zoomed = if self.zoomed == Some(self.active_window) {
+            None
+        } else {
+            Some(self.active_window)
+        };
     }
 
     /// Records the whole window-tree region for this frame — called
@@ -1102,8 +1156,14 @@ impl App {
     /// (docs/decisions/0015-windows.md §5, PR 2: "modal state follows
     /// focus"), so moving focus has to keep `self.modal` in step with
     /// it, the same way `Ctrl+t v`/`Esc` already do explicitly.
+    /// Clearing `zoomed` here is what makes focus moves, splits,
+    /// closing a window and opening review all zoom out first (i3
+    /// amendment) — every one of them already calls this to land on
+    /// the window they care about, so there's no need to repeat the
+    /// clear at each call site.
     fn set_active_window(&mut self, window_id: crate::window::WindowId) {
         self.active_window = window_id;
+        self.zoomed = None;
         self.sync_modal_for_active_window();
     }
 
@@ -1866,6 +1926,12 @@ impl App {
             Action::EqualizeWindows => self.layout.equalize(),
             Action::GrowWindow => self.resize_active_window(true),
             Action::ShrinkWindow => self.resize_active_window(false),
+            Action::ZoomWindow => self.toggle_zoom(),
+            Action::ToggleSplitAxis => self.toggle_split_axis(),
+            Action::ResizeShrinkWidth => self.resize_border(crate::window::Axis::Horizontal, false),
+            Action::ResizeGrowWidth => self.resize_border(crate::window::Axis::Horizontal, true),
+            Action::ResizeGrowHeight => self.resize_border(crate::window::Axis::Vertical, true),
+            Action::ResizeShrinkHeight => self.resize_border(crate::window::Axis::Vertical, false),
         }
     }
 
@@ -9766,7 +9832,7 @@ mod tests {
     fn close_window_refuses_to_close_the_last_window_but_closes_any_other() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
+        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
         assert_eq!(app.windows.len(), 1, "the only window never closes");
         let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
@@ -9775,7 +9841,7 @@ mod tests {
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
+        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
         assert_eq!(app.windows.len(), 1);
         assert_ne!(app.active_window, second);
     }
@@ -9804,7 +9870,10 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
 
-        app.handle_key(alt_key(KeyCode::Char('a'))); // Alt+a: grow-window
+        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
+        assert_eq!(app.modal.state(), ModalState::Resize);
+
+        app.handle_key(key(KeyCode::Char(';'))); // ;: resize-grow-width
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -9813,13 +9882,13 @@ mod tests {
             "growing the second child shrinks the first child's share"
         );
 
-        app.handle_key(alt_key(KeyCode::Char('i'))); // Alt+i: equalize-windows
+        app.handle_key(key(KeyCode::Char('i'))); // i: equalize-windows, still in resize mode
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
         assert_eq!(*ratio, 0.5);
 
-        app.handle_key(alt_key(KeyCode::Char('d'))); // Alt+d: shrink-window
+        app.handle_key(key(KeyCode::Char('j'))); // j: resize-shrink-width
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -9827,6 +9896,9 @@ mod tests {
             *ratio > 0.5,
             "shrinking the second child grows the first child's share"
         );
+
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.modal.state(), ModalState::Visual);
     }
 
     #[test]
@@ -10115,7 +10187,7 @@ mod tests {
     fn close_window_on_the_review_window_ends_the_session() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
+        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -10279,7 +10351,7 @@ mod tests {
 
         app.handle_key(alt_key(KeyCode::Char('l'))); // focus-window-up: back to the origin window
         assert_eq!(app.active_window, code_window);
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
+        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
         assert!(app.windows.get(code_window).is_none());
 
         // `g h` is global (docs/keys.md §5.5) — it doesn't need the

@@ -5,6 +5,8 @@
 
 window-split-review-refused = Não é possível dividir a janela de revisão.
 window-close-only-window = Só há uma janela — nada para fechar.
+window-toggle-axis-only-window = Só há uma janela — nada para inverter.
+window-resize-no-border = Não há borda pra mover nesse eixo.
 
 # Command descriptions (docs/decisions/0016-i18n.md §2) — same keys
 # as en.ftl's own `command-desc-*` block; see that file's comment for
@@ -95,6 +97,14 @@ command-desc-only-window = manter só esta janela
 command-desc-equalize-windows = igualar os tamanhos das janelas
 command-desc-grow-window = aumentar esta janela
 command-desc-shrink-window = diminuir esta janela
+command-desc-zoom-window = ampliar esta janela (tela cheia)
+command-desc-toggle-split-axis = inverter esta divisão entre lado a lado e empilhada
+command-desc-enter-resize = modo de redimensionar
+command-desc-resize = redimensionar
+command-desc-resize-shrink-width = diminuir a largura
+command-desc-resize-grow-width = aumentar a largura
+command-desc-resize-grow-height = aumentar a altura
+command-desc-resize-shrink-height = diminuir a altura
 command-desc-focus-window-left = ir para a janela à esquerda
 command-desc-focus-window-right = ir para a janela à direita
 command-desc-focus-window-down = ir para a janela abaixo
@@ -285,6 +295,7 @@ review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
 review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+resize-footer-hint = Esc/Enter concluído
 
 # Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.
 # O literal "apagar" fica sem tradução de propósito: é exatamente a
