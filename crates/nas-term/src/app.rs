@@ -521,9 +521,10 @@ pub struct App {
     theme: nas_config::Theme,
     /// The interface message catalog (ADR 0016) — English when
     /// nothing attaches one, exactly like `config`/`theme`. Call
-    /// sites use the `tr!` macro instead of a literal (PR 1 migrated
-    /// only the window-management messages; the rest is still a
-    /// hardcoded Portuguese literal, later PRs).
+    /// sites use the `tr!` macro instead of a literal (PR 1: window
+    /// management; PR 4a: palette/command line and buffers/files;
+    /// checkpoints/history and review are still a hardcoded
+    /// Portuguese literal, PR 4b).
     catalog: nas_i18n::Catalog,
     /// Os caminhos de `config.toml`/`keymap.toml`/`theme.toml`
     /// (usuário e projeto) que, se salvos de dentro do nas, disparam
@@ -2082,7 +2083,7 @@ impl App {
                         .is_some_and(|palette| palette.query.is_empty())
                     && !in_arguments =>
             {
-                self.set_status_message("avaliar expressões chega com o Steel".to_string());
+                self.set_status_message(tr!(self.catalog, "command-line-steel-not-implemented"));
             }
             KeyCode::Char(c)
                 if !key
@@ -2150,18 +2151,18 @@ impl App {
             return;
         };
         command_line.push_char(c);
-        let message = match command_line.mode() {
+        let key = match command_line.mode() {
             CommandLineMode::Steel(text) if text.is_empty() => {
-                Some("avaliar expressões chega com o Steel")
+                Some("command-line-steel-not-implemented")
             }
             CommandLineMode::Shell(text) if text.is_empty() => {
-                Some("o executor de comandos com proveniência ainda não existe")
+                Some("command-line-shell-not-implemented")
             }
-            CommandLineMode::Ai(text) if text.is_empty() => Some("a tia ainda não existe"),
+            CommandLineMode::Ai(text) if text.is_empty() => Some("command-line-ai-not-implemented"),
             _ => None,
         };
-        if let Some(message) = message {
-            self.set_status_message(message.to_string());
+        if let Some(key) = key {
+            self.set_status_message(self.catalog.get(key));
         }
     }
 
@@ -2434,7 +2435,7 @@ impl App {
             self.command_line = None;
             return;
         }
-        if let Some(message) = args.validation_error() {
+        if let Some(message) = args.validation_error(&self.catalog) {
             self.set_status_message(message);
             return;
         }
@@ -2482,7 +2483,9 @@ impl App {
         }
         let catalog = self.modal.command_catalog(&self.catalog);
         if !catalog.iter().any(|entry| entry.name == real_name) {
-            self.set_status_message(format!("comando desconhecido: {typed:?}"));
+            self.set_status_message(
+                tr!(self.catalog, "command-line-unknown-command", "typed" => typed.clone()),
+            );
             return;
         }
         self.command_line = None;
@@ -2495,7 +2498,7 @@ impl App {
     /// comando.md, item 1: "a echo area mostra a assinatura"). `None`
     /// fora do modo de argumentos.
     pub(crate) fn command_line_signature(&self) -> Option<String> {
-        self.active_arguments()?.signature()
+        self.active_arguments()?.signature(&self.catalog)
     }
 
     /// Despacha um comando do catálogo **pelo nome**, sem precisar de
@@ -2907,7 +2910,7 @@ impl App {
     fn open_file(&mut self, path: &str) {
         let path = path.trim();
         if path.is_empty() {
-            self.set_status_message("Nenhum arquivo informado.".to_string());
+            self.set_status_message(tr!(self.catalog, "buffer-no-file-given"));
             return;
         }
         match self.resolve_or_open_buffer(path) {
@@ -2955,8 +2958,15 @@ impl App {
                 self.bump_recent_file(&resolved);
                 Ok(index)
             }
-            Err(OpenError::NotUtf8) => Err(format!("'{path}' não é UTF-8 válido.")),
-            Err(err) => Err(format!("Erro ao abrir '{path}': {err}")),
+            Err(OpenError::NotUtf8) => {
+                Err(tr!(self.catalog, "buffer-open-not-utf8", "path" => path.to_string()))
+            }
+            Err(err) => Err(tr!(
+                self.catalog,
+                "buffer-open-error",
+                "path" => path.to_string(),
+                "error" => err.to_string()
+            )),
         }
     }
 
@@ -3045,7 +3055,7 @@ impl App {
         if looks_like_path(&query) {
             self.open_file(&query);
         } else {
-            self.set_status_message("Nenhum arquivo encontrado.".to_string());
+            self.set_status_message(tr!(self.catalog, "buffer-selector-no-file-found"));
         }
     }
 
@@ -3105,7 +3115,7 @@ impl App {
     fn switch_buffer(&mut self, query: &str) {
         let query = query.trim();
         if query.is_empty() {
-            self.set_status_message("Nenhum buffer informado.".to_string());
+            self.set_status_message(tr!(self.catalog, "buffer-no-buffer-given"));
             return;
         }
         match self
@@ -3118,7 +3128,11 @@ impl App {
                 self.check_external_change_active();
             }
             None => {
-                self.set_status_message(format!("Nenhum buffer encontrado para {query:?}."));
+                self.set_status_message(tr!(
+                    self.catalog,
+                    "buffer-not-found-for-query",
+                    "query" => query.to_string()
+                ));
             }
         }
     }
@@ -3129,7 +3143,7 @@ impl App {
                 let (doc, cursor) = self.document_and_cursor_mut();
                 doc.goto_line(cursor, line);
             }
-            _ => self.set_status_message("Número de linha inválido.".to_string()),
+            _ => self.set_status_message(tr!(self.catalog, "goto-invalid-line-number")),
         }
     }
 
@@ -3140,9 +3154,10 @@ impl App {
     fn close_buffer(&mut self) {
         if self.document().is_modified() && !self.close_confirm_pending {
             self.close_confirm_pending = true;
-            self.set_status_message(format!(
-                "{} tem alterações não salvas — Ctrl+K de novo fecha sem salvar.",
-                buffer_name(self.document())
+            self.set_status_message(tr!(
+                self.catalog,
+                "buffer-close-unsaved-confirm",
+                "name" => buffer_name(self.document())
             ));
             return;
         }
@@ -3289,9 +3304,10 @@ impl App {
             return;
         }
         self.quit_confirm_pending = true;
-        self.set_status_message(format!(
-            "Alterações não salvas em: {} — Ctrl+Q de novo sai sem salvar, Ctrl+S salva o buffer atual",
-            modified.join(", ")
+        self.set_status_message(tr!(
+            self.catalog,
+            "buffer-quit-unsaved-confirm",
+            "names" => modified.join(", ")
         ));
     }
 
@@ -3306,16 +3322,17 @@ impl App {
         self.close_confirm_pending = false;
 
         if self.buffers[self.active_buffer_index()].read_only {
-            self.set_status_message("Buffer somente leitura.".to_string());
+            self.set_status_message(tr!(self.catalog, "buffer-read-only"));
             return;
         }
 
         self.check_external_change_active();
         if self.document().external_change_pending() && !self.external_overwrite_confirm_pending {
             self.external_overwrite_confirm_pending = true;
-            self.set_status_message(format!(
-                "{} mudou no disco desde a última leitura — Ctrl+S de novo sobrescreve, Ctrl+R recarrega.",
-                buffer_name(self.document())
+            self.set_status_message(tr!(
+                self.catalog,
+                "buffer-save-overwrite-confirm",
+                "name" => buffer_name(self.document())
             ));
             return;
         }
@@ -3325,9 +3342,9 @@ impl App {
         let message = match self.document_mut().save() {
             Ok(true) => self
                 .reload_config_if_relevant(&file)
-                .unwrap_or_else(|| "Salvo.".to_string()),
-            Ok(false) => "Sem nome de arquivo; nada para salvar.".to_string(),
-            Err(err) => format!("Erro ao salvar: {err}"),
+                .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok")),
+            Ok(false) => tr!(self.catalog, "buffer-save-no-name"),
+            Err(err) => tr!(self.catalog, "buffer-save-error", "error" => err.to_string()),
         };
         self.set_status_message(message);
         self.flush_history();
@@ -3343,15 +3360,16 @@ impl App {
         self.close_confirm_pending = false;
 
         if self.buffers[self.active_buffer_index()].read_only {
-            self.set_status_message("Buffer somente leitura.".to_string());
+            self.set_status_message(tr!(self.catalog, "buffer-read-only"));
             return;
         }
 
         if self.document().is_modified() && !self.reload_confirm_pending {
             self.reload_confirm_pending = true;
-            self.set_status_message(format!(
-                "{} tem alterações não salvas — Ctrl+R de novo descarta e recarrega.",
-                buffer_name(self.document())
+            self.set_status_message(tr!(
+                self.catalog,
+                "buffer-reload-confirm",
+                "name" => buffer_name(self.document())
             ));
             return;
         }
@@ -3371,10 +3389,12 @@ impl App {
                     change.removed,
                     change.inserted,
                 );
-                self.set_status_message("Recarregado.".to_string());
+                self.set_status_message(tr!(self.catalog, "buffer-reload-ok"));
             }
-            Ok(None) => self.set_status_message("Já estava sincronizado com o disco.".to_string()),
-            Err(err) => self.set_status_message(format!("Erro ao recarregar: {err}")),
+            Ok(None) => self.set_status_message(tr!(self.catalog, "buffer-reload-already-synced")),
+            Err(err) => self.set_status_message(
+                tr!(self.catalog, "buffer-reload-error", "error" => err.to_string()),
+            ),
         }
     }
 
@@ -3426,7 +3446,11 @@ impl App {
         self.journal_record_external(key, change);
 
         if self.buffers[index].document.is_modified() {
-            return Some(format!("{file} mudou no disco — Ctrl+R recarrega"));
+            return Some(tr!(
+                self.catalog,
+                "buffer-external-change-pending",
+                "file" => file
+            ));
         }
 
         // Buffer limpo: não há edição local pra perder, então
@@ -3438,12 +3462,17 @@ impl App {
         match self.buffers[index].document.reload() {
             Ok(_) => {
                 self.clamp_windows_on_buffer(index);
-                Some(format!(
-                    "{file} mudou no disco e foi recarregado automaticamente"
+                Some(tr!(
+                    self.catalog,
+                    "buffer-external-change-auto-reloaded",
+                    "file" => file
                 ))
             }
-            Err(err) => Some(format!(
-                "{file} mudou no disco, mas não foi possível recarregar: {err}"
+            Err(err) => Some(tr!(
+                self.catalog,
+                "buffer-external-change-reload-failed",
+                "file" => file,
+                "error" => err.to_string()
             )),
         }
     }
@@ -3518,7 +3547,7 @@ impl App {
                     change.inserted,
                 );
             }
-            None => self.set_status_message("Nada para desfazer.".to_string()),
+            None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
         }
     }
 
@@ -5569,10 +5598,7 @@ mod tests {
             app.palette.as_ref().and_then(Palette::argument_state),
             Some(("goto-line", "abc"))
         );
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("Número de linha inválido.")
-        );
+        assert_eq!(app.status_message.as_deref(), Some("Invalid line number."));
     }
 
     /// "(" fica reservado só como primeiro caractere, com a paleta
@@ -5587,7 +5613,7 @@ mod tests {
         assert_eq!(app.palette.as_ref().unwrap().query, "");
         assert_eq!(
             app.status_message.as_deref(),
-            Some("avaliar expressões chega com o Steel")
+            Some("evaluating expressions is coming with Steel")
         );
     }
 
@@ -5601,7 +5627,7 @@ mod tests {
         assert_eq!(app.palette.as_ref().unwrap().query, "go(");
         assert_ne!(
             app.status_message.as_deref(),
-            Some("avaliar expressões chega com o Steel")
+            Some("evaluating expressions is coming with Steel")
         );
     }
 
@@ -5618,7 +5644,7 @@ mod tests {
         );
         assert_ne!(
             app.status_message.as_deref(),
-            Some("avaliar expressões chega com o Steel")
+            Some("evaluating expressions is coming with Steel")
         );
     }
 
@@ -5926,7 +5952,7 @@ mod tests {
         );
         assert_eq!(
             app.status_message.as_deref(),
-            Some("comando desconhecido: \"zzz\"")
+            Some("unknown command: \"zzz\"")
         );
     }
 
@@ -8538,7 +8564,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("recarregado automaticamente"),
+                .contains("reloaded automatically"),
             "{:?}",
             app.status_message
         );
@@ -8581,7 +8607,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+R recarrega"),
+                .contains("Ctrl+R reloads"),
             "{:?}",
             app.status_message
         );
@@ -8611,7 +8637,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+S de novo"),
+                .contains("Ctrl+S again"),
             "{:?}",
             app.status_message
         );
@@ -8656,7 +8682,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+R de novo"),
+                .contains("Ctrl+R again"),
             "{:?}",
             app.status_message
         );
@@ -8693,7 +8719,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("recarregado automaticamente")
+                .contains("reloaded automatically")
         );
     }
 
@@ -9213,7 +9239,7 @@ mod tests {
         type_text(&mut app, "ola");
         app.handle_key(ctrl_key(KeyCode::Char('s')));
 
-        assert_eq!(app.status_message(), Some("Salvo."));
+        assert_eq!(app.status_message(), Some("Saved."));
     }
 
     // docs/decisions/0011-quebra-de-linha.md

@@ -1,10 +1,11 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2041
 expression: rendered
 ---
 2 dois                                            
 3 tres                                            
 [V] [sem nome] [+]                             3:5
-linha: número                                     
-Número de linha inválido.                         
+line: number                                      
+Invalid line number.                              
 /goto-line abc
