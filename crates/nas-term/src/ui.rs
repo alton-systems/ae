@@ -993,7 +993,7 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
             lines.extend(completions.iter().map(|name| Line::from(name.clone())));
         }
         CommandLineMode::Arguments(args) => {
-            if let Some(signature) = args.signature() {
+            if let Some(signature) = args.signature(app.catalog()) {
                 lines.push(Line::from(Span::styled(
                     signature,
                     Style::default().add_modifier(Modifier::DIM),

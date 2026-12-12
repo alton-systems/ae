@@ -8,6 +8,7 @@
 //! de argumentos (`app.rs`) ficam de fora deste módulo.
 
 use nas_commands::{ArgKind, ArgSpec};
+use nas_i18n::tr;
 use nas_keys::CatalogEntry;
 
 /// Os comandos que o modo de argumentos cobre nesta etapa — só os
@@ -17,11 +18,17 @@ use nas_keys::CatalogEntry;
 /// (`edit`, `open_file`, `search` da ferramenta...) nunca entram
 /// aqui — ver issue #52. Chaveado pelo **nome real** do catálogo,
 /// nunca um apelido (quem chama já resolve antes de consultar).
+///
+/// Each `ArgSpec.name` is an interface-catalog key (docs/decisions/
+/// 0016-i18n.md §2), not display text — `signature()` looks it up
+/// through `tr!` instead of printing it as-is. The exhaustive test
+/// below walks this very table, so a new row without a matching
+/// `en.ftl` entry fails a test instead of shipping untranslated.
 const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
     (
         "goto-line",
         &[ArgSpec {
-            name: "linha",
+            name: "arg-name-line",
             kind: ArgKind::Number,
             optional: false,
         }],
@@ -29,7 +36,7 @@ const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
     (
         "checkpoint-new",
         &[ArgSpec {
-            name: "nome",
+            name: "arg-name-name",
             kind: ArgKind::FreeText,
             optional: false,
         }],
@@ -37,7 +44,7 @@ const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
     (
         "checkpoint-restore",
         &[ArgSpec {
-            name: "checkpoint",
+            name: "arg-name-checkpoint",
             kind: ArgKind::Checkpoint,
             optional: false,
         }],
@@ -45,7 +52,7 @@ const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
     (
         "search",
         &[ArgSpec {
-            name: "padrão",
+            name: "arg-name-pattern",
             kind: ArgKind::FreeText,
             optional: false,
         }],
@@ -63,14 +70,17 @@ pub fn command_line_spec(name: &str) -> Option<&'static [ArgSpec]> {
 }
 
 /// Como exibir o tipo de um `ArgKind` na assinatura — texto curto,
-/// não o nome Rust da variante.
-fn arg_kind_label(kind: ArgKind) -> &'static str {
+/// não o nome Rust da variante. Translated through the catalog
+/// (docs/decisions/0016-i18n.md §2) — the exhaustive match (no `_`
+/// arm) is the guard: a new `ArgKind` variant fails to compile here
+/// until it's given a key.
+fn arg_kind_label(catalog: &nas_i18n::Catalog, kind: ArgKind) -> String {
     match kind {
-        ArgKind::Path => "caminho",
-        ArgKind::Checkpoint => "checkpoint existente",
-        ArgKind::Number => "número",
-        ArgKind::FreeText => "texto",
-        ArgKind::Enum(_) => "um destes valores",
+        ArgKind::Path => tr!(catalog, "arg-kind-path"),
+        ArgKind::Checkpoint => tr!(catalog, "arg-kind-checkpoint"),
+        ArgKind::Number => tr!(catalog, "arg-kind-number"),
+        ArgKind::FreeText => tr!(catalog, "arg-kind-free-text"),
+        ArgKind::Enum(_) => tr!(catalog, "arg-kind-enum"),
     }
 }
 
@@ -135,12 +145,18 @@ impl CommandArgs {
     /// "{nome}: {tipo legível}" de cada `ArgSpec` — pra echo area
     /// mostrar a assinatura (docs/decisions/0013-linha-de-comando.md,
     /// item 1).
-    pub fn signature(&self) -> Option<String> {
+    pub fn signature(&self, catalog: &nas_i18n::Catalog) -> Option<String> {
         let specs = self.spec()?;
         Some(
             specs
                 .iter()
-                .map(|spec| format!("{}: {}", spec.name, arg_kind_label(spec.kind)))
+                .map(|spec| {
+                    format!(
+                        "{}: {}",
+                        catalog.get(spec.name),
+                        arg_kind_label(catalog, spec.kind)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", "),
         )
@@ -151,10 +167,13 @@ impl CommandArgs {
     /// item 1: "um erro de argumento aparece ali mesmo, sem fechar").
     /// `FreeText`/`Checkpoint` sempre passam (a recusa de nome vazio
     /// em `checkpoint_new`, por exemplo, já existe no comando em si).
-    pub fn validation_error(&self) -> Option<String> {
+    /// The same key as `App::goto_line`'s own invalid-line-number
+    /// message — one message, two call sites (docs/decisions/0016-
+    /// i18n.md).
+    pub fn validation_error(&self, catalog: &nas_i18n::Catalog) -> Option<String> {
         let spec = self.spec()?.first()?;
         if spec.kind == ArgKind::Number && self.arg_input.trim().parse::<usize>().is_err() {
-            Some("Número de linha inválido.".to_string())
+            Some(tr!(catalog, "goto-invalid-line-number"))
         } else {
             None
         }
@@ -452,21 +471,46 @@ fn longest_common_prefix(names: &[&str]) -> String {
 mod tests {
     use super::*;
 
+    fn english_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
     #[test]
     fn signature_e_validation_error_seguem_o_argkind() {
+        let catalog = english_catalog();
+
         let goto = CommandArgs::new("goto-line".to_string(), "abc".to_string());
-        assert_eq!(goto.signature(), Some("linha: número".to_string()));
+        assert_eq!(goto.signature(&catalog), Some("line: number".to_string()));
         assert_eq!(
-            goto.validation_error(),
-            Some("Número de linha inválido.".to_string())
+            goto.validation_error(&catalog),
+            Some("Invalid line number.".to_string())
         );
 
         let goto_ok = CommandArgs::new("goto-line".to_string(), "3".to_string());
-        assert_eq!(goto_ok.validation_error(), None);
+        assert_eq!(goto_ok.validation_error(&catalog), None);
 
         let name = CommandArgs::new("checkpoint-new".to_string(), String::new());
-        assert_eq!(name.signature(), Some("nome: texto".to_string()));
-        assert_eq!(name.validation_error(), None);
+        assert_eq!(name.signature(&catalog), Some("name: text".to_string()));
+        assert_eq!(name.validation_error(&catalog), None);
+    }
+
+    /// Exhaustive coverage (docs/decisions/0016-i18n.md §5): every
+    /// `ArgSpec.name` in `COMMAND_LINE_ARG_SPECS` resolves to a real
+    /// `en.ftl` key — the single source of truth is the table itself,
+    /// so a new row without a catalog entry fails here.
+    #[test]
+    fn every_command_line_arg_spec_name_resolves_to_a_key_in_english() {
+        let catalog = english_catalog();
+        for (_, specs) in COMMAND_LINE_ARG_SPECS {
+            for spec in *specs {
+                assert_ne!(
+                    catalog.get(spec.name),
+                    spec.name,
+                    "missing english catalog entry for {:?}",
+                    spec.name
+                );
+            }
+        }
     }
 
     #[test]
