@@ -117,3 +117,37 @@ keymap-error-unknown-action = unknown keymap action: { $name }
 keymap-error-unknown-object = unknown keymap object: { $name }
 keymap-error-unknown-command = [aliases] points at a command that doesn't exist: { $name }
 keymap-error-alias-shadows-command = [aliases] can't use { $name }: already the name of an existing command
+
+# nas_config::ConfigErrorKind (docs/decisions/0016-i18n.md §2) — same
+# rendering rule as KeymapError's own block, above: ConfigError's
+# Display stays English-only; nas --check-config renders through
+# these keys instead. config-error-suggestion is appended separately
+# by the renderer when ConfigError::suggestion is set — it isn't a
+# ConfigErrorKind variant, since any kind can carry one.
+config-error-invalid-toml = invalid TOML: { $details }
+config-error-unknown-key = unknown key: { $key }
+config-error-project-only-option = option { $key } is only valid in the user configuration, not in the project
+config-error-read-failed = couldn't read: { $details }
+config-error-internal-merge-error = internal error combining the keymap: { $details }
+config-error-commands-table-leftover = [commands] is no longer read from here — command descriptions now come from ~/.config/nas/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)
+config-error-renamed-action = old name { $old }, use { $new }
+config-error-expected-table-at-root = expected a table at the root
+config-error-unknown-theme-scope = unknown theme scope: { $scope } (see docs/decisions/0010-destaque-de-sintaxe.md)
+config-error-expected-style-table = { $scope }: expected a style table (fg/bold/italic/underline)
+config-error-unknown-style-field = { $scope }.{ $field }: unknown style field (use fg, bold, italic or underline)
+config-error-expected-color-text = { $scope }.fg: expected a string
+config-error-expected-style-bool = { $scope }.{ $field }: expected a boolean
+config-error-invalid-hex-color = { $scope }.fg: expected a color in "#RRGGBB" format, got { $value }
+config-error-reserved-color = theme scope { $scope } uses a color reserved for state (#{ $hex }) — see docs/decisions/0010-destaque-de-sintaxe.md §4
+config-error-suggestion = (did you mean { $name }?)
+
+# nas_config::OptionProblem — a config.toml option's own value
+# problem; ConfigErrorKind::Option wraps one of these with the
+# option's key, so every message below can use { $key } too.
+config-error-expected-bool = { $key }: expected a boolean (true or false)
+config-error-expected-int = { $key }: expected an integer
+config-error-int-out-of-range = { $key }: expected a number between { $min } and { $max }, got { $value }
+config-error-expected-string = { $key }: expected a string
+config-error-unknown-keyboard-layout = { $key }: unknown keyboard layout { $value } — use "qwerty" or "qwerty-abnt"
+config-error-unknown-wrap-value = { $key }: unknown value { $value } — use "auto", "on" or "off"
+config-error-unknown-language = { $key }: unknown language { $value } — use { $supported }

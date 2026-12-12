@@ -106,3 +106,31 @@ keymap-error-unknown-action = ação desconhecida no keymap: { $name }
 keymap-error-unknown-object = objeto desconhecido no keymap: { $name }
 keymap-error-unknown-command = [aliases] aponta pra um comando que não existe: { $name }
 keymap-error-alias-shadows-command = [aliases] não pode usar { $name }: já é o nome de um comando existente
+
+# nas_config::ConfigErrorKind — same keys as en.ftl's own block; see
+# that file's comment for what they're for.
+config-error-invalid-toml = TOML inválido: { $details }
+config-error-unknown-key = chave desconhecida: { $key }
+config-error-project-only-option = a opção { $key } só vale na configuração do usuário, não no projeto
+config-error-read-failed = não foi possível ler: { $details }
+config-error-internal-merge-error = erro interno ao combinar o keymap: { $details }
+config-error-commands-table-leftover = [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
+config-error-renamed-action = nome antigo { $old }, use { $new }
+config-error-expected-table-at-root = esperava uma tabela na raiz
+config-error-unknown-theme-scope = escopo de tema desconhecido: { $scope } (veja docs/decisions/0010-destaque-de-sintaxe.md)
+config-error-expected-style-table = { $scope }: esperava uma tabela de estilo (fg/bold/italic/underline)
+config-error-unknown-style-field = { $scope }.{ $field }: campo de estilo desconhecido (use fg, bold, italic ou underline)
+config-error-expected-color-text = { $scope }.fg: esperava um texto
+config-error-expected-style-bool = { $scope }.{ $field }: esperava um booleano
+config-error-invalid-hex-color = { $scope }.fg: esperava uma cor no formato "#RRGGBB", recebeu { $value }
+config-error-reserved-color = o escopo { $scope } do tema usa uma cor reservada pra estado (#{ $hex }) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
+config-error-suggestion = (você quis dizer { $name }?)
+
+# nas_config::OptionProblem — mesmas chaves do bloco de en.ftl.
+config-error-expected-bool = { $key }: esperava um booleano (true ou false)
+config-error-expected-int = { $key }: esperava um número inteiro
+config-error-int-out-of-range = { $key }: esperava um número entre { $min } e { $max }, recebeu { $value }
+config-error-expected-string = { $key }: esperava um texto
+config-error-unknown-keyboard-layout = { $key }: layout de teclado desconhecido { $value } — use "qwerty" ou "qwerty-abnt"
+config-error-unknown-wrap-value = { $key }: valor desconhecido { $value } — use "auto", "on" ou "off"
+config-error-unknown-language = { $key }: idioma desconhecido { $value } — use { $supported }

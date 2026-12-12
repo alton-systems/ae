@@ -8,7 +8,7 @@ use std::path::Path;
 
 use nas_keys::Keymap;
 
-use crate::error::ConfigError;
+use crate::error::{ConfigError, ConfigErrorKind};
 
 /// Remove um atalho que o padrão declarava: `chave = false`, em
 /// qualquer tabela de binding (`[visual]`, `[system]`,
@@ -38,13 +38,7 @@ fn legacy_commands_table_warning(file: &Path, user_value: &toml::Value) -> Optio
         user_value.get("commands"),
         Some(toml::Value::Table(table)) if !table.is_empty()
     );
-    has_commands_table.then(|| {
-        ConfigError::new(
-            file,
-            "[commands] não é mais lido daqui — descrições de comando agora vêm de \
-             ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)",
-        )
-    })
+    has_commands_table.then(|| ConfigError::new(file, ConfigErrorKind::CommandsTableLeftover))
 }
 
 /// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda usa
@@ -67,7 +61,13 @@ fn legacy_action_warnings(file: &Path, user_value: &toml::Value) -> Vec<ConfigEr
                 .find(|(candidate, _)| *candidate == old)
                 .map(|(_, new)| *new)
                 .expect("old só vem de LEGACY_ACTION_NAMES");
-            ConfigError::new(file, format!("nome antigo {old:?}, use {new:?}"))
+            ConfigError::new(
+                file,
+                ConfigErrorKind::RenamedAction {
+                    old: old.to_string(),
+                    new: new.to_string(),
+                },
+            )
         })
         .collect()
 }
@@ -105,18 +105,29 @@ pub(crate) fn load_keymap(
 
     let default_value: toml::Value = toml::from_str(nas_keys::DEFAULT_TOML)
         .expect("keymap/default.toml embutido deveria ser válido");
-    let user_value: toml::Value = toml::from_str(user_source)
-        .map_err(|err| ConfigError::new(file, format!("TOML inválido: {err}")))?;
+    let user_value: toml::Value = toml::from_str(user_source).map_err(|err| {
+        ConfigError::new(
+            file,
+            ConfigErrorKind::InvalidToml {
+                details: err.to_string(),
+            },
+        )
+    })?;
     let mut warnings = legacy_action_warnings(file, &user_value);
     warnings.extend(legacy_commands_table_warning(file, &user_value));
 
     let merged = merge_root(default_value, user_value);
     let merged_source = toml::to_string(&merged).map_err(|err| {
-        ConfigError::new(file, format!("erro interno ao combinar o keymap: {err}"))
+        ConfigError::new(
+            file,
+            ConfigErrorKind::InternalMergeError {
+                details: err.to_string(),
+            },
+        )
     })?;
 
     let keymap = Keymap::from_toml_str(&merged_source)
-        .map_err(|err| ConfigError::new(file, err.to_string()))?;
+        .map_err(|err| ConfigError::new(file, ConfigErrorKind::Keymap(err)))?;
     Ok((keymap, warnings))
 }
 
@@ -260,7 +271,10 @@ mod tests {
         let (_, warnings) = load_keymap(&file(), Some("[visual]\nl = \"prompt-goto-line\"\n"))
             .expect("nome antigo continua resolvendo");
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].message.contains("use \"goto-line\""));
+        assert!(matches!(
+            &*warnings[0].kind,
+            ConfigErrorKind::RenamedAction { new, .. } if new == "goto-line"
+        ));
 
         let (_, warnings) =
             load_keymap(&file(), Some("[visual]\nl = \"goto-line\"\n")).expect("deveria carregar");
@@ -279,8 +293,10 @@ mod tests {
         )
         .expect("a leftover [commands] shouldn't block loading");
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].message.contains("[commands]"));
-        assert!(warnings[0].message.contains("i18n"));
+        assert!(matches!(
+            *warnings[0].kind,
+            ConfigErrorKind::CommandsTableLeftover
+        ));
         assert_eq!(keymap, Keymap::default_keymap());
 
         let (_, warnings) =

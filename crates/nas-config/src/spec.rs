@@ -13,6 +13,7 @@
 //! parametrizam o quê. A régua de linha já aparece sempre;
 //! `line_numbers` só deixa desligar.
 
+use crate::error::OptionProblem;
 use crate::value::OptionValue;
 use toml_edit::Item;
 
@@ -23,7 +24,7 @@ pub(crate) struct OptionSpec {
     pub name: &'static str,
     pub default: OptionValue,
     pub project_allowed: bool,
-    pub parse: fn(&Item) -> Result<OptionValue, String>,
+    pub parse: fn(&Item) -> Result<OptionValue, OptionProblem>,
 }
 
 /// A tabela única — uma função, não uma `const`, porque o valor
@@ -99,60 +100,50 @@ pub(crate) fn find(name: &str) -> Option<OptionSpec> {
     options().into_iter().find(|spec| spec.name == name)
 }
 
-fn parse_bool(item: &Item) -> Result<OptionValue, String> {
+fn parse_bool(item: &Item) -> Result<OptionValue, OptionProblem> {
     item.as_bool()
         .map(OptionValue::Bool)
-        .ok_or_else(|| "esperava um booleano (true ou false)".to_string())
+        .ok_or(OptionProblem::ExpectedBool)
 }
 
-fn parse_tab_width(item: &Item) -> Result<OptionValue, String> {
-    let value = item
-        .as_integer()
-        .ok_or_else(|| "esperava um número inteiro".to_string())?;
+fn parse_tab_width(item: &Item) -> Result<OptionValue, OptionProblem> {
+    let value = item.as_integer().ok_or(OptionProblem::ExpectedInt)?;
     if !(1..=16).contains(&value) {
-        return Err(format!("esperava um número entre 1 e 16, recebeu {value}"));
+        return Err(OptionProblem::IntOutOfRange {
+            value,
+            min: 1,
+            max: 16,
+        });
     }
     Ok(OptionValue::Int(value))
 }
 
-fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, String> {
-    let value = item
-        .as_str()
-        .ok_or_else(|| "esperava um texto".to_string())?;
+fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, OptionProblem> {
+    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
     if nas_keys::Layout::from_name(value).is_none() {
-        return Err(format!(
-            "layout de teclado desconhecido {value:?} — use \"qwerty\" ou \"qwerty-abnt\""
-        ));
+        return Err(OptionProblem::UnknownKeyboardLayout {
+            value: value.to_string(),
+        });
     }
     Ok(OptionValue::Str(value.to_string()))
 }
 
-fn parse_wrap(item: &Item) -> Result<OptionValue, String> {
-    let value = item
-        .as_str()
-        .ok_or_else(|| "esperava um texto".to_string())?;
+fn parse_wrap(item: &Item) -> Result<OptionValue, OptionProblem> {
+    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
     if crate::config::WrapOption::from_name(value).is_none() {
-        return Err(format!(
-            "valor desconhecido {value:?} — use \"auto\", \"on\" ou \"off\""
-        ));
+        return Err(OptionProblem::UnknownWrapValue {
+            value: value.to_string(),
+        });
     }
     Ok(OptionValue::Str(value.to_string()))
 }
 
-fn parse_language(item: &Item) -> Result<OptionValue, String> {
-    let value = item
-        .as_str()
-        .ok_or_else(|| "esperava um texto".to_string())?;
-    let supported = nas_i18n::supported_languages();
-    if !supported.contains(&value) {
-        return Err(format!(
-            "idioma desconhecido {value:?} — use {}",
-            supported
-                .iter()
-                .map(|name| format!("{name:?}"))
-                .collect::<Vec<_>>()
-                .join(" ou ")
-        ));
+fn parse_language(item: &Item) -> Result<OptionValue, OptionProblem> {
+    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
+    if !nas_i18n::supported_languages().contains(&value) {
+        return Err(OptionProblem::UnknownLanguage {
+            value: value.to_string(),
+        });
     }
     Ok(OptionValue::Str(value.to_string()))
 }

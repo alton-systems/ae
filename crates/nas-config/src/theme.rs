@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::error::ConfigError;
+use crate::error::{ConfigError, ConfigErrorKind};
 
 /// As três cores reservadas pra estado — IA, falta revisar,
 /// alarme/negação (ADR 0010 §4). O tema padrão nunca as usa (teste
@@ -131,11 +131,10 @@ pub(crate) fn load_theme(
         {
             warnings.push(ConfigError::new(
                 file,
-                format!(
-                    "o escopo {key:?} do tema usa uma cor reservada pra estado \
-                     (#{:02X}{:02X}{:02X}) — ver docs/decisions/0010-destaque-de-sintaxe.md §4",
-                    fg.0, fg.1, fg.2
-                ),
+                ConfigErrorKind::ReservedColor {
+                    scope: key.clone(),
+                    hex: format!("{:02X}{:02X}{:02X}", fg.0, fg.1, fg.2),
+                },
             ));
         }
     }
@@ -153,27 +152,34 @@ fn parse_theme_toml(
     source: &str,
     base: &HashMap<String, Style>,
 ) -> Result<HashMap<String, Style>, ConfigError> {
-    let value: toml::Value = toml::from_str(source)
-        .map_err(|err| ConfigError::new(file, format!("TOML inválido: {err}")))?;
+    let value: toml::Value = toml::from_str(source).map_err(|err| {
+        ConfigError::new(
+            file,
+            ConfigErrorKind::InvalidToml {
+                details: err.to_string(),
+            },
+        )
+    })?;
     let table = value
         .as_table()
-        .ok_or_else(|| ConfigError::new(file, "esperava uma tabela na raiz"))?;
+        .ok_or_else(|| ConfigError::new(file, ConfigErrorKind::ExpectedTableAtRoot))?;
 
     let mut styles = HashMap::new();
     for (scope, scope_value) in table {
         if !SCOPE_KEYS.contains(&scope.as_str()) {
             return Err(ConfigError::new(
                 file,
-                format!(
-                    "escopo de tema desconhecido: {scope:?} (veja \
-                     docs/decisions/0010-destaque-de-sintaxe.md)"
-                ),
+                ConfigErrorKind::UnknownThemeScope {
+                    scope: scope.clone(),
+                },
             ));
         }
         let fields = scope_value.as_table().ok_or_else(|| {
             ConfigError::new(
                 file,
-                format!("{scope}: esperava uma tabela de estilo (fg/bold/italic/underline)"),
+                ConfigErrorKind::ExpectedStyleTable {
+                    scope: scope.clone(),
+                },
             )
         })?;
 
@@ -182,7 +188,12 @@ fn parse_theme_toml(
             match field.as_str() {
                 "fg" => {
                     let text = field_value.as_str().ok_or_else(|| {
-                        ConfigError::new(file, format!("{scope}.fg: esperava um texto"))
+                        ConfigError::new(
+                            file,
+                            ConfigErrorKind::ExpectedColorText {
+                                scope: scope.clone(),
+                            },
+                        )
                     })?;
                     style.fg = Some(parse_hex_color(file, scope, text)?);
                 }
@@ -192,10 +203,10 @@ fn parse_theme_toml(
                 other => {
                     return Err(ConfigError::new(
                         file,
-                        format!(
-                            "{scope}.{other}: campo de estilo desconhecido \
-                             (use fg, bold, italic ou underline)"
-                        ),
+                        ConfigErrorKind::UnknownStyleField {
+                            scope: scope.clone(),
+                            field: other.to_string(),
+                        },
                     ));
                 }
             }
@@ -211,16 +222,25 @@ fn as_bool(
     field: &str,
     value: &toml::Value,
 ) -> Result<bool, ConfigError> {
-    value
-        .as_bool()
-        .ok_or_else(|| ConfigError::new(file, format!("{scope}.{field}: esperava um booleano")))
+    value.as_bool().ok_or_else(|| {
+        ConfigError::new(
+            file,
+            ConfigErrorKind::ExpectedStyleBool {
+                scope: scope.to_string(),
+                field: field.to_string(),
+            },
+        )
+    })
 }
 
 fn parse_hex_color(file: &Path, scope: &str, text: &str) -> Result<(u8, u8, u8), ConfigError> {
     let invalid = || {
         ConfigError::new(
             file,
-            format!("{scope}.fg: esperava uma cor no formato \"#RRGGBB\", recebeu {text:?}"),
+            ConfigErrorKind::InvalidHexColor {
+                scope: scope.to_string(),
+                value: text.to_string(),
+            },
         )
     };
     let hex = text.strip_prefix('#').ok_or_else(invalid)?;
@@ -309,24 +329,36 @@ mod tests {
             load_theme(file(), Some("[comment]\nfg = \"#6EA8FF\"\n")).expect("deveria carregar");
         assert_eq!(theme.style("comment").fg, Some((0x6E, 0xA8, 0xFF)));
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].message.contains("cor reservada"));
+        assert!(matches!(
+            &*warnings[0].kind,
+            ConfigErrorKind::ReservedColor { scope, .. } if scope == "comment"
+        ));
     }
 
     #[test]
     fn escopo_desconhecido_e_erro_fatal() {
         let err = load_theme(file(), Some("[funcao]\nfg = \"#112233\"\n")).unwrap_err();
-        assert!(err.message.contains("escopo de tema desconhecido"));
+        assert!(matches!(
+            &*err.kind,
+            ConfigErrorKind::UnknownThemeScope { scope } if scope == "funcao"
+        ));
     }
 
     #[test]
     fn campo_desconhecido_e_erro_fatal() {
         let err = load_theme(file(), Some("[comment]\nbackground = \"#112233\"\n")).unwrap_err();
-        assert!(err.message.contains("campo de estilo desconhecido"));
+        assert!(matches!(
+            &*err.kind,
+            ConfigErrorKind::UnknownStyleField { field, .. } if field == "background"
+        ));
     }
 
     #[test]
     fn cor_em_formato_invalido_e_erro_fatal() {
         let err = load_theme(file(), Some("[comment]\nfg = \"vermelho\"\n")).unwrap_err();
-        assert!(err.message.contains("esperava uma cor"));
+        assert!(matches!(
+            &*err.kind,
+            ConfigErrorKind::InvalidHexColor { .. }
+        ));
     }
 }
