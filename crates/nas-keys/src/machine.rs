@@ -56,9 +56,15 @@ pub enum Verb {
 }
 
 impl Verb {
-    /// O nome usado em `[commands]` do keymap — também o nome canônico
-    /// que o journal de histórico usa pra registrar o comando de um
-    /// verbo+objeto (`"delete:word-forward"`), docs/decisions/0005 §1.
+    /// Todo verbo que existe — fonte de nomes pra
+    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    pub(crate) const ALL: [Verb; 3] = [Verb::Delete, Verb::Copy, Verb::Cut];
+
+    /// O nome usado como comando (também a chave `command-desc-<nome>`
+    /// do catálogo de interface, docs/decisions/0016-i18n.md §2) —
+    /// também o nome canônico que o journal de histórico usa pra
+    /// registrar o comando de um verbo+objeto
+    /// (`"delete:word-forward"`), docs/decisions/0005 §1.
     pub fn command_name(&self) -> &'static str {
         match self {
             Verb::Delete => "delete",
@@ -83,6 +89,10 @@ pub enum Unit {
 }
 
 impl Unit {
+    /// Toda unidade que existe — fonte de nomes pra
+    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    pub(crate) const ALL: [Unit; 4] = [Unit::Word, Unit::Paragraph, Unit::Hunk, Unit::File];
+
     pub(crate) fn command_name(&self) -> &'static str {
         match self {
             Unit::Word => "word",
@@ -125,9 +135,33 @@ pub enum Object {
 }
 
 impl Object {
-    /// O nome usado em `[commands]` do keymap — também o nome canônico
-    /// que o journal de histórico usa como a parte "objeto" do comando
-    /// de um verbo+objeto, docs/decisions/0005 §1.
+    /// Todo objeto que existe — fonte de nomes pra
+    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    pub(crate) const ALL: [Object; 18] = [
+        Object::CharLeft,
+        Object::CharRight,
+        Object::LineStart,
+        Object::LineEnd,
+        Object::LineDown,
+        Object::LineUp,
+        Object::BufferEnd,
+        Object::BufferStart,
+        Object::WordBackward,
+        Object::WordForward,
+        Object::ParagraphForward,
+        Object::ParagraphBackward,
+        Object::CurrentLine,
+        Object::WholeBuffer,
+        Object::HunkForward,
+        Object::HunkBackward,
+        Object::FileForward,
+        Object::FileBackward,
+    ];
+
+    /// O nome usado como comando (também a chave `command-desc-<nome>`
+    /// do catálogo de interface, docs/decisions/0016-i18n.md §2) —
+    /// também o nome canônico que o journal de histórico usa como a
+    /// parte "objeto" do comando de um verbo+objeto, docs/decisions/0005 §1.
     pub fn command_name(&self) -> &'static str {
         match self {
             Object::CharLeft => "char-left",
@@ -223,7 +257,35 @@ pub enum SystemAction {
 }
 
 impl SystemAction {
-    /// O nome usado em `[commands]` do keymap.
+    /// Toda ação de sistema que existe — fonte de nomes pra
+    /// [`all_command_names`], em vez de uma tabela TOML (ADR 0016 §2).
+    pub(crate) const ALL: [SystemAction; 22] = [
+        SystemAction::Save,
+        SystemAction::Quit,
+        SystemAction::OpenFile,
+        SystemAction::SwitchBuffer,
+        SystemAction::CloseBuffer,
+        SystemAction::ReloadBuffer,
+        SystemAction::CheckpointNew,
+        SystemAction::CheckpointList,
+        SystemAction::CheckpointDiff,
+        SystemAction::CheckpointRestore,
+        SystemAction::CheckpointBlame,
+        SystemAction::HistoryDelete,
+        SystemAction::MessageHistory,
+        SystemAction::ReviewOpen,
+        SystemAction::ReviewOpenPicker,
+        SystemAction::SplitRight,
+        SystemAction::SplitBelow,
+        SystemAction::CloseWindow,
+        SystemAction::OnlyWindow,
+        SystemAction::EqualizeWindows,
+        SystemAction::GrowWindow,
+        SystemAction::ShrinkWindow,
+    ];
+
+    /// O nome usado como comando (também a chave `command-desc-<nome>`
+    /// do catálogo de interface, docs/decisions/0016-i18n.md §2).
     pub(crate) fn command_name(&self) -> &'static str {
         match self {
             SystemAction::Save => "save",
@@ -376,10 +438,11 @@ pub enum Action {
 }
 
 impl Action {
-    /// O nome usado em `[commands]` do keymap, para as ações que podem
-    /// aparecer como alvo nomeado de uma tecla (prefixo ou binding
-    /// direto). `None` para ações que só a máquina produz
-    /// internamente (nunca aparecem como string no TOML).
+    /// O nome usado como comando (também a chave `command-desc-<nome>`
+    /// do catálogo de interface, docs/decisions/0016-i18n.md §2), para
+    /// as ações que podem aparecer como alvo nomeado de uma tecla
+    /// (prefixo ou binding direto). `None` para ações que só a máquina
+    /// produz internamente (nunca aparecem como string no TOML).
     pub(crate) fn command_name(&self) -> Option<&'static str> {
         Some(match self {
             Action::MoveLeft => "move-left",
@@ -465,6 +528,73 @@ impl Action {
             _ => None,
         }
     }
+}
+
+/// As `Action` que têm um [`Action::command_name`] — toda variante que
+/// carrega dado (`InsertChar`, `VerbObject`, ...) fica de fora, porque
+/// `command_name` já devolve `None` pra elas. Fonte de
+/// [`all_command_names`], junto de `Verb::ALL`/`Unit::ALL`/
+/// `Object::ALL`/`SystemAction::ALL`.
+const NAMED_ACTIONS: &[Action] = &[
+    Action::MoveLeft,
+    Action::MoveRight,
+    Action::MoveUp,
+    Action::MoveDown,
+    Action::MoveLineStart,
+    Action::MoveLineEnd,
+    Action::MoveBufferStart,
+    Action::MoveBufferEnd,
+    Action::MoveWordBackward,
+    Action::MoveWordForward,
+    Action::MoveParagraphForward,
+    Action::MoveParagraphBackward,
+    Action::Undo,
+    Action::PromptSearch,
+    Action::PromptGotoLine,
+    Action::StartSelection,
+    Action::SelectAll,
+    Action::Paste,
+    Action::OpenCommandPalette,
+    Action::OpenCommandLine,
+    Action::ReviewAccept,
+    Action::ReviewReject,
+    Action::ReviewNextHunk,
+    Action::ReviewPrevHunk,
+    Action::ReviewNextFile,
+    Action::ReviewPrevFile,
+    Action::GotoHunk,
+    Action::ToggleWrap,
+    Action::FocusWindowLeft,
+    Action::FocusWindowRight,
+    Action::FocusWindowDown,
+    Action::FocusWindowUp,
+];
+
+/// Binding especiais que não são uma `Action` (ver [`Binding`] em
+/// `keymap.rs`), mas ainda são um nome de comando — cada um tem sua
+/// própria chave `command-desc-<nome>` no catálogo de interface.
+const SPECIAL_BINDING_NAMES: &[&str] =
+    &["enter-insert", "enter-visual", "enter-sequential", "repeat"];
+
+/// Todo nome de comando que existe (docs/decisions/0016-i18n.md §2) —
+/// a fonte de verdade de "quais comandos existem" pra
+/// [`Keymap::catalog`] e pra `validate_aliases`, desde que descrições
+/// deixaram de viver numa tabela `[commands]` do keymap. Nunca inclui
+/// nome de prefixo (`go`, `leader`, `tempo`, `janela`) — um prefixo não
+/// é, em si, um comando executável; ver `Keymap::catalog`, que ainda
+/// descreve prefixos por fora desta lista, consultando o mesmo
+/// catálogo pela chave `command-desc-<nome-do-prefixo>`.
+pub(crate) fn all_command_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = NAMED_ACTIONS
+        .iter()
+        .filter_map(Action::command_name)
+        .collect();
+    names.extend(Verb::ALL.iter().map(Verb::command_name));
+    names.extend(Unit::ALL.iter().map(Unit::command_name));
+    names.extend(Object::ALL.iter().map(Object::command_name));
+    names.extend(SystemAction::ALL.iter().map(SystemAction::command_name));
+    names.extend(SPECIAL_BINDING_NAMES.iter().copied());
+    names
 }
 
 /// Prefixo, verbo ou unidade aguardando a(s) próxima(s) tecla(s).
@@ -654,19 +784,21 @@ impl Machine {
     /// e as teclas válidas pra continuar, com uma descrição curta de
     /// cada — pra `nas-term` mostrar na barra de status
     /// (docs/keys.md regra 8). `None` fora do Visual ou sem nada
-    /// pendente.
-    pub fn pending_hint(&self) -> Option<PendingHint> {
+    /// pendente. `catalog` traduz cada nome pra uma descrição
+    /// (docs/decisions/0016-i18n.md §2) — a máquina nunca guarda um
+    /// catálogo, só o recebe por fora a cada chamada.
+    pub fn pending_hint(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
             Pending::Prefix(name) => Some(PendingHint {
                 keys: self.key_text_for_prefix(name),
-                label: self.keymap.describe(name),
-                entries: without_destructive(self.keymap.hint_for_prefix(name)),
+                label: self.keymap.describe(name, catalog),
+                entries: without_destructive(self.keymap.hint_for_prefix(name, catalog)),
                 ordered: false,
             }),
             Pending::Verb(verb) => Some(PendingHint {
                 keys: self.key_text_for_verb(*verb),
-                label: self.keymap.describe(verb.command_name()),
-                entries: without_destructive(self.keymap.hint_for_verb()),
+                label: self.keymap.describe(verb.command_name(), catalog),
+                entries: without_destructive(self.keymap.hint_for_verb(catalog)),
                 ordered: false,
             }),
             Pending::VerbUnit(verb, unit) => Some(PendingHint {
@@ -677,30 +809,34 @@ impl Machine {
                 ),
                 label: format!(
                     "{} {}",
-                    self.keymap.describe(verb.command_name()),
-                    self.keymap.describe(unit.command_name())
+                    self.keymap.describe(verb.command_name(), catalog),
+                    self.keymap.describe(unit.command_name(), catalog)
                 ),
-                entries: without_destructive(self.keymap.hint_for_unit(*unit)),
+                entries: without_destructive(self.keymap.hint_for_unit(*unit, catalog)),
                 ordered: false,
             }),
             Pending::Unit(unit) => Some(PendingHint {
                 keys: self.key_text_for_unit(*unit),
-                label: self.keymap.describe(unit.command_name()),
-                entries: without_destructive(self.keymap.hint_for_unit(*unit)),
+                label: self.keymap.describe(unit.command_name(), catalog),
+                entries: without_destructive(self.keymap.hint_for_unit(*unit, catalog)),
                 ordered: false,
             }),
         }
     }
 
     /// O catálogo da paleta de comandos (docs/keys.md "paleta de
-    /// comandos") — **todo** nome de `[commands]` do keymap, menos os
-    /// próprios prefixos (`go`, `leader`, `tempo`), com o atalho que o
-    /// alcança sozinho a partir do Visual, se houver um, e as teclas
-    /// já traduzidas pro layout físico em uso (pra exibição — a
-    /// máquina continua resolvendo tudo em qwerty canônico por
-    /// dentro). Determinístico: mesma entrada, mesma ordem, sempre
-    /// (ver `Keymap::catalog`) — quem chama decide a ordem de exibição
-    /// (recência, busca) por conta própria.
+    /// comandos") — **todo** nome de comando que existe
+    /// (`nas_keys::all_command_names`, desde a ADR 0016 §2 — não mais
+    /// uma tabela `[commands]` do keymap), menos os próprios prefixos
+    /// (`go`, `leader`, `tempo`), com o atalho que o alcança sozinho a
+    /// partir do Visual, se houver um, e as teclas já traduzidas pro
+    /// layout físico em uso (pra exibição — a máquina continua
+    /// resolvendo tudo em qwerty canônico por dentro). Determinístico:
+    /// mesma entrada, mesma ordem, sempre (ver `Keymap::catalog`) —
+    /// quem chama decide a ordem de exibição (recência, busca) por
+    /// conta própria. `catalog` traduz cada nome pra uma descrição —
+    /// a máquina nunca guarda um catálogo, só o recebe por fora a cada
+    /// chamada.
     ///
     /// **Filtrado pelo estado atual** desde a ADR 0008 §4: comandos
     /// que só existem em `[review]` (aceitar, navegar por trecho/
@@ -716,9 +852,9 @@ impl Machine {
         self.keymap.resolve_alias(typed)
     }
 
-    pub fn command_catalog(&self) -> Vec<CatalogEntry> {
+    pub fn command_catalog(&self, catalog: &nas_i18n::Catalog) -> Vec<CatalogEntry> {
         self.keymap
-            .catalog(self.state)
+            .catalog(self.state, catalog)
             .into_iter()
             .map(|mut entry| {
                 for key in &mut entry.keys {
@@ -737,14 +873,14 @@ impl Machine {
     /// `Review`. Não inclui `g h` (vive em `[prefixes.go]`, global,
     /// não em `[review]`) nem `Esc` (universal) — quem exibe
     /// (`nas-term`) acrescenta os dois por conta própria.
-    pub fn review_hint(&self) -> Option<PendingHint> {
+    pub fn review_hint(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
         if self.state != ModalState::Review {
             return None;
         }
         Some(PendingHint {
             keys: String::new(),
-            label: self.keymap.describe("review"),
-            entries: without_destructive(self.keymap.hint_for_review()),
+            label: self.keymap.describe("review", catalog),
+            entries: without_destructive(self.keymap.hint_for_review(catalog)),
             ordered: false,
         })
     }
@@ -818,7 +954,7 @@ impl Machine {
     /// Rótulo e teclas válidas pra um prefixo de sistema pendente —
     /// mesma ideia de [`Machine::pending_hint`], mas pro `Ctrl+t` da
     /// classe sistema, que a máquina modal não controla.
-    pub fn system_prefix_hint(&self, name: &str) -> PendingHint {
+    pub fn system_prefix_hint(&self, name: &str, catalog: &nas_i18n::Catalog) -> PendingHint {
         let keys = self
             .keymap
             .key_for_system_prefix(name)
@@ -826,8 +962,8 @@ impl Machine {
             .unwrap_or_default();
         PendingHint {
             keys,
-            label: self.keymap.describe(name),
-            entries: self.keymap.hint_for_system_prefix(name),
+            label: self.keymap.describe(name, catalog),
+            entries: self.keymap.hint_for_system_prefix(name, catalog),
             ordered: true,
         }
     }
@@ -1241,6 +1377,13 @@ fn universal_action(key: Key) -> Option<Action> {
 mod tests {
     use super::*;
 
+    /// The embedded English catalog, no override — every test that
+    /// needs a `&nas_i18n::Catalog` to call a hint/catalog method
+    /// uses this one.
+    fn english_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
     fn keys(s: &str) -> Vec<Key> {
         s.chars().map(Key::char).collect()
     }
@@ -1403,7 +1546,7 @@ mod tests {
         let mut machine = Machine::new();
         assert_eq!(run(&mut machine, "gz"), Vec::<Action>::new());
         assert_eq!(machine.state(), ModalState::Visual);
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
     }
 
     #[test]
@@ -1444,7 +1587,7 @@ mod tests {
             vec![Action::DeleteSelection]
         );
         assert_eq!(machine.state(), ModalState::Visual);
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
 
         let mut machine = Machine::new();
         assert_eq!(run_sel(&mut machine, "c", true), vec![Action::Copy]);
@@ -1457,8 +1600,10 @@ mod tests {
     fn verbo_sem_selecao_espera_objeto() {
         let mut machine = Machine::new();
         assert_eq!(run(&mut machine, "d"), Vec::<Action>::new());
-        let hint = machine.pending_hint().expect("d deveria deixar uma dica");
-        assert_eq!(hint.label, "apagar");
+        let hint = machine
+            .pending_hint(&english_catalog())
+            .expect("d deveria deixar uma dica");
+        assert_eq!(hint.label, "delete");
     }
 
     #[test]
@@ -1576,7 +1721,7 @@ mod tests {
         // reprocessa 'u' como comando visual nem cancela.
         let mut machine = Machine::new();
         assert_eq!(run(&mut machine, "du"), Vec::<Action>::new());
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
 
         // uma tecla válida em seguida ainda resolve o verbo pendente.
         assert_eq!(
@@ -1601,12 +1746,12 @@ mod tests {
     fn esc_cancela_verbo_pendente() {
         let mut machine = Machine::new();
         run(&mut machine, "d");
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
         assert_eq!(
             machine.handle_key(Key::escape(), false),
             Vec::<Action>::new()
         );
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
         // depois do cancelamento, uma tecla normal volta a ser comando.
         assert_eq!(
             machine.handle_key(Key::char(';'), false),
@@ -1618,9 +1763,9 @@ mod tests {
     fn esc_cancela_verbo_mais_unidade_pendente() {
         let mut machine = Machine::new();
         run(&mut machine, "dw");
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
         machine.handle_key(Key::escape(), false);
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
     }
 
     #[test]
@@ -1648,13 +1793,13 @@ mod tests {
         // cancela o prefixo — a seleção precisa de outro Esc.
         let mut machine = Machine::new();
         run(&mut machine, "g");
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
 
         assert_eq!(
             machine.handle_key(Key::escape(), true),
             Vec::<Action>::new()
         );
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
 
         assert_eq!(
             machine.handle_key(Key::escape(), true),
@@ -1683,7 +1828,7 @@ mod tests {
         // persiste (sem verbo em jogo).
         let mut machine = Machine::new();
         assert_eq!(run(&mut machine, "wk"), Vec::<Action>::new());
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
         assert_eq!(
             machine.handle_key(Key::char('k'), false),
             vec![Action::MoveDown]
@@ -1698,7 +1843,7 @@ mod tests {
         // fica reservado, sem binding em [visual].
         let mut machine = Machine::new();
         assert_eq!(run(&mut machine, "p"), Vec::<Action>::new());
-        assert!(machine.pending_hint().is_none());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
         assert_eq!(machine.state(), ModalState::Visual);
 
         // nem mesmo entra em espera: a tecla seguinte é um comando
@@ -1982,14 +2127,14 @@ mod tests {
     fn sistema_nao_e_afetado_por_verbo_pendente() {
         let mut machine = Machine::new();
         run(&mut machine, "d"); // 'd' pendente, esperando objeto
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
         assert_eq!(
             machine.system_action(Key::char('s')),
             Some(SystemAction::Save)
         );
         // o verbo continua pendente — consultar a classe sistema não
         // interfere no estado da máquina modal.
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
     }
 
     #[test]
@@ -2009,17 +2154,55 @@ mod tests {
         // qwerty onde o ABNT2 tem 'ç'. A exibição deveria mostrar 'ç'
         // pro usuário ABNT2, nunca ';' (docs/keys.md, "paleta de
         // comandos").
-        let qwerty_entry = find(&qwerty.command_catalog(), "move-right");
+        let qwerty_entry = find(&qwerty.command_catalog(&english_catalog()), "move-right");
         assert_eq!(qwerty_entry.keys, vec![Key::char(';')]);
 
-        let abnt_entry = find(&abnt.command_catalog(), "move-right");
+        let abnt_entry = find(&abnt.command_catalog(&english_catalog()), "move-right");
         assert_eq!(abnt_entry.keys, vec![Key::char('ç')]);
 
         // uma tecla que não difere entre os dois layouts (letras)
         // continua igual.
-        let qwerty_delete = find(&qwerty.command_catalog(), "delete");
-        let abnt_delete = find(&abnt.command_catalog(), "delete");
+        let qwerty_delete = find(&qwerty.command_catalog(&english_catalog()), "delete");
+        let abnt_delete = find(&abnt.command_catalog(&english_catalog()), "delete");
         assert_eq!(qwerty_delete.keys, abnt_delete.keys);
+    }
+
+    /// Dynamic-key CI check (docs/decisions/0016-i18n.md §5): every
+    /// name `all_command_names` lists must have a matching
+    /// `command-desc-<name>` key in `en.ftl` — the static scanner in
+    /// `nas-i18n`'s `tests/catalog_keys_used.rs` can't see this, since
+    /// the key is built at runtime (`Keymap::describe`), never a
+    /// string literal next to the translation macro.
+    #[test]
+    fn every_command_name_has_a_command_desc_key_in_english() {
+        let catalog = english_catalog();
+        for name in all_command_names() {
+            let key = format!("command-desc-{name}");
+            assert_ne!(
+                catalog.get(&key),
+                key,
+                "missing english catalog entry for command {name:?} (expected key {key:?})"
+            );
+        }
+    }
+
+    /// Same check as above, for the handful of names `describe` is
+    /// called with that aren't themselves a command (the four prefix
+    /// names of `keymap/default.toml`, and `"review"`, the
+    /// which-key label of `Machine::review_hint`) — not part of
+    /// `all_command_names` (a prefix isn't an executable command),
+    /// but still a `command-desc-<name>` key a which-key hint needs.
+    #[test]
+    fn every_prefix_and_review_label_has_a_command_desc_key_in_english() {
+        let catalog = english_catalog();
+        for name in ["go", "leader", "tempo", "janela", "review"] {
+            let key = format!("command-desc-{name}");
+            assert_ne!(
+                catalog.get(&key),
+                key,
+                "missing english catalog entry for {name:?} (expected key {key:?})"
+            );
+        }
     }
 
     #[test]
@@ -2035,11 +2218,13 @@ mod tests {
     #[test]
     fn enter_review_troca_estado_e_mostra_dica_persistente() {
         let mut machine = Machine::new();
-        assert!(machine.review_hint().is_none());
+        assert!(machine.review_hint(&english_catalog()).is_none());
         machine.enter_review();
         assert_eq!(machine.state(), ModalState::Review);
         assert_eq!(machine.status_label(), "Revisão");
-        let hint = machine.review_hint().expect("deveria ter dica em Review");
+        let hint = machine
+            .review_hint(&english_catalog())
+            .expect("deveria ter dica em Review");
         assert!(!hint.entries.is_empty());
     }
 
@@ -2115,7 +2300,7 @@ mod tests {
                 "{key} deveria ser bloqueada em Review"
             );
             assert!(
-                machine.pending_hint().is_none(),
+                machine.pending_hint(&english_catalog()).is_none(),
                 "bloquear não deveria deixar nada pendente"
             );
         }
@@ -2138,7 +2323,7 @@ mod tests {
         let mut machine = Machine::new();
         machine.enter_review();
         run(&mut machine, "h"); // unidade "trecho" pendente, esperando k/l
-        assert!(machine.pending_hint().is_some());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
         assert_eq!(
             machine.handle_key(Key::escape(), false),
             Vec::<Action>::new()
@@ -2216,7 +2401,7 @@ z = { verb = "delete" }
     #[test]
     fn command_catalog_so_mostra_comandos_de_review_dentro_da_revisao() {
         let mut machine = Machine::new();
-        let outside = machine.command_catalog();
+        let outside = machine.command_catalog(&english_catalog());
         assert!(
             !outside.iter().any(|entry| entry.name == "review-accept"),
             "review-accept não deveria aparecer fora da revisão"
@@ -2227,7 +2412,7 @@ z = { verb = "delete" }
         );
 
         machine.enter_review();
-        let inside = machine.command_catalog();
+        let inside = machine.command_catalog(&english_catalog());
         assert!(
             inside.iter().any(|entry| entry.name == "review-accept"),
             "review-accept deveria aparecer dentro da revisão"

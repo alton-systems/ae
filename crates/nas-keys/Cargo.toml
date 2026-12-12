@@ -7,5 +7,6 @@ license.workspace = true
 
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
+nas-i18n = { path = "../nas-i18n" }
 serde = { version = "1.0.229", features = ["derive"] }
 toml = { version = "1.2.1", features = ["preserve_order"] }

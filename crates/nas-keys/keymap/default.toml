@@ -12,7 +12,7 @@
 # prefixo "M-" para Alt (ex.: "M-SPC").
 #
 # Valor de uma tecla, em [insert]/[visual]/[prefixes.*]:
-#   - uma string: o nome de uma ação (ver [commands]), ou
+#   - uma string: o nome de uma ação, ou
 #     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat";
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
 #     tecla — ver a tabela [prefixes.NOME];
@@ -35,14 +35,18 @@
 # [system] são os atalhos da classe sistema (Ctrl + tecla), válidos em
 # qualquer estado — nunca interceptados pela máquina modal.
 #
-# [commands] dá uma descrição curta pra cada nome de ação/verbo/unidade/
-# prefixo/objeto/comando de sistema, usada pelas dicas que o nas-term
-# mostra na barra de status enquanto um verbo, prefixo ou unidade está
-# pendente.
+# A descrição curta de cada nome de ação/verbo/unidade/prefixo/objeto/
+# comando de sistema — usada pelas dicas que o nas-term mostra na barra
+# de status enquanto um verbo, prefixo ou unidade está pendente — não
+# vive mais aqui: é a chave `command-desc-<nome>` dos catálogos de
+# interface (`crates/nas-i18n/catalogs/`, docs/decisions/0016-i18n.md
+# §2). Uma tabela `[commands]` deixada num keymap.toml de usuário é
+# ignorada (avisada por `nas --check-config`, nunca um erro).
 #
 # [aliases] (docs/decisions/0013-linha-de-comando.md) dá um apelido —
 # sinônimo pra buscar/digitar na linha de comando, nunca um nome que
-# substitui o original — a um nome de [commands].
+# substitui o original — a um nome de ação/verbo/unidade/objeto/comando
+# de sistema existente.
 
 [insert]
 "M-SPC" = "enter-visual"
@@ -186,101 +190,11 @@ i = "equalize-windows"
 a = "grow-window"
 d = "shrink-window"
 
-[commands]
-move-left = "caractere anterior"
-move-right = "próximo caractere"
-move-down = "linha abaixo"
-move-up = "linha acima"
-move-line-start = "início da linha"
-move-line-end = "fim da linha"
-move-buffer-start = "início do arquivo"
-move-buffer-end = "fim do arquivo"
-move-word-backward = "palavra anterior"
-move-word-forward = "próxima palavra"
-move-paragraph-forward = "próximo parágrafo"
-move-paragraph-backward = "parágrafo anterior"
-undo = "desfazer"
-start-selection = "marcar seleção"
-select-all = "selecionar tudo"
-paste = "colar"
-repeat = "repetir o último comando que alterou o texto"
-search = "buscar"
-goto-line = "ir para uma linha"
-enter-insert = "entrar no modo de inserção"
-enter-visual = "entrar no modo visual"
-enter-sequential = "modo sequencial"
-open-command-palette = "paleta de comandos"
-open-command-line = "linha de comando"
-delete = "apagar"
-copy = "copiar"
-cut = "recortar"
-word = "palavra"
-paragraph = "parágrafo"
-go = "ir para"
-leader = "líder"
-char-left = "até aqui, pra trás"
-char-right = "até aqui"
-line-start = "até o início da linha"
-line-end = "até o fim da linha"
-line-down = "a linha atual e a de baixo"
-line-up = "a linha atual e a de cima"
-buffer-end = "até o fim do arquivo"
-buffer-start = "até o início do arquivo"
-word-backward = "até a palavra anterior"
-word-forward = "até a próxima palavra"
-paragraph-forward = "até o próximo parágrafo"
-paragraph-backward = "até o parágrafo anterior"
-current-line = "a linha atual"
-whole-buffer = "o arquivo inteiro"
-save = "salvar"
-quit = "sair do editor"
-open-file = "abrir arquivo"
-switch-buffer = "trocar de buffer"
-close-buffer = "fechar o buffer atual"
-reload-buffer = "recarregar o buffer a partir do disco"
-tempo = "tempo (checkpoints e histórico)"
-checkpoint-new = "novo checkpoint"
-checkpoint-list = "listar checkpoints"
-checkpoint-diff = "diff entre checkpoints"
-checkpoint-restore = "restaurar checkpoint"
-checkpoint-blame = "autoria (histórico do arquivo)"
-history-delete = "apagar histórico do projeto"
-message-history = "histórico de mensagens"
-review-open = "revisar a sessão de IA mais recente"
-review-open-picker = "revisar — escolher o checkpoint"
-review = "revisão"
-review-accept = "aceitar o trecho"
-review-reject = "rejeitar o trecho"
-review-next-hunk = "próximo trecho"
-review-prev-hunk = "trecho anterior"
-review-next-file = "próximo arquivo"
-review-prev-file = "arquivo anterior"
-hunk = "trecho"
-file = "arquivo"
-hunk-forward = "até o próximo trecho"
-hunk-backward = "até o trecho anterior"
-file-forward = "até o próximo arquivo"
-file-backward = "até o arquivo anterior"
-goto-hunk = "ir até o trecho atual"
-toggle-wrap = "ligar/desligar a quebra de linha visual"
-janela = "janela (dividir, fechar, redimensionar)"
-split-right = "dividir ao lado"
-split-below = "dividir embaixo"
-close-window = "fechar esta janela"
-only-window = "manter só esta janela"
-equalize-windows = "igualar os tamanhos das janelas"
-grow-window = "aumentar esta janela"
-shrink-window = "diminuir esta janela"
-focus-window-left = "ir para a janela à esquerda"
-focus-window-right = "ir para a janela à direita"
-focus-window-down = "ir para a janela abaixo"
-focus-window-up = "ir para a janela acima"
-
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
-# comando.md) — apelido → nome de comando real, do [commands] acima.
-# Vazio por padrão: nenhum apelido vem embutido, só o que o usuário
-# definir no próprio keymap.toml. Um apelido é um sinônimo pra buscar
-# e digitar — nunca substitui o nome que a paleta mostra (ela mostra
-# os dois, "nome · apelido"), e o nome dele não pode coincidir com um
-# nome de comando que já existe.
+# comando.md) — apelido → nome real de uma ação, verbo, unidade ou
+# comando de sistema já existente. Vazio por padrão: nenhum apelido
+# vem embutido, só o que o usuário definir no próprio keymap.toml. Um
+# apelido é um sinônimo pra buscar e digitar — nunca substitui o nome
+# que a paleta mostra (ela mostra os dois, "nome · apelido"), e o
+# nome dele não pode coincidir com um nome de comando que já existe.
 [aliases]

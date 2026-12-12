@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::key::Key;
 use crate::machine::{
     Action, CatalogEntry, CommandTarget, ModalState, Object, SystemAction, Unit, Verb,
-    plain_motion_for,
+    all_command_names, plain_motion_for,
 };
 
 /// O keymap embutido no binário — a única fonte de verdade para
@@ -30,7 +30,7 @@ pub enum KeymapError {
     UnknownAction(String),
     UnknownObject(String),
     /// `[aliases]` (docs/decisions/0013-linha-de-comando.md) aponta
-    /// pra um nome que não existe em `[commands]`.
+    /// pra um nome que não existe em `all_command_names()`.
     UnknownCommand(String),
     /// A chave de `[aliases]` já é um nome de comando existente —
     /// deixaria o nome ambíguo (o comando de verdade, ou o apelido?).
@@ -127,11 +127,11 @@ pub struct Keymap {
     /// completa as unidades "trecho"/"arquivo" de `[review]`.
     objects_hunk: HashMap<Key, Object>,
     objects_file: HashMap<Key, Object>,
-    commands: HashMap<String, String>,
     /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): apelido
-    /// → nome real, em `commands`. Sinônimo pra buscar/digitar na
-    /// linha de comando — nunca substitui o nome, que a paleta sempre
-    /// mostra junto (`Keymap::catalog`, `CatalogEntry::aliases`).
+    /// → nome real, um nome de `all_command_names()`. Sinônimo pra
+    /// buscar/digitar na linha de comando — nunca substitui o nome,
+    /// que a paleta sempre mostra junto (`Keymap::catalog`,
+    /// `CatalogEntry::aliases`).
     aliases: HashMap<String, String>,
     system: HashMap<Key, SystemAction>,
     /// Teclas de `[system]` que entram num prefixo nomeado (`Ctrl+t`
@@ -220,10 +220,10 @@ impl Keymap {
     /// As teclas e descrições de `[review]` — a dica which-key
     /// persistente do estado `Review` (ver
     /// `Machine::review_hint`).
-    pub(crate) fn hint_for_review(&self) -> Vec<(Key, String)> {
+    pub(crate) fn hint_for_review(&self, catalog: &nas_i18n::Catalog) -> Vec<(Key, String)> {
         self.review
             .iter()
-            .map(|(key, binding)| (*key, self.describe_binding(binding)))
+            .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
             .collect()
     }
 
@@ -253,7 +253,11 @@ impl Keymap {
     /// um prefixo de sistema pendente (`Ctrl+t`) — mesma ideia de
     /// `hint_for_prefix`, mas para `[system_prefixes.*]`. **Na ordem
     /// declarada no TOML** (não alfabetizada) — ver `SystemPrefixEntry`.
-    pub(crate) fn hint_for_system_prefix(&self, name: &str) -> Vec<(Key, String, bool)> {
+    pub(crate) fn hint_for_system_prefix(
+        &self,
+        name: &str,
+        catalog: &nas_i18n::Catalog,
+    ) -> Vec<(Key, String, bool)> {
         let Some(entries) = self.system_prefixes.get(name) else {
             return Vec::new();
         };
@@ -262,7 +266,7 @@ impl Keymap {
             .map(|entry| {
                 (
                     entry.key,
-                    self.describe(entry.action.command_name()),
+                    self.describe(entry.action.command_name(), catalog),
                     entry.destructive,
                 )
             })
@@ -304,33 +308,49 @@ impl Keymap {
     }
 
     /// Descrição curta de um nome de comando (ação, verbo, unidade,
-    /// prefixo ou objeto) — usada nas dicas da barra de status. O
-    /// próprio nome, se não houver descrição em `[commands]`.
-    pub(crate) fn describe(&self, name: &str) -> String {
-        self.commands
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| name.to_string())
+    /// prefixo ou objeto) — usada nas dicas da barra de status. Busca
+    /// a chave `command-desc-<nome>` em `catalog`
+    /// (docs/decisions/0016-i18n.md §2); o próprio nome, se o catálogo
+    /// não tiver essa chave (nunca o literal `"command-desc-<nome>"`,
+    /// que `Catalog::get` devolveria sem este fallback — ex.: um
+    /// prefixo que o keymap.toml do usuário renomeou pra algo sem
+    /// tradução nenhuma).
+    pub(crate) fn describe(&self, name: &str, catalog: &nas_i18n::Catalog) -> String {
+        let key = format!("command-desc-{name}");
+        let described = catalog.get(&key);
+        if described == key {
+            name.to_string()
+        } else {
+            described
+        }
     }
 
     /// As teclas válidas e suas descrições para um prefixo pendente
     /// (`g`, líder) — para a dica da barra de status.
-    pub(crate) fn hint_for_prefix(&self, name: &str) -> Vec<(Key, String)> {
+    pub(crate) fn hint_for_prefix(
+        &self,
+        name: &str,
+        catalog: &nas_i18n::Catalog,
+    ) -> Vec<(Key, String)> {
         let Some(bindings) = self.prefixes.get(name) else {
             return Vec::new();
         };
         bindings
             .iter()
-            .map(|(key, binding)| (*key, self.describe_binding(binding)))
+            .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
             .collect()
     }
 
     /// As teclas válidas e suas descrições para uma unidade pendente
     /// (`w`, `W`, sozinha ou depois de um verbo).
-    pub(crate) fn hint_for_unit(&self, unit: Unit) -> Vec<(Key, String)> {
+    pub(crate) fn hint_for_unit(
+        &self,
+        unit: Unit,
+        catalog: &nas_i18n::Catalog,
+    ) -> Vec<(Key, String)> {
         self.objects_for_unit(unit)
             .iter()
-            .map(|(key, object)| (*key, self.describe(object.command_name())))
+            .map(|(key, object)| (*key, self.describe(object.command_name(), catalog)))
             .collect()
     }
 
@@ -338,58 +358,69 @@ impl Keymap {
     /// `c`, `x`) — os objetos horizontais, verticais e o arquivo
     /// inteiro, mais as unidades (que continuam pendentes, esperando
     /// uma direção).
-    pub(crate) fn hint_for_verb(&self) -> Vec<(Key, String)> {
+    pub(crate) fn hint_for_verb(&self, catalog: &nas_i18n::Catalog) -> Vec<(Key, String)> {
         self.objects_horizontal
             .iter()
             .chain(self.objects_vertical.iter())
             .chain(self.objects_whole.iter())
-            .map(|(key, object)| (*key, self.describe(object.command_name())))
+            .map(|(key, object)| (*key, self.describe(object.command_name(), catalog)))
             .chain(
                 self.visual
                     .iter()
                     .filter_map(|(key, binding)| match binding {
-                        Binding::Unit(unit) => Some((*key, self.describe(unit.command_name()))),
+                        Binding::Unit(unit) => {
+                            Some((*key, self.describe(unit.command_name(), catalog)))
+                        }
                         _ => None,
                     }),
             )
             .collect()
     }
 
-    fn describe_binding(&self, binding: &Binding) -> String {
+    fn describe_binding(&self, binding: &Binding, catalog: &nas_i18n::Catalog) -> String {
         match binding {
-            Binding::Action(action) => self.describe(action.command_name().unwrap_or("?")),
-            Binding::EnterInsert => self.describe("enter-insert"),
-            Binding::EnterVisual => self.describe("enter-visual"),
-            Binding::EnterSequential => self.describe("enter-sequential"),
-            Binding::Prefix(name) => self.describe(name),
-            Binding::Verb(verb) => self.describe(verb.command_name()),
-            Binding::Unit(unit) => self.describe(unit.command_name()),
-            Binding::Repeat => self.describe("repeat"),
+            Binding::Action(action) => self.describe(action.command_name().unwrap_or("?"), catalog),
+            Binding::EnterInsert => self.describe("enter-insert", catalog),
+            Binding::EnterVisual => self.describe("enter-visual", catalog),
+            Binding::EnterSequential => self.describe("enter-sequential", catalog),
+            Binding::Prefix(name) => self.describe(name, catalog),
+            Binding::Verb(verb) => self.describe(verb.command_name(), catalog),
+            Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
+            Binding::Repeat => self.describe("repeat", catalog),
         }
     }
 
     /// O catálogo da paleta de comandos — ver [`crate::machine::Machine::command_catalog`],
     /// que é quem expõe isto fora do crate (depois de traduzir as
-    /// teclas pro layout físico). **Todo** nome de `[commands]`,
-    /// menos os próprios prefixos (`go`, `leader`, `tempo` —
-    /// docs/keys.md, "Prefixos não aparecem como itens") — não só os
-    /// alcançáveis por tecla: um comando sem atalho (por natureza, ou
-    /// porque o keymap do usuário removeu o único vínculo que havia)
-    /// continua na lista, só com `keys` vazio.
+    /// teclas pro layout físico). **Todo** nome de
+    /// [`all_command_names`] — a fonte de verdade de "quais comandos
+    /// existem" desde que descrições deixaram de viver numa tabela
+    /// `[commands]` do keymap (docs/decisions/0016-i18n.md §2); já
+    /// exclui os próprios prefixos (`go`, `leader`, `tempo` —
+    /// docs/keys.md, "Prefixos não aparecem como itens") por
+    /// construção — não só os alcançáveis por tecla: um comando sem
+    /// atalho (por natureza, ou porque o keymap do usuário removeu o
+    /// único vínculo que havia) continua na lista, só com `keys`
+    /// vazio. `catalog` (o parâmetro — o catálogo de interface, não
+    /// confundir com este método) traduz cada nome pra uma descrição.
     ///
     /// Monta primeiro um mapa nome → atalho a partir do próprio
     /// keymap (`shortcut_map`, determinístico — `HashMap` não garante
     /// ordem, então a lista crua é sempre ordenada e deduplicada antes
-    /// de virar mapa), depois percorre `self.commands` (a fonte de
-    /// verdade de quais nomes existem) consultando esse mapa — nunca o
-    /// inverso, que deixaria de fora qualquer nome sem tecla nenhuma.
-    /// **Filtrado por `state`** desde a ADR 0008 §4: nomes que só
-    /// existem em `[review]` (e nas unidades "trecho"/"arquivo") só
-    /// entram quando `state` é `Review` — fora dela não há trecho
-    /// nenhum pra essas ações agirem sobre. Nomes alcançáveis também
-    /// por `[visual]`/sistema/`[prefixes.*]` (globais — ex.:
-    /// `goto-hunk`, em `[prefixes.go]`) continuam em qualquer estado.
-    pub(crate) fn catalog(&self, state: ModalState) -> Vec<CatalogEntry> {
+    /// de virar mapa), depois percorre `all_command_names()`
+    /// consultando esse mapa — nunca o inverso, que deixaria de fora
+    /// qualquer nome sem tecla nenhuma. **Filtrado por `state`** desde
+    /// a ADR 0008 §4: nomes que só existem em `[review]` (e nas
+    /// unidades "trecho"/"arquivo") só entram quando `state` é
+    /// `Review` — fora dela não há trecho nenhum pra essas ações
+    /// agirem sobre. Nomes alcançáveis também por
+    /// `[visual]`/sistema/`[prefixes.*]` (globais — ex.: `goto-hunk`,
+    /// em `[prefixes.go]`) continuam em qualquer estado.
+    pub(crate) fn catalog(
+        &self,
+        state: ModalState,
+        catalog: &nas_i18n::Catalog,
+    ) -> Vec<CatalogEntry> {
         let mut raw = Vec::new();
         collect_modal_catalog(&self.visual, &[], self, &mut raw);
         collect_object_catalog(self, &mut raw);
@@ -410,31 +441,17 @@ impl Keymap {
         }
         let shortcuts = shortcut_map(raw);
 
-        let prefix_names: HashSet<&str> = self
-            .prefixes
-            .keys()
-            .map(String::as_str)
-            .chain(self.system_prefixes.keys().map(String::as_str))
-            .collect();
-
-        let mut names: Vec<&String> = self
-            .commands
-            .keys()
-            .filter(|name| !prefix_names.contains(name.as_str()))
-            .filter(|name| {
-                state == ModalState::Review || !review_only_names.contains(name.as_str())
-            })
-            .collect();
-        names.sort();
+        let mut names = all_command_names();
+        names.retain(|name| state == ModalState::Review || !review_only_names.contains(*name));
+        names.sort_unstable();
 
         names
             .into_iter()
             .map(|name| {
-                let (keys, ctrl, destructive) =
-                    shortcuts.get(name.as_str()).cloned().unwrap_or_default();
+                let (keys, ctrl, destructive) = shortcuts.get(name).cloned().unwrap_or_default();
                 CatalogEntry {
-                    name: name.clone(),
-                    description: self.describe(name),
+                    name: name.to_string(),
+                    description: self.describe(name, catalog),
                     keys,
                     ctrl,
                     destructive,
@@ -714,8 +731,6 @@ struct RawKeymap {
     #[serde(default)]
     objects: RawObjects,
     #[serde(default)]
-    commands: HashMap<String, String>,
-    #[serde(default)]
     aliases: HashMap<String, String>,
     #[serde(default)]
     system: HashMap<String, RawSystemBinding>,
@@ -748,7 +763,7 @@ impl RawKeymap {
         let visual = resolve_bindings(self.visual)?;
         let (objects_horizontal, objects_vertical) = derive_movement_objects(&visual);
         let (system, system_prefix_keys) = resolve_system(self.system)?;
-        validate_aliases(&self.aliases, &self.commands)?;
+        validate_aliases(&self.aliases)?;
         Ok(Keymap {
             insert: resolve_bindings(self.insert)?,
             visual,
@@ -765,7 +780,6 @@ impl RawKeymap {
             objects_whole: resolve_objects(self.objects.whole)?,
             objects_hunk: resolve_objects(self.objects.hunk)?,
             objects_file: resolve_objects(self.objects.file)?,
-            commands: self.commands,
             aliases: self.aliases,
             system,
             system_prefix_keys,
@@ -775,21 +789,19 @@ impl RawKeymap {
 }
 
 /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): cada chave
-/// não pode já ser um nome de `[commands]` (ficaria ambíguo — o
+/// não pode já ser um nome de comando existente (ficaria ambíguo — o
 /// comando de verdade, ou o apelido?), e cada valor precisa apontar
-/// pra um nome que exista ali. `commands` é a fonte de nomes válidos
-/// porque todo comando real tem uma descrição (docs/keys.md regra 7,
-/// "tudo é um comando com nome e descrição") — não há outra lista de
-/// "nomes que existem" pra comparar.
-fn validate_aliases(
-    aliases: &HashMap<String, String>,
-    commands: &HashMap<String, String>,
-) -> Result<(), KeymapError> {
+/// pra um nome que exista. [`all_command_names`] é a fonte de nomes
+/// válidos (docs/decisions/0016-i18n.md §2) — derivada das próprias
+/// ações/verbos/unidades/objetos/comandos de sistema do código, não
+/// mais de uma tabela `[commands]` do keymap.
+fn validate_aliases(aliases: &HashMap<String, String>) -> Result<(), KeymapError> {
+    let commands: HashSet<&str> = all_command_names().into_iter().collect();
     for (alias, target) in aliases {
-        if commands.contains_key(alias) {
+        if commands.contains(alias.as_str()) {
             return Err(KeymapError::AliasShadowsCommand(alias.clone()));
         }
-        if !commands.contains_key(target) {
+        if !commands.contains(target.as_str()) {
             return Err(KeymapError::UnknownCommand(target.clone()));
         }
     }
@@ -1022,6 +1034,13 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
 mod tests {
     use super::*;
 
+    /// The embedded English catalog, no override — every test that
+    /// needs a `&nas_i18n::Catalog` to call `describe`/`catalog` uses
+    /// this one.
+    fn english_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
     #[test]
     fn carrega_o_keymap_padrao_embutido() {
         let keymap = Keymap::default_keymap();
@@ -1080,8 +1099,9 @@ mod tests {
     }
 
     /// docs/decisions/0014-linha-de-comando-direta.md — `/` abre a
-    /// linha de comando direta, com a descrição certa em
-    /// `[commands]`.
+    /// linha de comando direta, com a descrição certa no catálogo de
+    /// interface (`command-desc-open-command-line`,
+    /// docs/decisions/0016-i18n.md §2).
     #[test]
     fn barra_abre_a_linha_de_comando_direta() {
         let keymap = Keymap::default_keymap();
@@ -1090,13 +1110,13 @@ mod tests {
             Some(&Binding::Action(Action::OpenCommandLine))
         );
 
-        let catalog = keymap.catalog(ModalState::Visual);
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
         let entry = catalog
             .iter()
             .find(|entry| entry.name == "open-command-line")
             .expect("open-command-line no catálogo");
         assert_eq!(entry.keys, vec![Key::char('/')]);
-        assert_eq!(entry.description, "linha de comando");
+        assert_eq!(entry.description, "command line");
     }
 
     #[test]
@@ -1150,8 +1170,9 @@ j = "voar"
     #[test]
     fn describe_cai_no_proprio_nome_sem_descricao() {
         let keymap = Keymap::default_keymap();
-        assert_eq!(keymap.describe("inexistente"), "inexistente");
-        assert_eq!(keymap.describe("delete"), "apagar");
+        let catalog = english_catalog();
+        assert_eq!(keymap.describe("inexistente", &catalog), "inexistente");
+        assert_eq!(keymap.describe("delete", &catalog), "delete");
     }
 
     #[test]
@@ -1237,14 +1258,14 @@ z = "move-right"
     #[test]
     fn catalogo_inclui_acao_direta_verbo_unidade_e_prefixo_resolvido() {
         let keymap = Keymap::default_keymap();
-        let catalog = keymap.catalog(ModalState::Visual);
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
 
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
 
         let move_left = find("move-left").expect("move-left no catálogo");
         assert_eq!(move_left.keys, vec![Key::char('j')]);
         assert!(!move_left.ctrl);
-        assert_eq!(move_left.description, "caractere anterior");
+        assert_eq!(move_left.description, "previous character");
 
         let delete = find("delete").expect("delete (verbo) no catálogo");
         assert_eq!(delete.keys, vec![Key::char('d')]);
@@ -1266,15 +1287,16 @@ z = "move-right"
     #[test]
     fn catalogo_nao_inclui_prefixos_mas_inclui_todo_objeto_puro() {
         // "Prefixos não aparecem como itens" (docs/keys.md) continua
-        // valendo — mas a revisão do PR #30 pede TODO nome de
-        // [commands], não só os alcançáveis por tecla sozinha: os
-        // nomes de objeto (só completam um verbo já pendente) agora
-        // aparecem, com o atalho que a própria tabela [objects.*]
-        // declara (mesma tecla de um movimento, só que no papel de
-        // objeto) — exceto "current-line", que não tem tabela
-        // nenhuma (é "o verbo repetido"), então aparece sem atalho.
+        // valendo — mas a revisão do PR #30 pede TODO nome de comando
+        // (`all_command_names`, desde a ADR 0016 §2), não só os
+        // alcançáveis por tecla sozinha: os nomes de objeto (só
+        // completam um verbo já pendente) agora aparecem, com o
+        // atalho que a própria tabela [objects.*] declara (mesma
+        // tecla de um movimento, só que no papel de objeto) — exceto
+        // "current-line", que não tem tabela nenhuma (é "o verbo
+        // repetido"), então aparece sem atalho.
         let keymap = Keymap::default_keymap();
-        let catalog = keymap.catalog(ModalState::Visual);
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
         let names: Vec<&str> = catalog.iter().map(|entry| entry.name.as_str()).collect();
 
@@ -1303,7 +1325,7 @@ z = "move-right"
     #[test]
     fn catalogo_classe_sistema_ctrl_so_na_primeira_tecla() {
         let keymap = Keymap::default_keymap();
-        let catalog = keymap.catalog(ModalState::Visual);
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
 
         let save = catalog
             .iter()
@@ -1329,8 +1351,9 @@ z = "move-right"
     #[test]
     fn catalogo_e_deterministico_e_sem_nomes_duplicados() {
         let keymap = Keymap::default_keymap();
-        let first = keymap.catalog(ModalState::Visual);
-        let second = keymap.catalog(ModalState::Visual);
+        let catalog = english_catalog();
+        let first = keymap.catalog(ModalState::Visual, &catalog);
+        let second = keymap.catalog(ModalState::Visual, &catalog);
         assert_eq!(
             first, second,
             "duas chamadas deveriam devolver a mesma lista"
@@ -1366,7 +1389,7 @@ z = "move-right"
         .expect("keymap válido sem o 'z' de history-delete");
 
         let entry = keymap
-            .catalog(ModalState::Visual)
+            .catalog(ModalState::Visual, &english_catalog())
             .into_iter()
             .find(|entry| entry.name == "history-delete")
             .expect("history-delete deveria continuar no catálogo");
@@ -1460,7 +1483,7 @@ z = "move-right"
     #[test]
     fn catalog_entry_carrega_os_apelidos_do_nome_real() {
         let keymap = Keymap::from_toml_str(&default_toml_com_alias("w", "save")).unwrap();
-        let catalog = keymap.catalog(ModalState::Visual);
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
         let save = catalog.iter().find(|entry| entry.name == "save").unwrap();
         assert_eq!(save.aliases, vec!["w".to_string()]);
         let quit = catalog.iter().find(|entry| entry.name == "quit").unwrap();
