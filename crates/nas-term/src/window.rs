@@ -74,7 +74,7 @@ pub enum Direction {
 /// The on-screen arrangement of windows: a leaf is one visible
 /// window; a split divides its area into two, `ratio` being the
 /// fraction (0.0..=1.0) of the area given to `first`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WindowTree {
     Leaf(WindowId),
     Split {
@@ -117,25 +117,39 @@ impl WindowTree {
         }
     }
 
-    /// Replaces the leaf `target` with a `Split` of `target` (as
-    /// `first`) and a new leaf `new_window` (as `second`), at an even
-    /// 50/50 ratio. Does nothing if `target` isn't a leaf of this
-    /// tree (shouldn't happen — `target` is always `active_window`,
-    /// which always exists).
-    pub fn split(&mut self, target: WindowId, axis: Axis, new_window: WindowId) {
+    /// Replaces the leaf `target` with a `Split` of `target` and a
+    /// new leaf `new_window`, at an even 50/50 ratio. `new_window`
+    /// becomes `first` (left/above) if `new_window_first` is set,
+    /// `second` (right/below) otherwise — `split-left`/`split-above`
+    /// vs. `split-right`/`split-below` (docs/decisions/0015-windows.md,
+    /// amendment 2026-12-12). Does nothing if `target` isn't a leaf of
+    /// this tree (shouldn't happen — `target` is always
+    /// `active_window`, which always exists).
+    pub fn split(
+        &mut self,
+        target: WindowId,
+        axis: Axis,
+        new_window: WindowId,
+        new_window_first: bool,
+    ) {
         match self {
             WindowTree::Leaf(id) if *id == target => {
+                let (first, second) = if new_window_first {
+                    (WindowTree::Leaf(new_window), WindowTree::Leaf(target))
+                } else {
+                    (WindowTree::Leaf(target), WindowTree::Leaf(new_window))
+                };
                 *self = WindowTree::Split {
                     axis,
                     ratio: 0.5,
-                    first: Box::new(WindowTree::Leaf(target)),
-                    second: Box::new(WindowTree::Leaf(new_window)),
+                    first: Box::new(first),
+                    second: Box::new(second),
                 };
             }
             WindowTree::Leaf(_) => {}
             WindowTree::Split { first, second, .. } => {
-                first.split(target, axis, new_window);
-                second.split(target, axis, new_window);
+                first.split(target, axis, new_window, new_window_first);
+                second.split(target, axis, new_window, new_window_first);
             }
         }
     }
@@ -452,7 +466,7 @@ mod tests {
     #[test]
     fn split_turns_a_leaf_into_a_two_way_split_at_an_even_ratio() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
         assert_eq!(ids(&tree), vec![0, 1]);
         match tree {
             WindowTree::Split { ratio, axis, .. } => {
@@ -464,9 +478,27 @@ mod tests {
     }
 
     #[test]
+    fn split_with_new_window_first_puts_it_on_the_left_or_above() {
+        // split-left/split-above (docs/decisions/0015-windows.md,
+        // amendment 2026-12-12): the new window becomes `first`, the
+        // split target becomes `second` — the reverse of
+        // split-right/split-below.
+        let mut tree = WindowTree::leaf(WindowId(0));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), true);
+        assert_eq!(ids(&tree), vec![1, 0]);
+        match tree {
+            WindowTree::Split { first, second, .. } => {
+                assert_eq!(*first, WindowTree::Leaf(WindowId(1)));
+                assert_eq!(*second, WindowTree::Leaf(WindowId(0)));
+            }
+            WindowTree::Leaf(_) => panic!("expected a split"),
+        }
+    }
+
+    #[test]
     fn remove_collapses_the_split_into_the_sibling() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Vertical, WindowId(1));
+        tree.split(WindowId(0), Axis::Vertical, WindowId(1), false);
         assert!(tree.remove(WindowId(0)));
         assert_eq!(ids(&tree), vec![1]);
     }
@@ -481,8 +513,8 @@ mod tests {
     #[test]
     fn equalize_resets_every_ratio_in_the_whole_tree() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
-        tree.split(WindowId(1), Axis::Vertical, WindowId(2));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
         tree.resize(WindowId(2), true);
         tree.resize(WindowId(2), true);
         tree.equalize();
@@ -506,7 +538,7 @@ mod tests {
         // must still move the ratio in window 1's favor (ratio is
         // "share of `first`", so growing `second` *decreases* it).
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
         tree.resize(WindowId(1), true);
         let WindowTree::Split { ratio, .. } = tree else {
             panic!("expected a split")
@@ -517,7 +549,7 @@ mod tests {
         );
 
         let mut tree2 = WindowTree::leaf(WindowId(0));
-        tree2.split(WindowId(0), Axis::Horizontal, WindowId(1));
+        tree2.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
         tree2.resize(WindowId(0), true);
         let WindowTree::Split { ratio: ratio2, .. } = tree2 else {
             panic!("expected a split")
@@ -531,7 +563,7 @@ mod tests {
     #[test]
     fn sibling_of_a_direct_leaf_child_is_the_other_side() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
         assert_eq!(tree.sibling(WindowId(0)), Some(WindowId(1)));
         assert_eq!(tree.sibling(WindowId(1)), Some(WindowId(0)));
     }
@@ -542,8 +574,8 @@ mod tests {
         // with two leaves (1 and 2) — 0's sibling should be a leaf
         // from that subtree (the first one), not an ambiguous "both".
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
-        tree.split(WindowId(1), Axis::Vertical, WindowId(2));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
         assert_eq!(tree.sibling(WindowId(0)), Some(WindowId(1)));
         // 1 and 2's nearest enclosing split is each other, not 0.
         assert_eq!(tree.sibling(WindowId(1)), Some(WindowId(2)));
@@ -559,7 +591,7 @@ mod tests {
     #[test]
     fn resize_never_crosses_the_min_max_bounds() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
         for _ in 0..100 {
             tree.resize(WindowId(1), true);
         }

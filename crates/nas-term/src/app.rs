@@ -939,25 +939,39 @@ impl App {
         }
     }
 
-    /// `Ctrl+w ;` — splits the active window, putting a new window
+    /// `Alt+Shift+;` — splits the active window, putting a new window
     /// showing the same buffer (at the same cursor/scroll — splitting
     /// duplicates the current view, like Emacs/Vim/Helix) to its
-    /// right, and gives it focus (docs/decisions/0015-windows.md §3).
+    /// right, and gives it focus (docs/decisions/0015-windows.md §3,
+    /// amendment 2026-12-12).
     fn split_right(&mut self) {
-        self.split(crate::window::Axis::Horizontal);
+        self.split(crate::window::Axis::Horizontal, false);
     }
 
-    /// `Ctrl+w k` — same as `split_right`, but below.
+    /// `Alt+Shift+j` — same as `split_right`, but to the left: the new
+    /// window becomes `first` in the layout tree instead of `second`.
+    fn split_left(&mut self) {
+        self.split(crate::window::Axis::Horizontal, true);
+    }
+
+    /// `Alt+Shift+k` — same as `split_right`, but below.
     fn split_below(&mut self) {
-        self.split(crate::window::Axis::Vertical);
+        self.split(crate::window::Axis::Vertical, false);
+    }
+
+    /// `Alt+Shift+l` — same as `split_below`, but above.
+    fn split_above(&mut self) {
+        self.split(crate::window::Axis::Vertical, true);
     }
 
     /// Refuses (with a status message) to split the review window —
     /// docs/decisions/0015-windows.md §5 (PR 2): review is only
     /// interactive as a single window, so splitting it would leave a
     /// second window showing the same read-only buffer with no way to
-    /// drive the session from it.
-    fn split(&mut self, axis: crate::window::Axis) {
+    /// drive the session from it. Applies to all four directions —
+    /// the refusal is about the review window's buffer, not which way
+    /// the split goes.
+    fn split(&mut self, axis: crate::window::Axis, new_window_first: bool) {
         if self
             .review
             .as_ref()
@@ -974,7 +988,7 @@ impl App {
         window.cursor = source.cursor;
         window.scroll = source.scroll;
         window.scroll_left = source.scroll_left;
-        let new_window = self.split_from(self.active_window, axis, window);
+        let new_window = self.split_from(self.active_window, axis, window, new_window_first);
         self.set_active_window(new_window);
     }
 
@@ -984,18 +998,22 @@ impl App {
     /// `review_goto` (a fresh window for a specific buffer). Doesn't
     /// touch `active_window` or the modal state; callers that want the
     /// new window focused call `set_active_window` themselves.
+    /// `new_window_first` always `false` outside of `split` itself —
+    /// `open_review`/`review_goto` always want the new window after
+    /// the pivot, never before.
     fn split_from(
         &mut self,
         pivot: crate::window::WindowId,
         axis: crate::window::Axis,
         window: crate::window::Window,
+        new_window_first: bool,
     ) -> crate::window::WindowId {
         let new_window = self.windows.insert(window);
-        self.layout.split(pivot, axis, new_window);
+        self.layout.split(pivot, axis, new_window, new_window_first);
         new_window
     }
 
-    /// `Ctrl+w f` — closes the active window; the buffer it showed
+    /// `Alt+f` — closes the active window; the buffer it showed
     /// stays open (docs/decisions/0015-windows.md §3, like Emacs).
     /// Refuses (with a status message) to close the last window.
     /// Closing the review's own window this way ends the review
@@ -1026,7 +1044,7 @@ impl App {
         }
     }
 
-    /// `Ctrl+w s` — keeps only the active window, closing every other
+    /// `Alt+s` — keeps only the active window, closing every other
     /// one; every buffer stays open, shown or not. If the review
     /// window is one of the ones being closed (review is open, but
     /// some other window is active), this ends the review session —
@@ -1049,7 +1067,7 @@ impl App {
         }
     }
 
-    /// `Ctrl+w a`/`Ctrl+w d` — grows/shrinks the active window's share
+    /// `Alt+a`/`Alt+d` — grows/shrinks the active window's share
     /// of its nearest enclosing split.
     fn resize_active_window(&mut self, grow: bool) {
         let active = self.active_window;
@@ -1654,13 +1672,6 @@ impl App {
             SystemAction::MessageHistory => self.show_message_history(),
             SystemAction::ReviewOpen => self.open_review(None),
             SystemAction::ReviewOpenPicker => self.open_review_picker(),
-            SystemAction::SplitRight => self.split_right(),
-            SystemAction::SplitBelow => self.split_below(),
-            SystemAction::CloseWindow => self.close_window(),
-            SystemAction::OnlyWindow => self.only_this_window(),
-            SystemAction::EqualizeWindows => self.layout.equalize(),
-            SystemAction::GrowWindow => self.resize_active_window(true),
-            SystemAction::ShrinkWindow => self.resize_active_window(false),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -1846,6 +1857,15 @@ impl App {
             Action::FocusWindowRight => self.focus_window(crate::window::Direction::Right),
             Action::FocusWindowDown => self.focus_window(crate::window::Direction::Down),
             Action::FocusWindowUp => self.focus_window(crate::window::Direction::Up),
+            Action::SplitLeft => self.split_left(),
+            Action::SplitRight => self.split_right(),
+            Action::SplitBelow => self.split_below(),
+            Action::SplitAbove => self.split_above(),
+            Action::CloseWindow => self.close_window(),
+            Action::OnlyWindow => self.only_this_window(),
+            Action::EqualizeWindows => self.layout.equalize(),
+            Action::GrowWindow => self.resize_active_window(true),
+            Action::ShrinkWindow => self.resize_active_window(false),
         }
     }
 
@@ -3841,6 +3861,7 @@ impl App {
             origin_window,
             crate::window::Axis::Horizontal,
             crate::window::Window::new(buffer_index),
+            false,
         );
 
         let journal_stat = journal_stat(&history_dir);
@@ -4490,7 +4511,7 @@ impl App {
     /// (`ReviewSession::origin_window`), se ainda existir; senão a
     /// irmã da própria janela de revisão na árvore de layout
     /// (`WindowTree::sibling`); sem nenhuma das duas (ex.: a revisão
-    /// ficou sendo a única janela via `Ctrl+w s`), cria uma nova
+    /// ficou sendo a única janela via `Alt+s`), cria uma nova
     /// divisão pra mostrar o arquivo. Sem trecho atual, não tem
     /// efeito. Um trecho "arquivo removido" não tem arquivo nenhum pra
     /// abrir — avisa em vez de abrir um buffer vazio numa "linha" que
@@ -4531,6 +4552,7 @@ impl App {
                 review_window,
                 crate::window::Axis::Horizontal,
                 crate::window::Window::new(buffer_index),
+                false,
             )
         };
 
@@ -5367,10 +5389,28 @@ pub fn history_key(document: &Document) -> String {
 /// Traduz um `KeyEvent` do crossterm para a tecla neutra do nas-keys.
 /// `None` para teclas que o nas-keys não precisa conhecer (F-keys,
 /// PageUp/Down, modificadores sozinhos, etc.).
+///
+/// `Alt+Shift+<letter>` (window-split bindings, docs/keys.md §5.8)
+/// needs the uppercase form here, since `nas_keys::Key` has no Shift
+/// field — Shift is always the letter's own case. A legacy terminal
+/// already sends it uppercase for an Alt combo, so this is a no-op
+/// there; under the Kitty keyboard protocol with only
+/// `DISAMBIGUATE_ESCAPE_CODES` (main.rs) — no `REPORT_ALTERNATE_KEYS`
+/// — the terminal reports the base, unshifted codepoint plus a
+/// separate Shift bit instead, so without this, Alt+Shift+j would be
+/// indistinguishable from plain Alt+j.
 fn translate_key(key: KeyEvent) -> Option<Key> {
     let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     let code = match key.code {
-        KeyCode::Char(c) => NasKeyCode::Char(c),
+        KeyCode::Char(c) => {
+            let c = if alt && shift {
+                c.to_uppercase().next().unwrap_or(c)
+            } else {
+                c
+            };
+            NasKeyCode::Char(c)
+        }
         KeyCode::Enter => NasKeyCode::Enter,
         KeyCode::Esc => NasKeyCode::Escape,
         KeyCode::Backspace => NasKeyCode::Backspace,
@@ -5471,6 +5511,10 @@ mod tests {
 
     fn alt_key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::ALT)
+    }
+
+    fn alt_shift_key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::ALT | KeyModifiers::SHIFT)
     }
 
     fn ctrl_key(code: KeyCode) -> KeyEvent {
@@ -9648,8 +9692,7 @@ mod tests {
         let first = app.active_window;
         let buffer = app.windows.get(first).unwrap().buffer;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // Ctrl+w ; : split-right
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
         assert_ne!(second, first, "split-right focuses the new window");
@@ -9660,8 +9703,7 @@ mod tests {
             "a freshly split window starts with the same cursor as the one it split from"
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('k'))); // Ctrl+w k : split-below
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
         assert_eq!(app.windows.len(), 3);
         let third = app.active_window;
         assert_ne!(third, second, "split-below also focuses the new window");
@@ -9669,22 +9711,71 @@ mod tests {
     }
 
     #[test]
+    fn split_left_and_split_above_put_the_new_window_on_the_correct_side_of_the_tree() {
+        // Unlike split-right/split-below (new window as `second`),
+        // split-left/split-above put the new window as `first` in
+        // the layout tree (docs/decisions/0015-windows.md, amendment
+        // 2026-12-12).
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let original = app.active_window;
+
+        app.handle_key(alt_shift_key(KeyCode::Char('J'))); // Alt+Shift+j: split-left
+        assert_eq!(app.windows.len(), 2);
+        let new_left = app.active_window;
+        assert_ne!(new_left, original, "split-left focuses the new window");
+        match &app.layout {
+            crate::window::WindowTree::Split {
+                axis,
+                first,
+                second,
+                ..
+            } => {
+                assert_eq!(*axis, crate::window::Axis::Horizontal);
+                assert_eq!(**first, crate::window::WindowTree::Leaf(new_left));
+                assert_eq!(**second, crate::window::WindowTree::Leaf(original));
+            }
+            crate::window::WindowTree::Leaf(_) => panic!("expected a split"),
+        }
+
+        app.active_window = original;
+        app.handle_key(alt_shift_key(KeyCode::Char('L'))); // Alt+Shift+l: split-above
+        assert_eq!(app.windows.len(), 3);
+        let new_above = app.active_window;
+        match &app.layout {
+            crate::window::WindowTree::Split { first, second, .. } => {
+                assert_eq!(**first, crate::window::WindowTree::Leaf(new_left));
+                match second.as_ref() {
+                    crate::window::WindowTree::Split {
+                        axis,
+                        first: inner_first,
+                        second: inner_second,
+                        ..
+                    } => {
+                        assert_eq!(*axis, crate::window::Axis::Vertical);
+                        assert_eq!(**inner_first, crate::window::WindowTree::Leaf(new_above));
+                        assert_eq!(**inner_second, crate::window::WindowTree::Leaf(original));
+                    }
+                    crate::window::WindowTree::Leaf(_) => panic!("expected a nested split"),
+                }
+            }
+            crate::window::WindowTree::Leaf(_) => panic!("expected a split"),
+        }
+    }
+
+    #[test]
     fn close_window_refuses_to_close_the_last_window_but_closes_any_other() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('f'))); // Ctrl+w f : close-window
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
         assert_eq!(app.windows.len(), 1, "the only window never closes");
         let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('f'))); // close-window: closes `second`
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
         assert_eq!(app.windows.len(), 1);
         assert_ne!(app.active_window, second);
     }
@@ -9693,15 +9784,12 @@ mod tests {
     fn only_this_window_closes_every_other_window_but_keeps_the_buffer_open() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('k'))); // split-below
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
         assert_eq!(app.windows.len(), 3);
         let active = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('s'))); // Ctrl+w s : only-window
+        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, active);
         assert_eq!(
@@ -9712,13 +9800,11 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_w_grow_shrink_and_equalize_change_the_split_ratio() {
+    fn alt_grow_shrink_and_equalize_change_the_split_ratio() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right; active is the second (right) child
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('a'))); // Ctrl+w a : grow-window
+        app.handle_key(alt_key(KeyCode::Char('a'))); // Alt+a: grow-window
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -9727,15 +9813,13 @@ mod tests {
             "growing the second child shrinks the first child's share"
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('i'))); // Ctrl+w i : equalize-windows
+        app.handle_key(alt_key(KeyCode::Char('i'))); // Alt+i: equalize-windows
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
         assert_eq!(*ratio, 0.5);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('d'))); // Ctrl+w d : shrink-window
+        app.handle_key(alt_key(KeyCode::Char('d'))); // Alt+d: shrink-window
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -9751,8 +9835,7 @@ mod tests {
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         let left = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right: active becomes the window on the right
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         let right = app.active_window;
         assert_ne!(left, right);
 
@@ -9773,8 +9856,7 @@ mod tests {
         type_text(&mut app, "hello world");
         let first = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right: a second window on the same buffer
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         let second = app.active_window;
 
         // The first window's cursor sits right at the start of
@@ -9802,8 +9884,7 @@ mod tests {
         type_text(&mut app, "hello world");
         let first = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         let second = app.active_window;
 
         // The first window's cursor sits in the middle of "hello"
@@ -9833,8 +9914,7 @@ mod tests {
         type_text(&mut app, "first buffer");
         let first_window = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right: a second window on the same buffer
+        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
         let second_window = app.active_window;
         assert_eq!(
             app.windows.get(first_window).unwrap().buffer,
@@ -10035,8 +10115,7 @@ mod tests {
     fn close_window_on_the_review_window_ends_the_session() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('f'))); // close-window: the review window itself
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -10082,8 +10161,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the code window
         assert_eq!(app.active_window, code_window);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('s'))); // only-window, from the code window
+        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -10099,8 +10177,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('s'))); // only-window, from the review window itself
+        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, review_window);
@@ -10116,8 +10193,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('s'))); // only-window: review stays, alone
+        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
         assert_eq!(app.windows.len(), 1);
 
         app.handle_key(key(KeyCode::Esc));
@@ -10141,25 +10217,30 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_w_split_refuses_to_split_the_review_window() {
+    fn alt_shift_split_refuses_to_split_the_review_window_in_any_direction() {
+        // docs/decisions/0015-windows.md §5 (PR 2): the refusal is
+        // about the review window's buffer, not which way the split
+        // goes — all four directions must refuse the same way.
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
         assert_eq!(app.windows.len(), 2);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char(';'))); // split-right: refused
-        assert_eq!(
-            app.windows.len(),
-            2,
-            "splitting the review window is refused"
-        );
-        assert_eq!(app.active_window, review_window);
-        let expected = tr!(app.catalog, "window-split-review-refused");
-        assert_eq!(app.status_message(), Some(expected.as_str()));
-
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('k'))); // split-below: also refused
-        assert_eq!(app.windows.len(), 2);
+        for key_event in [
+            alt_shift_key(KeyCode::Char('J')), // Alt+Shift+j: split-left
+            alt_shift_key(KeyCode::Char(':')), // Alt+Shift+;: split-right
+            alt_shift_key(KeyCode::Char('K')), // Alt+Shift+k: split-below
+            alt_shift_key(KeyCode::Char('L')), // Alt+Shift+l: split-above
+        ] {
+            app.handle_key(key_event);
+            assert_eq!(
+                app.windows.len(),
+                2,
+                "splitting the review window is refused"
+            );
+            assert_eq!(app.active_window, review_window);
+            let expected = tr!(app.catalog, "window-split-review-refused");
+            assert_eq!(app.status_message(), Some(expected.as_str()));
+        }
     }
 
     #[test]
@@ -10192,15 +10273,13 @@ mod tests {
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the origin window
         assert_eq!(app.active_window, code_window);
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('k'))); // split-below: a second code-side window
+        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
         let other_code_window = app.active_window;
         assert_ne!(other_code_window, code_window);
 
         app.handle_key(alt_key(KeyCode::Char('l'))); // focus-window-up: back to the origin window
         assert_eq!(app.active_window, code_window);
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('f'))); // close-window: the origin window is gone
+        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: close-window
         assert!(app.windows.get(code_window).is_none());
 
         // `g h` is global (docs/keys.md §5.5) — it doesn't need the
@@ -10223,8 +10302,7 @@ mod tests {
         let review_window = app.active_window;
         move_cursor_to_hunk(&mut app, 0);
 
-        app.handle_key(ctrl_key(KeyCode::Char('w')));
-        app.handle_key(key(KeyCode::Char('s'))); // only-window, from review itself
+        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
         assert_eq!(app.windows.len(), 1);
         assert!(app.review.is_some());
 

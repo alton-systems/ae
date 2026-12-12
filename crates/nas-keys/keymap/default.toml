@@ -159,7 +159,6 @@ b = "switch-buffer"
 k = "close-buffer"
 r = "reload-buffer"
 t = { prefix = "tempo" }
-w = { prefix = "janela" }
 
 [system_prefixes.tempo]
 n = "checkpoint-new"
@@ -175,20 +174,12 @@ v = "review-open"
 V = "review-open-picker"
 z = { action = "history-delete", destructive = true }
 
-# Window management (docs/decisions/0015-windows.md §3) — the same
-# idea as the "tempo" prefix above, applied to a new letter (`w`).
-# "k" and ";" reuse the usual directional radicals (down/right), the
-# same ones `Alt+k`/`Alt+;` already use to *navigate* to the window in
-# that direction (docs/keys.md §5.8) — splitting in the direction you
-# then navigate is the same idea, just with Ctrl instead of Alt.
-[system_prefixes.janela]
-";" = "split-right"
-k = "split-below"
-f = "close-window"
-s = "only-window"
-i = "equalize-windows"
-a = "grow-window"
-d = "shrink-window"
+# Window management (docs/decisions/0015-windows.md §3, amendment
+# 2026-12-12) is entirely in the Alt class now, not here — navigation
+# (Alt+j/k/l/;), splitting (Alt+Shift+j/k/l/;) and the rest
+# (Alt+f/s/i/a/d) are all resolved by `universal_action` in
+# nas-keys::machine, the same mechanism `Alt+SPC` already uses, never
+# a table entry: it has to work in every state, not just one.
 
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou

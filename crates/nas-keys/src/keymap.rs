@@ -985,13 +985,6 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "message-history" => SystemAction::MessageHistory,
         "review-open" => SystemAction::ReviewOpen,
         "review-open-picker" => SystemAction::ReviewOpenPicker,
-        "split-right" => SystemAction::SplitRight,
-        "split-below" => SystemAction::SplitBelow,
-        "close-window" => SystemAction::CloseWindow,
-        "only-window" => SystemAction::OnlyWindow,
-        "equalize-windows" => SystemAction::EqualizeWindows,
-        "grow-window" => SystemAction::GrowWindow,
-        "shrink-window" => SystemAction::ShrinkWindow,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -1062,6 +1055,15 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "focus-window-right" => Action::FocusWindowRight,
         "focus-window-down" => Action::FocusWindowDown,
         "focus-window-up" => Action::FocusWindowUp,
+        "split-left" => Action::SplitLeft,
+        "split-right" => Action::SplitRight,
+        "split-below" => Action::SplitBelow,
+        "split-above" => Action::SplitAbove,
+        "close-window" => Action::CloseWindow,
+        "only-window" => Action::OnlyWindow,
+        "equalize-windows" => Action::EqualizeWindows,
+        "grow-window" => Action::GrowWindow,
+        "shrink-window" => Action::ShrinkWindow,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -1375,7 +1377,7 @@ z = "move-right"
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
         let names: Vec<&str> = catalog.iter().map(|entry| entry.name.as_str()).collect();
 
-        for prefix in ["go", "leader", "tempo", "janela"] {
+        for prefix in ["go", "leader", "tempo"] {
             assert!(!names.contains(&prefix), "{prefix} não deveria aparecer");
         }
 
