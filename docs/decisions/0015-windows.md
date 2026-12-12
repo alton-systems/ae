@@ -349,3 +349,36 @@ Everywhere else in this ADR's original decision and definition of
 done — the data model, the window tree, rendering, buffer-close
 fallback, review's own split handling — is unchanged by this
 amendment; only the access keys and `translate_key` move.
+
+## Amendment (2026-12-12, i3 alignment)
+
+Decided by Gabriel, who uses i3: the window keys now follow i3's own
+defaults (`$mod`+`j`/`k`/`l`/`;` to focus — i3 already uses the same
+direction letters nas does — `$mod`+`f` for fullscreen,
+`$mod+Shift+q` to kill, `$mod+r` for resize mode), with `$mod` mapped
+to Alt, which i3 leaves free (its own `$mod` is Super). Concretely:
+
+- `Alt+f` is now `zoom-window` (toggle), not `close-window` — nas's
+  equivalent of i3's fullscreen / tmux's zoom: the active window
+  fills the content area, and the layout and ratios are kept and
+  restored on the next `Alt+f`. A split, a focus move, closing the
+  window or opening review while zoomed unzoom first.
+- `Alt+Shift+Q` is `close-window` — Shift guards against closing by
+  accident, the same reason i3 binds kill to `$mod+Shift+q` rather
+  than `$mod+q`.
+- `Alt+e` is the new `toggle-split-axis`: flips the split that
+  directly contains the active window between side-by-side and
+  stacked, i3's `layout toggle split`.
+- `Alt+r` enters a persistent resize mode (i3's `mode "resize"`),
+  left only via `Esc`/`Enter`. Its own keymap table, `[resize]`,
+  binds `j`/`;`/`k`/`l` to move the active window's nearest
+  axis-matching border (shrink/grow width, grow/shrink height) and
+  `i` to equalize; any other key leaves the mode without running it.
+  `grow-window`/`shrink-window` lose their default key (`Alt+a`/
+  `Alt+d`) now that resize mode replaces them — they stay real,
+  palette-only commands.
+
+Users whose own window manager already claims Alt can rebind any of
+this in `[universal]` (and `[resize]`'s own keys, the same way) —
+none of it is hardcoded, same as the rest of this ADR's amendment,
+above.
