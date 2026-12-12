@@ -1261,6 +1261,7 @@ dependencies = [
  "nas-config",
  "nas-editor",
  "nas-history",
+ "nas-i18n",
  "nas-keys",
  "nas-mcp",
  "nas-syntax",

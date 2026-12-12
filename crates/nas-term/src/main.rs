@@ -164,10 +164,37 @@ async fn main() -> io::Result<()> {
         }
     };
 
+    // Catálogo de interface (docs/decisions/0016-i18n.md): a opção
+    // `language`, quando `--no-config` não a descartou junto com o
+    // resto da configuração, vence; senão o locale do sistema
+    // (`$LANG`/`$LC_MESSAGES`); senão inglês — nunca falha, nunca
+    // impede o nas de abrir, mesmo princípio de `config`/`theme`
+    // acima.
+    let env_language = std::env::var("LANG")
+        .ok()
+        .or_else(|| std::env::var("LC_MESSAGES").ok());
+    let catalog_language = nas_i18n::resolve_language(
+        if no_config {
+            None
+        } else {
+            config.language.as_deref()
+        },
+        env_language.as_deref(),
+    );
+    let catalog = nas_i18n::Catalog::load(
+        catalog_language,
+        if no_config {
+            None
+        } else {
+            user_config_dir.as_deref()
+        },
+    );
+
     let layout = keyboard_layout(config.keyboard_layout);
     let mut app = App::with_layout(open_document_from_args()?, layout);
     app.attach_history(history);
     app.attach_theme(theme);
+    app.attach_catalog(catalog);
     if no_config {
         app.attach_config(config, None, None);
     } else {

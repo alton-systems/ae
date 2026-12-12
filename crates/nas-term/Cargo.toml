@@ -17,6 +17,7 @@ nas-commands = { path = "../nas-commands" }
 nas-config = { path = "../nas-config" }
 nas-editor = { path = "../nas-editor" }
 nas-history = { path = "../nas-history" }
+nas-i18n = { path = "../nas-i18n" }
 nas-keys = { path = "../nas-keys" }
 nas-mcp = { path = "../nas-mcp" }
 nas-syntax = { path = "../nas-syntax" }

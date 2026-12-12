@@ -24,6 +24,16 @@ pub struct Catalog {
     fallback: Option<FluentBundle<FluentResource>>,
 }
 
+/// The exact language names `config.toml`'s `language` option
+/// accepts — stricter than [`crate::resolve_language`], which also
+/// tolerates a loose POSIX locale value (`pt_BR.UTF-8`) from the
+/// environment. A value a person *writes themselves* is expected to
+/// name a catalog exactly, same as any other `config.toml` option
+/// (`docs/decisions/0007-configuracao-em-camadas.md` §3).
+pub fn supported_languages() -> Vec<&'static str> {
+    CATALOGS.iter().map(|(name, _)| *name).collect()
+}
+
 impl Catalog {
     /// `language` is one of the values `locale::resolve_language`
     /// returns — always one of `CATALOGS`'s names, so this never
@@ -170,5 +180,10 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn supported_languages_lists_both_shipped_catalogs() {
+        assert_eq!(supported_languages(), vec!["en", "pt-BR"]);
     }
 }

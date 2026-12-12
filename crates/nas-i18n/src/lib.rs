@@ -6,7 +6,7 @@
 mod catalog;
 mod locale;
 
-pub use catalog::Catalog;
+pub use catalog::{Catalog, supported_languages};
 pub use fluent_bundle::FluentArgs;
 pub use locale::resolve_language;
 
