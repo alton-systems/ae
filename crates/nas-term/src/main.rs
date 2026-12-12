@@ -242,7 +242,11 @@ fn run_history_command() -> io::Result<()> {
 
 /// `nas --check-config`: valida as duas camadas de dados
 /// (docs/decisions/0007) sem abrir nenhum terminal — imprime os
-/// erros (se houver) e sai com código diferente de zero.
+/// erros (se houver) e sai com código diferente de zero. Traduzido
+/// pelo próprio catálogo de interface que a abertura normal
+/// carregaria (docs/decisions/0016-i18n.md §2) — nunca
+/// `ConfigError`/`KeymapError`'s próprio `Display`, que só existe pra
+/// log e teste.
 fn check_config() -> io::Result<()> {
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = nas_config::user_config_dir().ok();
@@ -251,8 +255,7 @@ fn check_config() -> io::Result<()> {
         .as_ref()
         .ok()
         .and_then(|loaded| loaded.config.language.clone());
-    let (_catalog, catalog_warnings) =
-        load_catalog(language.as_deref(), user_config_dir.as_deref());
+    let (catalog, catalog_warnings) = load_catalog(language.as_deref(), user_config_dir.as_deref());
 
     match config_result {
         Ok(loaded) => {
@@ -262,7 +265,7 @@ fn check_config() -> io::Result<()> {
             // tornam a configuração inválida — por isso continuam
             // separados de `Err` abaixo, e o código de saída fica 0.
             if !loaded.warnings.is_empty() {
-                println!("{}", nas_config::format_errors(&loaded.warnings));
+                println!("{}", render_config_errors(&catalog, &loaded.warnings));
             }
             for warning in &catalog_warnings {
                 println!("{warning}");
@@ -270,13 +273,58 @@ fn check_config() -> io::Result<()> {
             Ok(())
         }
         Err(errors) => {
-            eprintln!("{}", nas_config::format_errors(&errors));
+            eprintln!("{}", render_config_errors(&catalog, &errors));
             for warning in &catalog_warnings {
                 eprintln!("{warning}");
             }
             Err(io::Error::other("configuração inválida"))
         }
     }
+}
+
+/// Renders one [`nas_config::ConfigError`] through the interface
+/// catalog (docs/decisions/0016-i18n.md §2) instead of its own
+/// English-only `Display` — same "file:line:column: message" shape,
+/// with the message itself, and the suggestion if any, coming from
+/// `catalog_key()`/`catalog_args()` instead.
+fn render_config_error(catalog: &nas_i18n::Catalog, error: &nas_config::ConfigError) -> String {
+    use std::fmt::Write as _;
+    let mut rendered = error.file.display().to_string();
+    if let (Some(line), Some(column)) = (error.line, error.column) {
+        let _ = write!(rendered, ":{line}:{column}");
+    }
+    let _ = write!(
+        rendered,
+        ": {}",
+        catalog.get_args(
+            error.catalog_key(),
+            Some(&nas_i18n::args_from(error.catalog_args()))
+        )
+    );
+    if let Some(suggestion) = &error.suggestion {
+        let _ = write!(
+            rendered,
+            " {}",
+            catalog.get_args(
+                "config-error-suggestion",
+                Some(&nas_i18n::args_from(vec![(
+                    "name",
+                    suggestion.clone().into()
+                )]))
+            )
+        );
+    }
+    rendered
+}
+
+/// [`render_config_error`], one per line — the translated equivalent
+/// of [`nas_config::format_errors`].
+fn render_config_errors(catalog: &nas_i18n::Catalog, errors: &[nas_config::ConfigError]) -> String {
+    errors
+        .iter()
+        .map(|error| render_config_error(catalog, error))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Resolves and loads the interface catalog (docs/decisions/0016-
@@ -675,5 +723,51 @@ mod tests {
             "the existing message must still be present, not replaced: {merged_with_existing}"
         );
         assert!(merged_with_existing.contains("en.ftl"));
+    }
+
+    #[test]
+    fn render_config_error_translates_the_catalog_key_and_appends_the_suggestion() {
+        let (catalog, warnings) = load_catalog(Some("en"), None);
+        assert!(warnings.is_empty());
+
+        let error = nas_config::ConfigError::at(
+            "config.toml",
+            3,
+            5,
+            nas_config::ConfigErrorKind::UnknownKey {
+                key: "tabwidth".to_string(),
+            },
+        )
+        .with_suggestion("tab_width");
+        let rendered = render_config_error(&catalog, &error);
+
+        assert!(
+            rendered.starts_with("config.toml:3:5: "),
+            "missing file:line:column prefix: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("unknown key: tabwidth"),
+            "missing translated message: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("did you mean tab_width?"),
+            "missing translated suggestion: {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn render_config_error_delegates_a_wrapped_keymap_error_to_its_own_catalog_key() {
+        let (catalog, _) = load_catalog(Some("en"), None);
+        let error = nas_config::ConfigError::new(
+            "keymap.toml",
+            nas_config::ConfigErrorKind::Keymap(nas_keys::KeymapError::UnknownAction(
+                "voar".to_string(),
+            )),
+        );
+        let rendered = render_config_error(&catalog, &error);
+        assert!(
+            rendered.contains("unknown keymap action: voar"),
+            "{rendered:?}"
+        );
     }
 }
