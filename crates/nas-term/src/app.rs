@@ -14,6 +14,7 @@ use nas_editor::{Document, OpenError, RegionObject, TextChange};
 use nas_history::{
     Author, CheckpointManifest, ExcludedReason, FileChange, Journal, ProjectId, format_timestamp,
 };
+use nas_i18n::tr;
 use nas_keys::{
     Action, Key, KeyCode as NasKeyCode, Layout, Machine, ModalState, Object, SystemAction, Verb,
 };
@@ -518,11 +519,11 @@ pub struct App {
     /// como `config`. `ui::draw_content` lê daqui pra colorir cada
     /// `nas_syntax::Scope`.
     theme: nas_config::Theme,
-    /// O catálogo de mensagens da interface (ADR 0016) — inglês sem
-    /// nenhum `config.toml`/`language`, exatamente como `config` e
-    /// `theme`. Usado por `set_status_message` em vez de literal
-    /// (ADR 0016, PR 1 migrou só as mensagens de janela; o resto
-    /// ainda está em português hardcoded, PRs seguintes).
+    /// The interface message catalog (ADR 0016) — English when
+    /// nothing attaches one, exactly like `config`/`theme`. Call
+    /// sites use the `tr!` macro instead of a literal (PR 1 migrated
+    /// only the window-management messages; the rest is still a
+    /// hardcoded Portuguese literal, later PRs).
     catalog: nas_i18n::Catalog,
     /// Os caminhos de `config.toml`/`keymap.toml`/`theme.toml`
     /// (usuário e projeto) que, se salvos de dentro do nas, disparam
@@ -609,7 +610,7 @@ impl App {
             recent_files: Vec::new(),
             config: nas_config::Config::default(),
             theme: nas_config::Theme::default(),
-            catalog: nas_i18n::Catalog::load("en", None),
+            catalog: nas_i18n::Catalog::load("en", None).0,
             config_paths: None,
             review: None,
             review_picker: None,
@@ -653,11 +654,11 @@ impl App {
         &self.theme
     }
 
-    /// Liga o catálogo de interface já carregado
-    /// (docs/decisions/0016-i18n.md) — mesmo padrão de `attach_theme`.
-    /// Sem chamar isto (como em todos os testes deste módulo), vale
-    /// `Catalog::load("en", None)` — o catálogo em inglês, sem
-    /// nenhuma pasta de sobrescrita.
+    /// Attaches the already-loaded interface catalog
+    /// (docs/decisions/0016-i18n.md) — same pattern as
+    /// `attach_theme`. Without calling this (as in every test in
+    /// this module), the English catalog with no override directory
+    /// holds, from `Catalog::load("en", None)` in `with_layout`.
     pub fn attach_catalog(&mut self, catalog: nas_i18n::Catalog) {
         self.catalog = catalog;
     }
@@ -953,7 +954,7 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.window_id == self.active_window)
         {
-            self.set_status_message(self.catalog.get("window-split-review-refused"));
+            self.set_status_message(tr!(self.catalog, "window-split-review-refused"));
             return;
         }
         let source = self
@@ -994,7 +995,7 @@ impl App {
     /// side instead.
     fn close_window(&mut self) {
         if self.windows.len() <= 1 {
-            self.set_status_message(self.catalog.get("window-close-only-window"));
+            self.set_status_message(tr!(self.catalog, "window-close-only-window"));
             return;
         }
         let closing = self.active_window;
@@ -9468,7 +9469,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('w')));
         app.handle_key(key(KeyCode::Char('f'))); // Ctrl+w f : close-window
         assert_eq!(app.windows.len(), 1, "the only window never closes");
-        let expected = app.catalog.get("window-close-only-window");
+        let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
 
         app.handle_key(ctrl_key(KeyCode::Char('w')));
@@ -9947,7 +9948,7 @@ mod tests {
             "splitting the review window is refused"
         );
         assert_eq!(app.active_window, review_window);
-        let expected = app.catalog.get("window-split-review-refused");
+        let expected = tr!(app.catalog, "window-split-review-refused");
         assert_eq!(app.status_message(), Some(expected.as_str()));
 
         app.handle_key(ctrl_key(KeyCode::Char('w')));

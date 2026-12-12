@@ -164,31 +164,24 @@ async fn main() -> io::Result<()> {
         }
     };
 
-    // Catálogo de interface (docs/decisions/0016-i18n.md): a opção
-    // `language`, quando `--no-config` não a descartou junto com o
-    // resto da configuração, vence; senão o locale do sistema
-    // (`$LANG`/`$LC_MESSAGES`); senão inglês — nunca falha, nunca
-    // impede o nas de abrir, mesmo princípio de `config`/`theme`
-    // acima.
-    let env_language = std::env::var("LANG")
-        .ok()
-        .or_else(|| std::env::var("LC_MESSAGES").ok());
-    let catalog_language = nas_i18n::resolve_language(
+    // Interface catalog (docs/decisions/0016-i18n.md): the
+    // `language` option, unless `--no-config` already dropped it
+    // along with the rest of the configuration, wins; otherwise the
+    // system locale; otherwise English — never fails, never keeps
+    // nas from opening, same principle as `config`/`theme` above.
+    let (catalog, catalog_warnings) = load_catalog(
         if no_config {
             None
         } else {
             config.language.as_deref()
         },
-        env_language.as_deref(),
-    );
-    let catalog = nas_i18n::Catalog::load(
-        catalog_language,
         if no_config {
             None
         } else {
             user_config_dir.as_deref()
         },
     );
+    let startup_message = merge_catalog_warnings(startup_message, &catalog_warnings);
 
     let layout = keyboard_layout(config.keyboard_layout);
     let mut app = App::with_layout(open_document_from_args()?, layout);
@@ -253,7 +246,15 @@ fn run_history_command() -> io::Result<()> {
 fn check_config() -> io::Result<()> {
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = nas_config::user_config_dir().ok();
-    match nas_config::load(user_config_dir.as_deref(), project_root.as_deref()) {
+    let config_result = nas_config::load(user_config_dir.as_deref(), project_root.as_deref());
+    let language = config_result
+        .as_ref()
+        .ok()
+        .and_then(|loaded| loaded.config.language.clone());
+    let (_catalog, catalog_warnings) =
+        load_catalog(language.as_deref(), user_config_dir.as_deref());
+
+    match config_result {
         Ok(loaded) => {
             println!("Configuração válida.");
             // Avisos (ex.: tema usando uma cor reservada de estado —
@@ -263,13 +264,66 @@ fn check_config() -> io::Result<()> {
             if !loaded.warnings.is_empty() {
                 println!("{}", nas_config::format_errors(&loaded.warnings));
             }
+            for warning in &catalog_warnings {
+                println!("{warning}");
+            }
             Ok(())
         }
         Err(errors) => {
             eprintln!("{}", nas_config::format_errors(&errors));
+            for warning in &catalog_warnings {
+                eprintln!("{warning}");
+            }
             Err(io::Error::other("configuração inválida"))
         }
     }
+}
+
+/// Resolves and loads the interface catalog (docs/decisions/0016-
+/// i18n.md): `language`, when given, wins; otherwise the POSIX
+/// locale environment variables, in their standard precedence
+/// (`LC_ALL`, then `LC_MESSAGES`, then `LANG`); otherwise English.
+/// `override_dir` is the user's config directory
+/// (`~/.config/nas/`) — `None` skips the `i18n/` override file
+/// entirely, same as `--no-config` skips every other layer.
+fn load_catalog(
+    language: Option<&str>,
+    override_dir: Option<&std::path::Path>,
+) -> (nas_i18n::Catalog, Vec<nas_i18n::CatalogWarning>) {
+    let lc_all = std::env::var("LC_ALL").ok();
+    let lc_messages = std::env::var("LC_MESSAGES").ok();
+    let lang = std::env::var("LANG").ok();
+    let env_language =
+        nas_i18n::env_language(lc_all.as_deref(), lc_messages.as_deref(), lang.as_deref());
+    let catalog_language = nas_i18n::resolve_language(language, env_language);
+    nas_i18n::Catalog::load(catalog_language, override_dir)
+}
+
+/// Folds `Catalog::load`'s warnings (a broken
+/// `~/.config/nas/i18n/<language>.ftl`, docs/decisions/0016-i18n.md)
+/// into the same startup message `config.toml`/`theme.toml`'s own
+/// warnings already produce — one echo-area message, not two
+/// overwriting each other (`App::show_startup_message` just
+/// replaces `status_message`, it doesn't append).
+fn merge_catalog_warnings(
+    startup_message: Option<String>,
+    catalog_warnings: &[nas_i18n::CatalogWarning],
+) -> Option<String> {
+    if catalog_warnings.is_empty() {
+        return startup_message;
+    }
+    let catalog_message = format!(
+        "Aviso(s) no catálogo de interface — {}",
+        catalog_warnings
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    Some(match startup_message {
+        Some(existing) => format!("{existing}\n{catalog_message}"),
+        None => catalog_message,
+    })
 }
 
 /// `nas --mcp`: sobe o servidor MCP (`nas-mcp`) sobre stdio — nunca
@@ -593,5 +647,33 @@ mod tests {
         // sempre (deadlock no mesmo fio) e o teste nunca terminaria.
         let _guard = history.lock().unwrap();
         try_flush_history(&history);
+    }
+
+    #[test]
+    fn merge_catalog_warnings_appends_without_dropping_the_existing_message() {
+        assert_eq!(merge_catalog_warnings(None, &[]), None);
+
+        let existing_text = "Aviso(s) na configuração — ...";
+        let existing = Some(existing_text.to_string());
+        assert_eq!(
+            merge_catalog_warnings(existing.clone(), &[]),
+            existing,
+            "no catalog warnings: the existing message passes through unchanged"
+        );
+
+        let warning = nas_i18n::CatalogWarning {
+            file: std::path::PathBuf::from("/home/alguem/.config/nas/i18n/en.ftl"),
+            message: "expected a token".to_string(),
+        };
+        let merged = merge_catalog_warnings(None, std::slice::from_ref(&warning)).unwrap();
+        assert!(merged.contains("en.ftl"));
+        assert!(merged.contains("expected a token"));
+
+        let merged_with_existing = merge_catalog_warnings(existing, &[warning]).unwrap();
+        assert!(
+            merged_with_existing.contains(existing_text),
+            "the existing message must still be present, not replaced: {merged_with_existing}"
+        );
+        assert!(merged_with_existing.contains("en.ftl"));
     }
 }
