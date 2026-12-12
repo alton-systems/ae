@@ -8,9 +8,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use nas_i18n::tr;
 use nas_keys::{CatalogEntry, Key, PendingHint};
 
-use crate::app::{App, Overlay, PromptKind, ReviewPicker, buffer_name, format_author};
+use crate::app::{App, Overlay, PromptKind, ReviewPicker, buffer_name, checkpoint_row};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::file_selector::FileSelector;
 use crate::palette::Palette;
@@ -51,7 +52,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     if let Some(picker) = &app.review_picker {
-        draw_review_picker(frame, root, picker);
+        draw_review_picker(frame, root, app.catalog(), picker);
         return;
     }
 
@@ -382,9 +383,14 @@ fn draw_file_selector(frame: &mut Frame, area: Rect, selector: &FileSelector) {
 /// selecionável de checkpoints pra escolher o "antes" da revisão —
 /// mesmos dados de `Ctrl+t l` (`checkpoint_list`), mas navegável
 /// (`↑`/`↓`, `Enter` confirma, `Esc` cancela) em vez de só mostrada.
-fn draw_review_picker(frame: &mut Frame, area: Rect, picker: &ReviewPicker) {
+fn draw_review_picker(
+    frame: &mut Frame,
+    area: Rect,
+    catalog: &nas_i18n::Catalog,
+    picker: &ReviewPicker,
+) {
     let mut lines = vec![Line::from(Span::styled(
-        "Revisar — escolha um checkpoint  »  ↑/↓ escolhe, Enter confirma, Esc cancela",
+        tr!(catalog, "review-picker-title"),
         Style::default().add_modifier(Modifier::BOLD),
     ))];
 
@@ -393,19 +399,7 @@ fn draw_review_picker(frame: &mut Frame, area: Rect, picker: &ReviewPicker) {
         if idx == picker.selected {
             style = style.add_modifier(Modifier::REVERSED);
         }
-        let kind = if checkpoint.automatic {
-            "automático"
-        } else {
-            "nomeado"
-        };
-        let text = format!(
-            "{}  {} ({}, {}, {} arquivo(s))",
-            nas_history::format_timestamp(checkpoint.created_at),
-            checkpoint.name,
-            kind,
-            format_author(&checkpoint.author),
-            checkpoint.files.len()
-        );
+        let text = checkpoint_row(catalog, checkpoint);
         lines.push(Line::from(Span::styled(text, style)));
     }
 
@@ -504,7 +498,8 @@ fn draw_content(
         .iter()
         .map(|row| {
             if is_review {
-                review_line(document.line(row.logical_line).into_owned())
+                let decision = app.review_decision_at_line(row.logical_line);
+                review_line(document.line(row.logical_line).into_owned(), decision)
             } else {
                 render_visual_row(app, window_id, row, &highlights, selection)
             }
@@ -676,17 +671,19 @@ fn styled_line(
 /// §2): `-`/`+` coloridas (vermelho/verde — o mesmo par que remover/
 /// adicionar já usa no resto do nas), o cabeçalho de um trecho já
 /// revisado (`[revisado]`/`[rejeitado]`) e o separador de arquivo
-/// (`=== ... ===`) em destaque.
-fn review_line(text: String) -> Line<'static> {
+/// (`=== ... ===`) em destaque. `decision` vem de
+/// `App::review_decision_at_line` — o estado estruturado do trecho,
+/// não o texto da linha: o rótulo "[revisado]"/"[rejeitado]" que
+/// aparece nela já passou pelo catálogo (PR 4b) e um override do
+/// usuário pode mudar esse texto, então o estilo nunca pode depender
+/// de reconhecê-lo.
+fn review_line(text: String, decision: Option<nas_history::ReviewDecision>) -> Line<'static> {
     let trimmed = text.trim_end_matches(['\n', '\r']);
     let style = if trimmed.starts_with('-') {
         Style::default().fg(Color::Red)
     } else if trimmed.starts_with('+') {
         Style::default().fg(Color::Green)
-    } else if trimmed.starts_with("===")
-        || trimmed.ends_with("[revisado]")
-        || trimmed.ends_with("[rejeitado]")
-    {
+    } else if trimmed.starts_with("===") || decision.is_some() {
         Style::default().add_modifier(Modifier::BOLD)
     } else {
         Style::default()
@@ -779,7 +776,7 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     // `[prefixes.go]`; o segundo é universal), por isso entram à mão.
     if let Some(hint) = app.modal.review_hint(app.catalog()) {
         let mut lines = which_key_lines(hint, width);
-        lines.push(Line::from("g h ir até lá  ·  Esc sair da revisão"));
+        lines.push(Line::from(tr!(app.catalog(), "review-footer-hint")));
         return lines;
     }
 
@@ -1077,10 +1074,10 @@ fn prompt_label(app: &App, kind: PromptKind) -> String {
                 .collect();
             format!("Trocar buffer ({})", names.join(", "))
         }
-        PromptKind::CheckpointName => "Nome do checkpoint".to_string(),
-        PromptKind::RestoreCheckpoint => "Restaurar checkpoint (nome ou id)".to_string(),
+        PromptKind::CheckpointName => tr!(app.catalog(), "prompt-checkpoint-name"),
+        PromptKind::RestoreCheckpoint => tr!(app.catalog(), "prompt-restore-checkpoint"),
         PromptKind::DeleteHistoryConfirm => {
-            "Apagar todo o histórico do projeto — digite \"apagar\" para confirmar".to_string()
+            tr!(app.catalog(), "prompt-delete-history-confirm")
         }
     }
 }
@@ -1394,6 +1391,69 @@ mod tests {
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 20), &project);
         insta::assert_snapshot!(rendered);
+    }
+
+    /// PR 4b review: `review_line`'s bold styling for an
+    /// already-reviewed hunk's header must come from the hunk's
+    /// structured `decision`, never from matching the catalog-
+    /// translated "[revisado]"/"[rejeitado]" text baked into the
+    /// line — a user's own `~/.config/nas/i18n/pt-BR.ftl` override
+    /// could change that text (or, as tested here, put the same
+    /// words in an unrelated line) without that line actually being
+    /// a reviewed header, or vice versa.
+    #[test]
+    fn review_line_bold_follows_the_decision_not_the_pt_br_marker_text() {
+        use ratatui::style::Modifier as StyleModifier;
+
+        let (catalog, warnings) = nas_i18n::Catalog::load("pt-BR", None);
+        assert!(warnings.is_empty());
+        let reviewed_marker = tr!(catalog, "review-marker-reviewed");
+        let rejected_marker = tr!(catalog, "review-marker-rejected");
+        assert_eq!(reviewed_marker, "[revisado]");
+        assert_eq!(rejected_marker, "[rejeitado]");
+
+        let accepted_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
+        let line = review_line(accepted_header, Some(nas_history::ReviewDecision::Accepted));
+        assert!(
+            line.spans[0]
+                .style
+                .add_modifier
+                .contains(StyleModifier::BOLD)
+        );
+
+        let rejected_header = format!("a.txt:1  autoria desconhecida  {rejected_marker}");
+        let line = review_line(rejected_header, Some(nas_history::ReviewDecision::Rejected));
+        assert!(
+            line.spans[0]
+                .style
+                .add_modifier
+                .contains(StyleModifier::BOLD)
+        );
+
+        // Mesmo texto do cabeçalho revisado, mas sem decisão — não
+        // deveria ficar em destaque: o texto por si só não basta.
+        let plain_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
+        let line = review_line(plain_header, None);
+        assert!(
+            !line.spans[0]
+                .style
+                .add_modifier
+                .contains(StyleModifier::BOLD)
+        );
+
+        // E o inverso: uma decisão sem o marcador no texto (ex.: um
+        // override do usuário que mudasse a palavra) ainda fica em
+        // destaque.
+        let line = review_line(
+            "a.txt:1  autoria desconhecida".to_string(),
+            Some(nas_history::ReviewDecision::Accepted),
+        );
+        assert!(
+            line.spans[0]
+                .style
+                .add_modifier
+                .contains(StyleModifier::BOLD)
+        );
     }
 
     #[test]

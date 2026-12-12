@@ -1,7 +1,8 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 1435
 expression: rendered
 ---
-Revisar — escolha um checkpoint  »  ↑/↓ escolhe, Enter confirma, Esc cancela    
-1970-01-01 00:03:20  marco manual (nomeado, você, 0 arquivo(s))                 
-1970-01-01 00:01:40  antes da sessão de claude-code (teste) (automático, IA (cla
+Review — choose a checkpoint  »  ↑/↓ chooses, Enter confirms, Esc cancels       
+1970-01-01 00:03:20  marco manual (named, you, no files)                        
+1970-01-01 00:01:40  antes da sessão de claude-code (teste) (automatic, AI (clau

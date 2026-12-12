@@ -3564,11 +3564,11 @@ impl App {
     fn checkpoint_new(&mut self, name: &str) {
         let name = name.trim();
         if name.is_empty() {
-            self.set_status_message("Nenhum nome informado.".to_string());
+            self.set_status_message(tr!(self.catalog, "checkpoint-no-name-given"));
             return;
         }
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         self.flush_history();
@@ -3583,7 +3583,7 @@ impl App {
             .collect();
 
         if files.is_empty() {
-            self.set_status_message("Nenhum arquivo rastreado ainda.".to_string());
+            self.set_status_message(tr!(self.catalog, "checkpoint-no-tracked-files"));
             return;
         }
 
@@ -3595,8 +3595,14 @@ impl App {
             false,
             &files,
         ) {
-            Ok(created) => self.set_status_message(checkpoint_created_message(&created)),
-            Err(err) => self.set_status_message(format!("Erro ao criar checkpoint: {err}")),
+            Ok(created) => {
+                self.set_status_message(checkpoint_created_message(&self.catalog, &created))
+            }
+            Err(err) => self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-create-error",
+                "error" => err.to_string()
+            )),
         }
     }
 
@@ -3607,40 +3613,30 @@ impl App {
     /// sessão de IA (ADR 0006 §6, etapa 3e), não só pelo nome.
     fn checkpoint_list(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         match nas_history::list_checkpoints(&history_dir) {
             Ok(checkpoints) if checkpoints.is_empty() => {
-                self.set_status_message("Nenhum checkpoint ainda.".to_string());
+                self.set_status_message(tr!(self.catalog, "checkpoint-list-empty"));
             }
             Ok(checkpoints) => {
                 let lines = checkpoints
                     .iter()
                     .rev()
-                    .map(|c| {
-                        let kind = if c.automatic {
-                            "automático"
-                        } else {
-                            "nomeado"
-                        };
-                        format!(
-                            "{}  {} ({}, {}, {} arquivo(s))",
-                            format_timestamp(c.created_at),
-                            c.name,
-                            kind,
-                            format_author(&c.author),
-                            c.files.len()
-                        )
-                    })
+                    .map(|c| checkpoint_row(&self.catalog, c))
                     .collect();
                 self.overlay = Some(Overlay {
-                    title: "Checkpoints (mais recente primeiro) — qualquer tecla fecha".to_string(),
+                    title: tr!(self.catalog, "checkpoint-list-title"),
                     lines,
                     scroll: 0,
                 });
             }
-            Err(err) => self.set_status_message(format!("Erro ao listar checkpoints: {err}")),
+            Err(err) => self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-list-error",
+                "error" => err.to_string()
+            )),
         }
     }
 
@@ -3651,13 +3647,12 @@ impl App {
     /// tarefa.
     fn checkpoint_diff(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
         if checkpoints.len() < 2 {
-            self.status_message =
-                Some("É preciso pelo menos dois checkpoints pra comparar.".to_string());
+            self.status_message = Some(tr!(self.catalog, "checkpoint-diff-need-two"));
             return;
         }
         let from = &checkpoints[checkpoints.len() - 2];
@@ -3671,15 +3666,24 @@ impl App {
                     lines.push(String::new());
                 }
                 if lines.is_empty() {
-                    lines.push("Nenhuma diferença.".to_string());
+                    lines.push(tr!(self.catalog, "checkpoint-diff-empty"));
                 }
                 self.overlay = Some(Overlay {
-                    title: format!("Diff: {} → {} — qualquer tecla fecha", from.name, to.name),
+                    title: tr!(
+                        self.catalog,
+                        "checkpoint-diff-title",
+                        "from" => from.name.clone(),
+                        "to" => to.name.clone()
+                    ),
                     lines,
                     scroll: 0,
                 });
             }
-            Err(err) => self.set_status_message(format!("Erro ao gerar diff: {err}")),
+            Err(err) => self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-diff-error",
+                "error" => err.to_string()
+            )),
         }
     }
 
@@ -3687,7 +3691,7 @@ impl App {
     /// buffer ativo, num `Overlay` — ver `nas_history::file_history`.
     fn checkpoint_blame(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let file = buffer_name(self.document());
@@ -3695,7 +3699,11 @@ impl App {
         self.flush_history();
         match nas_history::file_history(&history_dir, &key) {
             Ok(entries) if entries.is_empty() => {
-                self.set_status_message(format!("Nenhuma edição registrada para {file}."));
+                self.set_status_message(tr!(
+                    self.catalog,
+                    "checkpoint-blame-empty",
+                    "file" => file
+                ));
             }
             Ok(entries) => {
                 let lines = entries
@@ -3705,8 +3713,8 @@ impl App {
                         format!(
                             "{}  {} [{}]  {}  [{}, {})",
                             format_timestamp(e.ts_start),
-                            format_author(&e.author),
-                            format_evidence(e.evidence),
+                            format_author(&self.catalog, &e.author),
+                            format_evidence(&self.catalog, e.evidence),
                             e.command,
                             e.from,
                             e.to
@@ -3714,12 +3722,16 @@ impl App {
                     })
                     .collect();
                 self.overlay = Some(Overlay {
-                    title: format!("Autoria: {file} — qualquer tecla fecha"),
+                    title: tr!(self.catalog, "checkpoint-blame-title", "file" => file),
                     lines,
                     scroll: 0,
                 });
             }
-            Err(err) => self.set_status_message(format!("Erro ao ler histórico: {err}")),
+            Err(err) => self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-blame-error",
+                "error" => err.to_string()
+            )),
         }
     }
 
@@ -3745,7 +3757,7 @@ impl App {
         history_dir: &Path,
     ) -> (Vec<ReviewHunk>, String, usize, usize, usize) {
         let mut hunks = self.gather_review_hunks(checkpoint, history_dir);
-        let text = render_review_buffer(&mut hunks);
+        let text = render_review_buffer(&self.catalog, &mut hunks);
         let total_hunks = hunks.len();
         let accepted = hunks
             .iter()
@@ -3767,7 +3779,7 @@ impl App {
     /// `Ctrl+t V`) na janela já existente e só dá foco a ela.
     fn open_review(&mut self, checkpoint_override: Option<String>) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
@@ -3776,13 +3788,17 @@ impl App {
             None => match Self::default_review_checkpoint(&checkpoints) {
                 Some(id) => id,
                 None => {
-                    self.set_status_message("Nenhuma sessão de IA pra revisar ainda.".to_string());
+                    self.set_status_message(tr!(self.catalog, "review-no-ai-session"));
                     return;
                 }
             },
         };
         let Some(checkpoint) = checkpoints.iter().find(|c| c.id == checkpoint_id) else {
-            self.set_status_message(format!("Checkpoint não encontrado: {checkpoint_id}"));
+            self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-not-found-by-id",
+                "id" => checkpoint_id
+            ));
             return;
         };
 
@@ -3848,12 +3864,12 @@ impl App {
     /// dados de `Ctrl+t l`, com o padrão (acima) pré-selecionado.
     fn open_review_picker(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
         if checkpoints.is_empty() {
-            self.set_status_message("Nenhum checkpoint ainda.".to_string());
+            self.set_status_message(tr!(self.catalog, "checkpoint-list-empty"));
             return;
         }
         let default_id = Self::default_review_checkpoint(&checkpoints);
@@ -4191,8 +4207,13 @@ impl App {
         };
         let delta = session.total_hunks as i64 - old_total as i64;
         if delta != 0 {
-            let sign = if delta > 0 { "+" } else { "" };
-            self.set_status_message(format!("revisão atualizada: {sign}{delta} trecho(s)"));
+            let sign = if delta > 0 { "+" } else { "-" };
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-live-update",
+                "sign" => sign,
+                "count" => delta.unsigned_abs()
+            ));
         }
     }
 
@@ -4213,11 +4234,32 @@ impl App {
             .position(|h| (h.header_line..=h.body_end_line).contains(&cursor_line))
     }
 
+    /// The review decision recorded at `line` (0-indexed, same
+    /// convention as `ReviewHunk::header_line`) — `Some` only when
+    /// `line` is exactly a hunk's header line and that hunk already
+    /// carries a mark. `ui::review_line` uses this, not the
+    /// catalog-translated "[reviewed]"/"[rejected]" text baked into
+    /// the line itself, to decide the bold styling: a user's own
+    /// `~/.config/nas/i18n/<language>.ftl` override can change that
+    /// text, and styling must never depend on what a catalog string
+    /// says (PR 4b review).
+    pub(crate) fn review_decision_at_line(
+        &self,
+        line: usize,
+    ) -> Option<nas_history::ReviewDecision> {
+        let session = self.review.as_ref()?;
+        session
+            .hunks
+            .iter()
+            .find(|h| h.header_line == line)
+            .and_then(|h| h.decision)
+    }
+
     /// `Enter`, dentro da revisão: aceita o trecho sob o cursor —
     /// marca como revisado (persiste), sem tocar em nenhum arquivo.
     fn review_accept(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message("Nenhum trecho sob o cursor.".to_string());
+            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
             return;
         };
         let Some(history_dir) = self.history_dir() else {
@@ -4237,7 +4279,7 @@ impl App {
         };
         let _ = nas_history::record_mark(&history_dir, &mark);
         self.rebuild_review();
-        self.set_status_message("Trecho aceito.".to_string());
+        self.set_status_message(tr!(self.catalog, "review-hunk-accepted"));
     }
 
     /// `u`, dentro da revisão: rejeita o trecho sob o cursor — desfaz
@@ -4250,7 +4292,7 @@ impl App {
     /// — recriar um arquivo não é "achar o texto depois e substituir".
     fn review_reject(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message("Nenhum trecho sob o cursor.".to_string());
+            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
             return;
         };
         let Some(session) = &self.review else {
@@ -4265,15 +4307,16 @@ impl App {
         }
 
         let Some(current_bytes) = self.current_content_for(&hunk.file) else {
-            self.set_status_message(format!("'{}' não existe mais.", hunk.file));
+            self.set_status_message(tr!(self.catalog, "review-file-gone", "file" => hunk.file));
             return;
         };
         let current_text = String::from_utf8_lossy(&current_bytes).into_owned();
         let occurrences = current_text.matches(hunk.after.as_str()).count();
         if occurrences != 1 {
-            self.set_status_message(format!(
-                "'{}' já mudou desde a revisão — rejeitar recusado.",
-                hunk.file
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-file-changed-since-review",
+                "file" => hunk.file
             ));
             return;
         }
@@ -4301,7 +4344,12 @@ impl App {
                     self.buffers.len() - 1
                 }
                 Err(err) => {
-                    self.set_status_message(format!("Erro ao abrir '{}': {err}", hunk.file));
+                    self.set_status_message(tr!(
+                        self.catalog,
+                        "buffer-open-error",
+                        "path" => hunk.file.clone(),
+                        "error" => err.to_string()
+                    ));
                     return;
                 }
             },
@@ -4320,7 +4368,12 @@ impl App {
         // §1).
         self.propagate_change(buffer_index, &change, None);
         if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
-            self.set_status_message(format!("Erro ao gravar '{}': {err}", hunk.file));
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-save-error",
+                "file" => hunk.file.clone(),
+                "error" => err.to_string()
+            ));
             return;
         }
         self.journal_record_for(
@@ -4345,7 +4398,7 @@ impl App {
         }
 
         self.rebuild_review();
-        self.set_status_message(review_reject_message(already_open).to_string());
+        self.set_status_message(review_reject_message(&self.catalog, already_open));
     }
 
     /// Rejeitar um trecho "arquivo removido" (ADR 0008, revisão do
@@ -4358,9 +4411,10 @@ impl App {
     /// está removido", não "o texto ainda bate".
     fn review_reject_removed_file(&mut self, hunk: ReviewHunk, from_checkpoint: String) {
         if self.current_content_for(&hunk.file).is_some() {
-            self.set_status_message(format!(
-                "'{}' já mudou desde a revisão — rejeitar recusado.",
-                hunk.file
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-file-changed-since-review",
+                "file" => hunk.file
             ));
             return;
         }
@@ -4374,7 +4428,12 @@ impl App {
                     self.buffers.len() - 1
                 }
                 Err(err) => {
-                    self.set_status_message(format!("Erro ao abrir '{}': {err}", hunk.file));
+                    self.set_status_message(tr!(
+                        self.catalog,
+                        "buffer-open-error",
+                        "path" => hunk.file.clone(),
+                        "error" => err.to_string()
+                    ));
                     return;
                 }
             },
@@ -4390,7 +4449,12 @@ impl App {
         // same reasoning as `clamp_windows_on_buffer`'s doc comment.
         self.clamp_windows_on_buffer(buffer_index);
         if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
-            self.set_status_message(format!("Erro ao gravar '{}': {err}", hunk.file));
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-save-error",
+                "file" => hunk.file.clone(),
+                "error" => err.to_string()
+            ));
             return;
         }
         self.journal_record_for(
@@ -4415,7 +4479,7 @@ impl App {
         }
 
         self.rebuild_review();
-        self.set_status_message(review_reject_message(already_open).to_string());
+        self.set_status_message(review_reject_message(&self.catalog, already_open));
     }
 
     /// `g h`, dentro da revisão: manda o trecho sob o cursor pra
@@ -4433,16 +4497,14 @@ impl App {
     /// não existe (ADR 0008, revisão do PR).
     fn review_goto(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message("Nenhum trecho sob o cursor.".to_string());
+            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
             return;
         };
         let Some(session) = &self.review else {
             return;
         };
         if session.hunks[idx].removed_file {
-            self.set_status_message(
-                "Arquivo removido — não há onde ir; rejeitar recria o arquivo.".to_string(),
-            );
+            self.set_status_message(tr!(self.catalog, "review-removed-file-no-destination"));
             return;
         }
         let file = session.hunks[idx].file.clone();
@@ -4646,13 +4708,12 @@ impl App {
     /// — mais recente primeiro, como `checkpoint_list`.
     fn show_message_history(&mut self) {
         if self.message_history().is_empty() {
-            self.set_status_message("Nenhuma mensagem ainda.".to_string());
+            self.set_status_message(tr!(self.catalog, "message-history-empty"));
             return;
         }
         let lines = self.message_history().iter().rev().cloned().collect();
         self.overlay = Some(Overlay {
-            title: "Histórico de mensagens (mais recente primeiro) — qualquer tecla fecha"
-                .to_string(),
+            title: tr!(self.catalog, "message-history-title"),
             lines,
             scroll: 0,
         });
@@ -4665,11 +4726,11 @@ impl App {
     fn restore_checkpoint(&mut self, query: &str) {
         let query = query.trim();
         if query.is_empty() {
-            self.set_status_message("Nenhum checkpoint informado.".to_string());
+            self.set_status_message(tr!(self.catalog, "checkpoint-no-checkpoint-given"));
             return;
         }
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
@@ -4678,7 +4739,11 @@ impl App {
             .rev()
             .find(|c| c.name.contains(query) || c.id.contains(query))
         else {
-            self.set_status_message(format!("Nenhum checkpoint encontrado para {query:?}."));
+            self.set_status_message(tr!(
+                self.catalog,
+                "checkpoint-not-found-by-query",
+                "query" => query.to_string()
+            ));
             return;
         };
         let checkpoint = checkpoint.clone();
@@ -4700,18 +4765,21 @@ impl App {
             self.restore_confirm_pending = Some(checkpoint.id.clone());
             let mut warning = Vec::new();
             if !unsaved.is_empty() {
-                warning.push(format!("sem salvar: {}", unsaved.join(", ")));
-            }
-            if !extra.is_empty() {
-                warning.push(format!(
-                    "não rastreados por este checkpoint, vão pro original ou pra lixeira: {}",
-                    extra.join(", ")
+                warning.push(tr!(
+                    self.catalog,
+                    "checkpoint-restore-confirm-unsaved",
+                    "files" => unsaved.join(", ")
                 ));
             }
-            self.set_status_message(format!(
-                "{} — Ctrl+t r de novo com o mesmo nome confirma.",
-                warning.join("; ")
-            ));
+            if !extra.is_empty() {
+                warning.push(tr!(
+                    self.catalog,
+                    "checkpoint-restore-confirm-untracked",
+                    "files" => extra.join(", ")
+                ));
+            }
+            warning.push(tr!(self.catalog, "checkpoint-restore-confirm-suffix"));
+            self.set_status_message(warning.join(" "));
             return;
         }
         self.restore_confirm_pending = None;
@@ -4731,7 +4799,7 @@ impl App {
     /// `RestoreTarget` (implementado abaixo).
     fn perform_restore(&mut self, history_dir: &Path, checkpoint: &CheckpointManifest) {
         let Some(project_root) = self.project_root().map(Path::to_path_buf) else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         let report = nas_history::restore(
@@ -4746,6 +4814,7 @@ impl App {
 
         self.flush_history();
         self.set_status_message(restore_summary_message(
+            &self.catalog,
             &checkpoint.name,
             &report.restored,
             &report.trashed,
@@ -4854,12 +4923,12 @@ impl App {
     /// continuem sendo registradas.
     fn confirm_delete_history(&mut self, input: &str) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message("Histórico não disponível.".to_string());
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
         match nas_history::delete_project_history(&history_dir, input.trim()) {
             Ok(()) => {
-                self.set_status_message("Histórico apagado.".to_string());
+                self.set_status_message(tr!(self.catalog, "history-deleted"));
                 // `delete_project_history` removeu a pasta inteira —
                 // `history_dir()` de novo a recria (ensure_history_dir
                 // é idempotente) antes de abrir o journal nela.
@@ -4871,8 +4940,7 @@ impl App {
                 }
             }
             Err(_) => {
-                self.status_message =
-                    Some("Confirmação incorreta — histórico não foi apagado.".to_string());
+                self.status_message = Some(tr!(self.catalog, "history-delete-wrong-confirmation"));
             }
         }
     }
@@ -4918,28 +4986,38 @@ fn files_not_in_checkpoint(history_dir: &Path, checkpoint: &CheckpointManifest) 
 /// Mensagem final de uma restauração — nunca esconde o que deu
 /// errado: cada arquivo que falhou aparece com o motivo
 /// (docs/decisions/0005, correção: "nenhum erro de gravação pode ser
-/// ignorado").
+/// ignorado"). Cada pedaço opcional (lixeira/fora/falhas) é sua
+/// própria frase completa, com pontuação própria, em vez de um
+/// fragmento que só faz sentido antes do próximo (ADR 0016 §2,
+/// padrão 3, PR 4b).
 fn restore_summary_message(
+    catalog: &nas_i18n::Catalog,
     checkpoint_name: &str,
     restored: &[String],
     trashed: &[String],
     skipped: &[String],
     failed: &[(String, String)],
 ) -> String {
-    let mut message = format!(
-        "Restaurado o checkpoint \"{checkpoint_name}\" ({} arquivo(s))",
-        restored.len()
+    let mut message = tr!(
+        catalog,
+        "checkpoint-restore-done",
+        "name" => checkpoint_name.to_string(),
+        "count" => restored.len()
     );
     if !trashed.is_empty() {
-        message.push_str(&format!(
-            "; pra lixeira (não existiam neste checkpoint): {}",
-            trashed.join(", ")
+        message.push(' ');
+        message.push_str(&tr!(
+            catalog,
+            "checkpoint-restore-trashed",
+            "files" => trashed.join(", ")
         ));
     }
     if !skipped.is_empty() {
-        message.push_str(&format!(
-            "; ficaram de fora (sem conteúdo guardado): {}",
-            skipped.join(", ")
+        message.push(' ');
+        message.push_str(&tr!(
+            catalog,
+            "checkpoint-restore-skipped",
+            "files" => skipped.join(", ")
         ));
     }
     if !failed.is_empty() {
@@ -4947,57 +5025,94 @@ fn restore_summary_message(
             .iter()
             .map(|(path, err)| format!("{path} ({err})"))
             .collect();
-        message.push_str(&format!("; FALHARAM: {}", details.join(", ")));
+        message.push(' ');
+        message.push_str(&tr!(
+            catalog,
+            "checkpoint-restore-failed",
+            "details" => details.join(", ")
+        ));
     }
-    message.push('.');
     message
 }
 
-fn checkpoint_created_message(created: &nas_history::CreatedCheckpoint) -> String {
-    if created.excluded.is_empty() {
-        return format!(
-            "Checkpoint \"{}\" criado com {} arquivo(s).",
-            created.manifest.name,
-            created.manifest.files.len()
-        );
+/// Mesmo padrão de frases completas de `restore_summary_message` —
+/// a lista de arquivos excluídos do conteúdo (grandes demais ou
+/// não-UTF8) é uma segunda frase opcional, não um fragmento emendado
+/// na primeira.
+fn checkpoint_created_message(
+    catalog: &nas_i18n::Catalog,
+    created: &nas_history::CreatedCheckpoint,
+) -> String {
+    let mut message = tr!(
+        catalog,
+        "checkpoint-created",
+        "name" => created.manifest.name.clone(),
+        "count" => created.manifest.files.len()
+    );
+    if !created.excluded.is_empty() {
+        let excluded: Vec<String> = created
+            .excluded
+            .iter()
+            .map(|e| {
+                let reason = match e.reason {
+                    ExcludedReason::TooLarge => tr!(catalog, "checkpoint-excluded-too-large"),
+                    ExcludedReason::NotUtf8 => tr!(catalog, "checkpoint-excluded-not-utf8"),
+                };
+                format!("{} ({reason})", e.path)
+            })
+            .collect();
+        message.push(' ');
+        message.push_str(&tr!(
+            catalog,
+            "checkpoint-created-excluded",
+            "excluded" => excluded.join(", ")
+        ));
     }
-    let excluded: Vec<String> = created
-        .excluded
-        .iter()
-        .map(|e| {
-            let reason = match e.reason {
-                ExcludedReason::TooLarge => "grande demais",
-                ExcludedReason::NotUtf8 => "não-UTF8",
-            };
-            format!("{} ({reason})", e.path)
-        })
-        .collect();
-    format!(
-        "Checkpoint \"{}\" criado; ficaram de fora do conteúdo: {}.",
-        created.manifest.name,
-        excluded.join(", ")
+    message
+}
+
+/// A linha de um checkpoint, em `checkpoint_list` e
+/// `ui::draw_review_picker` (mesmos dados, `Ctrl+t l`/`Ctrl+t V`) —
+/// uma só função pras duas, pra não ter o mesmo formato duplicado.
+pub(crate) fn checkpoint_row(
+    catalog: &nas_i18n::Catalog,
+    checkpoint: &CheckpointManifest,
+) -> String {
+    let kind = if checkpoint.automatic {
+        tr!(catalog, "checkpoint-kind-automatic")
+    } else {
+        tr!(catalog, "checkpoint-kind-named")
+    };
+    tr!(
+        catalog,
+        "checkpoint-row",
+        "timestamp" => format_timestamp(checkpoint.created_at),
+        "name" => checkpoint.name.clone(),
+        "kind" => kind,
+        "author" => format_author(catalog, &checkpoint.author),
+        "count" => checkpoint.files.len()
     )
 }
 
 /// Nome de exibição de um autor, pra autoria legível no terminal —
 /// `pub(crate)` pra `ui::draw_review_picker` reaproveitar, mesma
 /// formatação que `checkpoint_list` já usa.
-pub(crate) fn format_author(author: &Author) -> String {
+pub(crate) fn format_author(catalog: &nas_i18n::Catalog, author: &Author) -> String {
     match author {
-        Author::User => "você".to_string(),
-        Author::Ai { agent, .. } => format!("IA ({agent})"),
-        Author::Extension { name } => format!("extensão ({name})"),
-        Author::External => "externo".to_string(),
+        Author::User => tr!(catalog, "author-you"),
+        Author::Ai { agent, .. } => tr!(catalog, "author-ai", "agent" => agent.clone()),
+        Author::Extension { name } => tr!(catalog, "author-extension", "name" => name.clone()),
+        Author::External => tr!(catalog, "author-external"),
     }
 }
 
 /// O nível de certeza, por extenso — docs/decisions/0009 §4: ao lado
 /// do autor na revisão e em `Ctrl+t a`, não só "quem", mas "com que
 /// certeza".
-fn format_evidence(evidence: nas_history::Evidence) -> &'static str {
+fn format_evidence(catalog: &nas_i18n::Catalog, evidence: nas_history::Evidence) -> String {
     match evidence {
-        nas_history::Evidence::Confirmed => "confirmada",
-        nas_history::Evidence::Unknown => "desconhecida",
+        nas_history::Evidence::Confirmed => tr!(catalog, "evidence-confirmed"),
+        nas_history::Evidence::Unknown => tr!(catalog, "evidence-unknown"),
     }
 }
 
@@ -5006,25 +5121,30 @@ fn format_evidence(evidence: nas_history::Evidence) -> &'static str {
 /// sessão, se for a IA — ADR 0008 §2: "IA (claude-code, sessão
 /// a1b2)"), com o nível de certeza da evidência ao lado (ADR 0009
 /// §4), ou "misto (A + B)" com mais de um.
-fn format_hunk_authors(authors: &[Author]) -> String {
+fn format_hunk_authors(catalog: &nas_i18n::Catalog, authors: &[Author]) -> String {
     if authors.is_empty() {
-        return "autoria desconhecida".to_string();
+        return tr!(catalog, "author-unknown");
     }
     let parts: Vec<String> = authors
         .iter()
         .map(|author| {
             let name = match author {
-                Author::Ai { agent, session } => format!("IA ({agent}, sessão {session})"),
-                other => format_author(other),
+                Author::Ai { agent, session } => tr!(
+                    catalog,
+                    "author-ai-with-session",
+                    "agent" => agent.clone(),
+                    "session" => session.clone()
+                ),
+                other => format_author(catalog, other),
             };
-            let evidence = format_evidence(nas_history::Evidence::for_author(author));
+            let evidence = format_evidence(catalog, nas_history::Evidence::for_author(author));
             format!("{name} [{evidence}]")
         })
         .collect();
     if parts.len() == 1 {
         parts.into_iter().next().expect("checado acima")
     } else {
-        format!("misto ({})", parts.join(" + "))
+        tr!(catalog, "authors-mixed", "parts" => parts.join(" + "))
     }
 }
 
@@ -5037,11 +5157,11 @@ fn format_hunk_authors(authors: &[Author]) -> String {
 /// rejeição fica como alteração não salva; um buffer novo, aberto só
 /// pra esta rejeição, é salvo na hora — senão o arquivo real nunca
 /// mudaria.
-fn review_reject_message(already_open: bool) -> &'static str {
+fn review_reject_message(catalog: &nas_i18n::Catalog, already_open: bool) -> String {
     if already_open {
-        "Trecho rejeitado; arquivo com alterações não salvas."
+        tr!(catalog, "review-reject-unsaved")
     } else {
-        "Trecho rejeitado e salvo."
+        tr!(catalog, "review-reject-saved")
     }
 }
 
@@ -5079,7 +5199,7 @@ fn char_offset_of_line(text: &str, line: usize) -> usize {
 /// cada `ReviewHunk` (0-indexados, como `Document::cursor_position`)
 /// com a posição que ele ocupa no texto gerado — é assim que o cursor
 /// na revisão volta a apontar pra um trecho.
-fn render_review_buffer(hunks: &mut [ReviewHunk]) -> String {
+fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -> String {
     let total = hunks.len();
     let reviewed = hunks.iter().filter(|h| h.decision.is_some()).count();
     let files = hunks
@@ -5094,17 +5214,28 @@ fn render_review_buffer(hunks: &mut [ReviewHunk]) -> String {
     // conta arquivos removidos").
     let removed_files = hunks.iter().filter(|h| h.removed_file).count();
     let removed_note = if removed_files > 0 {
-        format!(", {removed_files} removido(s)")
+        format!(
+            ", {}",
+            tr!(catalog, "review-removed-count", "count" => removed_files)
+        )
     } else {
         String::new()
     };
 
     let mut lines: Vec<String> = vec![
-        format!(
-            "Revisão — {files} arquivo(s){removed_note}, {total} trecho(s), {reviewed} já revisado(s)"
+        tr!(
+            catalog,
+            "review-summary",
+            "files" => files,
+            "removed_note" => removed_note,
+            "total" => total,
+            "reviewed" => reviewed
         ),
         String::new(),
     ];
+
+    let reviewed_marker = tr!(catalog, "review-marker-reviewed");
+    let rejected_marker = tr!(catalog, "review-marker-rejected");
 
     let mut current_file: Option<&str> = None;
     for hunk in hunks.iter_mut() {
@@ -5117,22 +5248,30 @@ fn render_review_buffer(hunks: &mut [ReviewHunk]) -> String {
         }
 
         let mut header = if hunk.removed_file {
-            format!(
-                "{}  arquivo removido  {}",
-                hunk.file,
-                format_hunk_authors(&hunk.authors)
+            tr!(
+                catalog,
+                "review-hunk-removed-file",
+                "file" => hunk.file.clone(),
+                "authors" => format_hunk_authors(catalog, &hunk.authors)
             )
         } else {
-            format!(
-                "{}:{}  {}",
-                hunk.file,
-                hunk.after_start_line,
-                format_hunk_authors(&hunk.authors)
+            tr!(
+                catalog,
+                "review-hunk-at",
+                "file" => hunk.file.clone(),
+                "line" => hunk.after_start_line,
+                "authors" => format_hunk_authors(catalog, &hunk.authors)
             )
         };
         match hunk.decision {
-            Some(nas_history::ReviewDecision::Accepted) => header.push_str("  [revisado]"),
-            Some(nas_history::ReviewDecision::Rejected) => header.push_str("  [rejeitado]"),
+            Some(nas_history::ReviewDecision::Accepted) => {
+                header.push_str("  ");
+                header.push_str(&reviewed_marker);
+            }
+            Some(nas_history::ReviewDecision::Rejected) => {
+                header.push_str("  ");
+                header.push_str(&rejected_marker);
+            }
             None => {}
         }
         hunk.header_line = lines.len();
@@ -5148,7 +5287,7 @@ fn render_review_buffer(hunks: &mut [ReviewHunk]) -> String {
     }
 
     if hunks.is_empty() {
-        lines.push("Nenhuma diferença pra revisar.".to_string());
+        lines.push(tr!(catalog, "review-empty"));
     }
 
     lines.join("\n")
@@ -6910,7 +7049,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         assert!(
-            app.status_message.as_ref().unwrap().contains("criado"),
+            app.status_message.as_ref().unwrap().contains("created"),
             "{:?}",
             app.status_message
         );
@@ -7016,7 +7155,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('t')));
         app.handle_key(key(KeyCode::Char('a')));
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
-        assert!(overlay.lines.iter().any(|l| l.contains("você")));
+        assert!(overlay.lines.iter().any(|l| l.contains("you")));
         assert!(overlay.lines.iter().any(|l| l.contains("insert")));
     }
 
@@ -7299,7 +7438,7 @@ mod tests {
         let ai_lines: Vec<&String> = overlay
             .lines
             .iter()
-            .filter(|l| l.contains("IA (claude-code)"))
+            .filter(|l| l.contains("AI (claude-code)"))
             .collect();
         assert_eq!(
             ai_lines.len(),
@@ -7308,7 +7447,7 @@ mod tests {
             overlay.lines
         );
         assert!(
-            !overlay.lines.iter().any(|l| l.contains("externo")),
+            !overlay.lines.iter().any(|l| l.contains("external")),
             "não deveria haver nenhuma entrada External pra a.txt: {:?}",
             overlay.lines
         );
@@ -7662,7 +7801,7 @@ mod tests {
         );
         let message = app.status_message().expect("deveria avisar a recusa");
         assert!(
-            message.contains("recusado"),
+            message.contains("refused"),
             "mensagem deveria explicar a recusa: {message}"
         );
     }
@@ -7783,11 +7922,11 @@ mod tests {
 
         let text = app.document().full_text();
         assert!(
-            text.contains("arquivo removido"),
+            text.contains("removed file"),
             "a tela deveria rotular o trecho como arquivo removido: {text}"
         );
         assert!(
-            text.contains("1 removido"),
+            text.contains("1 removed"),
             "o resumo deveria contar o arquivo removido: {text}"
         );
 
@@ -7806,7 +7945,7 @@ mod tests {
         );
         let message = app.status_message().expect("deveria avisar o resultado");
         assert!(
-            message.contains("rejeitado"),
+            message.contains("rejected"),
             "mensagem deveria confirmar a rejeição: {message}"
         );
     }
@@ -8294,10 +8433,7 @@ mod tests {
             session.hunks.iter().any(|h| h.hash == hash_a),
             "o trecho original deveria continuar lá, com o mesmo hash"
         );
-        assert_eq!(
-            app.status_message(),
-            Some("revisão atualizada: +1 trecho(s)")
-        );
+        assert_eq!(app.status_message(), Some("review updated: +1 hunk"));
 
         // O cursor deveria ter voltado pro mesmo trecho de antes (por
         // hash), não pro topo do buffer.
@@ -8516,7 +8652,7 @@ mod tests {
             .status_message
             .as_ref()
             .expect("deveria ter uma mensagem de status");
-        assert!(message.contains("FALHARAM"), "{message:?}");
+        assert!(message.contains("FAILED"), "{message:?}");
         assert!(message.contains("arquivo.txt"), "{message:?}");
 
         // devolve a permissão — o Drop do tempdir precisa conseguir
