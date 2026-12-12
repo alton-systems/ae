@@ -227,39 +227,12 @@ pub enum SystemAction {
     /// `Ctrl+t V` (Shift) — abre a revisão com a lista de checkpoints
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
     ReviewOpenPicker,
-    /// `Ctrl+w ;` — splits the active window, showing the same buffer
-    /// in a new window to the right (docs/decisions/0015-windows.md
-    /// §3): reuses the `;` ("right") direction radical, the same one
-    /// `Alt+;` already uses to *navigate* to the window on the right
-    /// — splitting in the direction you'd later navigate to is the
-    /// same idea, just `Ctrl` instead of `Alt`.
-    SplitRight,
-    /// `Ctrl+w k` — splits the active window, showing the same buffer
-    /// in a new window below — mirrors `Alt+k` ("down") the same way
-    /// `SplitRight` mirrors `Alt+;`.
-    SplitBelow,
-    /// `Ctrl+w f` — closes the active window (not the buffer it
-    /// shows, which stays open, like Emacs) — distinct from `Ctrl+k`
-    /// (close the *buffer*).
-    CloseWindow,
-    /// `Ctrl+w s` — keeps only the active window, closing every
-    /// other one (buffers stay open).
-    OnlyWindow,
-    /// `Ctrl+w i` — resets every split in the whole layout to an even
-    /// 50/50 ratio (matches Vim's `Ctrl+w =`).
-    EqualizeWindows,
-    /// `Ctrl+w a` — grows the active window's share of its nearest
-    /// enclosing split.
-    GrowWindow,
-    /// `Ctrl+w d` — shrinks the active window's share of its nearest
-    /// enclosing split.
-    ShrinkWindow,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 22] = [
+    pub(crate) const ALL: [SystemAction; 15] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -275,13 +248,6 @@ impl SystemAction {
         SystemAction::MessageHistory,
         SystemAction::ReviewOpen,
         SystemAction::ReviewOpenPicker,
-        SystemAction::SplitRight,
-        SystemAction::SplitBelow,
-        SystemAction::CloseWindow,
-        SystemAction::OnlyWindow,
-        SystemAction::EqualizeWindows,
-        SystemAction::GrowWindow,
-        SystemAction::ShrinkWindow,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -303,13 +269,6 @@ impl SystemAction {
             SystemAction::MessageHistory => "message-history",
             SystemAction::ReviewOpen => "review-open",
             SystemAction::ReviewOpenPicker => "review-open-picker",
-            SystemAction::SplitRight => "split-right",
-            SystemAction::SplitBelow => "split-below",
-            SystemAction::CloseWindow => "close-window",
-            SystemAction::OnlyWindow => "only-window",
-            SystemAction::EqualizeWindows => "equalize-windows",
-            SystemAction::GrowWindow => "grow-window",
-            SystemAction::ShrinkWindow => "shrink-window",
         }
     }
 }
@@ -435,6 +394,36 @@ pub enum Action {
     FocusWindowRight,
     FocusWindowDown,
     FocusWindowUp,
+    /// `Alt+Shift+j`/`;`/`k`/`l` — split the active window and focus
+    /// the new one, to the left/right/below/above (docs/keys.md §5.8,
+    /// docs/decisions/0015-windows.md, amendment 2026-12-12). Shift
+    /// intensifies the same direction radical `Alt+j`/`;`/`k`/`l`
+    /// already uses to navigate — "go past the edge" instead of to
+    /// the neighboring window. Produced by `universal_action`, same
+    /// as `FocusWindowLeft` etc.
+    SplitLeft,
+    SplitRight,
+    SplitBelow,
+    SplitAbove,
+    /// `Alt+f` — closes the active window (not the buffer it shows,
+    /// which stays open, like Emacs) — distinct from `Ctrl+k` (close
+    /// the *buffer*). Moved here from the `Ctrl+w` prefix (amendment
+    /// 2026-12-12): windows already lived in the Alt class for
+    /// navigation and splitting, so the rest of window management
+    /// joins them, and `Ctrl` stays the system class alone.
+    CloseWindow,
+    /// `Alt+s` — keeps only the active window, closing every other
+    /// one (buffers stay open).
+    OnlyWindow,
+    /// `Alt+i` — resets every split in the whole layout to an even
+    /// 50/50 ratio (matches Vim's `Ctrl+w =`).
+    EqualizeWindows,
+    /// `Alt+a` — grows the active window's share of its nearest
+    /// enclosing split.
+    GrowWindow,
+    /// `Alt+d` — shrinks the active window's share of its nearest
+    /// enclosing split.
+    ShrinkWindow,
 }
 
 impl Action {
@@ -483,6 +472,15 @@ impl Action {
             Action::FocusWindowRight => "focus-window-right",
             Action::FocusWindowDown => "focus-window-down",
             Action::FocusWindowUp => "focus-window-up",
+            Action::SplitLeft => "split-left",
+            Action::SplitRight => "split-right",
+            Action::SplitBelow => "split-below",
+            Action::SplitAbove => "split-above",
+            Action::CloseWindow => "close-window",
+            Action::OnlyWindow => "only-window",
+            Action::EqualizeWindows => "equalize-windows",
+            Action::GrowWindow => "grow-window",
+            Action::ShrinkWindow => "shrink-window",
             Action::DeleteForward
             | Action::DeleteBackward
             | Action::InsertChar(_)
@@ -568,6 +566,15 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::FocusWindowRight,
     Action::FocusWindowDown,
     Action::FocusWindowUp,
+    Action::SplitLeft,
+    Action::SplitRight,
+    Action::SplitBelow,
+    Action::SplitAbove,
+    Action::CloseWindow,
+    Action::OnlyWindow,
+    Action::EqualizeWindows,
+    Action::GrowWindow,
+    Action::ShrinkWindow,
 ];
 
 /// Special bindings that aren't an `Action` (see [`Binding`] in
@@ -580,7 +587,7 @@ const SPECIAL_BINDING_NAMES: &[&str] =
 /// the source of truth for "which commands exist" for
 /// [`Keymap::catalog`] and for `validate_aliases`, now that
 /// descriptions no longer live in a `[commands]` table of the keymap.
-/// Never includes a prefix name (`go`, `leader`, `tempo`, `janela`) —
+/// Never includes a prefix name (`go`, `leader`, `tempo`) —
 /// a prefix isn't, by itself, an executable command; see
 /// `Keymap::catalog`, which still describes prefixes outside this
 /// list, by looking the same catalog up under the
@@ -1346,18 +1353,34 @@ pub(crate) fn plain_motion_for(object: Object) -> Option<Action> {
 /// que captura tudo via `[t]`.
 fn universal_action(key: Key) -> Option<Action> {
     if key.alt {
-        // Window navigation (docs/keys.md §5.8, docs/decisions/
-        // 0015-windows.md §3) — the same direction radicals used
-        // everywhere else (j/;/k/l = left/right/down/up), just under
-        // Alt instead of unmodified or Ctrl. Checked here, not a
-        // `[visual]`/`[insert]` table entry, so it resolves in every
-        // state that falls through to `universal_action`
-        // (Insert/Visual/Review), not just one.
+        // Window management (docs/keys.md §5.8, docs/decisions/
+        // 0015-windows.md, amendment 2026-12-12) — the whole Alt
+        // class, all moved here from the removed `Ctrl+w` prefix.
+        // Checked here, not a `[visual]`/`[insert]` table entry, so
+        // it resolves in every state that falls through to
+        // `universal_action` (Insert/Visual/Review), not just one.
+        //
+        // Navigation (unshifted) reuses the same direction radicals
+        // everywhere else uses (j/;/k/l = left/right/down/up).
+        // Splitting (Shift) intensifies the same radical — "go past
+        // the edge" instead of to the neighboring window — so
+        // `Alt+Shift+j` is `J` here, not a separate modifier: `Key`
+        // has no Shift field, Shift is always the letter's uppercase
+        // form (`key.rs`).
         return match key.code {
             KeyCode::Char('j') => Some(Action::FocusWindowLeft),
             KeyCode::Char(';') => Some(Action::FocusWindowRight),
             KeyCode::Char('k') => Some(Action::FocusWindowDown),
             KeyCode::Char('l') => Some(Action::FocusWindowUp),
+            KeyCode::Char('J') => Some(Action::SplitLeft),
+            KeyCode::Char(':') => Some(Action::SplitRight),
+            KeyCode::Char('K') => Some(Action::SplitBelow),
+            KeyCode::Char('L') => Some(Action::SplitAbove),
+            KeyCode::Char('f') => Some(Action::CloseWindow),
+            KeyCode::Char('s') => Some(Action::OnlyWindow),
+            KeyCode::Char('i') => Some(Action::EqualizeWindows),
+            KeyCode::Char('a') => Some(Action::GrowWindow),
+            KeyCode::Char('d') => Some(Action::ShrinkWindow),
             _ => None,
         };
     }
@@ -1468,20 +1491,13 @@ mod tests {
                 | SystemAction::HistoryDelete
                 | SystemAction::MessageHistory
                 | SystemAction::ReviewOpen
-                | SystemAction::ReviewOpenPicker
-                | SystemAction::SplitRight
-                | SystemAction::SplitBelow
-                | SystemAction::CloseWindow
-                | SystemAction::OnlyWindow
-                | SystemAction::EqualizeWindows
-                | SystemAction::GrowWindow
-                | SystemAction::ShrinkWindow => {}
+                | SystemAction::ReviewOpenPicker => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 22);
+        assert_eq!(SystemAction::ALL.len(), 15);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -1524,7 +1540,16 @@ mod tests {
                 | Action::FocusWindowLeft
                 | Action::FocusWindowRight
                 | Action::FocusWindowDown
-                | Action::FocusWindowUp => true,
+                | Action::FocusWindowUp
+                | Action::SplitLeft
+                | Action::SplitRight
+                | Action::SplitBelow
+                | Action::SplitAbove
+                | Action::CloseWindow
+                | Action::OnlyWindow
+                | Action::EqualizeWindows
+                | Action::GrowWindow
+                | Action::ShrinkWindow => true,
                 Action::DeleteForward
                 | Action::DeleteBackward
                 | Action::InsertChar(_)
@@ -1544,7 +1569,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 32);
+        assert_eq!(NAMED_ACTIONS.len(), 41);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2183,44 +2208,115 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_w_system_prefix_resolves_window_sub_keys() {
+    fn alt_w_is_no_longer_a_system_prefix() {
+        // docs/decisions/0015-windows.md, amendment 2026-12-12: the
+        // `Ctrl+w` prefix is gone, no alias — every window command it
+        // used to hold moved to the Alt class instead.
         let machine = Machine::new();
-
         assert_eq!(machine.system_action(Key::char('w')), None);
-        assert_eq!(
-            machine.system_prefix(Key::char('w')),
-            Some("janela".to_string())
-        );
+        assert_eq!(machine.system_prefix(Key::char('w')), None);
+    }
 
+    #[test]
+    fn alt_resolves_window_management_actions() {
+        // Moved from the removed `Ctrl+w` prefix to the Alt class
+        // (amendment 2026-12-12) — same letters, same actions.
+        let mut machine = Machine::new();
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char(';')),
-            Some(SystemAction::SplitRight)
+            machine.handle_key(Key::alt_char('f'), false),
+            vec![Action::CloseWindow]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('k')),
-            Some(SystemAction::SplitBelow)
+            machine.handle_key(Key::alt_char('s'), false),
+            vec![Action::OnlyWindow]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('f')),
-            Some(SystemAction::CloseWindow)
+            machine.handle_key(Key::alt_char('i'), false),
+            vec![Action::EqualizeWindows]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('s')),
-            Some(SystemAction::OnlyWindow)
+            machine.handle_key(Key::alt_char('a'), false),
+            vec![Action::GrowWindow]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('i')),
-            Some(SystemAction::EqualizeWindows)
+            machine.handle_key(Key::alt_char('d'), false),
+            vec![Action::ShrinkWindow]
+        );
+    }
+
+    #[test]
+    fn alt_shift_direction_splits_and_focuses_the_new_window() {
+        // docs/keys.md §5.8, amendment 2026-12-12: Shift intensifies
+        // the same direction radical `Alt+j`/`;`/`k`/`l` already uses
+        // to navigate — "go past the edge" (split) instead of moving
+        // to the neighboring window (focus). `Key` has no Shift
+        // field, so Shift is the letter's uppercase form, same as
+        // everywhere else in nas-keys.
+        let mut machine = Machine::new();
+        assert_eq!(
+            machine.handle_key(Key::with_alt(KeyCode::Char('J')), false),
+            vec![Action::SplitLeft]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('a')),
-            Some(SystemAction::GrowWindow)
+            machine.handle_key(Key::with_alt(KeyCode::Char(':')), false),
+            vec![Action::SplitRight]
         );
         assert_eq!(
-            machine.system_prefix_action("janela", Key::char('d')),
-            Some(SystemAction::ShrinkWindow)
+            machine.handle_key(Key::with_alt(KeyCode::Char('K')), false),
+            vec![Action::SplitBelow]
         );
-        assert_eq!(machine.system_prefix_action("janela", Key::char('x')), None);
+        assert_eq!(
+            machine.handle_key(Key::with_alt(KeyCode::Char('L')), false),
+            vec![Action::SplitAbove]
+        );
+    }
+
+    #[test]
+    fn alt_window_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
+        // f/s/i/a/d/j/k/l are physically identical in both layouts
+        // (`abnt_preserva_letras_iguais_nos_dois_layouts`, layout.rs)
+        // — only `;`/`:` (qwerty) vs. `ç`/`Ç` (ABNT2, physical Shift+ç)
+        // differ, so that's the one binding that needs its own
+        // physical key per layout below.
+        let mut qwerty = Machine::new();
+        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+
+        for (physical, expected) in [
+            (Key::alt_char('f'), Action::CloseWindow),
+            (Key::alt_char('s'), Action::OnlyWindow),
+            (Key::alt_char('i'), Action::EqualizeWindows),
+            (Key::alt_char('a'), Action::GrowWindow),
+            (Key::alt_char('d'), Action::ShrinkWindow),
+            (Key::alt_char('j'), Action::FocusWindowLeft),
+            (Key::with_alt(KeyCode::Char('J')), Action::SplitLeft),
+            (Key::alt_char('k'), Action::FocusWindowDown),
+            (Key::with_alt(KeyCode::Char('K')), Action::SplitBelow),
+            (Key::alt_char('l'), Action::FocusWindowUp),
+            (Key::with_alt(KeyCode::Char('L')), Action::SplitAbove),
+        ] {
+            assert_eq!(qwerty.handle_key(physical, false), vec![expected]);
+            assert_eq!(abnt.handle_key(physical, false), vec![expected]);
+        }
+
+        // The one binding where the physical key differs: qwerty
+        // types `;`/`:` directly; ABNT2 types them via the physical
+        // `ç` key, unshifted/shifted.
+        assert_eq!(
+            qwerty.handle_key(Key::alt_char(';'), false),
+            vec![Action::FocusWindowRight]
+        );
+        assert_eq!(
+            abnt.handle_key(Key::alt_char('ç'), false),
+            vec![Action::FocusWindowRight]
+        );
+        assert_eq!(
+            qwerty.handle_key(Key::with_alt(KeyCode::Char(':')), false),
+            vec![Action::SplitRight]
+        );
+        assert_eq!(
+            abnt.handle_key(Key::with_alt(KeyCode::Char('Ç')), false),
+            vec![Action::SplitRight]
+        );
     }
 
     #[test]
@@ -2350,7 +2446,7 @@ mod tests {
     }
 
     /// Same check as above, for the handful of names `describe` is
-    /// called with that aren't themselves a command (the four prefix
+    /// called with that aren't themselves a command (the three prefix
     /// names of `keymap/default.toml`, and `"review"`, the
     /// which-key label of `Machine::review_hint`) — not part of
     /// `all_command_names` (a prefix isn't an executable command),
@@ -2358,7 +2454,7 @@ mod tests {
     #[test]
     fn every_prefix_and_review_label_has_a_command_desc_key_in_english() {
         let catalog = english_catalog();
-        for name in ["go", "leader", "tempo", "janela", "review"] {
+        for name in ["go", "leader", "tempo", "review"] {
             let key = format!("command-desc-{name}");
             assert_ne!(
                 catalog.get(&key),

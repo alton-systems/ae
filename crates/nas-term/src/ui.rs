@@ -2164,8 +2164,10 @@ mod tests {
             doc.move_to_buffer_end(cursor);
         }
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // Ctrl+w ; : split-right
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char(':'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+;: split-right
 
         let rendered = render_to_string(&mut app, 30, 5);
         insta::assert_snapshot!(rendered);
@@ -2177,10 +2179,14 @@ mod tests {
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // split-right
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE)); // split-below (on the right window)
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char(':'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+;: split-right
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char('K'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+k: split-below
 
         let rendered = render_to_string(&mut app, 30, 7);
         insta::assert_snapshot!(rendered);
@@ -2208,10 +2214,14 @@ mod tests {
         }
         let mut app = App::with_layout(document, Layout::Qwerty);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // split-right: a second window, same buffer
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE)); // split-below: a third window, still the same buffer
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char(':'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+;: split-right
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char('K'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+k: split-below
 
         // A second buffer, opened into the third window, then that
         // window closed again — the buffer stays open (closing a
@@ -2230,8 +2240,7 @@ mod tests {
             app.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)); // close-window: back to the two windows on "buffer um"
+        app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT)); // Alt+f: close-window
 
         app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer: unsaved, asks to confirm first
         app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer again: closes without saving
@@ -2246,8 +2255,10 @@ mod tests {
         use ratatui::style::Modifier as StyleModifier;
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
-        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // split-right: active is now the right window
+        app.handle_key(KeyEvent::new(
+            KeyCode::Char(':'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        )); // Alt+Shift+;: split-right
 
         let backend = TestBackend::new(20, 4);
         let mut terminal = Terminal::new(backend).expect("terminal de teste");
