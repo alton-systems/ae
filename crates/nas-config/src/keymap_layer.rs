@@ -27,13 +27,12 @@ const LEGACY_ACTION_NAMES: &[(&str, &str)] = &[
     ("prompt-search", "search"),
 ];
 
-/// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda tem
-/// uma tabela `[commands]` — desde a ADR 0016 §2, a descrição de cada
-/// comando deixou de viver no keymap e passou pro catálogo de
-/// interface (`~/.config/nas/i18n/<idioma>.ftl`); a tabela, se
-/// existir, é simplesmente ignorada ao montar o keymap resolvido
-/// (nenhum efeito, nem erro) — este aviso só avisa que ela não faz
-/// mais nada.
+/// Warns (never errors) when the *user's* `keymap.toml` still has a
+/// `[commands]` table — since ADR 0016 §2, each command's description
+/// stopped living in the keymap and moved to the interface catalog
+/// (`~/.config/nas/i18n/<lang>.ftl`); the table, if it exists, is
+/// simply ignored when building the resolved keymap (no effect, no
+/// error) — this warning only says that it no longer does anything.
 fn legacy_commands_table_warning(file: &Path, user_value: &toml::Value) -> Option<ConfigError> {
     let has_commands_table = matches!(
         user_value.get("commands"),
@@ -141,12 +140,12 @@ fn merge_root(base: toml::Value, over: toml::Value) -> toml::Value {
                 Some(existing) => merge_group_of_groups(existing, over_value),
                 None => over_value,
             },
-            // `[insert]`/`[visual]`/`[system]` — tecla direto pra um
-            // valor-folha. Uma tabela `[commands]` deixada por um
-            // keymap.toml antigo cai aqui também, mas o resultado é
-            // descartado: `RawKeymap` não tem mais um campo `commands`
-            // pra ler (ADR 0016 §2) — `legacy_commands_table_warning`,
-            // acima, é quem avisa que ela não serve mais pra nada.
+            // `[insert]`/`[visual]`/`[system]` — key straight to a
+            // leaf value. A `[commands]` table left by an old
+            // keymap.toml falls in here too, but the result is
+            // discarded: `RawKeymap` no longer has a `commands` field
+            // to read it into (ADR 0016 §2) — `legacy_commands_table_warning`,
+            // above, is what warns that it no longer does anything.
             _ => match base.remove(&section) {
                 Some(existing) => merge_bindings(existing, over_value),
                 None => over_value,
@@ -269,32 +268,32 @@ mod tests {
     }
 
     #[test]
-    fn tabela_commands_deixada_no_keymap_toml_gera_aviso_mas_nao_erro() {
-        // ADR 0016 §2: [commands] saiu do keymap — uma tabela
-        // deixada por um keymap.toml antigo é ignorada ao montar o
-        // keymap (o atalho "j" continua apontando pro padrão), e só
-        // avisa, nunca falha.
+    fn leftover_commands_table_in_keymap_toml_warns_but_never_errors() {
+        // ADR 0016 §2: [commands] left the keymap — a table left
+        // behind by an old keymap.toml is ignored when building the
+        // keymap (the "j" shortcut still points at the default), and
+        // only warns, never fails.
         let (keymap, warnings) = load_keymap(
             &file(),
             Some("[commands]\nmove-left = \"caractere anterior\"\n"),
         )
-        .expect("[commands] deixado não deveria impedir o carregamento");
+        .expect("a leftover [commands] shouldn't block loading");
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].message.contains("[commands]"));
         assert!(warnings[0].message.contains("i18n"));
         assert_eq!(keymap, Keymap::default_keymap());
 
         let (_, warnings) =
-            load_keymap(&file(), Some("[visual]\nj = \"move-right\"\n")).expect("deveria carregar");
+            load_keymap(&file(), Some("[visual]\nj = \"move-right\"\n")).expect("should load");
         assert!(
             warnings.is_empty(),
-            "sem [commands] no keymap.toml do usuário, não há aviso nenhum"
+            "no [commands] in the user's keymap.toml, so no warning at all"
         );
 
-        let (_, warnings) = load_keymap(&file(), Some("[commands]\n")).expect("deveria carregar");
+        let (_, warnings) = load_keymap(&file(), Some("[commands]\n")).expect("should load");
         assert!(
             warnings.is_empty(),
-            "uma [commands] vazia não é uma tabela \"deixada\" de verdade"
+            "an empty [commands] isn't really a \"leftover\" table"
         );
     }
 
