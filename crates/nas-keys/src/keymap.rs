@@ -37,25 +37,29 @@ pub enum KeymapError {
     AliasShadowsCommand(String),
 }
 
+/// English-only, for `tracing` logs and test assertions — never shown
+/// to a user directly (docs/decisions/0016-i18n.md §2). A human-
+/// facing render goes through [`KeymapError::catalog_key`]/
+/// [`KeymapError::catalog_args`] instead.
 impl fmt::Display for KeymapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KeymapError::Toml(err) => write!(f, "keymap malformado: {err}"),
-            KeymapError::InvalidKey(key) => write!(f, "tecla inválida no keymap: {key:?}"),
-            KeymapError::UnknownAction(name) => write!(f, "ação desconhecida no keymap: {name:?}"),
+            KeymapError::Toml(err) => write!(f, "malformed keymap: {err}"),
+            KeymapError::InvalidKey(key) => write!(f, "invalid keymap key: {key:?}"),
+            KeymapError::UnknownAction(name) => write!(f, "unknown keymap action: {name:?}"),
             KeymapError::UnknownObject(name) => {
-                write!(f, "objeto desconhecido no keymap: {name:?}")
+                write!(f, "unknown keymap object: {name:?}")
             }
             KeymapError::UnknownCommand(name) => {
                 write!(
                     f,
-                    "[aliases] aponta pra um comando que não existe: {name:?}"
+                    "[aliases] points at a command that doesn't exist: {name:?}"
                 )
             }
             KeymapError::AliasShadowsCommand(name) => {
                 write!(
                     f,
-                    "[aliases] não pode usar {name:?}: já é o nome de um comando existente"
+                    "[aliases] can't use {name:?}: already the name of an existing command"
                 )
             }
         }
@@ -67,6 +71,37 @@ impl std::error::Error for KeymapError {}
 impl From<toml::de::Error> for KeymapError {
     fn from(err: toml::de::Error) -> Self {
         KeymapError::Toml(err)
+    }
+}
+
+impl KeymapError {
+    /// The interface catalog key for this error
+    /// (docs/decisions/0016-i18n.md §2) — paired with
+    /// [`KeymapError::catalog_args`] by whichever call site renders
+    /// this to a human (`nas --check-config`), instead of
+    /// [`KeymapError`]'s own English-only `Display`.
+    pub fn catalog_key(&self) -> &'static str {
+        match self {
+            KeymapError::Toml(_) => "keymap-error-toml",
+            KeymapError::InvalidKey(_) => "keymap-error-invalid-key",
+            KeymapError::UnknownAction(_) => "keymap-error-unknown-action",
+            KeymapError::UnknownObject(_) => "keymap-error-unknown-object",
+            KeymapError::UnknownCommand(_) => "keymap-error-unknown-command",
+            KeymapError::AliasShadowsCommand(_) => "keymap-error-alias-shadows-command",
+        }
+    }
+
+    /// The Fluent placeables [`KeymapError::catalog_key`]'s message
+    /// needs.
+    pub fn catalog_args(&self) -> Vec<(&'static str, nas_i18n::FluentValue<'static>)> {
+        match self {
+            KeymapError::Toml(err) => vec![("details", err.to_string().into())],
+            KeymapError::InvalidKey(key) => vec![("key", key.clone().into())],
+            KeymapError::UnknownAction(name) => vec![("name", name.clone().into())],
+            KeymapError::UnknownObject(name) => vec![("name", name.clone().into())],
+            KeymapError::UnknownCommand(name) => vec![("name", name.clone().into())],
+            KeymapError::AliasShadowsCommand(name) => vec![("name", name.clone().into())],
+        }
     }
 }
 
@@ -1040,6 +1075,45 @@ mod tests {
     /// this one.
     fn english_catalog() -> nas_i18n::Catalog {
         nas_i18n::Catalog::load("en", None).0
+    }
+
+    /// Exhaustive error coverage (docs/decisions/0016-i18n.md §5):
+    /// one sample per `KeymapError` variant, each resolving to a real
+    /// key in `en.ftl`. The inner exhaustive match (no `_` arm) is
+    /// the guard — a new variant fails to compile here until it's
+    /// added to `samples` and given a key in the catalog.
+    #[test]
+    fn every_keymap_error_variant_resolves_to_a_key_in_english() {
+        let toml_err = toml::from_str::<toml::Value>("bad = [").unwrap_err();
+        let samples: Vec<KeymapError> = vec![
+            KeymapError::Toml(toml_err),
+            KeymapError::InvalidKey("x".to_string()),
+            KeymapError::UnknownAction("x".to_string()),
+            KeymapError::UnknownObject("x".to_string()),
+            KeymapError::UnknownCommand("x".to_string()),
+            KeymapError::AliasShadowsCommand("x".to_string()),
+        ];
+        fn exhaustive(err: &KeymapError) {
+            match err {
+                KeymapError::Toml(_)
+                | KeymapError::InvalidKey(_)
+                | KeymapError::UnknownAction(_)
+                | KeymapError::UnknownObject(_)
+                | KeymapError::UnknownCommand(_)
+                | KeymapError::AliasShadowsCommand(_) => {}
+            }
+        }
+
+        let catalog = english_catalog();
+        for err in &samples {
+            exhaustive(err);
+            let key = err.catalog_key();
+            assert_ne!(
+                catalog.get(key),
+                key,
+                "missing english catalog entry for {key:?}"
+            );
+        }
     }
 
     #[test]

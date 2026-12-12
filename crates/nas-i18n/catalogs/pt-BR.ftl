@@ -97,3 +97,12 @@ command-desc-focus-window-left = ir para a janela à esquerda
 command-desc-focus-window-right = ir para a janela à direita
 command-desc-focus-window-down = ir para a janela abaixo
 command-desc-focus-window-up = ir para a janela acima
+
+# nas-keys::KeymapError — same keys as en.ftl's own block; see that
+# file's comment for what they're for.
+keymap-error-toml = keymap malformado: { $details }
+keymap-error-invalid-key = tecla inválida no keymap: { $key }
+keymap-error-unknown-action = ação desconhecida no keymap: { $name }
+keymap-error-unknown-object = objeto desconhecido no keymap: { $name }
+keymap-error-unknown-command = [aliases] aponta pra um comando que não existe: { $name }
+keymap-error-alias-shadows-command = [aliases] não pode usar { $name }: já é o nome de um comando existente
