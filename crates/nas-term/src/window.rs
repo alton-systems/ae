@@ -239,6 +239,92 @@ impl WindowTree {
         }
     }
 
+    /// Resizes the nearest ancestor `Split` of `target` whose axis is
+    /// `axis`, skipping any nearer split of the other axis on the
+    /// way up — unlike `resize`, which always stops at the immediate
+    /// parent regardless of its axis. Used by resize mode
+    /// (docs/decisions/0015-windows.md, i3 amendment): `j`/`;`
+    /// (shrink/grow width) only ever touch a `Horizontal` border,
+    /// `k`/`l` (grow/shrink height) only ever a `Vertical` one,
+    /// however deep the nearest one of that axis is. `grow`/the sign
+    /// convention match `resize` exactly — same ratio, same meaning.
+    /// Returns `false` if no `Split` of that axis encloses `target`
+    /// at all (its own area already spans the whole screen on that
+    /// axis), so the caller can say so instead of doing nothing
+    /// silently.
+    pub fn resize_on_axis(&mut self, target: WindowId, axis: Axis, grow: bool) -> bool {
+        matches!(self.resize_on_axis_within(target, axis, grow), Some(true))
+    }
+
+    /// `None`: `target` isn't in this subtree. `Some(false)`: it is,
+    /// but no ancestor `Split` of `axis` has been found yet — the
+    /// caller (an enclosing `Split`) checks its own axis before
+    /// giving up in turn. `Some(true)`: already resized.
+    fn resize_on_axis_within(&mut self, target: WindowId, axis: Axis, grow: bool) -> Option<bool> {
+        match self {
+            WindowTree::Leaf(id) => (*id == target).then_some(false),
+            WindowTree::Split {
+                axis: split_axis,
+                ratio,
+                first,
+                second,
+            } => {
+                if let Some(resolved) = first.resize_on_axis_within(target, axis, grow) {
+                    if resolved {
+                        return Some(true);
+                    }
+                    if *split_axis == axis {
+                        let delta = if grow { RESIZE_STEP } else { -RESIZE_STEP };
+                        *ratio = (*ratio + delta).clamp(MIN_RATIO, MAX_RATIO);
+                        return Some(true);
+                    }
+                    return Some(false);
+                }
+                if let Some(resolved) = second.resize_on_axis_within(target, axis, grow) {
+                    if resolved {
+                        return Some(true);
+                    }
+                    if *split_axis == axis {
+                        let delta = if grow { -RESIZE_STEP } else { RESIZE_STEP };
+                        *ratio = (*ratio + delta).clamp(MIN_RATIO, MAX_RATIO);
+                        return Some(true);
+                    }
+                    return Some(false);
+                }
+                None
+            }
+        }
+    }
+
+    /// Flips the axis (`Horizontal` ↔ `Vertical`) of the nearest
+    /// enclosing `Split` of `target` — `toggle-split-axis`
+    /// (docs/decisions/0015-windows.md, i3 amendment): side-by-side
+    /// becomes stacked and back, same two windows, same ratio.
+    /// `false` if `target` is the tree's only window (no enclosing
+    /// split to flip).
+    pub fn toggle_split_axis(&mut self, target: WindowId) -> bool {
+        match self {
+            WindowTree::Leaf(_) => false,
+            WindowTree::Split {
+                axis,
+                first,
+                second,
+                ..
+            } => {
+                let target_is_direct_child = matches!(first.as_ref(), WindowTree::Leaf(id) if *id == target)
+                    || matches!(second.as_ref(), WindowTree::Leaf(id) if *id == target);
+                if target_is_direct_child {
+                    *axis = match axis {
+                        Axis::Horizontal => Axis::Vertical,
+                        Axis::Vertical => Axis::Horizontal,
+                    };
+                    return true;
+                }
+                first.toggle_split_axis(target) || second.toggle_split_axis(target)
+            }
+        }
+    }
+
     /// A leaf window on the other side of the nearest enclosing
     /// `Split` from `target` — used by the review feature to find
     /// "the window beside the review" (`g h`,
@@ -599,5 +685,81 @@ mod tests {
             panic!("expected a split")
         };
         assert!((MIN_RATIO..=MAX_RATIO).contains(&ratio));
+    }
+
+    #[test]
+    fn resize_on_axis_skips_a_nearer_split_of_the_other_axis() {
+        // 0's immediate parent is a Vertical split (0 / 2) — the
+        // wrong axis for a Horizontal resize. Its grandparent, the
+        // outer Horizontal split (that Vertical split / 1), is the
+        // one that should actually move.
+        let mut tree = WindowTree::leaf(WindowId(0));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Vertical, WindowId(2), false);
+        // tree is now: Horizontal { first: Vertical { first: 0, second: 2 }, second: 1 }
+        assert!(tree.resize_on_axis(WindowId(0), Axis::Horizontal, true));
+        let WindowTree::Split {
+            axis, ratio, first, ..
+        } = &tree
+        else {
+            panic!("expected a split")
+        };
+        assert_eq!(*axis, Axis::Horizontal);
+        // 0 lives in `first` of the outer Horizontal split, so
+        // growing it grows `ratio` (first's share) — same
+        // convention as `resize`.
+        assert!(*ratio > 0.5, "expected ratio to grow, got {ratio}");
+
+        // The inner Vertical split — the one skipped — is untouched.
+        let WindowTree::Split {
+            axis: inner_axis,
+            ratio: inner_ratio,
+            ..
+        } = first.as_ref()
+        else {
+            panic!("expected the inner split")
+        };
+        assert_eq!(*inner_axis, Axis::Vertical);
+        assert_eq!(*inner_ratio, 0.5);
+    }
+
+    #[test]
+    fn resize_on_axis_fails_when_no_split_of_that_axis_encloses_the_target() {
+        let mut tree = WindowTree::leaf(WindowId(0));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        assert!(!tree.resize_on_axis(WindowId(0), Axis::Vertical, true));
+    }
+
+    #[test]
+    fn toggle_split_axis_flips_only_the_nearest_enclosing_split() {
+        let mut tree = WindowTree::leaf(WindowId(0));
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
+
+        assert!(tree.toggle_split_axis(WindowId(2)));
+        let WindowTree::Split { axis, second, .. } = &tree else {
+            panic!("expected a split")
+        };
+        // The outer split (0 | ...) is untouched.
+        assert_eq!(*axis, Axis::Horizontal);
+        let WindowTree::Split { axis: inner, .. } = second.as_ref() else {
+            panic!("expected the inner split")
+        };
+        assert_eq!(*inner, Axis::Horizontal);
+
+        assert!(tree.toggle_split_axis(WindowId(2)));
+        let WindowTree::Split { second, .. } = &tree else {
+            unreachable!()
+        };
+        let WindowTree::Split { axis: inner, .. } = second.as_ref() else {
+            panic!("expected the inner split")
+        };
+        assert_eq!(*inner, Axis::Vertical);
+    }
+
+    #[test]
+    fn toggle_split_axis_of_the_only_window_is_a_no_op() {
+        let mut tree = WindowTree::leaf(WindowId(0));
+        assert!(!tree.toggle_split_axis(WindowId(0)));
     }
 }

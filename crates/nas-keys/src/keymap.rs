@@ -116,6 +116,9 @@ pub enum Binding {
     EnterInsert,
     EnterVisual,
     EnterSequential,
+    /// `[universal]`'s `enter-resize` (docs/decisions/0015-windows.md,
+    /// i3 amendment) — `Alt+r`, valid from Insert, Visual or Review.
+    EnterResize,
     Prefix(String),
     Verb(Verb),
     Unit(Unit),
@@ -143,11 +146,18 @@ pub struct Keymap {
     pub visual: HashMap<Key, Binding>,
     /// `[universal]` (docs/decisions/0015-windows.md, amendment
     /// 2026-12-12): the Alt class, valid in every state that falls
-    /// through to `Machine::universal_action` (Insert/Visual/
-    /// Review — not Sequential). Only ever a plain `Action`, never a
-    /// verb/unit/prefix — there's no pending state tracked outside
-    /// the modal machine for those to attach to.
-    pub universal: HashMap<Key, Action>,
+    /// through to `Machine::universal` (Insert/Visual/Review — not
+    /// Sequential). A full `Binding`, not just `Action` — the i3
+    /// amendment adds `enter-resize`, a mode switch like
+    /// `[insert]`/`[visual]`'s own `enter-*` entries.
+    pub universal: HashMap<Key, Binding>,
+    /// `[resize]` (docs/decisions/0015-windows.md, i3 amendment): the
+    /// layer of the `Resize` state, reached via `[universal]`'s
+    /// `enter-resize` — `Esc`/`Enter` always leave it (hardcoded in
+    /// `Machine::handle_resize`, not a table entry, same reasoning as
+    /// `Review`'s own `Esc`); any key this table doesn't claim leaves
+    /// it too, without running.
+    pub resize: HashMap<Key, Binding>,
     /// `[review]` (docs/decisions/0008-modo-de-revisao.md §4): a
     /// camada do estado `Review`, consultada **antes** de `visual` —
     /// ver [`Keymap::review_resolution`]. Só declara o que é novo
@@ -264,6 +274,17 @@ impl Keymap {
     /// `Machine::review_hint`).
     pub(crate) fn hint_for_review(&self, catalog: &nas_i18n::Catalog) -> Vec<(Key, String)> {
         self.review
+            .iter()
+            .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
+            .collect()
+    }
+
+    /// The keys and descriptions of `[resize]` — the persistent
+    /// which-key hint for the `Resize` state (see
+    /// `Machine::resize_hint`, docs/decisions/0015-windows.md, i3
+    /// amendment).
+    pub(crate) fn hint_for_resize(&self, catalog: &nas_i18n::Catalog) -> Vec<(Key, String)> {
+        self.resize
             .iter()
             .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
             .collect()
@@ -425,6 +446,7 @@ impl Keymap {
             Binding::EnterInsert => self.describe("enter-insert", catalog),
             Binding::EnterVisual => self.describe("enter-visual", catalog),
             Binding::EnterSequential => self.describe("enter-sequential", catalog),
+            Binding::EnterResize => self.describe("enter-resize", catalog),
             Binding::Prefix(name) => self.describe(name, catalog),
             Binding::Verb(verb) => self.describe(verb.command_name(), catalog),
             Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
@@ -468,7 +490,7 @@ impl Keymap {
         collect_modal_catalog(&self.visual, &[], self, &mut raw);
         collect_object_catalog(self, &mut raw);
         collect_system_catalog(self, &mut raw);
-        collect_universal_catalog(self, &mut raw);
+        collect_modal_catalog(&self.universal, &[], self, &mut raw);
         let global_names: HashSet<String> = raw.iter().map(|entry| entry.0.clone()).collect();
 
         let mut review_raw = Vec::new();
@@ -480,13 +502,25 @@ impl Keymap {
             .filter(|name| !global_names.contains(name))
             .collect();
 
+        let mut resize_raw = Vec::new();
+        collect_modal_catalog(&self.resize, &[], self, &mut resize_raw);
+        let resize_only_names: HashSet<String> = resize_raw
+            .iter()
+            .map(|entry| entry.0.clone())
+            .filter(|name| !global_names.contains(name))
+            .collect();
+
         if state == ModalState::Review {
             raw.extend(review_raw);
+        }
+        if state == ModalState::Resize {
+            raw.extend(resize_raw);
         }
         let shortcuts = shortcut_map(raw);
 
         let mut names = all_command_names();
         names.retain(|name| state == ModalState::Review || !review_only_names.contains(*name));
+        names.retain(|name| state == ModalState::Resize || !resize_only_names.contains(*name));
         names.sort_unstable();
 
         names
@@ -563,6 +597,7 @@ fn collect_modal_catalog(
             Binding::EnterSequential => {
                 out.push(("enter-sequential".to_string(), keys, false, false))
             }
+            Binding::EnterResize => out.push(("enter-resize".to_string(), keys, false, false)),
             Binding::Repeat => out.push(("repeat".to_string(), keys, false, false)),
             // Só existe em [insert] (M-SPC -> enter-visual) no keymap
             // padrão — nunca alcançável a partir de [visual]/
@@ -655,18 +690,6 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
     }
 }
 
-/// `[universal]` (docs/decisions/0015-windows.md, amendment
-/// 2026-12-12) — the Alt class. Never `ctrl` (Alt is already part of
-/// the `Key` itself, unlike Ctrl, which `Key` can't represent at all
-/// — see `key.rs`) and never destructive.
-fn collect_universal_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
-    for (key, action) in &keymap.universal {
-        if let Some(name) = action.command_name() {
-            out.push((name.to_string(), vec![*key], false, false));
-        }
-    }
-}
-
 /// Determinismo sobre um `HashMap`: ordena por (nome, teclas
 /// renderizadas) e mantém só a primeira ocorrência de cada nome —
 /// alguns comandos têm mais de um caminho até eles no keymap padrão
@@ -726,6 +749,7 @@ fn command_target(name: &str) -> Option<CommandTarget> {
         "enter-insert" => Some(CommandTarget::Modal(Binding::EnterInsert)),
         "enter-visual" => Some(CommandTarget::Modal(Binding::EnterVisual)),
         "enter-sequential" => Some(CommandTarget::Modal(Binding::EnterSequential)),
+        "enter-resize" => Some(CommandTarget::Modal(Binding::EnterResize)),
         "repeat" => Some(CommandTarget::Modal(Binding::Repeat)),
         _ => None,
     }
@@ -783,10 +807,12 @@ struct RawKeymap {
     #[serde(default)]
     review: HashMap<String, RawBinding>,
     /// `[universal]` — docs/decisions/0015-windows.md, amendment
-    /// 2026-12-12. A plain action name only (`String`, not
-    /// `RawBinding`) — never a verb/unit/prefix, see `Keymap::universal`.
+    /// 2026-12-12/i3 amendment.
     #[serde(default)]
-    universal: HashMap<String, String>,
+    universal: HashMap<String, RawBinding>,
+    /// `[resize]` — docs/decisions/0015-windows.md, i3 amendment.
+    #[serde(default)]
+    resize: HashMap<String, RawBinding>,
     #[serde(default)]
     prefixes: HashMap<String, HashMap<String, RawBinding>>,
     #[serde(default)]
@@ -829,7 +855,8 @@ impl RawKeymap {
             insert: resolve_bindings(self.insert)?,
             visual,
             review: resolve_bindings(self.review)?,
-            universal: resolve_universal(self.universal)?,
+            universal: resolve_bindings(self.universal)?,
+            resize: resolve_bindings(self.resize)?,
             prefixes: self
                 .prefixes
                 .into_iter()
@@ -896,15 +923,6 @@ fn derive_movement_objects(
     (horizontal, vertical)
 }
 
-/// `[universal]` — a plain action name per key, never a verb/unit/
-/// prefix (see `Keymap::universal`), so this is simpler than
-/// `resolve_bindings`: just `parse_action` on the string.
-fn resolve_universal(raw: HashMap<String, String>) -> Result<HashMap<Key, Action>, KeymapError> {
-    raw.into_iter()
-        .map(|(key_spec, name)| Ok((parse_key(&key_spec)?, parse_action(&name)?)))
-        .collect()
-}
-
 fn resolve_bindings(
     raw: HashMap<String, RawBinding>,
 ) -> Result<HashMap<Key, Binding>, KeymapError> {
@@ -919,6 +937,7 @@ fn resolve_bindings(
                     "enter-insert" => Binding::EnterInsert,
                     "enter-visual" => Binding::EnterVisual,
                     "enter-sequential" => Binding::EnterSequential,
+                    "enter-resize" => Binding::EnterResize,
                     "repeat" => Binding::Repeat,
                     _ => Binding::Action(parse_action(&name)?),
                 },
@@ -1099,6 +1118,12 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "equalize-windows" => Action::EqualizeWindows,
         "grow-window" => Action::GrowWindow,
         "shrink-window" => Action::ShrinkWindow,
+        "zoom-window" => Action::ZoomWindow,
+        "toggle-split-axis" => Action::ToggleSplitAxis,
+        "resize-shrink-width" => Action::ResizeShrinkWidth,
+        "resize-grow-width" => Action::ResizeGrowWidth,
+        "resize-grow-height" => Action::ResizeGrowHeight,
+        "resize-shrink-height" => Action::ResizeShrinkHeight,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -1478,11 +1503,14 @@ z = "move-right"
         };
 
         let close_window = find("close-window");
-        assert_eq!(close_window.keys, vec![Key::alt_char('f')]);
+        assert_eq!(close_window.keys, vec![Key::with_alt(KeyCode::Char('Q'))]);
         assert!(
             !close_window.ctrl,
             "Alt isn't Ctrl — key.rs models Alt directly in Key"
         );
+
+        let zoom_window = find("zoom-window");
+        assert_eq!(zoom_window.keys, vec![Key::alt_char('f')]);
 
         let focus_left = find("focus-window-left");
         assert_eq!(focus_left.keys, vec![Key::alt_char('j')]);
