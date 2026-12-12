@@ -345,17 +345,24 @@ e dar comandos. Janela — navegar, dividir, e o resto da gerência —
 mora aqui inteira (docs/decisions/0015-windows.md, emenda
 2026-12-12), não dividida com a classe sistema:
 
+A gerência de janelas segue os padrões do i3 (docs/decisions/
+0015-windows.md, emenda i3): `$mod` do i3 vira Alt aqui — livre em
+quem usa i3 de verdade, já que lá `$mod` é a tecla Super. Quem usa
+outro gerenciador de janelas que precise de Alt pode remapear
+qualquer entrada desta tabela em `[universal]` (docs/config.md).
+
 | Atalho | Ação | Por quê esta letra |
 |---|---|---|
 | `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) — `[insert]`/`[visual]`, não `[universal]`: o destino depende do estado | — |
 | `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1; mesma tabela que `Alt+Espaço` | — |
-| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1) |
-| `Alt+Shift+j` / `Alt+Shift+;` / `Alt+Shift+k` / `Alt+Shift+l` | dividir à esquerda / direita / embaixo / acima (nova janela, ganha o foco) | Shift intensifica o mesmo radical (regra 3: "passar do limite" em vez de ir pra janela vizinha) — a mesma tecla de navegar, só que criando a janela pra onde ela navegaria |
-| `Alt+f` | **f**echar esta janela (o buffer continua aberto) | livre; distinto de `Ctrl+k`, que fecha o *buffer* — fechar janela e fechar buffer são ações diferentes |
+| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1), iguais aos do i3 |
+| `Alt+Shift+j` / `Alt+Shift+;` / `Alt+Shift+k` / `Alt+Shift+l` | dividir à esquerda / direita / embaixo / acima (nova janela, ganha o foco) | Shift intensifica o mesmo radical (regra 3: "passar do limite" em vez de ir pra janela vizinha) — a mesma tecla de navegar, só que criando a janela pra onde ela navegaria. Diferente do i3 de propósito: lá Shift+direção *move* a janela ativa; aqui uma janela nova só nasce de uma divisão, nunca de mover |
+| `Alt+f` | alternar **zoom** da janela ativa (tela cheia, restaura o layout e as proporções de antes ao repetir) | `f` do i3's "**f**ullscreen", mesma tecla |
+| `Alt+Shift+Q` | **f**echar esta janela (o buffer continua aberto) | `Q` do i3's `$mod+Shift+q` ("**q**uit"/kill); Shift é a guarda contra fechar sem querer, mesma razão do i3 |
 | `Alt+s` | manter **s**ó esta janela | livre, mnemônico ("só") |
 | `Alt+i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
-| `Alt+a` | **a**umentar a janela ativa | livre, mnemônico |
-| `Alt+d` | **d**iminuir a janela ativa | livre, mnemônico; não colide com o verbo global "apagar" (`d` em `[visual]`) — classes diferentes (Alt vs. sem modificador) nunca colidem |
+| `Alt+e` | inverter o **e**ixo da divisão que contém diretamente a janela ativa (lado a lado ↔ empilhada) | `e` do i3's "**e**ixo"/`layout toggle split` |
+| `Alt+r` | entrar no modo **r**edimensionar (tabela abaixo) | `r` do i3's `mode "resize"` |
 
 A nova janela sempre fica com o mesmo cursor/rolagem da janela que a
 originou — editar depois em qualquer uma das duas não desloca o
@@ -367,16 +374,47 @@ Qualquer uma das quatro direções de divisão (`Alt+Shift+j`/`;`/`k`/
 area, não um erro silencioso) — a revisão só é interativa como uma
 única janela (§5.10), então dividi-la deixaria um segundo lado
 mostrando o mesmo buffer somente-leitura sem como conduzir a sessão
-por ali.
+por ali. Mover o foco, dividir, fechar a janela ativa ou abrir a
+revisão primeiro tira do zoom, se estiver nele — o zoom nunca
+sobrevive a uma dessas quatro ações.
 
-A gerência de janelas vive em `[universal]`, em `default.toml` — não
-em `[visual]`/`[insert]`, porque precisa valer em todo estado que cai
-no fallback universal (Visual, Insert, Review — não Sequential), não
-só num. `Machine::universal_action` consulta essa tabela antes de
-qualquer coisa fixa no código — como qualquer outra tabela do
-keymap, é dados: aparece na paleta de comandos (§5.9) com o atalho
-de verdade, e um `keymap.toml` pode remapear ou remover qualquer
-entrada, mesmo formato de `[visual]` (docs/config.md). Só
+`grow-window`/`shrink-window` continuam existindo como comandos —
+aparecem na paleta de comandos (§5.9) — mas sem tecla padrão: o modo
+redimensionar, abaixo, é o caminho direto agora.
+
+**Modo redimensionar (`Alt+r`):** persiste até `Esc` ou `Enter`,
+como o `mode "resize"` do i3 — dentro dele as teclas não precisam de
+Alt, o modo inteiro já é o prefixo, mesmo princípio do estado
+`Review` (§5.10). Vive em `[resize]`, outra tabela de dados em
+`default.toml`:
+
+| Tecla | Ação | Por quê esta letra |
+|---|---|---|
+| `j` | diminuir a largura da janela ativa | radical direcional de sempre = esquerda; aqui afeta a largura porque é o eixo horizontal |
+| `;` | aumentar a largura da janela ativa | radical direcional de sempre = direita |
+| `k` | aumentar a altura da janela ativa | radical direcional de sempre = abaixo; aqui afeta a altura porque é o eixo vertical |
+| `l` | diminuir a altura da janela ativa | radical direcional de sempre = acima |
+| `i` | **i**gualar os tamanhos de todas as janelas | mesma ação, mesma tecla de `Alt+i` fora do modo |
+| `Esc` / `Enter` | saem do modo redimensionar | fixo no código (`Machine::handle_resize`), igual ao `Esc` do `Review` (§5.10) — nunca uma entrada da tabela |
+
+Cada direção move a borda mais próxima da janela ativa naquele eixo
+— sobe na árvore de janelas até achar a primeira divisão daquele
+eixo (`WindowTree::resize_on_axis`), pulando qualquer divisão mais
+próxima do eixo errado; se não existir nenhuma, a echo area mostra
+um aviso e o modo continua. Qualquer tecla fora da tabela (inclusive
+uma tecla válida em outro contexto) sai do modo **sem executar
+nada** — o modo redimensionar não tem fallback universal, diferente
+de Insert/Visual/Review.
+
+A gerência de janelas (inclusive `enter-resize` e as entradas de
+`[resize]`) vive em `default.toml` como dados — não em
+`[visual]`/`[insert]`, porque `[universal]` precisa valer em todo
+estado que cai no fallback universal (Visual, Insert, Review — não
+Sequential), não só num. `Machine::universal` consulta essa tabela
+antes de qualquer coisa fixa no código — como qualquer outra tabela
+do keymap, é dados: aparece na paleta de comandos (§5.9) com o
+atalho de verdade, e um `keymap.toml` pode remapear ou remover
+qualquer entrada, mesmo formato de `[visual]` (docs/config.md). Só
 `Backspace`/`Delete`/setas/`Tab` continuam fixos — não são comandos
 com nome, são o próprio editor de texto de base, sem o que uma tabela
 ou a paleta mostrariam. Ver também §10 (decisão em aberto sobre
