@@ -9,7 +9,7 @@ use std::path::Path;
 
 use toml_edit::ImDocument;
 
-use crate::error::{ConfigError, line_col};
+use crate::error::{ConfigError, ConfigErrorKind, line_col};
 use crate::spec;
 use crate::suggest;
 use crate::value::OptionValue;
@@ -38,7 +38,9 @@ pub(crate) fn parse_config_toml(
             file,
             line,
             column,
-            format!("TOML inválido: {}", err.message()),
+            ConfigErrorKind::InvalidToml {
+                details: err.message().to_string(),
+            },
         )]
     })?;
 
@@ -53,8 +55,14 @@ pub(crate) fn parse_config_toml(
             .unwrap_or((1, 1));
 
         let Some(option) = spec::find(key) else {
-            let mut error =
-                ConfigError::at(file, line, column, format!("chave desconhecida: {key:?}"));
+            let mut error = ConfigError::at(
+                file,
+                line,
+                column,
+                ConfigErrorKind::UnknownKey {
+                    key: key.to_string(),
+                },
+            );
             if let Some(suggestion) = suggest::closest(key, &known_names) {
                 error = error.with_suggestion(suggestion);
             }
@@ -67,7 +75,9 @@ pub(crate) fn parse_config_toml(
                 file,
                 line,
                 column,
-                format!("a opção {key:?} só vale na configuração do usuário, não no projeto"),
+                ConfigErrorKind::ProjectOnlyOption {
+                    key: key.to_string(),
+                },
             ));
             continue;
         }
@@ -76,7 +86,7 @@ pub(crate) fn parse_config_toml(
             Ok(value) => {
                 values.insert(key.to_string(), value);
             }
-            Err(message) => {
+            Err(problem) => {
                 let (vline, vcolumn) = item
                     .span()
                     .map(|span| line_col(source, span.start))
@@ -85,7 +95,10 @@ pub(crate) fn parse_config_toml(
                     file,
                     vline,
                     vcolumn,
-                    format!("{key}: {message}"),
+                    ConfigErrorKind::Option {
+                        key: key.to_string(),
+                        problem,
+                    },
                 ));
             }
         }
@@ -101,6 +114,7 @@ pub(crate) fn parse_config_toml(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::OptionProblem;
     use std::path::PathBuf;
 
     fn file() -> PathBuf {
@@ -149,14 +163,26 @@ mod tests {
     fn idioma_desconhecido_e_erro() {
         let errors = parse_config_toml(&file(), "language = \"fr\"\n", false).unwrap_err();
         assert_eq!(errors.len(), 1);
-        assert!(errors[0].message.contains("idioma desconhecido"));
+        assert!(matches!(
+            &*errors[0].kind,
+            ConfigErrorKind::Option {
+                problem: OptionProblem::UnknownLanguage { value },
+                ..
+            } if value == "fr"
+        ));
     }
 
     #[test]
     fn wrap_com_valor_desconhecido_e_erro() {
         let errors = parse_config_toml(&file(), "wrap = \"sempre\"\n", false).unwrap_err();
         assert_eq!(errors.len(), 1);
-        assert!(errors[0].message.contains("valor desconhecido"));
+        assert!(matches!(
+            &*errors[0].kind,
+            ConfigErrorKind::Option {
+                problem: OptionProblem::UnknownWrapValue { value },
+                ..
+            } if value == "sempre"
+        ));
     }
 
     #[test]
@@ -179,11 +205,10 @@ mod tests {
     fn opcao_proibida_no_projeto_e_recusada() {
         let errors = parse_config_toml(&file(), "line_numbers = false\n", true).unwrap_err();
         assert_eq!(errors.len(), 1);
-        assert!(
-            errors[0]
-                .message
-                .contains("só vale na configuração do usuário")
-        );
+        assert!(matches!(
+            &*errors[0].kind,
+            ConfigErrorKind::ProjectOnlyOption { key } if key == "line_numbers"
+        ));
     }
 
     #[test]

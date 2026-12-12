@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use nas_keys::Keymap;
 
 use crate::config::Config;
-use crate::error::ConfigError;
+use crate::error::{ConfigError, ConfigErrorKind};
 use crate::theme::Theme;
 use crate::value::OptionValue;
 use crate::{keymap_layer, paths, theme, toml_parse};
@@ -154,7 +154,9 @@ fn read_if_exists(path: &Path, errors: &mut Vec<ConfigError>) -> Option<String> 
         Err(err) => {
             errors.push(ConfigError::new(
                 path,
-                format!("não foi possível ler: {err}"),
+                ConfigErrorKind::ReadFailed {
+                    details: err.to_string(),
+                },
             ));
             None
         }
@@ -237,10 +239,9 @@ mod tests {
 
         assert_eq!(loaded.config.keyboard_layout, Layout::QwertyAbnt);
         assert_eq!(loaded.warnings.len(), 1);
-        assert!(
-            loaded.warnings[0]
-                .message
-                .contains("só vale na configuração do usuário")
-        );
+        assert!(matches!(
+            &*loaded.warnings[0].kind,
+            ConfigErrorKind::ProjectOnlyOption { key } if key == "keyboard_layout"
+        ));
     }
 }
