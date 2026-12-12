@@ -177,3 +177,121 @@ buffer-external-change-pending = { $file } mudou no disco — Ctrl+R recarrega
 buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
 buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
 buffer-undo-none = Nada para desfazer.
+
+# Checkpoints e histórico (Ctrl+t n/l/e/a/r/z) — PR 4b.
+history-not-available = Histórico não disponível.
+checkpoint-no-name-given = Nenhum nome informado.
+checkpoint-no-tracked-files = Nenhum arquivo rastreado ainda.
+checkpoint-create-error = Erro ao criar checkpoint: { $error }
+checkpoint-created = Checkpoint "{ $name }" criado com { $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    }.
+checkpoint-created-excluded = Ficaram de fora do conteúdo: { $excluded }.
+checkpoint-excluded-too-large = grande demais
+checkpoint-excluded-not-utf8 = não-UTF8
+
+checkpoint-list-empty = Nenhum checkpoint ainda.
+checkpoint-list-error = Erro ao listar checkpoints: { $error }
+checkpoint-list-title = Checkpoints (mais recente primeiro) — qualquer tecla fecha
+checkpoint-kind-automatic = automático
+checkpoint-kind-named = nomeado
+checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    })
+
+checkpoint-diff-need-two = É preciso pelo menos dois checkpoints pra comparar.
+checkpoint-diff-empty = Nenhuma diferença.
+checkpoint-diff-error = Erro ao gerar diff: { $error }
+checkpoint-diff-title = Diff: { $from } → { $to } — qualquer tecla fecha
+
+checkpoint-blame-empty = Nenhuma edição registrada para { $file }.
+checkpoint-blame-error = Erro ao ler histórico: { $error }
+checkpoint-blame-title = Autoria: { $file } — qualquer tecla fecha
+
+checkpoint-not-found-by-id = Checkpoint não encontrado: { $id }
+checkpoint-no-checkpoint-given = Nenhum checkpoint informado.
+checkpoint-not-found-by-query = Nenhum checkpoint encontrado para "{ $query }".
+checkpoint-restore-confirm-unsaved = Sem salvar: { $files }.
+checkpoint-restore-confirm-untracked = Não rastreados por este checkpoint, vão pro original ou pra lixeira: { $files }.
+checkpoint-restore-confirm-suffix = Ctrl+t r de novo com o mesmo nome confirma.
+checkpoint-restore-done = Restaurado o checkpoint "{ $name }" ({ $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    }).
+checkpoint-restore-trashed = Pra lixeira (não faziam parte deste checkpoint): { $files }.
+checkpoint-restore-skipped = Ficaram de fora (sem conteúdo guardado): { $files }.
+checkpoint-restore-failed = FALHARAM: { $details }.
+
+history-deleted = Histórico apagado.
+history-delete-wrong-confirmation = Confirmação incorreta — histórico não foi apagado.
+
+# Rótulos de autor/evidência (checkpoints, autoria, cabeçalhos da
+# revisão) — chaves pequenas, encaixadas na frase de quem chama
+# direto no Rust, não como placeable do Fluent, porque a lista de
+# autores de um trecho tem tamanho variável em tempo de execução
+# (ADR 0016 §2, padrão 3).
+author-you = você
+author-ai = IA ({ $agent })
+author-ai-with-session = IA ({ $agent }, sessão { $session })
+author-extension = extensão ({ $name })
+author-external = externo
+author-unknown = autoria desconhecida
+authors-mixed = misto ({ $parts })
+evidence-confirmed = confirmada
+evidence-unknown = desconhecida
+
+# Revisão (Ctrl+t v/V, g h, Esc, u) — PR 4b.
+review-no-ai-session = Nenhuma sessão de IA pra revisar ainda.
+review-live-update = revisão atualizada: { $sign }{ $count ->
+        [one] { $count } trecho
+       *[other] { $count } trechos
+    }
+review-no-hunk-under-cursor = Nenhum trecho sob o cursor.
+review-hunk-accepted = Trecho aceito.
+review-file-gone = '{ $file }' não existe mais.
+review-file-changed-since-review = '{ $file }' já mudou desde a revisão — rejeitar recusado.
+review-save-error = Erro ao gravar '{ $file }': { $error }
+review-reject-unsaved = Trecho rejeitado; arquivo com alterações não salvas.
+review-reject-saved = Trecho rejeitado e salvo.
+review-removed-file-no-destination = Arquivo removido — não há onde ir; rejeitar recria o arquivo.
+review-picker-title = Revisar — escolha um checkpoint  »  ↑/↓ escolhe, Enter confirma, Esc cancela
+review-summary = Revisão — { $files ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $files } arquivos
+    }{ $removed_note }, { $total ->
+        [0] nenhum trecho
+        [one] 1 trecho
+       *[other] { $total } trechos
+    }, { $reviewed ->
+        [0] nenhum já revisado
+        [one] 1 já revisado
+       *[other] { $reviewed } já revisados
+    }
+review-removed-count = { $count ->
+        [one] 1 removido
+       *[other] { $count } removidos
+    }
+review-empty = Nenhuma diferença pra revisar.
+review-hunk-removed-file = { $file }  arquivo removido  { $authors }
+review-hunk-at = { $file }:{ $line }  { $authors }
+review-marker-reviewed = [revisado]
+review-marker-rejected = [rejeitado]
+review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+
+# Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.
+# O literal "apagar" fica sem tradução de propósito: é exatamente a
+# palavra de confirmação que `nas_history::delete_project_history`
+# confere, independente do idioma da interface — nas-history fica fora
+# do catálogo de interface (ADR 0016 §1).
+prompt-checkpoint-name = Nome do checkpoint
+prompt-restore-checkpoint = Restaurar checkpoint (nome ou id)
+prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digite "apagar" para confirmar
+
+message-history-empty = Nenhuma mensagem ainda.
+message-history-title = Histórico de mensagens (mais recente primeiro) — qualquer tecla fecha
