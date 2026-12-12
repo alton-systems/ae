@@ -2443,9 +2443,41 @@ mod tests {
     }
 
     #[test]
+    fn resize_mode_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
+        // [resize]'s own keys are bare (no Alt), so every one of
+        // j/k/l/i is physically identical in both layouts; only `;`
+        // (qwerty) vs. the physical `ç` key (ABNT2) differs.
+        let mut qwerty = Machine::new();
+        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        qwerty.enter_resize();
+        abnt.enter_resize();
+
+        for (physical, expected) in [
+            (Key::char('j'), Action::ResizeShrinkWidth),
+            (Key::char('k'), Action::ResizeGrowHeight),
+            (Key::char('l'), Action::ResizeShrinkHeight),
+            (Key::char('i'), Action::EqualizeWindows),
+        ] {
+            assert_eq!(qwerty.handle_key(physical, false), vec![expected]);
+            assert_eq!(abnt.handle_key(physical, false), vec![expected]);
+            assert_eq!(qwerty.state, ModalState::Resize);
+            assert_eq!(abnt.state, ModalState::Resize);
+        }
+
+        assert_eq!(
+            qwerty.handle_key(Key::char(';'), false),
+            vec![Action::ResizeGrowWidth]
+        );
+        assert_eq!(
+            abnt.handle_key(Key::char('ç'), false),
+            vec![Action::ResizeGrowWidth]
+        );
+    }
+
+    #[test]
     fn alt_direction_focuses_a_window_in_insert_visual_and_review() {
         // docs/keys.md §5.8: the "alternar" class works in every
-        // state that falls through to `universal_action` — not a
+        // state that falls through to `Machine::universal` — not a
         // `[visual]`/`[insert]` table entry, so one assertion per
         // state is the only way to confirm it isn't accidentally
         // tied to just one of them.
