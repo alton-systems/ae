@@ -671,12 +671,12 @@ fn styled_line(
 /// §2): `-`/`+` coloridas (vermelho/verde — o mesmo par que remover/
 /// adicionar já usa no resto do nas), o cabeçalho de um trecho já
 /// revisado (`[revisado]`/`[rejeitado]`) e o separador de arquivo
-/// (`=== ... ===`) em destaque. `decision` vem de
-/// `App::review_decision_at_line` — o estado estruturado do trecho,
-/// não o texto da linha: o rótulo "[revisado]"/"[rejeitado]" que
-/// aparece nela já passou pelo catálogo (PR 4b) e um override do
-/// usuário pode mudar esse texto, então o estilo nunca pode depender
-/// de reconhecê-lo.
+/// (`=== ... ===`) em destaque. `decision` comes from
+/// `App::review_decision_at_line` — the hunk's structured state, not
+/// the line's text: the "[revisado]"/"[rejeitado]" label that
+/// appears in it already went through the catalog (PR 4b), and a
+/// user override can change that text, so the styling can never
+/// depend on recognizing it.
 fn review_line(text: String, decision: Option<nas_history::ReviewDecision>) -> Line<'static> {
     let trimmed = text.trim_end_matches(['\n', '\r']);
     let style = if trimmed.starts_with('-') {

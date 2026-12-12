@@ -107,4 +107,6 @@ a ADR 0006 adiou o Lisp embutido, não cancelou.
   docs are written in English. User-facing strings go through the
   translation catalogs (i18n, upcoming). Nothing already in the
   repository gets retranslated just to match.
+- Before every commit, check the diff for new Portuguese comments or
+  test names.
 - Manter este arquivo atualizado quando uma regra ou decisão mudar.
