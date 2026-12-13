@@ -530,4 +530,49 @@ mod tests {
         let authors = attribute_hunk(dir.path(), "f.txt", 50, (0, 5)).unwrap();
         assert_eq!(authors, vec![ai("s1")]);
     }
+
+    /// A grouped edit (docs/decisions/0017-search-and-replace.md §6) is
+    /// journaled in sequential coordinates, so the replay above needs no
+    /// knowledge of groups: the user types "foo bar foo" and an AI
+    /// replaces both "foo"s with "quux" — the second region's offsets
+    /// already account for the first one growing by a character.
+    #[test]
+    fn grouped_replace_regions_are_attributed_in_sequential_coordinates() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        journal
+            .record(10, Author::User, "insert", "f.txt", 0, 0, "", "foo bar foo")
+            .unwrap();
+        journal.flush(10).unwrap();
+        let change = |from, to| crate::GroupedChange {
+            from,
+            to,
+            removed: "foo".to_string(),
+            inserted: "quux".to_string(),
+        };
+        journal
+            .record_group(
+                100,
+                ai("s1"),
+                "replace",
+                "f.txt",
+                &[change(0, 3), change(9, 12)],
+            )
+            .unwrap();
+
+        // Now "quux bar quux": the second "quux" is [9, 13), " bar " is user text.
+        assert_eq!(
+            attribute_hunk(dir.path(), "f.txt", 50, (9, 13)).unwrap(),
+            vec![ai("s1")]
+        );
+        assert_eq!(
+            attribute_hunk(dir.path(), "f.txt", 50, (0, 4)).unwrap(),
+            vec![ai("s1")]
+        );
+        assert!(
+            attribute_hunk(dir.path(), "f.txt", 50, (5, 8))
+                .unwrap()
+                .is_empty()
+        );
+    }
 }

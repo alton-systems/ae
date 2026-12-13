@@ -5,6 +5,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -39,6 +40,27 @@ pub struct JournalEntry {
     pub removed: String,
     pub inserted: String,
     pub evidence: Evidence,
+    /// Entries that came from one edit with several separate regions —
+    /// a replace-all, or its undo — share a group id, so the history and
+    /// the review can treat them as one change
+    /// (docs/decisions/0017-search-and-replace.md §6). `None` for every
+    /// ordinary single-region entry, and for every entry written before
+    /// this field existed. Within a group, entries are in document order
+    /// and in sequential coordinates (each one's offsets assume the
+    /// earlier ones in the group were already applied), so replaying the
+    /// journal entry by entry stays correct without knowing about groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// One region of a grouped edit, for [`Journal::record_group`] — the
+/// same four fields a [`JournalEntry`] keeps about the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedChange {
+    pub from: usize,
+    pub to: usize,
+    pub removed: String,
+    pub inserted: String,
 }
 
 /// Desserialização manual (em vez de `#[derive(Deserialize)]`): uma
@@ -64,6 +86,8 @@ impl<'de> Deserialize<'de> for JournalEntry {
             inserted: String,
             #[serde(default)]
             evidence: Option<Evidence>,
+            #[serde(default)]
+            group: Option<String>,
         }
 
         let raw = Raw::deserialize(deserializer)?;
@@ -81,8 +105,23 @@ impl<'de> Deserialize<'de> for JournalEntry {
             removed: raw.removed,
             inserted: raw.inserted,
             evidence,
+            group: raw.group,
         })
     }
+}
+
+/// A group id unique across processes writing the same journal
+/// (`nas-term` and `nas --mcp` both can): wall-clock nanoseconds, the
+/// process id, and a per-process counter for two groups in the same
+/// nanosecond.
+fn new_group_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:x}-{:x}-{seq:x}", std::process::id())
 }
 
 /// Agora, em segundos desde a época Unix — pra quem chama `record`
@@ -188,8 +227,61 @@ impl Journal {
             removed,
             inserted,
             evidence,
+            group: None,
         });
         self.maybe_flush(now)
+    }
+
+    /// Records one edit made of several separate regions — a
+    /// replace-all, or the undo of one — as entries sharing a fresh
+    /// group id (docs/decisions/0017-search-and-replace.md §6).
+    /// `changes` are in document order and sequential coordinates, as
+    /// `nas_editor::Document::apply_replacements`/`undo` return them;
+    /// no-op changes are dropped.
+    ///
+    /// A group is never merged with the open entry or with anything
+    /// recorded later (it skips the open slot entirely), and it is
+    /// written to disk right away, in one locked write — so an abrupt
+    /// exit can never leave half a group in the journal. Returns the
+    /// group id, or `None` when there was nothing to record.
+    pub fn record_group(
+        &mut self,
+        now: u64,
+        author: Author,
+        command: impl Into<String>,
+        file: impl Into<String>,
+        changes: &[GroupedChange],
+    ) -> io::Result<Option<String>> {
+        let changes: Vec<&GroupedChange> = changes
+            .iter()
+            .filter(|c| !(c.from == c.to && c.removed.is_empty() && c.inserted.is_empty()))
+            .collect();
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let command = command.into();
+        let file = file.into();
+        let group = new_group_id();
+        let evidence = Evidence::for_author(&author);
+
+        self.close_open();
+        for change in changes {
+            self.queue.push(JournalEntry {
+                ts_start: now,
+                ts_end: now,
+                author: author.clone(),
+                command: command.clone(),
+                file: file.clone(),
+                from: change.from,
+                to: change.to,
+                removed: change.removed.clone(),
+                inserted: change.inserted.clone(),
+                evidence,
+                group: Some(group.clone()),
+            });
+        }
+        self.flush_queue(now)?;
+        Ok(Some(group))
     }
 
     fn close_open(&mut self) {
@@ -773,5 +865,123 @@ mod tests {
         };
         assert_eq!(count_for("a"), ENTRIES_PER_WRITER);
         assert_eq!(count_for("b"), ENTRIES_PER_WRITER);
+    }
+
+    // ---- Grouped edits (docs/decisions/0017-search-and-replace.md §6) ----
+
+    fn grouped(from: usize, to: usize, removed: &str, inserted: &str) -> GroupedChange {
+        GroupedChange {
+            from,
+            to,
+            removed: removed.to_string(),
+            inserted: inserted.to_string(),
+        }
+    }
+
+    #[test]
+    fn record_group_writes_every_region_with_one_shared_id_right_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let group = journal
+            .record_group(
+                100,
+                Author::User,
+                "replace",
+                "file.txt",
+                &[grouped(0, 3, "foo", "x"), grouped(5, 8, "foo", "x")],
+            )
+            .unwrap()
+            .expect("two real changes make a group");
+
+        // No explicit flush: a group is written as soon as it's recorded.
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.group.as_deref() == Some(group.as_str()))
+        );
+        assert!(entries.iter().all(|e| e.command == "replace"));
+        assert_eq!((entries[1].from, entries[1].to), (5, 8));
+    }
+
+    #[test]
+    fn record_group_never_merges_with_neighbouring_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        // Typing that ends exactly where the group starts, same author,
+        // same second — `record` would merge this with a contiguous
+        // ungrouped edit.
+        user_entry(&mut journal, 100, "replace", 0, 0, "", "ab");
+        journal
+            .record_group(
+                100,
+                Author::User,
+                "replace",
+                "arquivo.txt",
+                &[grouped(2, 3, "c", "d")],
+            )
+            .unwrap();
+        user_entry(&mut journal, 100, "replace", 3, 3, "", "e");
+        journal.flush(100).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].group, None);
+        assert!(entries[1].group.is_some());
+        assert_eq!(entries[2].group, None);
+    }
+
+    #[test]
+    fn record_group_drops_no_op_changes_and_skips_an_empty_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let group = journal
+            .record_group(
+                100,
+                Author::User,
+                "replace",
+                "f.txt",
+                &[grouped(4, 4, "", "")],
+            )
+            .unwrap();
+        assert_eq!(group, None);
+        assert!(read_entries(&journal_path(dir.path())).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_groups_get_different_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let change = [grouped(0, 1, "a", "b")];
+        let first = journal
+            .record_group(1, Author::User, "replace", "f", &change)
+            .unwrap();
+        let second = journal
+            .record_group(1, Author::User, "undo", "f", &change)
+            .unwrap();
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn entries_without_a_group_field_still_load_and_ungrouped_ones_omit_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = journal_path(dir.path());
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"ts_start":1,"ts_end":1,"author":{"kind":"user"},"command":"edit","file":"a.txt","from":0,"to":0,"removed":"","inserted":"a"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let entries = read_entries(&path).unwrap();
+        assert_eq!(entries[0].group, None);
+
+        let line = serde_json::to_string(&entries[0]).unwrap();
+        assert!(
+            !line.contains("group"),
+            "ungrouped entries keep the old shape: {line}"
+        );
     }
 }
