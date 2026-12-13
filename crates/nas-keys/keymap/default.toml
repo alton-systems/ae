@@ -100,16 +100,16 @@ W = { unit = "paragraph" }
 "." = "repeat"
 
 # Linha de comando direta (docs/decisions/0014-linha-de-comando-direta.md,
-# emenda da tecla de divisão: era "/" antes dessa tecla virar o
-# prefixo "dividir", abaixo — ">" lê como um prompt)
+# split-key amendment: this was "/" before that key became the
+# "split" prefix below — ">" reads as a prompt)
 ">" = "open-command-line"
 
 # Prefixos
 g = { prefix = "go" }
 SPC = { prefix = "leader" }
-# "/" lê como "dividir" (docs/decisions/0015-windows.md, emenda da
-# tecla de divisão) — o mesmo prefixo que "M-/" abre em [universal],
-# pra funcionar também do Insert.
+# "/" reads as "split" (docs/decisions/0015-windows.md, split-key
+# amendment) — the same prefix "M-/" opens in [universal], so it
+# also works from Insert.
 "/" = { prefix = "split" }
 
 [prefixes.go]
@@ -155,11 +155,11 @@ p = "open-command-palette"
 # ainda não existe, e ajuda não tem pra onde apontar ainda — ver
 # docs/keys.md §5 (o que não implementamos).
 
-# "/" em [visual], ou "M-/" em [universal] (docs/decisions/
-# 0015-windows.md, emenda da tecla de divisão) — os mesmos radicais
-# direcionais de navegação/redimensionar. Sem forma com Shift aqui,
-# diferente de quando dividir ainda era Alt+Shift+direção: o próprio
-# prefixo já diz "dividir".
+# "/" in [visual], or "M-/" in [universal] (docs/decisions/
+# 0015-windows.md, split-key amendment) — the same direction
+# radicals as navigation/resize. No Shift form here, unlike when
+# splitting was still Alt+Shift+direction: the prefix itself already
+# says "split".
 [prefixes.split]
 j = "split-left"
 ";" = "split-right"
