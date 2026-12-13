@@ -6138,16 +6138,18 @@ mod tests {
         assert_eq!(text(&app), "c");
     }
 
-    /// docs/decisions/0014-linha-de-comando-direta.md — `/` abre a
-    /// linha de comando direta na echo area, sem tela cheia: o texto
-    /// do buffer continua visível por cima (ao contrário da paleta,
-    /// que ocupa a tela inteira).
+    /// docs/decisions/0014-linha-de-comando-direta.md (emenda da
+    /// tecla de divisão: ">" substitui "/", que virou a divisão de
+    /// janelas, docs/decisions/0015-windows.md) — ">" abre a linha de
+    /// comando direta na echo area, sem tela cheia: o texto do buffer
+    /// continua visível por cima (ao contrário da paleta, que ocupa a
+    /// tela inteira).
     #[test]
     fn barra_abre_a_linha_de_comando_sem_sobrepor_o_texto() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "ola mundo");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
 
         assert!(app.command_line.is_some());
         assert!(app.overlay.is_none());
@@ -6161,7 +6163,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "goto-line 3");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6175,7 +6177,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         // "goto-hunk" também começa por "goto" (é global, docs/keys.md
         // §5.5) — "goto-li" já é só "goto-line".
         type_str(&mut app, "goto-li");
@@ -6191,7 +6193,7 @@ mod tests {
     #[test]
     fn barra_comando_desconhecido_mostra_erro_sem_fechar() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "zzz");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6213,7 +6215,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "goto-line");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6239,7 +6241,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola mundo");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "save");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6266,7 +6268,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola mundo");
 
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "w");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6289,7 +6291,7 @@ mod tests {
         type_text(&mut app, "um\ndois\ntres");
 
         // Grava "goto-line 2" pela linha de comando direta.
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "goto-line 2");
         app.handle_key(key(KeyCode::Enter));
 
@@ -6309,7 +6311,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         // Recupera pela linha de comando direta.
-        app.handle_key(key(KeyCode::Char('/')));
+        app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "goto-line ");
         app.handle_key(key(KeyCode::Up));
         let CommandLineMode::Arguments(args) = app.command_line.as_ref().unwrap().mode() else {
@@ -9758,7 +9760,8 @@ mod tests {
         let first = app.active_window;
         let buffer = app.windows.get(first).unwrap().buffer;
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
         assert_ne!(second, first, "split-right focuses the new window");
@@ -9769,7 +9772,8 @@ mod tests {
             "a freshly split window starts with the same cursor as the one it split from"
         );
 
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below
         assert_eq!(app.windows.len(), 3);
         let third = app.active_window;
         assert_ne!(third, second, "split-below also focuses the new window");
@@ -9785,7 +9789,8 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         let original = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char('J'))); // Alt+Shift+j: split-left
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('j'))); // j: split-left
         assert_eq!(app.windows.len(), 2);
         let new_left = app.active_window;
         assert_ne!(new_left, original, "split-left focuses the new window");
@@ -9804,7 +9809,8 @@ mod tests {
         }
 
         app.active_window = original;
-        app.handle_key(alt_shift_key(KeyCode::Char('L'))); // Alt+Shift+l: split-above
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('l'))); // l: split-above
         assert_eq!(app.windows.len(), 3);
         let new_above = app.active_window;
         match &app.layout {
@@ -9837,7 +9843,8 @@ mod tests {
         let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
 
@@ -9850,8 +9857,10 @@ mod tests {
     fn only_this_window_closes_every_other_window_but_keeps_the_buffer_open() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below
         assert_eq!(app.windows.len(), 3);
         let active = app.active_window;
 
@@ -9868,7 +9877,8 @@ mod tests {
     #[test]
     fn alt_grow_shrink_and_equalize_change_the_split_ratio() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
         app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
         assert_eq!(app.modal.state(), ModalState::Resize);
@@ -9904,8 +9914,10 @@ mod tests {
     #[test]
     fn zoom_toggles_and_restores_the_exact_layout_and_ratios() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below
         app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
         app.handle_key(key(KeyCode::Char(';'))); // ;: resize-grow-width, an uneven ratio
         app.handle_key(key(KeyCode::Esc));
@@ -9927,7 +9939,8 @@ mod tests {
     fn focus_move_or_split_while_zoomed_unzooms_first() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
         app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
         assert_eq!(app.zoomed, Some(app.active_window));
@@ -9936,14 +9949,16 @@ mod tests {
 
         app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window again
         assert_eq!(app.zoomed, Some(app.active_window));
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below
         assert_eq!(app.zoomed, None, "splitting unzooms first");
     }
 
     #[test]
     fn closing_the_zoomed_window_unzooms() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
         app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
         assert_eq!(app.zoomed, Some(app.active_window));
@@ -9956,8 +9971,10 @@ mod tests {
     #[test]
     fn toggle_split_axis_flips_only_the_innermost_split_around_the_active_window() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right, Horizontal
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below, Vertical
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right, Horizontal
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below, Vertical
 
         // split-right put the new (active) window in `second`;
         // split-below then replaced that leaf with a nested split, so
@@ -10013,7 +10030,8 @@ mod tests {
     #[test]
     fn resize_mode_shows_a_status_message_when_theres_no_border_on_that_axis() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right, Horizontal only
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right, Horizontal only
 
         app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
         app.handle_key(key(KeyCode::Char('k'))); // k: resize-grow-height, no Vertical split exists
@@ -10032,7 +10050,8 @@ mod tests {
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         let left = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         let right = app.active_window;
         assert_ne!(left, right);
 
@@ -10053,7 +10072,8 @@ mod tests {
         type_text(&mut app, "hello world");
         let first = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         let second = app.active_window;
 
         // The first window's cursor sits right at the start of
@@ -10081,7 +10101,8 @@ mod tests {
         type_text(&mut app, "hello world");
         let first = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         let second = app.active_window;
 
         // The first window's cursor sits in the middle of "hello"
@@ -10111,7 +10132,8 @@ mod tests {
         type_text(&mut app, "first buffer");
         let first_window = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char(':'))); // Alt+Shift+;: split-right
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         let second_window = app.active_window;
         assert_eq!(
             app.windows.get(first_window).unwrap().buffer,
@@ -10422,13 +10444,14 @@ mod tests {
         let review_window = app.active_window;
         assert_eq!(app.windows.len(), 2);
 
-        for key_event in [
-            alt_shift_key(KeyCode::Char('J')), // Alt+Shift+j: split-left
-            alt_shift_key(KeyCode::Char(':')), // Alt+Shift+;: split-right
-            alt_shift_key(KeyCode::Char('K')), // Alt+Shift+k: split-below
-            alt_shift_key(KeyCode::Char('L')), // Alt+Shift+l: split-above
+        for direction in [
+            KeyCode::Char('j'), // split-left
+            KeyCode::Char(';'), // split-right
+            KeyCode::Char('k'), // split-below
+            KeyCode::Char('l'), // split-above
         ] {
-            app.handle_key(key_event);
+            app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+            app.handle_key(key(direction));
             assert_eq!(
                 app.windows.len(),
                 2,
@@ -10470,7 +10493,8 @@ mod tests {
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the origin window
         assert_eq!(app.active_window, code_window);
-        app.handle_key(alt_shift_key(KeyCode::Char('K'))); // Alt+Shift+k: split-below
+        app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
+        app.handle_key(key(KeyCode::Char('k'))); // k: split-below
         let other_code_window = app.active_window;
         assert_ne!(other_code_window, code_window);
 
