@@ -197,6 +197,7 @@ fn render_success(name: &str, value: &serde_json::Value) -> Vec<Content> {
         "list_files" => vec![Content::text(render_file_list(value))],
         "show_diff" => vec![Content::text(render_diffs(value))],
         "edit" => vec![Content::text(render_edit(value))],
+        "replace" => vec![Content::text(render_replace(value))],
         "list_symbols" => vec![Content::text(render_symbols(value))],
         "read_symbol" => vec![Content::text(text_field(value, "text"))],
         _ => return vec![Content::text(value.to_string())],
@@ -254,6 +255,29 @@ fn render_edit(value: &serde_json::Value) -> String {
     } else {
         snippet
     }
+}
+
+/// One line for a `replace` result: how many matches, on which lines
+/// (of the text after the replace), and whether it was saved.
+fn render_replace(value: &serde_json::Value) -> String {
+    let count = value["count"].as_u64().unwrap_or_default();
+    let lines = value["lines"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter_map(serde_json::Value::as_u64)
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    let saved = if value["saved"].as_bool() == Some(true) {
+        " (saved to disk)"
+    } else {
+        ""
+    };
+    format!("replaced {count} match(es) on lines {lines}{saved}")
 }
 
 /// Uma linha por símbolo, texto compacto (ADR 0006 §8, etapa
@@ -465,10 +489,15 @@ mod tests {
     /// ADR 0006 §8 (revisão): orçamento de tamanho pra `tools/list` —
     /// pago em toda mensagem de uma sessão de IA, então uma
     /// ferramenta nova ou uma descrição/esquema que cresceu demais
-    /// não pode regredir em silêncio. 5500 caracteres dá uma margem
-    /// sobre os ~4850 medidos com as doze ferramentas de hoje; se
-    /// este teste falhar, encurte descrições antes de subir o
-    /// limite.
+    /// não pode regredir em silêncio. Se este teste falhar, encurte
+    /// descrições antes de subir o limite.
+    ///
+    /// Raised from 5500 to 6300 for `replace`
+    /// (docs/decisions/0017-search-and-replace.md §8): its schema was cut
+    /// from ~2300 to ~1100 characters first (no doc comments leaking into
+    /// the schema, descriptions only where the field name says too
+    /// little), which still measured ~5650 with thirteen tools; 6300
+    /// keeps the same ~12% margin the old limit had over ~4850.
     #[test]
     fn tools_list_cabe_no_orcamento_de_tamanho() {
         let mut registry = Registry::new();
@@ -482,7 +511,7 @@ mod tests {
         let result = ListToolsResult::with_all_items(tools);
         let json = serde_json::to_string(&result).expect("serializar tools/list");
 
-        const LIMIT: usize = 5500;
+        const LIMIT: usize = 6300;
         assert!(
             json.len() < LIMIT,
             "tools/list tem {} caracteres, passou do orçamento de {LIMIT}",
@@ -644,5 +673,14 @@ mod tests {
         let message = deny_message("save_file", Effect::WriteFile, Some("TOML inválido: x"));
         assert!(message.contains("inválido"));
         assert!(message.contains("TOML inválido: x"));
+    }
+
+    #[test]
+    fn replace_result_renders_as_one_line() {
+        let value = serde_json::json!({ "count": 3, "lines": [1, 4, 9], "saved": true });
+        assert_eq!(
+            render_replace(&value),
+            "replaced 3 match(es) on lines 1, 4, 9 (saved to disk)"
+        );
     }
 }

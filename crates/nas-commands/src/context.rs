@@ -113,17 +113,7 @@ impl Workspace {
             return Ok(None);
         }
         let file = path.to_string_lossy().into_owned();
-        let mut warning = None;
-        if let Some(history_dir) = &self.history_dir {
-            let disk_content = std::fs::read(path).ok();
-            if let Err(err) =
-                nas_history::ensure_tracked(history_dir, &file, disk_content.as_deref())
-            {
-                warning = Some(format!(
-                    "não foi possível guardar o original de {file} no histórico — um checkpoint futuro pode não conseguir restaurá-lo: {err}"
-                ));
-            }
-        }
+        let warning = self.ensure_tracked(&file, path);
         if let Some(journal) = &mut self.journal {
             journal.record(
                 nas_history::now_unix(),
@@ -137,6 +127,53 @@ impl Workspace {
             )?;
         }
         Ok(warning)
+    }
+
+    /// Like [`Workspace::record_change`], for an edit made of several
+    /// regions (`replace`): journals them as one group
+    /// (`nas_history::Journal::record_group`,
+    /// docs/decisions/0017-search-and-replace.md §6), so the history and
+    /// the review see one change, not one per match.
+    pub fn record_changes(
+        &mut self,
+        author: Author,
+        command: &str,
+        path: &Path,
+        changes: &[TextChange],
+    ) -> Result<Option<String>, CommandError> {
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let file = path.to_string_lossy().into_owned();
+        let warning = self.ensure_tracked(&file, path);
+        if let Some(journal) = &mut self.journal {
+            let grouped: Vec<nas_history::GroupedChange> = changes
+                .iter()
+                .map(|change| nas_history::GroupedChange {
+                    from: change.from,
+                    to: change.to,
+                    removed: change.removed.clone(),
+                    inserted: change.inserted.clone(),
+                })
+                .collect();
+            journal.record_group(nas_history::now_unix(), author, command, file, &grouped)?;
+        }
+        Ok(warning)
+    }
+
+    /// Captures `path`'s on-disk original the first time it's edited
+    /// (`nas_history::ensure_tracked`), returning a warning for the
+    /// tool result if that failed.
+    fn ensure_tracked(&self, file: &str, path: &Path) -> Option<String> {
+        let history_dir = self.history_dir.as_ref()?;
+        let disk_content = std::fs::read(path).ok();
+        nas_history::ensure_tracked(history_dir, file, disk_content.as_deref())
+            .err()
+            .map(|err| {
+                format!(
+                    "não foi possível guardar o original de {file} no histórico — um checkpoint futuro pode não conseguir restaurá-lo: {err}"
+                )
+            })
     }
 
     /// Registra, no histórico, o hash do que acabou de ser gravado em
