@@ -382,3 +382,25 @@ Users whose own window manager already claims Alt can rebind any of
 this in `[universal]` (and `[resize]`'s own keys, the same way) —
 none of it is hardcoded, same as the rest of this ADR's amendment,
 above.
+
+## Amendment (2026-12-13, split-key)
+
+Decided by Gabriel, after testing the i3 amendment above: splitting
+moves off `Alt+Shift+direction` onto its own prefix, `/` ("divide")
+in `[visual]`, with `Alt+/` opening the same prefix in `[universal]`
+so it also works from Insert. `Alt+Shift+direction` itself is left
+unbound — reserved for a future move-window, as in i3. This is the
+one place nas deliberately differs from i3's own defaults (the rest
+of the i3 amendment above keeps following them): in i3, `$mod+Shift+
+direction` *moves* the focused window; in nas a new window only ever
+comes from a split, so there's nothing for that chord to move — using
+it for splitting fit nas's own grammar (Shift intensifies a
+direction, docs/keys.md rule 3) better than copying i3's chord for a
+different action nas doesn't have.
+
+The same move frees `/` from docs/decisions/0014-linha-de-comando-
+direta.md's direct command line, which needed a new key of its own —
+see that ADR's own split-key amendment. `>` replaces it there.
+
+`docs/keys.md` §5.8 gets the `[prefixes.split]` table and drops the
+`Alt+Shift+direction` row; §5.9's command-line key updates to `>`.
