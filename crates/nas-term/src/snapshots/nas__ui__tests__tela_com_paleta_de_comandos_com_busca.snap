@@ -1,8 +1,9 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2148
 expression: rendered
 ---
-Paleta de comandos  »  line                       
+Command palette  »  line                          
      the current line                             
 g l  go to a line                                 
 k    this line and the next                       
