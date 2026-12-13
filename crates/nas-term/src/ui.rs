@@ -92,6 +92,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     for (window_id, window_area) in leaves {
         let is_active = window_id == app.active_window;
+        // Text/syntax/gutter dimming follows the config option
+        // (docs/decisions/0015-windows.md, active-window-style
+        // amendment); the status line's own dark bar, in
+        // `draw_status`, does not — it stays the only signal when
+        // the option is off.
+        let dim = !is_active && app.config().dim_inactive_windows;
 
         // A linha de status desta janela fica embaixo do seu próprio
         // conteúdo — não há mais uma status_area global.
@@ -132,9 +138,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         );
 
         if app.config().line_numbers {
-            draw_gutter(frame, gutter_area, gutter_width, &visual_rows);
+            draw_gutter(
+                frame,
+                gutter_area,
+                gutter_width,
+                &visual_rows,
+                app.theme(),
+                dim,
+            );
         }
-        draw_content(frame, content_area, app, window_id, &visual_rows);
+        draw_content(frame, content_area, app, window_id, &visual_rows, dim);
         draw_status(frame, status_area, app, window_id, is_active);
 
         if is_active {
@@ -442,13 +455,56 @@ fn shortcut_label(entry: &CatalogEntry) -> String {
 /// margem de autoria/revisão deveria unificar as três quando chegar.
 const WRAP_CONTINUATION_COLOR: Color = Color::Rgb(0x5D, 0x66, 0x72);
 
+/// The dark background an inactive status line renders on, and the
+/// assumed editor background every inactive window's text/gutter
+/// colors blend toward (`dim_toward_background`) — there's no real
+/// "background color" concept in the theme yet (`nas_config::Theme`
+/// rejects a `background` field outright), so this one fixed value
+/// stands in for both, same provisional status as `HINT_KEY_COLOR`
+/// above. docs/decisions/0015-windows.md, active-window-style
+/// amendment.
+const INACTIVE_BG: Color = Color::Rgb(0x1E, 0x23, 0x2A);
+
+/// The dim foreground text of an inactive status line (same
+/// amendment as `INACTIVE_BG`) — happens to match the "console"
+/// theme's own `comment` color, but is independent of it: a user's
+/// theme shouldn't change how window focus reads.
+const INACTIVE_STATUS_FG: Color = Color::Rgb(0x7A, 0x82, 0x8E);
+
+/// Blends `color` toward `INACTIVE_BG`, landing around 55-60% of its
+/// normal distance from it — enough to read as dimmed while keeping
+/// each scope's color distinct from every other (a linear blend
+/// preserves relative differences, so syntax highlighting stays
+/// legible in an inactive window, just quieter). Used for every
+/// explicit color in an inactive window's content and gutter;
+/// `Color` variants other than `Rgb` pass through unchanged (nothing
+/// in this file uses them for text).
+fn dim_toward_background(color: Color) -> Color {
+    const FACTOR: f32 = 0.58;
+    let Color::Rgb(r, g, b) = color else {
+        return color;
+    };
+    let Color::Rgb(br, bg, bb) = INACTIVE_BG else {
+        unreachable!("INACTIVE_BG is always Color::Rgb")
+    };
+    let blend = |c: u8, bg_c: u8| (bg_c as f32 + (c as f32 - bg_c as f32) * FACTOR).round() as u8;
+    Color::Rgb(blend(r, br), blend(g, bg), blend(b, bb))
+}
+
 fn draw_gutter(
     frame: &mut Frame,
     area: Rect,
     gutter_width: usize,
     rows: &[crate::wrap::VisualRow],
+    theme: &nas_config::Theme,
+    dim: bool,
 ) {
     let number_width = gutter_width - 1;
+    let continuation_color = if dim {
+        dim_toward_background(WRAP_CONTINUATION_COLOR)
+    } else {
+        WRAP_CONTINUATION_COLOR
+    };
     let lines: Vec<Line> = rows
         .iter()
         .map(|row| {
@@ -457,15 +513,24 @@ fn draw_gutter(
             } else {
                 Line::styled(
                     format!("{:>number_width$} ", "↪"),
-                    Style::default().fg(WRAP_CONTINUATION_COLOR),
+                    Style::default().fg(continuation_color),
                 )
             }
         })
         .collect();
-    frame.render_widget(
-        Paragraph::new(lines).style(Style::default().add_modifier(Modifier::DIM)),
-        area,
-    );
+    // Active: exactly as before this feature — terminal-default
+    // foreground plus `Modifier::DIM`. Inactive: an explicit,
+    // further-dimmed color instead, since blending needs a concrete
+    // RGB to start from and the active look has none.
+    let style = if dim {
+        let base = resolved_style(theme, None, false)
+            .fg
+            .unwrap_or(WRAP_CONTINUATION_COLOR);
+        Style::default().fg(dim_toward_background(base))
+    } else {
+        Style::default().add_modifier(Modifier::DIM)
+    };
+    frame.render_widget(Paragraph::new(lines).style(style), area);
 }
 
 fn draw_content(
@@ -474,9 +539,18 @@ fn draw_content(
     app: &App,
     window_id: crate::window::WindowId,
     rows: &[crate::wrap::VisualRow],
+    dim: bool,
 ) {
     let document = app.document_for_window(window_id);
-    let selection = document.selection_range(app.cursor_for_window(window_id));
+    // Cursor and selection only ever show in the active window
+    // (docs/decisions/0015-windows.md, active-window-style
+    // amendment) — a window that lost focus mid-selection (no `Esc`,
+    // just `Ctrl+w <direction>`) keeps a live `selection_anchor` on
+    // its own `Cursor`, so this has to be an explicit `None` here,
+    // not just "nothing else sets it".
+    let selection = (!dim)
+        .then(|| document.selection_range(app.cursor_for_window(window_id)))
+        .flatten();
     // Not the global `app.modal.state() == Review` — modal state is
     // shared by every window, but which buffer this *window* shows
     // isn't (docs/decisions/0015-windows.md §4): check this window's
@@ -508,9 +582,9 @@ fn draw_content(
         .map(|row| {
             if is_review {
                 let decision = app.review_decision_at_line(row.logical_line);
-                review_line(document.line(row.logical_line).into_owned(), decision)
+                review_line(document.line(row.logical_line).into_owned(), decision, dim)
             } else {
-                render_visual_row(app, window_id, row, &highlights, selection)
+                render_visual_row(app, window_id, row, &highlights, selection, dim)
             }
         })
         .collect();
@@ -522,17 +596,18 @@ fn draw_content(
 
 /// Desenha uma linha visual — o trecho (`row.segment`) da linha
 /// lógica, com destaque de sintaxe e seleção
-/// (`styled_line`, inalterado: já é genérico sobre "um trecho de
-/// texto com sua posição global", não sabe se é uma linha inteira ou
-/// um segmento de uma quebra), mais a indentação preservada
-/// (docs/decisions/0011-quebra-de-linha.md §2) na frente de toda
-/// continuação.
+/// (`styled_line`, já genérico sobre "um trecho de texto com sua
+/// posição global", não sabe se é uma linha inteira ou um segmento
+/// de uma quebra — `dim` just passes straight through to it), mais a
+/// indentação preservada (docs/decisions/0011-quebra-de-linha.md §2)
+/// na frente de toda continuação.
 fn render_visual_row(
     app: &App,
     window_id: crate::window::WindowId,
     row: &crate::wrap::VisualRow,
     highlights: &[nas_syntax::HighlightSpan],
     selection: Option<(usize, usize)>,
+    dim: bool,
 ) -> Line<'static> {
     let document = app.document_for_window(window_id);
     let line_text = document.line(row.logical_line);
@@ -556,6 +631,7 @@ fn render_visual_row(
         highlights,
         app.theme(),
         selection,
+        dim,
     );
     if !seg.is_first && seg.indent_cols > 0 {
         line.spans.insert(0, Span::raw(" ".repeat(seg.indent_cols)));
@@ -566,14 +642,22 @@ fn render_visual_row(
 /// O estilo ratatui de um escopo de destaque (`None` = texto normal)
 /// — sempre a partir do escopo `"text"` do tema: cor ausente (ex.:
 /// `heading`/`link`, que só mudam negrito/sublinhado) herda a cor
-/// normal do texto, nunca fica sem cor nenhuma.
-fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>) -> Style {
+/// normal do texto, nunca fica sem cor nenhuma. `dim` blends that
+/// color toward `INACTIVE_BG` (docs/decisions/0015-windows.md,
+/// active-window-style amendment) — an inactive window's text and
+/// syntax colors, never the active one's.
+fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>, dim: bool) -> Style {
     let text = theme.style("text");
     let scope = scope_key.map(|key| theme.style(key)).unwrap_or_default();
 
     let mut style = Style::default();
     if let Some((r, g, b)) = scope.fg.or(text.fg) {
-        style = style.fg(Color::Rgb(r, g, b));
+        let color = Color::Rgb(r, g, b);
+        style = style.fg(if dim {
+            dim_toward_background(color)
+        } else {
+            color
+        });
     }
     if text.bold || scope.bold {
         style = style.add_modifier(Modifier::BOLD);
@@ -600,10 +684,11 @@ fn styled_line(
     highlights: &[nas_syntax::HighlightSpan],
     theme: &nas_config::Theme,
     selection: Option<(usize, usize)>,
+    dim: bool,
 ) -> Line<'static> {
     let line_len_bytes = text.len();
     if line_len_bytes == 0 {
-        return Line::styled(text, resolved_style(theme, None));
+        return Line::styled(text, resolved_style(theme, None, dim));
     }
     let line_end_byte = line_start_byte + line_len_bytes;
 
@@ -664,7 +749,7 @@ fn styled_line(
             .iter()
             .find(|(s, e, _)| *s <= start && end <= *e)
             .map(|(.., scope)| scope.key());
-        let mut style = resolved_style(theme, scope);
+        let mut style = resolved_style(theme, scope, dim);
         if let Some((sel_start, sel_end)) = selection_local
             && start >= sel_start
             && end <= sel_end
@@ -686,9 +771,13 @@ fn styled_line(
 /// appears in it already went through the catalog (PR 4b), and a
 /// user override can change that text, so the styling can never
 /// depend on recognizing it.
-fn review_line(text: String, decision: Option<nas_history::ReviewDecision>) -> Line<'static> {
+fn review_line(
+    text: String,
+    decision: Option<nas_history::ReviewDecision>,
+    dim: bool,
+) -> Line<'static> {
     let trimmed = text.trim_end_matches(['\n', '\r']);
-    let style = if trimmed.starts_with('-') {
+    let mut style = if trimmed.starts_with('-') {
         Style::default().fg(Color::Red)
     } else if trimmed.starts_with('+') {
         Style::default().fg(Color::Green)
@@ -697,6 +786,13 @@ fn review_line(text: String, decision: Option<nas_history::ReviewDecision>) -> L
     } else {
         Style::default()
     };
+    // An unfocused review window dims like any other
+    // (docs/decisions/0015-windows.md, active-window-style
+    // amendment) — review has no syntax colors to blend, just the
+    // diff red/green.
+    if dim && let Some(fg) = style.fg {
+        style = style.fg(dim_toward_background(fg));
+    }
     Line::from(Span::styled(text, style))
 }
 
@@ -705,12 +801,18 @@ fn review_line(text: String, decision: Option<nas_history::ReviewDecision>) -> L
 /// prompt ou dica — essas são passageiras, e vivem na echo area,
 /// abaixo (docs/keys.md regra 8).
 /// Uma linha de status por janela (docs/decisions/0015-windows.md
-/// §4): a ativa no estilo de sempre (vídeo reverso); as outras
-/// apagadas (`Modifier::DIM`) — essa diferença de estilo é o que
-/// distingue qual janela está ativa, não uma borda. O rótulo de modo
-/// (`[V]`/`[I]`/...) só aparece na ativa: o modo (Insert/Visual/...)
-/// é global, uma propriedade de "com qual janela você está
-/// interagindo agora", não de toda janela ao mesmo tempo.
+/// §4): a ativa no estilo de sempre (vídeo reverso). The inactive
+/// ones get a real dark bar instead — background `INACTIVE_BG`, text
+/// `INACTIVE_STATUS_FG`, across the whole line (active-window-style
+/// amendment: `Modifier::DIM` alone read too faintly to tell the
+/// active window apart with several stacked). Essa diferença de
+/// estilo é o que distingue qual janela está ativa, não uma borda. O
+/// rótulo de modo (`[V]`/`[I]`/...) só aparece na ativa: o modo
+/// (Insert/Visual/...) é global, uma propriedade de "com qual janela
+/// você está interagindo agora", não de toda janela ao mesmo tempo.
+/// This bar always applies when inactive, even with
+/// `dim_inactive_windows = false` — only the content's text/syntax
+/// and the gutter follow that option.
 fn draw_status(
     frame: &mut Frame,
     area: Rect,
@@ -721,7 +823,7 @@ fn draw_status(
     let style = if is_active {
         Style::default().add_modifier(Modifier::REVERSED)
     } else {
-        Style::default().add_modifier(Modifier::DIM)
+        Style::default().bg(INACTIVE_BG).fg(INACTIVE_STATUS_FG)
     };
 
     let document = app.document_for_window(window_id);
@@ -1439,7 +1541,11 @@ mod tests {
         assert_eq!(rejected_marker, "[rejeitado]");
 
         let accepted_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
-        let line = review_line(accepted_header, Some(nas_history::ReviewDecision::Accepted));
+        let line = review_line(
+            accepted_header,
+            Some(nas_history::ReviewDecision::Accepted),
+            false,
+        );
         assert!(
             line.spans[0]
                 .style
@@ -1448,7 +1554,11 @@ mod tests {
         );
 
         let rejected_header = format!("a.txt:1  autoria desconhecida  {rejected_marker}");
-        let line = review_line(rejected_header, Some(nas_history::ReviewDecision::Rejected));
+        let line = review_line(
+            rejected_header,
+            Some(nas_history::ReviewDecision::Rejected),
+            false,
+        );
         assert!(
             line.spans[0]
                 .style
@@ -1459,7 +1569,7 @@ mod tests {
         // Mesmo texto do cabeçalho revisado, mas sem decisão — não
         // deveria ficar em destaque: o texto por si só não basta.
         let plain_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
-        let line = review_line(plain_header, None);
+        let line = review_line(plain_header, None, false);
         assert!(
             !line.spans[0]
                 .style
@@ -1473,6 +1583,7 @@ mod tests {
         let line = review_line(
             "a.txt:1  autoria desconhecida".to_string(),
             Some(nas_history::ReviewDecision::Accepted),
+            false,
         );
         assert!(
             line.spans[0]
@@ -2271,7 +2382,7 @@ mod tests {
     }
 
     #[test]
-    fn active_windows_status_line_is_reversed_the_other_is_dimmed() {
+    fn active_windows_status_line_is_reversed_the_other_has_the_dark_bar() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         use ratatui::style::Modifier as StyleModifier;
 
@@ -2298,9 +2409,121 @@ mod tests {
             !left_status.modifier.contains(StyleModifier::REVERSED),
             "the inactive window's status line should not be reversed"
         );
+        assert_eq!(
+            left_status.bg, INACTIVE_BG,
+            "the inactive window's status line should have the dark bar background"
+        );
+        assert_eq!(left_status.fg, INACTIVE_STATUS_FG);
         assert!(
             right_status.modifier.contains(StyleModifier::REVERSED),
             "the active window's status line should be reversed"
+        );
+    }
+
+    /// docs/decisions/0015-windows.md, active-window-style amendment
+    /// — `dim_inactive_windows` defaults to `true`: the inactive
+    /// (left) window's text and gutter number both blend toward
+    /// `INACTIVE_BG`; the active (right) window's don't change at
+    /// all.
+    #[test]
+    fn inactive_window_text_and_gutter_are_dimmed_the_active_one_is_not() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        document.insert_char(&mut scratch_cursor, 'x');
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
+
+        let backend = TestBackend::new(20, 4);
+        let mut terminal = Terminal::new(backend).expect("terminal de teste");
+        terminal
+            .draw(|frame| draw(frame, &mut app))
+            .expect("desenhar");
+        let buffer = terminal.backend().buffer();
+
+        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let gutter_width = 2u16; // "1 " — a single-line document, one digit
+
+        // Content: the "x", at local column `gutter_width` of each
+        // window — left window starts at screen column 0, right at
+        // 11 (see the status-line test above for the split layout).
+        let left_text = &buffer[(gutter_width, 0)];
+        let right_text = &buffer[(11 + gutter_width, 0)];
+        assert_eq!(
+            left_text.fg,
+            dim_toward_background(normal_text),
+            "the inactive window's text should be dimmed"
+        );
+        assert_eq!(
+            right_text.fg, normal_text,
+            "the active window's text should render exactly as always"
+        );
+
+        // Gutter: the "1" at local column 0 of each window.
+        let left_gutter = &buffer[(0u16, 0)];
+        let right_gutter = &buffer[(11u16, 0)];
+        assert_eq!(
+            left_gutter.fg,
+            dim_toward_background(normal_text),
+            "the inactive window's gutter should be dimmed"
+        );
+        assert!(
+            !left_gutter.modifier.contains(Modifier::DIM),
+            "the inactive gutter dims via an explicit color, not the DIM modifier"
+        );
+        assert!(
+            right_gutter.modifier.contains(Modifier::DIM),
+            "the active gutter keeps today's Modifier::DIM look, unchanged"
+        );
+    }
+
+    /// Same amendment — `dim_inactive_windows = false` turns off the
+    /// text/gutter dimming, but the status line's own dark bar
+    /// (`active_windows_status_line_is_reversed_the_other_has_the_dark_bar`)
+    /// is unconditional: it's the one signal left telling windows
+    /// apart when this option is off.
+    #[test]
+    fn dim_inactive_windows_false_keeps_text_normal_but_keeps_the_dark_bar() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        document.insert_char(&mut scratch_cursor, 'x');
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.attach_config(
+            nas_config::Config {
+                dim_inactive_windows: false,
+                ..nas_config::Config::default()
+            },
+            None,
+            None,
+        );
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
+
+        let backend = TestBackend::new(20, 4);
+        let mut terminal = Terminal::new(backend).expect("terminal de teste");
+        terminal
+            .draw(|frame| draw(frame, &mut app))
+            .expect("desenhar");
+        let buffer = terminal.backend().buffer();
+
+        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let gutter_width = 2u16;
+
+        let left_text = &buffer[(gutter_width, 0)];
+        assert_eq!(
+            left_text.fg, normal_text,
+            "with the option off, the inactive window's text stays undimmed"
+        );
+
+        let status_row = 2;
+        let left_status = &buffer[(0u16, status_row)];
+        assert_eq!(
+            left_status.bg, INACTIVE_BG,
+            "the dark bar stays even with dim_inactive_windows = false"
         );
     }
 }
