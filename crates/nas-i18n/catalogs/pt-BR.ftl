@@ -309,3 +309,21 @@ prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digit
 
 message-history-empty = Nenhuma mensagem ainda.
 message-history-title = Histórico de mensagens (mais recente primeiro) — qualquer tecla fecha
+
+# Dicas which-key, acabamento da paleta/linha de comando e do
+# seletor de arquivos (ui.rs — PR 5). O separador "  »  " fica em
+# Rust, não aqui: um espaço à direita dentro de uma mensagem Fluent é
+# cortado, e a posição do cursor depois do rótulo depende da
+# contagem exata de caracteres (`palette_prompt`/
+# `file_selector_prompt`).
+palette-prompt = Paleta de comandos
+palette-empty = nenhum comando encontrado
+file-selector-prompt = Abrir arquivo
+file-selector-scanning = procurando…
+file-selector-empty = nenhum arquivo encontrado
+
+# Os `prompt_label` que faltavam (ui.rs — PR 5); o resto já passou
+# pelo catálogo na PR 4b, acima.
+prompt-search = Buscar
+prompt-goto-line = Ir para linha
+prompt-switch-buffer = Trocar buffer ({ $buffers })

@@ -331,3 +331,20 @@ prompt-delete-history-confirm = Delete this project's entire history — type "a
 
 message-history-empty = No messages yet.
 message-history-title = Message history (newest first) — any key closes
+
+# Which-key hints, palette/command-line chrome and the file selector
+# (ui.rs — PR 5). The "  »  " separator stays in Rust, not here: a
+# trailing space inside a Fluent message is trimmed, and the cursor
+# position after the prompt depends on its exact character count
+# (`palette_prompt`/`file_selector_prompt`).
+palette-prompt = Command palette
+palette-empty = no command found
+file-selector-prompt = Open file
+file-selector-scanning = searching…
+file-selector-empty = no file found
+
+# The remaining prompt_label arms (ui.rs — PR 5); the rest already
+# went through the catalog in PR 4b, above.
+prompt-search = Search
+prompt-goto-line = Go to line
+prompt-switch-buffer = Switch buffer ({ $buffers })
