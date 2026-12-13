@@ -89,6 +89,18 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_language,
         },
+        // Dim inactive windows' text/syntax/gutter so the active one
+        // is obvious with several on screen (docs/decisions/0015-
+        // windows.md, active-window-style amendment) — about how the
+        // editor looks to whoever's using it, not the project, same
+        // reason as `syntax`/`wrap`. The inactive status line's own
+        // dark bar stays regardless of this option.
+        OptionSpec {
+            name: "dim_inactive_windows",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            parse: parse_bool,
+        },
     ]
 }
 

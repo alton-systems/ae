@@ -58,6 +58,12 @@ pub struct Config {
     /// embutido aqui mesmo, `language` precisa chegar a quem lê
     /// variável de ambiente pra decidir.
     pub language: Option<String>,
+    /// Inactive windows render their text, syntax colors and gutter
+    /// dimmed (docs/decisions/0015-windows.md, active-window-style
+    /// amendment) — `nas-term` reads this in `ui::draw`. The
+    /// inactive status line's own dark bar does not depend on this
+    /// option.
+    pub dim_inactive_windows: bool,
 }
 
 impl Default for Config {
@@ -97,6 +103,7 @@ impl Config {
             .as_str()
             .filter(|value| !value.is_empty())
             .map(str::to_string);
+        let dim_inactive_windows = get("dim_inactive_windows").as_bool().unwrap_or(true);
 
         Config {
             keyboard_layout,
@@ -106,6 +113,7 @@ impl Config {
             syntax,
             wrap,
             language,
+            dim_inactive_windows,
         }
     }
 }
