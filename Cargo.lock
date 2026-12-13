@@ -1199,6 +1199,7 @@ name = "nas-history"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "nas-i18n",
  "serde",
  "serde_json",
  "sha2",

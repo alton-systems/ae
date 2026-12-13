@@ -6,6 +6,7 @@
 //! docs/decisions/0005-historico-com-autoria.md §4 e §5.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,40 @@ pub const MAX_TOTAL_SIZE_BYTES: u64 = 500 * 1024 * 1024;
 pub enum ExcludedReason {
     TooLarge,
     NotUtf8,
+}
+
+/// English-only, for `tracing` logs and test assertions — never shown
+/// to a user directly (docs/decisions/0016-i18n.md §2). A human-
+/// facing render goes through [`ExcludedReason::catalog_key`] instead.
+impl fmt::Display for ExcludedReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ExcludedReason::TooLarge => write!(f, "too large"),
+            ExcludedReason::NotUtf8 => write!(f, "not UTF-8"),
+        }
+    }
+}
+
+impl ExcludedReason {
+    /// The interface catalog key for this reason
+    /// (docs/decisions/0016-i18n.md §2) — paired with
+    /// [`ExcludedReason::catalog_args`] by whichever call site renders
+    /// this to a human (`app.rs`'s `checkpoint_created_message`),
+    /// instead of [`ExcludedReason`]'s own English-only `Display`.
+    pub fn catalog_key(&self) -> &'static str {
+        match self {
+            ExcludedReason::TooLarge => "checkpoint-excluded-too-large",
+            ExcludedReason::NotUtf8 => "checkpoint-excluded-not-utf8",
+        }
+    }
+
+    /// The Fluent placeables [`ExcludedReason::catalog_key`]'s
+    /// message needs — none, for either variant.
+    pub fn catalog_args(&self) -> Vec<(&'static str, nas_i18n::FluentValue<'static>)> {
+        match self {
+            ExcludedReason::TooLarge | ExcludedReason::NotUtf8 => vec![],
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -738,6 +773,36 @@ mod tests {
 
     fn file(path: &str, content: &str) -> (String, Vec<u8>) {
         (path.to_string(), content.as_bytes().to_vec())
+    }
+
+    fn english_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
+    /// Exhaustive error coverage (docs/decisions/0016-i18n.md §5):
+    /// one sample per `ExcludedReason` variant, each resolving to a
+    /// real English catalog entry. The `match` with no `_` arm is the
+    /// actual check — it fails to compile the day a new variant is
+    /// added here without a sample.
+    #[test]
+    fn every_excluded_reason_variant_resolves_to_a_key_in_english() {
+        let samples = [ExcludedReason::TooLarge, ExcludedReason::NotUtf8];
+        fn exhaustive(reason: &ExcludedReason) {
+            match reason {
+                ExcludedReason::TooLarge | ExcludedReason::NotUtf8 => {}
+            }
+        }
+
+        let catalog = english_catalog();
+        for reason in &samples {
+            exhaustive(reason);
+            let key = reason.catalog_key();
+            assert_ne!(
+                catalog.get(key),
+                key,
+                "missing english catalog entry for {key:?}"
+            );
+        }
     }
 
     #[test]
