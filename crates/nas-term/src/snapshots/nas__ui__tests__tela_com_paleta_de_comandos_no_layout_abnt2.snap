@@ -1,6 +1,7 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2180
 expression: rendered
 ---
-Paleta de comandos  »  next character             
+Command palette  »  next character                
 ç  next character

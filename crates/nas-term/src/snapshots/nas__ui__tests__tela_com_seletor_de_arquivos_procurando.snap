@@ -1,6 +1,7 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2267
 expression: rendered
 ---
-Abrir arquivo  »                                  
-procurando…
+Open file  »                                      
+searching…

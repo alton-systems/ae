@@ -1,6 +1,7 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2297
 expression: rendered
 ---
-Abrir arquivo  »  widget                          
+Open file  »  widget                              
 widget.rs

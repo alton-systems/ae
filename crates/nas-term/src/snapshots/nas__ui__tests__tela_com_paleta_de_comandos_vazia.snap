@@ -1,8 +1,9 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2134
 expression: rendered
 ---
-Paleta de comandos  »                             
+Command palette  »                                
 K         to the end of the file                  
 L         to the start of the file                
 j         up to here, backward                    

@@ -47,7 +47,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     if let Some(selector) = &app.file_selector {
-        draw_file_selector(frame, root, selector);
+        draw_file_selector(frame, root, app.catalog(), selector);
         return;
     }
 
@@ -195,8 +195,13 @@ fn draw_overlay(frame: &mut Frame, area: Rect, overlay: &Overlay) {
 /// O rótulo que abre a sobreposição da paleta, antes da consulta
 /// digitada — reaproveitado pra posicionar o cursor do terminal no
 /// fim do texto (`draw_palette`), do mesmo jeito que `prompt_label`
-/// mais `": "` faz para `place_prompt_cursor`.
-const PALETTE_PROMPT: &str = "Paleta de comandos  »  ";
+/// mais `": "` faz para `place_prompt_cursor`. The `  »  ` decoration
+/// stays in Rust, not the catalog (docs/decisions/0016-i18n.md, PR
+/// 5) — a trailing space inside a Fluent message is trimmed, and the
+/// cursor position depends on the exact character count.
+fn palette_prompt(catalog: &nas_i18n::Catalog) -> String {
+    format!("{}  »  ", tr!(catalog, "palette-prompt"))
+}
 
 /// A paleta de comandos (`Espaço p`/`Shift+Espaço`, docs/keys.md
 /// "paleta de comandos") ocupa a tela inteira, sem mexer no buffer —
@@ -213,15 +218,16 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
         return;
     }
 
+    let prompt = palette_prompt(app.catalog());
     let mut lines = vec![Line::from(Span::styled(
-        format!("{PALETTE_PROMPT}{}", palette.query),
+        format!("{prompt}{}", palette.query),
         Style::default().add_modifier(Modifier::BOLD),
     ))];
 
     let entries: Vec<&CatalogEntry> = palette.visible_entries().collect();
     if entries.is_empty() {
         lines.push(Line::from(Span::styled(
-            "nenhum comando encontrado",
+            tr!(app.catalog(), "palette-empty"),
             Style::default().add_modifier(Modifier::DIM),
         )));
     } else {
@@ -282,7 +288,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
 
     frame.render_widget(Paragraph::new(lines), area);
 
-    let cursor_x = area.x + (PALETTE_PROMPT.chars().count() + palette.query.chars().count()) as u16;
+    let cursor_x = area.x + (prompt.chars().count() + palette.query.chars().count()) as u16;
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
@@ -301,7 +307,7 @@ fn with_aliases(description: &str, aliases: &[String]) -> String {
 }
 
 /// A linha de comando (docs/decisions/0013-linha-de-comando.md) —
-/// mesmo `PALETTE_PROMPT`, mas mostrando `"{comando} {argumento}"` em
+/// mesmo `palette_prompt`, mas mostrando `"{comando} {argumento}"` em
 /// vez da busca, sem lista (nada mais pra escolher: o comando já foi
 /// identificado). Uma segunda linha mostra a assinatura
 /// (`App::command_line_signature`) — "a echo area mostra a
@@ -316,8 +322,9 @@ fn draw_command_line_arguments(
     command_name: &str,
     arg_input: &str,
 ) {
+    let prompt = palette_prompt(app.catalog());
     let mut lines = vec![Line::from(Span::styled(
-        format!("{PALETTE_PROMPT}{command_name} {arg_input}"),
+        format!("{prompt}{command_name} {arg_input}"),
         Style::default().add_modifier(Modifier::BOLD),
     ))];
     if let Some(signature) = app.command_line_signature() {
@@ -335,16 +342,17 @@ fn draw_command_line_arguments(
 
     frame.render_widget(Paragraph::new(lines), area);
 
-    let prefix_len = PALETTE_PROMPT.chars().count()
-        + command_name.chars().count()
-        + 1
-        + arg_input.chars().count();
+    let prefix_len =
+        prompt.chars().count() + command_name.chars().count() + 1 + arg_input.chars().count();
     let cursor_x = area.x + prefix_len as u16;
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
-/// O rótulo do seletor de arquivos — mesmo papel de `PALETTE_PROMPT`.
-const FILE_SELECTOR_PROMPT: &str = "Abrir arquivo  »  ";
+/// O rótulo do seletor de arquivos — mesmo papel de `palette_prompt`;
+/// same reason the decoration stays in Rust.
+fn file_selector_prompt(catalog: &nas_i18n::Catalog) -> String {
+    format!("{}  »  ", tr!(catalog, "file-selector-prompt"))
+}
 
 /// O seletor de arquivos (`Ctrl+o`, docs/keys.md §5.7) ocupa a tela
 /// inteira, sem mexer no buffer — mesma estrutura de `draw_palette`
@@ -352,18 +360,24 @@ const FILE_SELECTOR_PROMPT: &str = "Abrir arquivo  »  ";
 /// que sobre caminhos em vez de `CatalogEntry`. Enquanto a varredura
 /// ainda está rodando (`FileSelector::is_scanning`), a lista mesmo
 /// vazia não é "nenhum arquivo encontrado" — é "procurando".
-fn draw_file_selector(frame: &mut Frame, area: Rect, selector: &FileSelector) {
+fn draw_file_selector(
+    frame: &mut Frame,
+    area: Rect,
+    catalog: &nas_i18n::Catalog,
+    selector: &FileSelector,
+) {
+    let prompt = file_selector_prompt(catalog);
     let mut lines = vec![Line::from(Span::styled(
-        format!("{FILE_SELECTOR_PROMPT}{}", selector.query),
+        format!("{prompt}{}", selector.query),
         Style::default().add_modifier(Modifier::BOLD),
     ))];
 
     let entries: Vec<&std::path::Path> = selector.visible_entries().collect();
     if entries.is_empty() {
         let message = if selector.is_scanning() {
-            "procurando…"
+            tr!(catalog, "file-selector-scanning")
         } else {
-            "nenhum arquivo encontrado"
+            tr!(catalog, "file-selector-empty")
         };
         lines.push(Line::from(Span::styled(
             message,
@@ -396,8 +410,7 @@ fn draw_file_selector(frame: &mut Frame, area: Rect, selector: &FileSelector) {
 
     frame.render_widget(Paragraph::new(lines), area);
 
-    let cursor_x =
-        area.x + (FILE_SELECTOR_PROMPT.chars().count() + selector.query.chars().count()) as u16;
+    let cursor_x = area.x + (prompt.chars().count() + selector.query.chars().count()) as u16;
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
@@ -1192,15 +1205,15 @@ fn place_prompt_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
 /// digitar.
 fn prompt_label(app: &App, kind: PromptKind) -> String {
     match kind {
-        PromptKind::Search => "Buscar".to_string(),
-        PromptKind::GotoLine => "Ir para linha".to_string(),
+        PromptKind::Search => tr!(app.catalog(), "prompt-search"),
+        PromptKind::GotoLine => tr!(app.catalog(), "prompt-goto-line"),
         PromptKind::SwitchBuffer => {
             let names: Vec<String> = app
                 .buffers
                 .iter()
                 .map(|buffer| buffer_name(&buffer.document))
                 .collect();
-            format!("Trocar buffer ({})", names.join(", "))
+            tr!(app.catalog(), "prompt-switch-buffer", "buffers" => names.join(", "))
         }
         PromptKind::CheckpointName => tr!(app.catalog(), "prompt-checkpoint-name"),
         PromptKind::RestoreCheckpoint => tr!(app.catalog(), "prompt-restore-checkpoint"),
