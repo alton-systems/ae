@@ -327,3 +327,90 @@ file-selector-empty = nenhum arquivo encontrado
 prompt-search = Buscar
 prompt-goto-line = Ir para linha
 prompt-switch-buffer = Trocar buffer ({ $buffers })
+
+# `nas history <subcomando>` (history_cli.rs — PR 6). "originals"/
+# "last_saves" (o placeable `source`) são os nomes das pastas no
+# disco, nunca traduzidos — mesmo motivo de nomes de evento como
+# "SessionStart" abaixo não serem.
+history-unknown-subcommand = nas history: subcomando desconhecido: { $name }
+history-prune-keys-usage = uso: nas history prune-keys [--yes]
+history-prune-keys-unknown-option = nas history prune-keys: opção desconhecida: { $name }
+history-prune-reason-relative = relativa
+history-prune-reason-outside-root = fora da raiz
+history-prune-keys-none-invalid = nenhuma chave inválida pra este projeto ({ $root }) em originals/ ou last_saves/.
+history-prune-keys-invalid-header = chaves de histórico inválidas pra este projeto ({ $root }):
+history-prune-keys-row =   [{ $source }] { $path } ({ $reason })
+history-prune-keys-would-remove = { $count ->
+        [one] 1 registro seria removido de originals/ ou last_saves/ — journal.jsonl e os objetos guardados continuam intactos; nenhuma edição é desfeita.
+       *[other] { $count } registros seriam removidos de originals/ ou last_saves/ — journal.jsonl e os objetos guardados continuam intactos; nenhuma edição é desfeita.
+    }
+history-prune-keys-no-tty = sem terminal interativo e sem --yes: nada removido.
+history-prune-keys-confirm-prompt = remover estes registros? [s/N]
+history-prune-keys-cancelled = cancelado — nada removido.
+history-prune-keys-removed = { $count ->
+        [one] 1 registro removido.
+       *[other] { $count } registros removidos.
+    }
+
+# `nas --check-config` (main.rs — PR 6); os próprios erros/avisos já
+# passam pela `ConfigError::catalog_key` via `config_render`
+# (docs/decisions/0016-i18n.md §2) — isto aqui é só a moldura ao
+# redor.
+check-config-valid = Configuração válida.
+config-warnings-prefix = Aviso(s) na configuração — { $details }
+config-invalid-using-default = Configuração inválida, usando o padrão — { $details }
+catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
+
+# `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
+# "network", os próprios campos da política, ficam sem tradução — são
+# ecoados na mesma sintaxe `chave = valor` que permissions.toml usa,
+# pra poder ser colado de volta no arquivo.
+permissions-project-not-identified = não foi possível identificar o projeto (sem $HOME definido?)
+permissions-file-path = Arquivo de política: { $path }
+permissions-file-created = Criado agora — tudo negado até você liberar algo nele.
+permissions-file-invalid = arquivo inválido, tudo negado até ser corrigido: { $error }
+
+# `nas hooks <subcomando>` (hooks_install.rs — PR 6). Nomes de evento
+# (`SessionStart`/`PreToolUse`/`PostToolUse`, o placeable `$name` nas
+# duas chaves `hooks-status-event-*`) nunca são traduzidos, mesmo
+# motivo de "originals"/"last_saves" acima — é o próprio vocabulário
+# dos hooks do Claude Code, não moldura de interface.
+hooks-scope-personal = pessoal
+hooks-scope-shared = compartilhado
+hooks-scope-user = usuário
+hooks-unknown-subcommand = nas hooks: subcomando desconhecido: { $name }
+hooks-usage = uso: nas hooks <install|uninstall|status> [--shared|--user] [--yes]
+hooks-unknown-option = nas hooks: opção desconhecida: { $name }
+hooks-status-header = { $scope } ({ $path }):
+hooks-status-pending = hook_pending/: { $count ->
+        [0] nenhum pendente
+        [one] 1 pendente
+       *[other] { $count } pendentes
+    }
+hooks-status-not-found =   não existe
+hooks-status-unexpected-structure =   estrutura inesperada (esperava um objeto no topo)
+hooks-status-invalid-json =   JSON inválido
+hooks-status-no-nas-hooks =   sem hooks do nas
+hooks-status-path-matches = confere
+hooks-status-path-differs = diferente
+hooks-status-binary-exists = existe
+hooks-status-binary-not-found = não encontrado
+hooks-status-event-row =   { $name }: caminho do binário { $path_status } ao atual, binário { $binary_status }
+hooks-status-event-missing =   { $name }: faltando
+hooks-invalid-json-untouched = { $path }: JSON inválido, arquivo não tocado — { $error }
+hooks-error-hooks-not-object = "hooks" não é um objeto
+hooks-error-event-not-array = "hooks.{ $event }" não é uma lista
+hooks-error-group-not-object = uma entrada de "hooks.{ $event }" não é um objeto
+hooks-error-group-hooks-not-array = "hooks" dentro de "hooks.{ $event }" não é uma lista
+hooks-unexpected-top-level = { $path }: esperava um objeto JSON no topo, arquivo não tocado
+hooks-structural-error = { $path }: { $error }, arquivo não tocado
+hooks-install-no-changes = já instalado em { $path } — sem mudanças.
+hooks-uninstall-not-found = { $path } não existe — nada a remover.
+hooks-uninstall-no-nas-hooks = sem hooks do nas em { $path } — nada a remover.
+hooks-written = gravado em { $path }.
+hooks-diff-current = { $path } (atual)
+hooks-diff-proposed = { $path } (proposto)
+hooks-no-tty = sem terminal interativo e sem --yes: nada gravado em { $path }.
+hooks-confirm-write-prompt = gravar em { $path }? [s/N]
+hooks-cancelled = cancelado — nada gravado.
+hooks-gitignore-warning = aviso: { $path } não parece estar no .gitignore deste projeto — considere adicioná-lo, pra não acabar versionando um caminho de binário específico desta máquina.
