@@ -148,3 +148,21 @@ mão.
 - Issue [#52](https://github.com/alton-systems/nas/issues/52)
   continua em aberto — nem a ADR 0013 nem esta decidem a unificação
   com `nas-commands::Registry`.
+
+## Amendment (2026-12-13, split-key)
+
+Decided by Gabriel, after testing the i3 alignment (docs/decisions/
+0015-windows.md, i3 amendment): the direct command line's key moves
+from `/` to `>`. `/` became the prefix for window splitting instead
+(docs/decisions/0015-windows.md, split-key amendment) — in nas a new
+window only ever comes from a split, so the direction radicals
+needed that key more than the command line did. `>` reads as a
+prompt, the same association the shell already gives it, and needs
+no translation on ABNT2 (Shift+`.` is the same key on both layouts),
+unlike `/`, whose two-physical-keys story above (§1, "Nota de
+layout") no longer applies to the command line — it moves to
+docs/keys.md §5.8, about the split prefix instead.
+
+Everywhere else in this ADR — the argument engine, the shared
+history, the aliases, the Tab-completion candidates — is unchanged;
+only the key itself, and where its ABNT2 story is told, move.

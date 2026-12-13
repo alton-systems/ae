@@ -356,7 +356,6 @@ qualquer entrada desta tabela em `[universal]` (docs/config.md).
 | `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) — `[insert]`/`[visual]`, não `[universal]`: o destino depende do estado | — |
 | `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1; mesma tabela que `Alt+Espaço` | — |
 | `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1), iguais aos do i3 |
-| `Alt+Shift+j` / `Alt+Shift+;` / `Alt+Shift+k` / `Alt+Shift+l` | dividir à esquerda / direita / embaixo / acima (nova janela, ganha o foco) | Shift intensifica o mesmo radical (regra 3: "passar do limite" em vez de ir pra janela vizinha) — a mesma tecla de navegar, só que criando a janela pra onde ela navegaria. Diferente do i3 de propósito: lá Shift+direção *move* a janela ativa; aqui uma janela nova só nasce de uma divisão, nunca de mover |
 | `Alt+f` | alternar **zoom** da janela ativa (tela cheia, restaura o layout e as proporções de antes ao repetir) | `f` do i3's "**f**ullscreen", mesma tecla |
 | `Alt+Shift+Q` | **f**echar esta janela (o buffer continua aberto) | `Q` do i3's `$mod+Shift+q` ("**q**uit"/kill); Shift é a guarda contra fechar sem querer, mesma razão do i3 |
 | `Alt+s` | manter **s**ó esta janela | livre, mnemônico ("só") |
@@ -364,19 +363,49 @@ qualquer entrada desta tabela em `[universal]` (docs/config.md).
 | `Alt+e` | inverter o **e**ixo da divisão que contém diretamente a janela ativa (lado a lado ↔ empilhada) | `e` do i3's "**e**ixo"/`layout toggle split` |
 | `Alt+r` | entrar no modo **r**edimensionar (tabela abaixo) | `r` do i3's `mode "resize"` |
 
+`Alt+Shift+j`/`;`/`k`/`l` ficam deliberadamente sem ação — reservadas
+pra um futuro "mover janela", como no i3 (docs/decisions/
+0015-windows.md, emenda i3). Dividir saiu daqui: é o prefixo `/`,
+abaixo (emenda da tecla de divisão).
+
 A nova janela sempre fica com o mesmo cursor/rolagem da janela que a
 originou — editar depois em qualquer uma das duas não desloca o
 cursor da outra errado: a outra janela mapeia sua posição através da
 edição (`Cursor::after_change`), não refaz a edição do zero.
 
-Qualquer uma das quatro direções de divisão (`Alt+Shift+j`/`;`/`k`/
-`l`) com a janela de revisão ativa é recusada (com aviso na echo
-area, não um erro silencioso) — a revisão só é interativa como uma
-única janela (§5.10), então dividi-la deixaria um segundo lado
-mostrando o mesmo buffer somente-leitura sem como conduzir a sessão
-por ali. Mover o foco, dividir, fechar a janela ativa ou abrir a
-revisão primeiro tira do zoom, se estiver nele — o zoom nunca
-sobrevive a uma dessas quatro ações.
+**Prefixo `/` ("dividir"):** divide a janela ativa, criando a nova à
+esquerda/direita/embaixo/acima e dando foco a ela. Vive em
+`[prefixes.split]`, com os mesmos radicais direcionais de sempre —
+sem forma com Shift aqui, diferente de quando dividir ainda era
+`Alt+Shift+direção`: o próprio prefixo já diz "dividir":
+
+| Tecla | Ação |
+|---|---|
+| `j` | dividir à esquerda |
+| `;` | dividir à direita |
+| `k` | dividir embaixo |
+| `l` | dividir acima |
+
+`Alt+/`, em `[universal]`, abre o mesmo prefixo — assim dividir
+funciona também a partir do Insert, sem sair dele primeiro. `Esc`
+cancela, como qualquer outro prefixo (§3, regra 4).
+
+No ABNT2, a posição qwerty de `/` traduz pra `;` (regra 6, acima) —
+então `;` **também** abre o prefixo dividir, além do `/` físico
+dedicado do ABNT2 (uma tecla própria fora do grid de três linhas do
+diagrama, perto do Shift direito, que por isso chega sem tradução,
+já como `/`). As duas teclas físicas do ABNT2 convergem pro mesmo
+`Key::char('/')` canônico — não é ambíguo, são duas teclas diferentes
+levando ao mesmo lugar.
+
+Qualquer uma das quatro direções de divisão (`/ j`/`;`/`k`/`l`, ou
+`Alt+/` do Insert) com a janela de revisão ativa é recusada (com
+aviso na echo area, não um erro silencioso) — a revisão só é
+interativa como uma única janela (§5.10), então dividi-la deixaria um
+segundo lado mostrando o mesmo buffer somente-leitura sem como
+conduzir a sessão por ali. Mover o foco, dividir, fechar a janela
+ativa ou abrir a revisão primeiro tira do zoom, se estiver nele — o
+zoom nunca sobrevive a uma dessas quatro ações.
 
 `grow-window`/`shrink-window` continuam existindo como comandos —
 aparecem na paleta de comandos (§5.9) — mas sem tecla padrão: o modo
@@ -426,7 +455,7 @@ ou a paleta mostrariam. Ver também §10 (decisão em aberto sobre
 |---|---|
 | `Shift+Espaço` | abre a paleta de comandos — só no Visual; depende do protocolo de teclado do Kitty (`supports_keyboard_enhancement`) pra distinguir de um `Espaço` comum |
 | `Espaço p` | abre a mesma paleta, em qualquer terminal — a entrada que funciona sem o protocolo do Kitty |
-| `/` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
+| `>` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
 A lista é **todo** nome de comando que existe
 (`nas_keys::all_command_names`, docs/decisions/0016-i18n.md §2 — já
@@ -510,25 +539,23 @@ busca. No meio de um nome já digitado, ou dentro de um argumento, é
 um caractere comum — buscar `"fn foo("` ou nomear um checkpoint
 `"antes (v2)"` funcionam normalmente.
 
-**`/` é a linha de comando direta**
-(docs/decisions/0014-linha-de-comando-direta.md) — como o `:` do Vim
-ou o `M-x` do Emacs: uma linha na echo area, sem tela cheia (o texto
-do buffer continua visível por cima), pra quem já sabe o nome do
-comando e não quer abrir a paleta só pra digitar. Reaproveita o
-**mesmo motor de argumentos e o mesmo histórico persistido** da
-paleta (§5.9 acima) — uma linha executada por um caminho aparece no
-`Up`/`Down` do outro, e o apelido do usuário (`[aliases]`) funciona
-igual nos dois. Tudo que a paleta já faz no modo de argumentos (Tab
-completa por tipo, Enter valida e despacha, um erro aparece ali
-mesmo sem fechar) vale igual aqui.
+**`>` é a linha de comando direta**
+(docs/decisions/0014-linha-de-comando-direta.md, emenda da tecla de
+divisão) — como o `:` do Vim ou o `M-x` do Emacs: uma linha na echo
+area, sem tela cheia (o texto do buffer continua visível por cima),
+pra quem já sabe o nome do comando e não quer abrir a paleta só pra
+digitar. Reaproveita o **mesmo motor de argumentos e o mesmo
+histórico persistido** da paleta (§5.9 acima) — uma linha executada
+por um caminho aparece no `Up`/`Down` do outro, e o apelido do
+usuário (`[aliases]`) funciona igual nos dois. Tudo que a paleta já
+faz no modo de argumentos (Tab completa por tipo, Enter valida e
+despacha, um erro aparece ali mesmo sem fechar) vale igual aqui.
 
-No ABNT2, a posição qwerty de `/` traduz pra `;` (regra 6, acima) —
-então `;` **também** abre a linha de comando direta, além do `/`
-físico dedicado do ABNT2 (uma tecla própria fora do grid de três
-linhas do diagrama, perto do Shift direito, que por isso chega sem
-tradução, já como `/`). As duas teclas físicas do ABNT2 convergem pro
-mesmo `Key::char('/')` canônico — não é ambíguo, são duas teclas
-diferentes levando ao mesmo lugar.
+Era `/` antes da emenda da tecla de divisão (docs/decisions/
+0015-windows.md) — essa tecla virou o prefixo "dividir" (§5.8), e
+`>` lê como um prompt. `>` é o mesmo caractere em qwerty e ABNT2
+(Shift+`.` nos dois, nenhuma tradução envolvida) — sem a história de
+duas teclas físicas que `/` tinha (ver §5.8 agora).
 
 O primeiro caractere digitado, com a linha ainda vazia, decide entre
 quatro sinais:
