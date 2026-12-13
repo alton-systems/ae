@@ -49,6 +49,8 @@ depois da primeira chamada.
 `ReadFile` ou `WriteHistory` (ADR 0006 §5): nenhum toca o disco do
 projeto de verdade, nem sai dele. `create_file`, `checkpoint_restore`,
 `save_file` e `edit` (veja abaixo) são `WriteFile` — pedem aprovação.
+`replace` follows `edit` exactly: `WriteFile` by default, `WriteBuffer`
+with `save: false` (docs/decisions/0017-search-and-replace.md §8).
 
 **`edit` grava no disco por padrão** (revisão pós-benchmark da etapa
 3f-prep): o efeito de uma chamada de `edit` depende do argumento
@@ -118,9 +120,9 @@ Pra chamar uma ferramenta, acrescente uma linha `tools/call`:
 
 Vêm do mesmo registro que `nas-commands` usa internamente
 (`Registry::specs()`), filtradas pela marcação `exposed_to_ai` de
-cada comando — não existe uma lista separada pra manter em dia. Hoje,
-doze comandos: `open_file`, `read`, `search`, `list_files`, `edit`,
-`list_symbols`, `read_symbol`, `show_diff`, `create_file`,
+cada comando — não existe uma lista separada pra manter em dia. Today,
+thirteen commands: `open_file`, `read`, `search`, `list_files`, `edit`,
+`replace`, `list_symbols`, `read_symbol`, `show_diff`, `create_file`,
 `checkpoint_create`, `checkpoint_restore` e `save_file`. O esquema de
 cada um (nome dos argumentos, obrigatórios, descrição) vem de
 `schemars`, visível via `tools/list`.
@@ -143,6 +145,18 @@ numeradas) da região pesquisada, as mais parecidas com a primeira
 linha de `old_text` — só uma pista pra uma segunda tentativa, nunca
 usada pra decidir uma correspondência de verdade (`edit` continua
 nunca adivinhando, ADR 0006 §3).
+
+`replace` replaces every match of `pattern` in one call — literal by
+default, `regex: true` for a regex with `$1`/`${name}` in the
+replacement; `case` is `smart` (default), `sensitive` or `insensitive`;
+`whole_word` and `line_range` narrow it down. It refuses, changing
+nothing, when nothing matches, when the pattern or replacement is
+invalid, or when `expected_count` is given and the number of matches
+differs — pass `expected_count` to never replace more than intended.
+All the matches are one change: one undo, and one group in the journal
+(docs/decisions/0017-search-and-replace.md §6), recorded with the
+agent's authorship. The result is one line: how many matches, on
+which lines, and whether it was saved.
 
 `read` aceita `start_line`/`end_line` (1-indexadas, inclusive;
 tolerante a valores fora dos limites do arquivo) pra ler só um

@@ -35,6 +35,10 @@ uma ADR própria decida o contrário.
   de release** (atualmente `25.07.1`). Nunca usar `helix-term` ou
   `helix-view`. Isolar o uso dessas crates atrás dos nossos módulos — a API
   delas não é estável. Ver `docs/decisions/0001-helix-como-biblioteca.md`.
+  `helix-stdx` (same tag) is also a direct dependency, only inside
+  `nas-editor`: it carries `regex-cursor`, the regex engine that matches
+  straight over the rope, used by search and replace
+  (`docs/decisions/0017-search-and-replace.md` §9).
 - **Terminal:** `ratatui` + `crossterm`, com o protocolo de teclado do Kitty
   quando disponível e fallback quando não.
 - **Assíncrono:** `tokio`. **Logs:** `tracing`, só em arquivo, nunca na tela
@@ -97,7 +101,7 @@ a ADR 0006 adiou o Lisp embutido, não cancelou.
   pequeno.
 - Antes de uma decisão grande que não esteja registrada (trocar uma
   biblioteca, mudar a estrutura de crates), parar e perguntar.
-- Se uma API do `helix-core` (ou `helix-lsp`/`helix-loader`) não estiver
+- Se uma API do `helix-core` (ou `helix-lsp`/`helix-loader`/`helix-stdx`) não estiver
   clara, ler o código-fonte da tag fixada em vez de adivinhar — essas crates
   não têm documentação estável.
 - Preferir código legível e simples a código esperto. Sem abstrações
