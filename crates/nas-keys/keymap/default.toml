@@ -99,12 +99,18 @@ W = { unit = "paragraph" }
 # Repetir o último composto que alterou o texto
 "." = "repeat"
 
-# Linha de comando direta (docs/decisions/0014-linha-de-comando-direta.md)
-"/" = "open-command-line"
+# Linha de comando direta (docs/decisions/0014-linha-de-comando-direta.md,
+# emenda da tecla de divisão: era "/" antes dessa tecla virar o
+# prefixo "dividir", abaixo — ">" lê como um prompt)
+">" = "open-command-line"
 
 # Prefixos
 g = { prefix = "go" }
 SPC = { prefix = "leader" }
+# "/" lê como "dividir" (docs/decisions/0015-windows.md, emenda da
+# tecla de divisão) — o mesmo prefixo que "M-/" abre em [universal],
+# pra funcionar também do Insert.
+"/" = { prefix = "split" }
 
 [prefixes.go]
 g = "move-buffer-start"
@@ -149,6 +155,17 @@ p = "open-command-palette"
 # ainda não existe, e ajuda não tem pra onde apontar ainda — ver
 # docs/keys.md §5 (o que não implementamos).
 
+# "/" em [visual], ou "M-/" em [universal] (docs/decisions/
+# 0015-windows.md, emenda da tecla de divisão) — os mesmos radicais
+# direcionais de navegação/redimensionar. Sem forma com Shift aqui,
+# diferente de quando dividir ainda era Alt+Shift+direção: o próprio
+# prefixo já diz "dividir".
+[prefixes.split]
+j = "split-left"
+";" = "split-right"
+k = "split-below"
+l = "split-above"
+
 [objects.word]
 j = "word-backward"
 ";" = "word-forward"
@@ -186,27 +203,28 @@ z = { action = "history-delete", destructive = true }
 # Window management (docs/decisions/0015-windows.md §3, i3
 # amendment) — the whole Alt class, same radicals everywhere else
 # uses (j/;/k/l = left/right/down/up), $mod mapped to Alt (free under
-# i3, which uses Super). Shift intensifies the direction (split
-# instead of navigate) the same way it intensifies a movement in
-# [visual] — "M-J" is Alt+Shift+j, not a separate key. "grow-window"/
-# "shrink-window" keep no key here on purpose — resize mode
-# ([resize], below) replaces them; they're still real commands, just
-# palette-only now.
+# i3, which uses Super). "M-Shift-direction" is deliberately left
+# unbound (reserved for a future move-window, as in i3) — splitting
+# moved to the "/" prefix below, since in nas a new window only ever
+# comes from a split, unlike i3's Shift+direction (move the window).
+# "grow-window"/"shrink-window" keep no key here on purpose — resize
+# mode ([resize], below) replaces them; they're still real commands,
+# just palette-only now.
 [universal]
 "M-j" = "focus-window-left"
 "M-;" = "focus-window-right"
 "M-k" = "focus-window-down"
 "M-l" = "focus-window-up"
-"M-J" = "split-left"
-"M-:" = "split-right"
-"M-K" = "split-below"
-"M-L" = "split-above"
 "M-f" = "zoom-window"
 "M-Q" = "close-window"
 "M-s" = "only-window"
 "M-i" = "equalize-windows"
 "M-e" = "toggle-split-axis"
 "M-r" = "enter-resize"
+# Same prefix "/" opens in [visual] (below) — so splitting works from
+# Insert too, without leaving it first (docs/decisions/0015-windows.md,
+# split-key amendment).
+"M-/" = { prefix = "split" }
 
 # [resize] (docs/decisions/0015-windows.md, i3 amendment): reached by
 # "M-r", above. Bare keys, like [review] — once inside, Alt isn't

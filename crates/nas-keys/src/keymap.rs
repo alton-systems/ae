@@ -1241,10 +1241,13 @@ mod tests {
     /// interface (`command-desc-open-command-line`,
     /// docs/decisions/0016-i18n.md §2).
     #[test]
-    fn barra_abre_a_linha_de_comando_direta() {
+    fn maior_que_abre_a_linha_de_comando_direta() {
+        // docs/decisions/0014-linha-de-comando-direta.md, split-key
+        // amendment: ">" replaces "/", which moved to the "split"
+        // prefix (docs/decisions/0015-windows.md).
         let keymap = Keymap::default_keymap();
         assert_eq!(
-            keymap.visual.get(&Key::char('/')),
+            keymap.visual.get(&Key::char('>')),
             Some(&Binding::Action(Action::OpenCommandLine))
         );
 
@@ -1253,7 +1256,7 @@ mod tests {
             .iter()
             .find(|entry| entry.name == "open-command-line")
             .expect("open-command-line no catálogo");
-        assert_eq!(entry.keys, vec![Key::char('/')]);
+        assert_eq!(entry.keys, vec![Key::char('>')]);
         assert_eq!(entry.description, "command line");
     }
 
@@ -1438,7 +1441,7 @@ z = "move-right"
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
         let names: Vec<&str> = catalog.iter().map(|entry| entry.name.as_str()).collect();
 
-        for prefix in ["go", "leader", "tempo"] {
+        for prefix in ["go", "leader", "tempo", "split"] {
             assert!(!names.contains(&prefix), "{prefix} não deveria aparecer");
         }
 
@@ -1518,12 +1521,13 @@ z = "move-right"
         let focus_left = find("focus-window-left");
         assert_eq!(focus_left.keys, vec![Key::alt_char('j')]);
 
+        // split-right no longer has a direct Alt key (docs/decisions/
+        // 0015-windows.md, split-key amendment) — it's reached
+        // through the "split" prefix, "/" in [visual] (preferred over
+        // "M-/" in [universal]: sorts first, same tiebreak as every
+        // other duplicate-raw-entry case in `shortcut_map`).
         let split_right = find("split-right");
-        assert_eq!(
-            split_right.keys,
-            vec![Key::with_alt(KeyCode::Char(':'))],
-            "Alt+Shift+; is Alt+: in nas-keys's vocabulary — Shift is the letter's case, not a separate modifier"
-        );
+        assert_eq!(split_right.keys, vec![Key::char('/'), Key::char(';')]);
     }
 
     #[test]
