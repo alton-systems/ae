@@ -348,7 +348,7 @@ fn draw_command_line_arguments(
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
-/// O rótulo do seletor de arquivos — mesmo papel de `palette_prompt`;
+/// The file selector's own label — same role as `palette_prompt`;
 /// same reason the decoration stays in Rust.
 fn file_selector_prompt(catalog: &nas_i18n::Catalog) -> String {
     format!("{}  »  ", tr!(catalog, "file-selector-prompt"))
