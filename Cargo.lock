@@ -1190,6 +1190,8 @@ name = "nas-editor"
 version = "0.1.0"
 dependencies = [
  "helix-core",
+ "helix-stdx",
+ "nas-i18n",
  "tempfile",
  "tracing",
 ]

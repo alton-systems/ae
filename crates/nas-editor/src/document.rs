@@ -4,6 +4,9 @@
 //! docs/decisions/0001-helix-como-biblioteca.md. O resto do nas (nas-term,
 //! nas-keys) só vê os tipos definidos aqui (`Document`, `Cursor`,
 //! `Position`), nunca `helix_core::Rope`, `Transaction` ou `History`.
+//! (Since docs/decisions/0017-search-and-replace.md, `replace` is the
+//! one other module that touches helix types — the regex engine from
+//! `helix_stdx`, over a `RopeSlice` this module hands it.)
 
 use std::borrow::Cow;
 use std::fmt;
@@ -17,6 +20,8 @@ use helix_core::line_ending::LineEnding;
 use helix_core::{
     Operation, Rope, Selection, Tendril, Transaction, graphemes, history, line_ending,
 };
+
+use crate::replace::{CompiledQuery, Replacement, Replacements};
 
 /// Erro ao abrir um arquivo: além de erros de E/S comuns, um arquivo que
 /// não é UTF-8 válido é recusado — nunca chega a existir um `Document` com
@@ -160,46 +165,74 @@ pub struct TextChange {
     pub inserted: String,
 }
 
-/// Calcula o [`TextChange`] que `transaction` provoca, lendo o texto
-/// apagado em `before` (o rope *antes* da transação ser aplicada) —
-/// único jeito de saber o conteúdo removido, já que
-/// `Operation::Delete` só guarda uma contagem de caracteres, não o
-/// texto. Caminha pelas operações (`Retain`/`Delete`/`Insert`) uma vez,
-/// acumulando a região afetada; as transações que o `Document` cria
-/// são sempre uma única região contígua (uma inserção, uma remoção, ou
-/// a inversão de uma das duas no desfazer), então isto nunca precisa
-/// lidar com múltiplas regiões separadas.
-fn describe_transaction(before: &Rope, transaction: &Transaction) -> TextChange {
+/// The [`TextChange`]s `transaction` makes, reading the deleted text
+/// from `before` (the rope *before* the transaction is applied) — the
+/// only way to know what was removed, since `Operation::Delete` only
+/// carries a character count.
+///
+/// One change per separate region the transaction touches (a run of
+/// `Delete`/`Insert` with no `Retain` in between), in document order,
+/// in **sequential coordinates**: each change's `from`/`to` are
+/// offsets in the text as it is after every earlier change in the list
+/// has been applied. That way replaying the list one change at a time
+/// — journaling, syntax-highlight sync, `Cursor::after_change` for the
+/// other windows — reproduces the transaction exactly, with every
+/// consumer still handling one contiguous region at a time
+/// (docs/decisions/0017-search-and-replace.md §5). Almost every
+/// transaction is a single region; a replace-all, and its undo, are
+/// the ones with many. A transaction that changes nothing yields an
+/// empty list.
+fn describe_transaction(before: &Rope, transaction: &Transaction) -> Vec<TextChange> {
+    let mut changes = Vec::new();
     let mut old_pos = 0usize;
-    let mut from: Option<usize> = None;
-    let mut to = 0usize;
-    let mut removed = String::new();
-    let mut inserted = String::new();
+    // Characters added minus characters removed by the changes already
+    // pushed — what turns an offset in `before` into an offset in the
+    // text those changes produced.
+    let mut delta = 0isize;
+    let mut current: Option<TextChange> = None;
 
-    for op in transaction.changes().changes() {
-        match op {
-            Operation::Retain(n) => old_pos += n,
-            Operation::Delete(n) => {
-                from.get_or_insert(old_pos);
-                removed.push_str(&before.slice(old_pos..old_pos + n).to_string());
-                old_pos += n;
-                to = old_pos;
-            }
-            Operation::Insert(text) => {
-                from.get_or_insert(old_pos);
-                inserted.push_str(text);
-                to = to.max(old_pos);
-            }
+    fn close(current: &mut Option<TextChange>, changes: &mut Vec<TextChange>, delta: &mut isize) {
+        if let Some(change) = current.take() {
+            *delta +=
+                change.inserted.chars().count() as isize - change.removed.chars().count() as isize;
+            changes.push(change);
         }
     }
 
-    let from = from.unwrap_or(old_pos);
-    TextChange {
-        from,
-        to: to.max(from),
-        removed,
-        inserted,
+    for op in transaction.changes().changes() {
+        match op {
+            Operation::Retain(n) => {
+                close(&mut current, &mut changes, &mut delta);
+                old_pos += n;
+            }
+            Operation::Delete(n) => {
+                let start = old_pos.checked_add_signed(delta).unwrap_or(0);
+                let change = current.get_or_insert_with(|| TextChange {
+                    from: start,
+                    to: start,
+                    removed: String::new(),
+                    inserted: String::new(),
+                });
+                change
+                    .removed
+                    .push_str(&before.slice(old_pos..old_pos + n).to_string());
+                change.to += n;
+                old_pos += n;
+            }
+            Operation::Insert(text) => {
+                let start = old_pos.checked_add_signed(delta).unwrap_or(0);
+                let change = current.get_or_insert_with(|| TextChange {
+                    from: start,
+                    to: start,
+                    removed: String::new(),
+                    inserted: String::new(),
+                });
+                change.inserted.push_str(text);
+            }
+        }
     }
+    close(&mut current, &mut changes, &mut delta);
+    changes
 }
 
 /// Um buffer de texto editável, com desfazer. Não guarda mais cursor
@@ -977,14 +1010,25 @@ impl Document {
     /// same as before `Cursor` was pulled out of `Document` (otherwise
     /// the highlighted selection would keep growing together with the
     /// typed text).
-    fn apply(&mut self, cursor: &mut Cursor, transaction: Transaction, original: history::State) {
-        self.pending_changes
-            .push(describe_transaction(&original.doc, &transaction));
-        self.revision += 1;
+    ///
+    /// Returns the changes it queued (usually one; one per region for a
+    /// multi-region transaction — see [`describe_transaction`]).
+    /// `revision` advances by one per change, so a consumer of the
+    /// queue can keep checking `revision_before + changes.len()`.
+    fn apply(
+        &mut self,
+        cursor: &mut Cursor,
+        transaction: Transaction,
+        original: history::State,
+    ) -> Vec<TextChange> {
+        let changes = describe_transaction(&original.doc, &transaction);
+        self.pending_changes.extend(changes.iter().cloned());
+        self.revision += changes.len() as u64;
         transaction.apply(&mut self.rope);
         self.history.commit_revision(&transaction, &original);
         self.modified = true;
         cursor.selection_anchor = None;
+        changes
     }
 
     /// Substitui o conteúdo inteiro do buffer por `new_text` — como
@@ -1054,16 +1098,110 @@ impl Document {
     /// pediu o desfazer; é ela que fica clampada dentro do novo
     /// tamanho do documento, exatamente como antes do `Cursor` existir
     /// como tipo separado.
-    pub fn undo(&mut self, cursor: &mut Cursor) -> Option<TextChange> {
+    ///
+    /// Undoing a multi-region edit (a replace-all) is still **one**
+    /// step, and yields one change per region, in the same sequential
+    /// coordinates as [`describe_transaction`] — the caller journals
+    /// them as one group (docs/decisions/0017-search-and-replace.md §5).
+    pub fn undo(&mut self, cursor: &mut Cursor) -> Option<Vec<TextChange>> {
         let inversion = self.history.undo()?;
-        let change = describe_transaction(&self.rope, inversion);
-        self.pending_changes.push(change.clone());
-        self.revision += 1;
+        let changes = describe_transaction(&self.rope, inversion);
+        self.pending_changes.extend(changes.iter().cloned());
+        self.revision += changes.len() as u64;
         inversion.apply(&mut self.rope);
         cursor.position = cursor.position.min(self.rope.len_chars());
         self.modified = true;
         cursor.selection_anchor = None;
-        Some(change)
+        Some(changes)
+    }
+
+    /// The matches of `query` and what each becomes, at most `limit` of
+    /// them — over the whole document, or only inside `scope` (a
+    /// character range, e.g. the active selection). Read-only: nothing
+    /// changes until [`Document::apply_replacements`]
+    /// (docs/decisions/0017-search-and-replace.md §4). `\n` in a regex
+    /// replacement becomes this document's own line ending.
+    pub fn find_replacements(
+        &self,
+        query: &CompiledQuery,
+        scope: Option<(usize, usize)>,
+        limit: usize,
+    ) -> Replacements {
+        let len = self.rope.len_chars();
+        let range = match scope {
+            Some((from, to)) => from.min(len)..to.min(len).max(from.min(len)),
+            None => 0..len,
+        };
+        crate::replace::find(
+            self.rope.slice(..),
+            query,
+            range,
+            limit,
+            self.line_ending.as_str(),
+        )
+    }
+
+    /// Applies `replacements` (as [`Document::find_replacements`]
+    /// returns them: in document order, not overlapping, over the text
+    /// as it is now) as **one** transaction — one undo step, however
+    /// many matches (docs/decisions/0017-search-and-replace.md §5).
+    /// Returns one [`TextChange`] per changed region, in sequential
+    /// coordinates; the caller journals them as one group. A
+    /// replacement whose text equals what it replaces changes nothing
+    /// and is left out; so is one that is out of bounds or overlaps
+    /// the previous one (never the case for what `find_replacements`
+    /// returns — a guard against a stale list, not a supported input).
+    /// An empty result means nothing changed and nothing was committed.
+    ///
+    /// `cursor` (the window that asked) is mapped through the edit like
+    /// any other window's: before a match it stays, inside one it moves
+    /// to that match's start, after one it shifts.
+    pub fn apply_replacements(
+        &mut self,
+        cursor: &mut Cursor,
+        replacements: &[Replacement],
+    ) -> Vec<TextChange> {
+        let len = self.rope.len_chars();
+        let mut previous_end = 0usize;
+        let mut edits = Vec::new();
+        for replacement in replacements {
+            if replacement.from < previous_end
+                || replacement.to > len
+                || replacement.from > replacement.to
+            {
+                tracing::warn!(
+                    from = replacement.from,
+                    to = replacement.to,
+                    "skipping an out-of-order or out-of-bounds replacement"
+                );
+                continue;
+            }
+            previous_end = replacement.to;
+            if self.rope.slice(replacement.from..replacement.to) == replacement.text.as_str() {
+                continue;
+            }
+            edits.push((
+                replacement.from,
+                replacement.to,
+                Some(Tendril::from(replacement.text.as_str())),
+            ));
+        }
+        if edits.is_empty() {
+            return Vec::new();
+        }
+
+        let original = history::State {
+            doc: self.rope.clone(),
+            selection: Selection::point(cursor.position),
+        };
+        let transaction = Transaction::change(&self.rope, edits.into_iter());
+        let changes = self.apply(cursor, transaction, original);
+        let mut mapped = *cursor;
+        for change in &changes {
+            mapped = mapped.after_change(change);
+        }
+        cursor.position = mapped.position.min(self.rope.len_chars());
+        changes
     }
 }
 
@@ -1467,7 +1605,8 @@ mod tests {
         // desfaz a inserção de 'b' (a segunda revisão)
         let change = doc
             .undo(&mut cursor)
-            .expect("deveria ter algo pra desfazer");
+            .expect("deveria ter algo pra desfazer")
+            .remove(0);
         assert_eq!(change.from, 1);
         assert_eq!(change.to, 2);
         assert_eq!(change.removed, "b");
@@ -1479,7 +1618,8 @@ mod tests {
         doc.delete_forward(&mut cursor); // apaga 'a', documento agora é "b"
         let change = doc
             .undo(&mut cursor)
-            .expect("deveria ter algo pra desfazer");
+            .expect("deveria ter algo pra desfazer")
+            .remove(0);
         assert_eq!(change.from, 0);
         assert_eq!(change.to, 0);
         assert_eq!(change.removed, "");
@@ -1953,7 +2093,8 @@ mod tests {
         doc.replace_region(&mut cursor, 4, 9, "terra");
         let change = doc
             .undo(&mut cursor)
-            .expect("deveria ter algo pra desfazer");
+            .expect("deveria ter algo pra desfazer")
+            .remove(0);
         assert_eq!(change.removed, "terra");
         assert_eq!(change.inserted, "mundo");
         assert_eq!(doc_text(&doc), "ola mundo");
@@ -2178,5 +2319,178 @@ mod tests {
         let mapped = cursor.after_change(&change);
         assert_eq!(mapped.position, 13);
         assert_eq!(mapped.selection_anchor, Some(2));
+    }
+
+    // ---- Search and replace (docs/decisions/0017-search-and-replace.md) ----
+
+    fn doc_from(text: &str) -> Document {
+        let mut doc = Document::empty();
+        let mut cursor = Cursor::at_start();
+        doc.replace_all(&mut cursor, text);
+        doc.take_pending_changes();
+        doc
+    }
+
+    /// Replays `changes` one at a time over `text` — what the journal,
+    /// syntax-highlight sync and other windows' cursors all do.
+    fn replay(text: &str, changes: &[TextChange]) -> String {
+        let mut chars: Vec<char> = text.chars().collect();
+        for change in changes {
+            let removed: String = chars[change.from..change.to].iter().collect();
+            assert_eq!(removed, change.removed, "change {change:?} doesn't line up");
+            chars.splice(change.from..change.to, change.inserted.chars());
+        }
+        chars.into_iter().collect()
+    }
+
+    fn replace_all_matches(
+        doc: &mut Document,
+        cursor: &mut Cursor,
+        query: &ReplaceQuery,
+    ) -> Vec<TextChange> {
+        let compiled = query.compile().unwrap();
+        let found = doc.find_replacements(&compiled, None, usize::MAX);
+        doc.apply_replacements(cursor, &found.items)
+    }
+
+    use crate::replace::ReplaceQuery;
+
+    #[test]
+    fn replace_all_is_one_undo_step() {
+        let original = "foo bar foo baz foo";
+        let mut doc = doc_from(original);
+        let mut cursor = Cursor::at_start();
+        let changes =
+            replace_all_matches(&mut doc, &mut cursor, &ReplaceQuery::literal("foo", "quux"));
+        assert_eq!(changes.len(), 3);
+        assert_eq!(doc_text(&doc), "quux bar quux baz quux");
+
+        let undone = doc.undo(&mut cursor).expect("one step to undo");
+        assert_eq!(undone.len(), 3);
+        assert_eq!(doc_text(&doc), original);
+        // The replace-all was the only edit after `doc_from`'s setup.
+        doc.undo(&mut cursor);
+        assert!(doc.undo(&mut cursor).is_none());
+    }
+
+    #[test]
+    fn replace_changes_replay_to_the_same_text_in_sequential_coordinates() {
+        let original = "a1 b22 c333 d";
+        let mut doc = doc_from(original);
+        let mut cursor = Cursor::at_start();
+        let query = ReplaceQuery {
+            regex: true,
+            ..ReplaceQuery::literal(r"\d+", "<$0>")
+        };
+        let changes = replace_all_matches(&mut doc, &mut cursor, &query);
+        assert_eq!(replay(original, &changes), doc_text(&doc));
+        assert_eq!(doc_text(&doc), "a<1> b<22> c<333> d");
+
+        let after = doc_text(&doc);
+        let undone = doc.undo(&mut cursor).unwrap();
+        assert_eq!(replay(&after, &undone), original);
+    }
+
+    #[test]
+    fn replace_queues_one_change_per_region_and_advances_revision_to_match() {
+        let mut doc = doc_from("x.x.x");
+        let before = doc.revision();
+        let mut cursor = Cursor::at_start();
+        replace_all_matches(&mut doc, &mut cursor, &ReplaceQuery::literal("x", "yy"));
+        let queued = doc.take_pending_changes();
+        assert_eq!(queued.len(), 3);
+        assert_eq!(doc.revision(), before + queued.len() as u64);
+    }
+
+    #[test]
+    fn replacement_equal_to_the_match_is_skipped_and_nothing_left_commits_nothing() {
+        let mut doc = doc_from("foo foo");
+        let mut cursor = Cursor::at_start();
+        let changes =
+            replace_all_matches(&mut doc, &mut cursor, &ReplaceQuery::literal("foo", "foo"));
+        assert!(changes.is_empty());
+        assert!(doc.take_pending_changes().is_empty());
+        // Nothing to undo beyond `doc_from`'s own setup.
+        doc.undo(&mut cursor);
+        assert!(doc.undo(&mut cursor).is_none());
+    }
+
+    #[test]
+    fn replace_maps_the_editing_cursor_through_the_edit() {
+        let mut doc = doc_from("aa X aa X aa");
+        // Sitting on the last "aa" (offset 10).
+        let mut cursor = Cursor {
+            position: 10,
+            selection_anchor: None,
+        };
+        replace_all_matches(&mut doc, &mut cursor, &ReplaceQuery::literal("X", "long"));
+        assert_eq!(doc_text(&doc), "aa long aa long aa");
+        assert_eq!(cursor.position, 16);
+        assert_eq!(&doc_text(&doc)[16..], "aa");
+    }
+
+    #[test]
+    fn another_window_cursor_maps_through_the_queued_changes() {
+        let mut doc = doc_from("X one X two X");
+        let mut other = Cursor {
+            position: 8, // the "t" of "two"
+            selection_anchor: None,
+        };
+        let mut cursor = Cursor::at_start();
+        replace_all_matches(&mut doc, &mut cursor, &ReplaceQuery::literal("X", "!!!"));
+        for change in doc.take_pending_changes() {
+            other = other.after_change(&change);
+        }
+        assert_eq!(&doc_text(&doc)[other.position..other.position + 3], "two");
+    }
+
+    #[test]
+    fn replace_in_scope_leaves_the_rest_alone() {
+        let mut doc = doc_from("a a a a");
+        let compiled = ReplaceQuery::literal("a", "b").compile().unwrap();
+        let found = doc.find_replacements(&compiled, Some((2, 5)), usize::MAX);
+        let mut cursor = Cursor::at_start();
+        doc.apply_replacements(&mut cursor, &found.items);
+        assert_eq!(doc_text(&doc), "a b b a");
+    }
+
+    #[test]
+    fn regex_newline_replacement_uses_the_files_line_ending() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crlf.txt");
+        std::fs::write(&path, "a,b\r\n").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let mut cursor = Cursor::at_start();
+        let query = ReplaceQuery {
+            regex: true,
+            ..ReplaceQuery::literal(",", r"\n")
+        };
+        replace_all_matches(&mut doc, &mut cursor, &query);
+        assert_eq!(doc_text(&doc), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn stale_overlapping_replacements_are_skipped_not_applied() {
+        let mut doc = doc_from("abcdef");
+        let mut cursor = Cursor::at_start();
+        let stale = [
+            Replacement {
+                from: 0,
+                to: 3,
+                text: "X".into(),
+            },
+            Replacement {
+                from: 2,
+                to: 4,
+                text: "Y".into(),
+            },
+            Replacement {
+                from: 4,
+                to: 99,
+                text: "Z".into(),
+            },
+        ];
+        doc.apply_replacements(&mut cursor, &stale);
+        assert_eq!(doc_text(&doc), "Xdef");
     }
 }

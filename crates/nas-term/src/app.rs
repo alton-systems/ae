@@ -3623,18 +3623,62 @@ impl App {
     fn undo(&mut self) {
         let (doc, cursor) = self.document_and_cursor_mut();
         match doc.undo(cursor) {
-            Some(change) => {
-                self.propagate_active_edit(&change);
+            Some(changes) => {
+                for change in &changes {
+                    self.propagate_active_edit(change);
+                }
+                self.journal_changes("undo", changes);
+            }
+            None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
+        }
+    }
+
+    /// Journals what one edit of the active buffer did: a single region
+    /// the usual way (`journal_record`, which may merge it with
+    /// contiguous typing), several regions — undoing a replace-all — as
+    /// one group (docs/decisions/0017-search-and-replace.md §6).
+    fn journal_changes(&mut self, command: &str, mut changes: Vec<nas_editor::TextChange>) {
+        if changes.len() <= 1 {
+            if let Some(change) = changes.pop() {
                 self.journal_record(
-                    "undo",
+                    command,
                     change.from,
                     change.to,
                     change.removed,
                     change.inserted,
                 );
             }
-            None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
+            return;
         }
+        let file = history_key(self.document());
+        if file != UNNAMED_BUFFER
+            && let Some(history_dir) = self.history_dir()
+        {
+            let disk_content = std::fs::read(&file).ok();
+            let _ = nas_history::ensure_tracked(&history_dir, &file, disk_content.as_deref());
+        }
+        let Ok(mut guard) = self.history.lock() else {
+            return;
+        };
+        let Some(journal) = guard.as_mut() else {
+            return;
+        };
+        let grouped: Vec<nas_history::GroupedChange> = changes
+            .into_iter()
+            .map(|change| nas_history::GroupedChange {
+                from: change.from,
+                to: change.to,
+                removed: change.removed,
+                inserted: change.inserted,
+            })
+            .collect();
+        let _ = journal.record_group(
+            nas_history::now_unix(),
+            Author::User,
+            command,
+            file,
+            &grouped,
+        );
     }
 
     /// `Ctrl+t n`: cria um checkpoint nomeado com o estado atual de
@@ -7133,6 +7177,61 @@ mod tests {
             .find(|e| e.command == "undo")
             .expect("deveria haver uma entrada 'undo'");
         assert_eq!(undo_entry.author, Author::User);
+    }
+
+    /// docs/decisions/0017-search-and-replace.md §5/§6: undoing a
+    /// multi-region edit (what a replace-all makes) is one `u`, and is
+    /// journaled as one `undo` group rather than one entry per region.
+    #[test]
+    fn undoing_a_multi_region_edit_is_one_step_journaled_as_one_group() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        attached_history(&mut app, dir.path());
+        type_text(&mut app, "x a x a x");
+
+        let compiled = nas_editor::ReplaceQuery::literal("x", "yy")
+            .compile()
+            .expect("compile");
+        let (doc, cursor) = app.document_and_cursor_mut();
+        let found = doc.find_replacements(&compiled, None, usize::MAX);
+        let changes = doc.apply_replacements(cursor, &found.items);
+        assert_eq!(changes.len(), 3);
+        assert_eq!(text(&app), "yy a yy a yy");
+
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "x a x a x", "one u undoes every region");
+        app.flush_history();
+
+        let undo_entries: Vec<_> = journal_entries(dir.path())
+            .into_iter()
+            .filter(|e| e.command == "undo")
+            .collect();
+        assert_eq!(undo_entries.len(), 3);
+        let group = undo_entries[0].group.clone().expect("grouped");
+        assert!(
+            undo_entries
+                .iter()
+                .all(|e| e.group.as_deref() == Some(group.as_str()))
+        );
+        assert!(undo_entries.iter().all(|e| e.author == Author::User));
+    }
+
+    /// A single-region undo keeps its old, ungrouped journal shape.
+    #[test]
+    fn undoing_a_single_region_edit_stays_ungrouped() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        attached_history(&mut app, dir.path());
+        type_text(&mut app, "ab");
+        app.handle_key(key(KeyCode::Char('u')));
+        app.flush_history();
+        let entries = journal_entries(dir.path());
+        assert!(
+            entries
+                .iter()
+                .filter(|e| e.command == "undo")
+                .all(|e| e.group.is_none())
+        );
     }
 
     #[test]
