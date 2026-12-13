@@ -280,7 +280,9 @@ pub enum PromptKind {
     /// `Ctrl+t r` — nome (ou trecho do nome/id) do checkpoint a
     /// restaurar.
     RestoreCheckpoint,
-    /// `Ctrl+t z` — exige digitar exatamente "apagar".
+    /// `Ctrl+t z` — requires typing the confirmation word resolved
+    /// from the catalog ([`history_delete_confirm_word`]), or
+    /// "delete" in any language.
     DeleteHistoryConfirm,
 }
 
@@ -5003,16 +5005,19 @@ impl App {
         nas_history::move_to_trash(Path::new(path))
     }
 
-    /// `Ctrl+t z`: apaga o histórico do projeto inteiro — só se
-    /// `input` for exatamente "apagar" (docs/decisions/0005 §5). Reabre
-    /// um journal novo na pasta recriada, pra que edições seguintes
-    /// continuem sendo registradas.
+    /// `Ctrl+t z`: apaga o histórico do projeto inteiro — only if
+    /// `input` matches [`history_delete_confirm_word`], or "delete"
+    /// in any language (docs/decisions/0005 §5, docs/decisions/
+    /// 0016-i18n.md "Status of the migration"). Reabre um journal
+    /// novo na pasta recriada, pra que edições seguintes continuem
+    /// sendo registradas.
     fn confirm_delete_history(&mut self, input: &str) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
-        match nas_history::delete_project_history(&history_dir, input.trim()) {
+        let expected = history_delete_confirm_word(&self.catalog);
+        match nas_history::delete_project_history(&history_dir, input.trim(), &expected) {
             Ok(()) => {
                 self.set_status_message(tr!(self.catalog, "history-deleted"));
                 // `delete_project_history` removeu a pasta inteira —
@@ -5119,6 +5124,22 @@ fn restore_summary_message(
         ));
     }
     message
+}
+
+/// The word `Ctrl+t z` asks for before it deletes a project's entire
+/// history, resolved from the catalog so the prompt and the check in
+/// [`App::confirm_delete_history`] always agree
+/// (docs/decisions/0016-i18n.md "Status of the migration"). Falls
+/// back to "delete" if a language override leaves the catalog entry
+/// empty or all whitespace — the most destructive action in `nas`
+/// must never end up confirmed by an empty string.
+pub(crate) fn history_delete_confirm_word(catalog: &nas_i18n::Catalog) -> String {
+    let word = tr!(catalog, "history-delete-confirm-word");
+    if word.trim().is_empty() {
+        "delete".to_string()
+    } else {
+        word
+    }
 }
 
 /// Same complete-sentence pattern as `restore_summary_message` — the
@@ -8590,9 +8611,12 @@ mod tests {
             "confirmação errada não deveria ter apagado nada"
         );
 
+        // "delete", not "apagar" — the default test catalog is
+        // English (`App::with_layout`); see the pt-BR/English-specific
+        // tests below for the per-language confirmation word.
         app.handle_key(ctrl_key(KeyCode::Char('t')));
         app.handle_key(key(KeyCode::Char('z')));
-        type_str(&mut app, "apagar");
+        type_str(&mut app, "delete");
         app.handle_key(key(KeyCode::Enter));
 
         assert!(
@@ -8607,6 +8631,77 @@ mod tests {
         app.flush_history();
         let entries = journal_entries(&history_dir);
         assert!(!entries.is_empty(), "o journal deveria ter sido reaberto");
+    }
+
+    /// Under the default (English) catalog the confirmation word is
+    /// "delete" — "apagar" is refused, so an English-interface user
+    /// is never asked to type a word from another language.
+    #[test]
+    fn ctrl_t_z_refuses_apagar_under_english_catalog() {
+        let project_dir = tempfile::tempdir().expect("diretório temporário");
+        let state_home = tempfile::tempdir().expect("diretório temporário");
+
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+        fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
+
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('z')));
+        type_str(&mut app, "apagar");
+        app.handle_key(key(KeyCode::Enter));
+
+        assert!(
+            history_dir.join("marker.txt").exists(),
+            "\"apagar\" should not confirm under the English catalog"
+        );
+    }
+
+    /// Under the pt-BR catalog, both the catalog's own word
+    /// ("apagar") and the always-accepted "delete" confirm.
+    #[test]
+    fn ctrl_t_z_accepts_apagar_and_delete_under_pt_br_catalog() {
+        for word in ["apagar", "delete"] {
+            let project_dir = tempfile::tempdir().expect("diretório temporário");
+            let state_home = tempfile::tempdir().expect("diretório temporário");
+
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            let history_dir =
+                attached_full_history(&mut app, project_dir.path(), state_home.path());
+            let (catalog, warnings) = nas_i18n::Catalog::load("pt-BR", None);
+            assert!(warnings.is_empty());
+            app.attach_catalog(catalog);
+            fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
+
+            app.handle_key(ctrl_key(KeyCode::Char('t')));
+            app.handle_key(key(KeyCode::Char('z')));
+            type_str(&mut app, word);
+            app.handle_key(key(KeyCode::Enter));
+
+            assert!(
+                !history_dir.join("marker.txt").exists(),
+                "{word:?} should confirm under the pt-BR catalog"
+            );
+        }
+    }
+
+    #[test]
+    fn ctrl_t_z_refuses_an_unrelated_word_under_pt_br_catalog() {
+        let project_dir = tempfile::tempdir().expect("diretório temporário");
+        let state_home = tempfile::tempdir().expect("diretório temporário");
+
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+        let (catalog, warnings) = nas_i18n::Catalog::load("pt-BR", None);
+        assert!(warnings.is_empty());
+        app.attach_catalog(catalog);
+        fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
+
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('z')));
+        type_str(&mut app, "something else");
+        app.handle_key(key(KeyCode::Enter));
+
+        assert!(history_dir.join("marker.txt").exists());
     }
 
     #[test]

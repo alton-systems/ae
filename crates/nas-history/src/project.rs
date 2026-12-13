@@ -74,14 +74,23 @@ struct ProjectManifest {
 /// Remove o histórico inteiro de um projeto — `journal.jsonl` e todos
 /// os checkpoints, nomeados ou não (`<hash-do-projeto>/` por
 /// completo). Não há checkpoint de segurança pra esta ação (apagar o
-/// próprio histórico); a confirmação explícita é a única rede —
-/// `confirmation` precisa ser exatamente `"apagar"`, senão nada é
-/// removido. docs/decisions/0005 §5.
-pub fn delete_project_history(history_dir: &Path, confirmation: &str) -> io::Result<()> {
-    if confirmation != "apagar" {
+/// próprio histórico); a confirmação explícita é a única rede.
+/// `confirmation` must match `expected` — the confirmation word
+/// resolved from the catalog, which is outside this crate's scope
+/// (docs/decisions/0016-i18n.md §2), so the caller resolves it and
+/// passes `expected` in — or, always, the literal "delete", accepted
+/// in any language: otherwise a user whose interface is already in
+/// English would read an English prompt asking them to type a word
+/// from another language. docs/decisions/0005 §5.
+pub fn delete_project_history(
+    history_dir: &Path,
+    confirmation: &str,
+    expected: &str,
+) -> io::Result<()> {
+    if confirmation != expected && confirmation != "delete" {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "confirmação incorreta: digite exatamente \"apagar\"",
+            format!("wrong confirmation: type exactly {expected:?} (or \"delete\")"),
         ));
     }
     match fs::remove_dir_all(history_dir) {
@@ -232,7 +241,7 @@ mod tests {
         let project = ProjectId::discover(project_dir.path()).unwrap();
         let history_dir = project.ensure_history_dir(state_home.path()).unwrap();
 
-        let err = delete_project_history(&history_dir, "sim, apagar").unwrap_err();
+        let err = delete_project_history(&history_dir, "sim, apagar", "apagar").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         assert!(history_dir.exists(), "não deveria ter apagado nada");
     }
@@ -245,7 +254,7 @@ mod tests {
         let history_dir = project.ensure_history_dir(state_home.path()).unwrap();
         fs::write(history_dir.join("journal.jsonl"), "").unwrap();
 
-        delete_project_history(&history_dir, "apagar").unwrap();
+        delete_project_history(&history_dir, "apagar", "apagar").unwrap();
 
         assert!(!history_dir.exists());
     }
@@ -255,7 +264,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let nunca_criado = dir.path().join("nunca-existiu");
 
-        delete_project_history(&nunca_criado, "apagar").expect("não deveria falhar");
+        delete_project_history(&nunca_criado, "apagar", "apagar").expect("should not fail");
+    }
+
+    /// "delete" always confirms, whatever the catalog-resolved
+    /// `expected` word is — so a user whose interface already
+    /// switched language isn't stuck typing a word from another one
+    /// (see the catalog resolution in `nas-term`'s `app.rs`).
+    #[test]
+    fn delete_confirms_regardless_of_expected_word() {
+        let state_home = tempfile::tempdir().unwrap();
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = ProjectId::discover(project_dir.path()).unwrap();
+        let history_dir = project.ensure_history_dir(state_home.path()).unwrap();
+        fs::write(history_dir.join("journal.jsonl"), "").unwrap();
+
+        delete_project_history(&history_dir, "delete", "apagar").unwrap();
+
+        assert!(!history_dir.exists());
+    }
+
+    #[test]
+    fn wrong_word_in_either_language_is_refused() {
+        let state_home = tempfile::tempdir().unwrap();
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = ProjectId::discover(project_dir.path()).unwrap();
+        let history_dir = project.ensure_history_dir(state_home.path()).unwrap();
+
+        let err = delete_project_history(&history_dir, "something else", "apagar").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(history_dir.exists());
     }
 
     #[test]
