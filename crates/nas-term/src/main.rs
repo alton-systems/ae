@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use nas_editor::{Document, OpenError};
+use nas_i18n::tr;
 use nas_keys::{Layout, ModalState};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -174,7 +175,7 @@ async fn main() -> io::Result<()> {
         ),
         Some(Ok(loaded)) => (loaded.config, loaded.theme, Some(loaded.keymap)),
     };
-    let startup_message = merge_catalog_warnings(startup_message, &catalog_warnings);
+    let startup_message = merge_catalog_warnings(&catalog, startup_message, &catalog_warnings);
 
     let layout = keyboard_layout(config.keyboard_layout);
     let mut app = App::with_layout(open_document_from_args()?, layout);
@@ -224,13 +225,13 @@ fn run_hook() -> io::Result<()> {
 fn run_hooks_command() -> io::Result<()> {
     let _ = logging::init();
     let args: Vec<String> = std::env::args().skip(2).collect();
-    hooks_install::run(args)
+    hooks_install::run(&cli_catalog(), args)
 }
 
 fn run_history_command() -> io::Result<()> {
     let _ = logging::init();
     let args: Vec<String> = std::env::args().skip(2).collect();
-    history_cli::run(args)
+    history_cli::run(&cli_catalog(), args)
 }
 
 /// `nas --check-config`: valida as duas camadas de dados
@@ -252,7 +253,7 @@ fn check_config() -> io::Result<()> {
 
     match config_result {
         Ok(loaded) => {
-            println!("Configuração válida.");
+            println!("{}", tr!(catalog, "check-config-valid"));
             // Avisos (ex.: tema usando uma cor reservada de estado —
             // docs/decisions/0010-destaque-de-sintaxe.md §4) nunca
             // tornam a configuração inválida — por isso continuam
@@ -290,14 +291,16 @@ fn startup_config_message(
 ) -> Option<String> {
     match config_result {
         Ok(loaded) => (!loaded.warnings.is_empty()).then(|| {
-            format!(
-                "Aviso(s) na configuração — {}",
-                config_render::render_config_errors(catalog, &loaded.warnings)
+            tr!(
+                catalog,
+                "config-warnings-prefix",
+                "details" => config_render::render_config_errors(catalog, &loaded.warnings)
             )
         }),
-        Err(errors) => Some(format!(
-            "Configuração inválida, usando o padrão — {}",
-            config_render::render_config_errors(catalog, errors)
+        Err(errors) => Some(tr!(
+            catalog,
+            "config-invalid-using-default",
+            "details" => config_render::render_config_errors(catalog, errors)
         )),
     }
 }
@@ -329,15 +332,17 @@ fn load_catalog(
 /// overwriting each other (`App::show_startup_message` just
 /// replaces `status_message`, it doesn't append).
 fn merge_catalog_warnings(
+    catalog: &nas_i18n::Catalog,
     startup_message: Option<String>,
     catalog_warnings: &[nas_i18n::CatalogWarning],
 ) -> Option<String> {
     if catalog_warnings.is_empty() {
         return startup_message;
     }
-    let catalog_message = format!(
-        "Aviso(s) no catálogo de interface — {}",
-        catalog_warnings
+    let catalog_message = tr!(
+        catalog,
+        "catalog-warnings-prefix",
+        "details" => catalog_warnings
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
@@ -378,22 +383,43 @@ async fn run_mcp() -> io::Result<()> {
     nas_mcp::run_stdio(options).await
 }
 
+/// Resolves the interface catalog for a CLI subcommand (`nas hooks`,
+/// `nas history`, `nas --permissions`) — same precedence as the TUI's
+/// own startup (`load_catalog`, docs/decisions/0016-i18n.md §3):
+/// `config.toml`'s `language`, then the locale environment, then
+/// English. Catalog/config warnings are discarded here — unlike the
+/// TUI or `--check-config`, these commands have no startup message to
+/// fold them into, and a broken layer still falls back silently
+/// (`load_catalog`'s own tolerant rule).
+fn cli_catalog() -> nas_i18n::Catalog {
+    let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
+    let user_config_dir = nas_config::user_config_dir().ok();
+    let language = nas_config::load(user_config_dir.as_deref(), project_root.as_deref())
+        .ok()
+        .and_then(|loaded| loaded.config.language);
+    load_catalog(language.as_deref(), user_config_dir.as_deref()).0
+}
+
 /// `nas --permissions`: mostra o caminho e a política atual do
 /// arquivo de permissões deste projeto (ADR 0006 §5, etapa 3d) — cria
 /// um modelo comentado, com tudo negado, se ainda não existir. Nunca
 /// abre terminal.
 fn show_permissions() -> io::Result<()> {
+    let catalog = cli_catalog();
     let Some((project, state_home)) = discover_project() else {
-        eprintln!("não foi possível identificar o projeto (sem $HOME definido?)");
+        eprintln!("{}", tr!(catalog, "permissions-project-not-identified"));
         return Err(io::Error::other("projeto não identificado"));
     };
     let history_dir = project.ensure_history_dir(&state_home)?;
     let already_existed = nas_history::permissions_path(&history_dir).exists();
     let path = nas_history::ensure_permissions_template(&history_dir)?;
 
-    println!("Arquivo de política: {}", path.display());
+    println!(
+        "{}",
+        tr!(catalog, "permissions-file-path", "path" => path.display().to_string())
+    );
     if !already_existed {
-        println!("Criado agora — tudo negado até você liberar algo nele.");
+        println!("{}", tr!(catalog, "permissions-file-created"));
         return Ok(());
     }
 
@@ -405,7 +431,10 @@ fn show_permissions() -> io::Result<()> {
             Ok(())
         }
         Err(err) => {
-            eprintln!("arquivo inválido, tudo negado até ser corrigido: {err}");
+            eprintln!(
+                "{}",
+                tr!(catalog, "permissions-file-invalid", "error" => err.to_string())
+            );
             Err(io::Error::other("política de permissões inválida"))
         }
     }
@@ -678,12 +707,15 @@ mod tests {
 
     #[test]
     fn merge_catalog_warnings_appends_without_dropping_the_existing_message() {
-        assert_eq!(merge_catalog_warnings(None, &[]), None);
+        let (catalog, warnings) = load_catalog(Some("en"), None);
+        assert!(warnings.is_empty());
 
-        let existing_text = "Aviso(s) na configuração — ...";
+        assert_eq!(merge_catalog_warnings(&catalog, None, &[]), None);
+
+        let existing_text = "Config warning(s) — ...";
         let existing = Some(existing_text.to_string());
         assert_eq!(
-            merge_catalog_warnings(existing.clone(), &[]),
+            merge_catalog_warnings(&catalog, existing.clone(), &[]),
             existing,
             "no catalog warnings: the existing message passes through unchanged"
         );
@@ -692,11 +724,12 @@ mod tests {
             file: std::path::PathBuf::from("/home/alguem/.config/nas/i18n/en.ftl"),
             message: "expected a token".to_string(),
         };
-        let merged = merge_catalog_warnings(None, std::slice::from_ref(&warning)).unwrap();
+        let merged =
+            merge_catalog_warnings(&catalog, None, std::slice::from_ref(&warning)).unwrap();
         assert!(merged.contains("en.ftl"));
         assert!(merged.contains("expected a token"));
 
-        let merged_with_existing = merge_catalog_warnings(existing, &[warning]).unwrap();
+        let merged_with_existing = merge_catalog_warnings(&catalog, existing, &[warning]).unwrap();
         assert!(
             merged_with_existing.contains(existing_text),
             "the existing message must still be present, not replaced: {merged_with_existing}"
