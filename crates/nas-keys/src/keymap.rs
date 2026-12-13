@@ -1236,12 +1236,13 @@ mod tests {
         );
     }
 
-    /// docs/decisions/0014-linha-de-comando-direta.md — `/` abre a
-    /// linha de comando direta, com a descrição certa no catálogo de
-    /// interface (`command-desc-open-command-line`,
-    /// docs/decisions/0016-i18n.md §2).
+    /// docs/decisions/0014-linha-de-comando-direta.md, split-key
+    /// amendment — `>` abre a linha de comando direta, com a
+    /// descrição certa no catálogo de interface
+    /// (`command-desc-open-command-line`, docs/decisions/
+    /// 0016-i18n.md §2).
     #[test]
-    fn maior_que_abre_a_linha_de_comando_direta() {
+    fn greater_than_opens_the_direct_command_line() {
         // docs/decisions/0014-linha-de-comando-direta.md, split-key
         // amendment: ">" replaces "/", which moved to the "split"
         // prefix (docs/decisions/0015-windows.md).
