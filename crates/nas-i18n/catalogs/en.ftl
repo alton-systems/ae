@@ -348,3 +348,90 @@ file-selector-empty = no file found
 prompt-search = Search
 prompt-goto-line = Go to line
 prompt-switch-buffer = Switch buffer ({ $buffers })
+
+# `nas history <subcommand>` (history_cli.rs — PR 6). "originals"/
+# "last_saves" (the `source` placeable) are the on-disk folder names
+# themselves, never translated, same reason event names like
+# "SessionStart" below aren't either.
+history-unknown-subcommand = nas history: unknown subcommand: { $name }
+history-prune-keys-usage = usage: nas history prune-keys [--yes]
+history-prune-keys-unknown-option = nas history prune-keys: unknown option: { $name }
+history-prune-reason-relative = relative
+history-prune-reason-outside-root = outside the root
+history-prune-keys-none-invalid = no invalid keys for this project ({ $root }) in originals/ or last_saves/.
+history-prune-keys-invalid-header = invalid history keys for this project ({ $root }):
+history-prune-keys-row =   [{ $source }] { $path } ({ $reason })
+history-prune-keys-would-remove = { $count ->
+        [one] 1 record would be removed from originals/ or last_saves/ — journal.jsonl and the stored objects stay intact; no edit is undone.
+       *[other] { $count } records would be removed from originals/ or last_saves/ — journal.jsonl and the stored objects stay intact; no edit is undone.
+    }
+history-prune-keys-no-tty = no interactive terminal and no --yes: nothing removed.
+history-prune-keys-confirm-prompt = remove these records? [y/N]
+history-prune-keys-cancelled = cancelled — nothing removed.
+history-prune-keys-removed = { $count ->
+        [one] 1 record removed.
+       *[other] { $count } records removed.
+    }
+
+# `nas --check-config` (main.rs — PR 6); the errors/warnings
+# themselves already go through `ConfigError::catalog_key` via
+# `config_render` (docs/decisions/0016-i18n.md §2) — these are just
+# the surrounding chrome.
+check-config-valid = Valid configuration.
+config-warnings-prefix = Config warning(s) — { $details }
+config-invalid-using-default = Invalid configuration, using the default — { $details }
+catalog-warnings-prefix = Interface catalog warning(s) — { $details }
+
+# `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
+# "network", the policy fields themselves, stay untranslated — they're
+# echoed in the same `key = value` syntax permissions.toml uses, meant
+# to be read back into that file.
+permissions-project-not-identified = couldn't identify the project (no $HOME set?)
+permissions-file-path = Policy file: { $path }
+permissions-file-created = Just created — everything denied until you allow something in it.
+permissions-file-invalid = invalid file, everything denied until it's fixed: { $error }
+
+# `nas hooks <subcommand>` (hooks_install.rs — PR 6). Event names
+# (`SessionStart`/`PreToolUse`/`PostToolUse`, the `$name` placeable in
+# the two `hooks-status-event-*` keys) are never translated, same as
+# "originals"/"last_saves" above — they're the Claude Code hooks
+# vocabulary itself, not interface chrome.
+hooks-scope-personal = personal
+hooks-scope-shared = shared
+hooks-scope-user = user
+hooks-unknown-subcommand = nas hooks: unknown subcommand: { $name }
+hooks-usage = usage: nas hooks <install|uninstall|status> [--shared|--user] [--yes]
+hooks-unknown-option = nas hooks: unknown option: { $name }
+hooks-status-header = { $scope } ({ $path }):
+hooks-status-pending = hook_pending/: { $count ->
+        [0] no pending
+        [one] 1 pending
+       *[other] { $count } pending
+    }
+hooks-status-not-found =   doesn't exist
+hooks-status-unexpected-structure =   unexpected structure (expected an object at the top)
+hooks-status-invalid-json =   invalid JSON
+hooks-status-no-nas-hooks =   no nas hooks
+hooks-status-path-matches = matches
+hooks-status-path-differs = differs from
+hooks-status-binary-exists = exists
+hooks-status-binary-not-found = not found
+hooks-status-event-row =   { $name }: binary path { $path_status } the current one, binary { $binary_status }
+hooks-status-event-missing =   { $name }: missing
+hooks-invalid-json-untouched = { $path }: invalid JSON, file not touched — { $error }
+hooks-error-hooks-not-object = "hooks" is not an object
+hooks-error-event-not-array = "hooks.{ $event }" is not a list
+hooks-error-group-not-object = an entry of "hooks.{ $event }" is not an object
+hooks-error-group-hooks-not-array = "hooks" inside "hooks.{ $event }" is not a list
+hooks-unexpected-top-level = { $path }: expected a JSON object at the top, file not touched
+hooks-structural-error = { $path }: { $error }, file not touched
+hooks-install-no-changes = already installed in { $path } — no changes.
+hooks-uninstall-not-found = { $path } doesn't exist — nothing to remove.
+hooks-uninstall-no-nas-hooks = no nas hooks in { $path } — nothing to remove.
+hooks-written = written to { $path }.
+hooks-diff-current = { $path } (current)
+hooks-diff-proposed = { $path } (proposed)
+hooks-no-tty = no interactive terminal and no --yes: nothing written to { $path }.
+hooks-confirm-write-prompt = write to { $path }? [y/N]
+hooks-cancelled = cancelled — nothing written.
+hooks-gitignore-warning = warning: { $path } doesn't seem to be in this project's .gitignore — consider adding it, to avoid versioning a binary path specific to this machine.
