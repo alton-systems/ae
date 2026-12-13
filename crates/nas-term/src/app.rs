@@ -1907,7 +1907,7 @@ impl App {
             Action::ReviewPrevFile => self.review_move_file(-1),
             Action::ReviewExit => self.close_review(),
             Action::ReviewActionBlocked => {
-                self.set_status_message("Ação não disponível na revisão.".to_string());
+                self.set_status_message(tr!(self.catalog, "review-action-blocked"));
             }
             Action::GotoHunk => self.review_goto(),
             Action::ToggleWrap => self.toggle_wrap(),

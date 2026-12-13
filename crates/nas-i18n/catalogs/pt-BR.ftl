@@ -296,6 +296,7 @@ review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
 review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+review-action-blocked = Ação não disponível na revisão.
 resize-footer-hint = Esc/Enter concluído
 
 # Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.

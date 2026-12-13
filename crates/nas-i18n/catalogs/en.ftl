@@ -318,6 +318,7 @@ review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
 review-footer-hint = g h go there  ·  Esc exit the review
+review-action-blocked = Action not available during the review.
 resize-footer-hint = Esc/Enter done
 
 # Prompt labels for checkpoints/history (Ctrl+t n/r/z) — PR 4b.
