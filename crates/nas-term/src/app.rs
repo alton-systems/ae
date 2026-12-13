@@ -11,9 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use nas_editor::{Document, OpenError, RegionObject, TextChange};
-use nas_history::{
-    Author, CheckpointManifest, ExcludedReason, FileChange, Journal, ProjectId, format_timestamp,
-};
+use nas_history::{Author, CheckpointManifest, FileChange, Journal, ProjectId, format_timestamp};
 use nas_i18n::tr;
 use nas_keys::{
     Action, Key, KeyCode as NasKeyCode, Layout, Machine, ModalState, Object, SystemAction, Verb,
@@ -5142,10 +5140,10 @@ fn checkpoint_created_message(
             .excluded
             .iter()
             .map(|e| {
-                let reason = match e.reason {
-                    ExcludedReason::TooLarge => tr!(catalog, "checkpoint-excluded-too-large"),
-                    ExcludedReason::NotUtf8 => tr!(catalog, "checkpoint-excluded-not-utf8"),
-                };
+                let reason = catalog.get_args(
+                    e.reason.catalog_key(),
+                    Some(&nas_i18n::args_from(e.reason.catalog_args())),
+                );
                 format!("{} ({reason})", e.path)
             })
             .collect();
