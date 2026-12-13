@@ -15,26 +15,30 @@ use std::io::{self, IsTerminal, Write as _};
 use std::path::Path;
 
 use nas_history::InvalidKeyReason;
+use nas_i18n::tr;
 
-pub fn run(args: Vec<String>) -> io::Result<()> {
+pub fn run(catalog: &nas_i18n::Catalog, args: Vec<String>) -> io::Result<()> {
     let mut iter = args.into_iter();
     let Some(subcommand) = iter.next() else {
-        print_usage();
+        print_usage(catalog);
         return Err(io::Error::other("subcomando ausente"));
     };
 
     match subcommand.as_str() {
-        "prune-keys" => prune_keys(iter),
+        "prune-keys" => prune_keys(catalog, iter),
         other => {
-            eprintln!("nas history: subcomando desconhecido: {other}");
-            print_usage();
+            eprintln!(
+                "{}",
+                tr!(catalog, "history-unknown-subcommand", "name" => other.to_string())
+            );
+            print_usage(catalog);
             Err(io::Error::other("subcomando desconhecido"))
         }
     }
 }
 
-fn print_usage() {
-    eprintln!("uso: nas history prune-keys [--yes]");
+fn print_usage(catalog: &nas_i18n::Catalog) {
+    eprintln!("{}", tr!(catalog, "history-prune-keys-usage"));
 }
 
 #[derive(Clone, Copy)]
@@ -58,21 +62,24 @@ struct InvalidEntry {
     reason: InvalidKeyReason,
 }
 
-fn reason_label(reason: InvalidKeyReason) -> &'static str {
+fn reason_label(catalog: &nas_i18n::Catalog, reason: InvalidKeyReason) -> String {
     match reason {
-        InvalidKeyReason::Relative => "relativa",
-        InvalidKeyReason::OutsideRoot => "fora da raiz",
+        InvalidKeyReason::Relative => tr!(catalog, "history-prune-reason-relative"),
+        InvalidKeyReason::OutsideRoot => tr!(catalog, "history-prune-reason-outside-root"),
     }
 }
 
-fn prune_keys(args: impl Iterator<Item = String>) -> io::Result<()> {
+fn prune_keys(catalog: &nas_i18n::Catalog, args: impl Iterator<Item = String>) -> io::Result<()> {
     let mut yes = false;
     for arg in args {
         match arg.as_str() {
             "--yes" => yes = true,
             other => {
-                eprintln!("nas history prune-keys: opção desconhecida: {other}");
-                print_usage();
+                eprintln!(
+                    "{}",
+                    tr!(catalog, "history-prune-keys-unknown-option", "name" => other.to_string())
+                );
+                print_usage(catalog);
                 return Err(io::Error::other("opção desconhecida"));
             }
         }
@@ -83,41 +90,49 @@ fn prune_keys(args: impl Iterator<Item = String>) -> io::Result<()> {
     let state_home = nas_history::state_home()?;
     let history_dir = project.ensure_history_dir(&state_home)?;
 
-    prune_keys_at(&history_dir, project.root(), yes)
+    prune_keys_at(catalog, &history_dir, project.root(), yes)
 }
 
 /// A lógica de verdade, sem nada de `std::env`/`ProjectId` — pra
 /// poder ser testada sobre um projeto de brinquedo (tempdir), sem
 /// depender do diretório de verdade de quem roda os testes.
-fn prune_keys_at(history_dir: &Path, root: &Path, yes: bool) -> io::Result<()> {
+fn prune_keys_at(
+    catalog: &nas_i18n::Catalog,
+    history_dir: &Path,
+    root: &Path,
+    yes: bool,
+) -> io::Result<()> {
     let invalid = find_invalid_entries(history_dir, root)?;
     if invalid.is_empty() {
         println!(
-            "nenhuma chave inválida pra este projeto ({}) em originals/ ou last_saves/.",
-            root.display()
+            "{}",
+            tr!(catalog, "history-prune-keys-none-invalid", "root" => root.display().to_string())
         );
         return Ok(());
     }
 
     println!(
-        "chaves de histórico inválidas pra este projeto ({}):",
-        root.display()
+        "{}",
+        tr!(catalog, "history-prune-keys-invalid-header", "root" => root.display().to_string())
     );
     for entry in &invalid {
         println!(
-            "  [{}] {} ({})",
-            entry.source.label(),
-            entry.path,
-            reason_label(entry.reason)
+            "{}",
+            tr!(
+                catalog,
+                "history-prune-keys-row",
+                "source" => entry.source.label(),
+                "path" => entry.path.clone(),
+                "reason" => reason_label(catalog, entry.reason)
+            )
         );
     }
     println!(
-        "\n{} registro(s) seriam removidos de originals/ ou last_saves/ — journal.jsonl e os \
-         objetos guardados continuam intactos; nenhuma edição é desfeita.",
-        invalid.len()
+        "\n{}",
+        tr!(catalog, "history-prune-keys-would-remove", "count" => invalid.len())
     );
 
-    if !yes && !confirmed_interactively()? {
+    if !yes && !confirmed_interactively(catalog)? {
         return Err(io::Error::other("remoção cancelada"));
     }
 
@@ -127,7 +142,10 @@ fn prune_keys_at(history_dir: &Path, root: &Path, yes: bool) -> io::Result<()> {
             Source::LastSaves => nas_history::remove_last_save(history_dir, &entry.path)?,
         }
     }
-    println!("{} registro(s) removido(s).", invalid.len());
+    println!(
+        "{}",
+        tr!(catalog, "history-prune-keys-removed", "count" => invalid.len())
+    );
     Ok(())
 }
 
@@ -159,18 +177,18 @@ fn find_invalid_entries(history_dir: &Path, root: &Path) -> io::Result<Vec<Inval
     Ok(out)
 }
 
-fn confirmed_interactively() -> io::Result<bool> {
+fn confirmed_interactively(catalog: &nas_i18n::Catalog) -> io::Result<bool> {
     if !io::stdin().is_terminal() {
-        eprintln!("sem terminal interativo e sem --yes: nada removido.");
+        eprintln!("{}", tr!(catalog, "history-prune-keys-no-tty"));
         return Ok(false);
     }
-    print!("remover estes registros? [s/N] ");
+    print!("{} ", tr!(catalog, "history-prune-keys-confirm-prompt"));
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     let answer = answer.trim().to_lowercase();
     if answer != "s" && answer != "sim" && answer != "y" && answer != "yes" {
-        println!("cancelado — nada removido.");
+        println!("{}", tr!(catalog, "history-prune-keys-cancelled"));
         return Ok(false);
     }
     Ok(true)
@@ -179,6 +197,10 @@ fn confirmed_interactively() -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
 
     #[test]
     fn find_invalid_entries_lista_relativa_e_fora_da_raiz_com_o_motivo_certo() {
@@ -248,7 +270,7 @@ mod tests {
         nas_history::ensure_tracked(history.path(), &valid, Some(b"ok")).unwrap();
         nas_history::ensure_tracked(history.path(), "legado.rs", None).unwrap();
 
-        prune_keys_at(history.path(), root, true).unwrap();
+        prune_keys_at(&test_catalog(), history.path(), root, true).unwrap();
 
         assert!(
             nas_history::get_tracked(history.path(), &valid)
@@ -270,7 +292,7 @@ mod tests {
         let valid = root.join("a.txt").display().to_string();
         nas_history::ensure_tracked(history.path(), &valid, Some(b"ok")).unwrap();
 
-        prune_keys_at(history.path(), root, true).expect("não deveria falhar");
+        prune_keys_at(&test_catalog(), history.path(), root, true).expect("não deveria falhar");
 
         assert!(
             nas_history::get_tracked(history.path(), &valid)
@@ -285,7 +307,7 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         nas_history::ensure_tracked(history.path(), "legado.rs", None).unwrap();
 
-        let err = prune_keys_at(history.path(), project.path(), false);
+        let err = prune_keys_at(&test_catalog(), history.path(), project.path(), false);
 
         assert!(err.is_err(), "sem TTY e sem --yes deveria recusar remover");
         assert!(

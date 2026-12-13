@@ -14,6 +14,7 @@ use std::fs;
 use std::io::{self, IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
 
+use nas_i18n::tr;
 use serde_json::{Map, Value};
 
 /// Os três eventos que `docs/observacao.md` instala sempre juntos —
@@ -76,11 +77,11 @@ impl Scope {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self, catalog: &nas_i18n::Catalog) -> String {
         match self {
-            Scope::Personal => "pessoal",
-            Scope::Shared => "compartilhado",
-            Scope::User => "usuário",
+            Scope::Personal => tr!(catalog, "hooks-scope-personal"),
+            Scope::Shared => tr!(catalog, "hooks-scope-shared"),
+            Scope::User => tr!(catalog, "hooks-scope-user"),
         }
     }
 }
@@ -92,30 +93,36 @@ struct Options {
 
 /// `nas hooks <subcomando>` — ponto de entrada chamado por `main`.
 /// `args` são os argumentos depois de `hooks` (`std::env::args().skip(2)`).
-pub fn run(args: Vec<String>) -> io::Result<()> {
+pub fn run(catalog: &nas_i18n::Catalog, args: Vec<String>) -> io::Result<()> {
     let mut iter = args.into_iter();
     let Some(subcommand) = iter.next() else {
-        print_usage();
+        print_usage(catalog);
         return Err(io::Error::other("subcomando ausente"));
     };
 
     match subcommand.as_str() {
-        "install" => install(&parse_options(iter)?),
-        "uninstall" => uninstall(&parse_options(iter)?),
-        "status" => status(),
+        "install" => install(catalog, &parse_options(catalog, iter)?),
+        "uninstall" => uninstall(catalog, &parse_options(catalog, iter)?),
+        "status" => status(catalog),
         other => {
-            eprintln!("nas hooks: subcomando desconhecido: {other}");
-            print_usage();
+            eprintln!(
+                "{}",
+                tr!(catalog, "hooks-unknown-subcommand", "name" => other.to_string())
+            );
+            print_usage(catalog);
             Err(io::Error::other("subcomando desconhecido"))
         }
     }
 }
 
-fn print_usage() {
-    eprintln!("uso: nas hooks <install|uninstall|status> [--shared|--user] [--yes]");
+fn print_usage(catalog: &nas_i18n::Catalog) {
+    eprintln!("{}", tr!(catalog, "hooks-usage"));
 }
 
-fn parse_options(args: impl Iterator<Item = String>) -> io::Result<Options> {
+fn parse_options(
+    catalog: &nas_i18n::Catalog,
+    args: impl Iterator<Item = String>,
+) -> io::Result<Options> {
     let mut scope = Scope::Personal;
     let mut yes = false;
     for arg in args {
@@ -124,8 +131,11 @@ fn parse_options(args: impl Iterator<Item = String>) -> io::Result<Options> {
             "--user" => scope = Scope::User,
             "--yes" => yes = true,
             other => {
-                eprintln!("nas hooks: opção desconhecida: {other}");
-                print_usage();
+                eprintln!(
+                    "{}",
+                    tr!(catalog, "hooks-unknown-option", "name" => other.to_string())
+                );
+                print_usage(catalog);
                 return Err(io::Error::other("opção desconhecida"));
             }
         }
@@ -146,68 +156,79 @@ fn exe_path() -> io::Result<String> {
     Ok(exe.display().to_string())
 }
 
-fn install(options: &Options) -> io::Result<()> {
+fn install(catalog: &nas_i18n::Catalog, options: &Options) -> io::Result<()> {
     let project = current_project()?;
     let path = options.scope.path(project.root())?;
     let exe = exe_path()?;
 
-    install_at(&path, &exe, options.yes)?;
+    install_at(catalog, &path, &exe, options.yes)?;
 
     if options.scope == Scope::Personal {
-        warn_if_not_gitignored(project.root());
+        warn_if_not_gitignored(catalog, project.root());
     }
     Ok(())
 }
 
-fn uninstall(options: &Options) -> io::Result<()> {
+fn uninstall(catalog: &nas_i18n::Catalog, options: &Options) -> io::Result<()> {
     let project = current_project()?;
     let path = options.scope.path(project.root())?;
-    uninstall_at(&path, options.yes)
+    uninstall_at(catalog, &path, options.yes)
 }
 
-fn status() -> io::Result<()> {
+fn status(catalog: &nas_i18n::Catalog) -> io::Result<()> {
     let project = current_project()?;
     let exe = exe_path()?;
 
     for scope in [Scope::Personal, Scope::Shared, Scope::User] {
         let path = scope.path(project.root())?;
-        println!("{} ({}):", scope.label(), path.display());
-        report_status(&path, &exe);
+        println!(
+            "{}",
+            tr!(
+                catalog,
+                "hooks-status-header",
+                "scope" => scope.label(catalog),
+                "path" => path.display().to_string()
+            )
+        );
+        report_status(catalog, &path, &exe);
         println!();
     }
 
     let state_home = nas_history::state_home()?;
     let history_dir = project.ensure_history_dir(&state_home)?;
     let pending = nas_history::count_pending(&history_dir)?;
-    println!("hook_pending/: {pending} pendente(s)");
+    println!(
+        "{}",
+        tr!(catalog, "hooks-status-pending", "count" => pending)
+    );
     Ok(())
 }
 
-fn report_status(path: &Path, exe: &str) {
+fn report_status(catalog: &nas_i18n::Catalog, path: &Path, exe: &str) {
     if !path.exists() {
-        println!("  não existe");
+        println!("  {}", tr!(catalog, "hooks-status-not-found"));
         return;
     }
 
-    let root = match read_settings(path) {
+    let root = match read_settings(catalog, path) {
         Ok(Some(Value::Object(map))) => map,
         Ok(Some(_)) => {
-            println!("  estrutura inesperada (esperava um objeto no topo)");
+            println!("  {}", tr!(catalog, "hooks-status-unexpected-structure"));
             return;
         }
         Ok(None) => {
-            println!("  não existe");
+            println!("  {}", tr!(catalog, "hooks-status-not-found"));
             return;
         }
         Err(_) => {
-            println!("  JSON inválido");
+            println!("  {}", tr!(catalog, "hooks-status-invalid-json"));
             return;
         }
     };
 
     let commands = find_nas_commands(&root);
     if commands.is_empty() {
-        println!("  sem hooks do nas");
+        println!("  {}", tr!(catalog, "hooks-status-no-nas-hooks"));
         return;
     }
 
@@ -217,18 +238,31 @@ fn report_status(path: &Path, exe: &str) {
                 let binario = recorded_binary(command, spec.suffix);
                 let path_confere = binario.as_deref() == Some(exe);
                 let binario_existe = binario.as_deref().map(Path::new).is_some_and(Path::exists);
+                let path_status = if path_confere {
+                    tr!(catalog, "hooks-status-path-matches")
+                } else {
+                    tr!(catalog, "hooks-status-path-differs")
+                };
+                let binary_status = if binario_existe {
+                    tr!(catalog, "hooks-status-binary-exists")
+                } else {
+                    tr!(catalog, "hooks-status-binary-not-found")
+                };
                 println!(
-                    "  {}: caminho do binário {} ao atual, binário {}",
-                    spec.name,
-                    if path_confere { "confere" } else { "diferente" },
-                    if binario_existe {
-                        "existe"
-                    } else {
-                        "não encontrado"
-                    },
+                    "  {}",
+                    tr!(
+                        catalog,
+                        "hooks-status-event-row",
+                        "name" => spec.name,
+                        "path_status" => path_status,
+                        "binary_status" => binary_status
+                    )
                 );
             }
-            None => println!("  {}: faltando", spec.name),
+            None => println!(
+                "  {}",
+                tr!(catalog, "hooks-status-event-missing", "name" => spec.name)
+            ),
         }
     }
 }
@@ -307,7 +341,7 @@ fn find_nas_commands(root: &Map<String, Value>) -> Vec<(&'static str, String)> {
 /// ainda (não é erro: é o estado normal antes da primeira
 /// instalação). JSON inválido imprime o motivo e devolve erro — quem
 /// chama nunca toca o arquivo nesse caso.
-fn read_settings(path: &Path) -> io::Result<Option<Value>> {
+fn read_settings(catalog: &nas_i18n::Catalog, path: &Path) -> io::Result<Option<Value>> {
     let content = match fs::read_to_string(path) {
         Ok(content) => content,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -317,8 +351,13 @@ fn read_settings(path: &Path) -> io::Result<Option<Value>> {
         Ok(value) => Ok(Some(value)),
         Err(err) => {
             eprintln!(
-                "{}: JSON inválido, arquivo não tocado — {err}",
-                path.display()
+                "{}",
+                tr!(
+                    catalog,
+                    "hooks-invalid-json-untouched",
+                    "path" => path.display().to_string(),
+                    "error" => err.to_string()
+                )
             );
             Err(io::Error::other("JSON inválido"))
         }
@@ -336,13 +375,17 @@ fn pretty(value: &Value) -> String {
 /// esteja lá. Devolve se algo mudou (pra `install_at` decidir se há
 /// o que gravar) ou um erro descrevendo a parte do JSON que não tinha
 /// a forma esperada (array/objeto) — sem tocar nada nesse caso.
-fn apply_install(root: &mut Map<String, Value>, exe: &str) -> Result<bool, String> {
+fn apply_install(
+    catalog: &nas_i18n::Catalog,
+    root: &mut Map<String, Value>,
+    exe: &str,
+) -> Result<bool, String> {
     let hooks_value = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()));
     let hooks_obj = hooks_value
         .as_object_mut()
-        .ok_or_else(|| "\"hooks\" não é um objeto".to_string())?;
+        .ok_or_else(|| tr!(catalog, "hooks-error-hooks-not-object"))?;
 
     let mut changed = false;
     for spec in &EVENTS {
@@ -351,22 +394,19 @@ fn apply_install(root: &mut Map<String, Value>, exe: &str) -> Result<bool, Strin
             .entry(spec.name)
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
-            .ok_or_else(|| format!("\"hooks.{}\" não é uma lista", spec.name))?;
+            .ok_or_else(|| tr!(catalog, "hooks-error-event-not-array", "event" => spec.name))?;
 
         let mut found = false;
         for group in array.iter_mut() {
-            let group_obj = group
-                .as_object_mut()
-                .ok_or_else(|| format!("uma entrada de \"hooks.{}\" não é um objeto", spec.name))?;
+            let group_obj = group.as_object_mut().ok_or_else(
+                || tr!(catalog, "hooks-error-group-not-object", "event" => spec.name),
+            )?;
             let Some(hook_list) = group_obj.get_mut("hooks") else {
                 continue;
             };
-            let hook_list = hook_list.as_array_mut().ok_or_else(|| {
-                format!(
-                    "\"hooks\" dentro de \"hooks.{}\" não é uma lista",
-                    spec.name
-                )
-            })?;
+            let hook_list = hook_list.as_array_mut().ok_or_else(
+                || tr!(catalog, "hooks-error-group-hooks-not-array", "event" => spec.name),
+            )?;
             let mut found_in_group = false;
             for hook in hook_list.iter_mut() {
                 if !hook_command_matches(hook, spec.suffix) {
@@ -432,13 +472,16 @@ fn hook_entry(command: &str) -> Value {
 /// (nunca um que já estivesse vazio antes) é removido por inteiro; o
 /// mesmo pra `hooks.<evento>` que ficou `[]`, e pra `hooks` que ficou
 /// `{}`.
-fn apply_uninstall(root: &mut Map<String, Value>) -> Result<bool, String> {
+fn apply_uninstall(
+    catalog: &nas_i18n::Catalog,
+    root: &mut Map<String, Value>,
+) -> Result<bool, String> {
     let Some(hooks_value) = root.get_mut("hooks") else {
         return Ok(false);
     };
     let hooks_obj = hooks_value
         .as_object_mut()
-        .ok_or_else(|| "\"hooks\" não é um objeto".to_string())?;
+        .ok_or_else(|| tr!(catalog, "hooks-error-hooks-not-object"))?;
 
     let mut changed = false;
     for spec in &EVENTS {
@@ -447,22 +490,19 @@ fn apply_uninstall(root: &mut Map<String, Value>) -> Result<bool, String> {
         };
         let array = entries
             .as_array_mut()
-            .ok_or_else(|| format!("\"hooks.{}\" não é uma lista", spec.name))?;
+            .ok_or_else(|| tr!(catalog, "hooks-error-event-not-array", "event" => spec.name))?;
 
         let mut now_empty_groups = Vec::new();
         for (idx, group) in array.iter_mut().enumerate() {
-            let group_obj = group
-                .as_object_mut()
-                .ok_or_else(|| format!("uma entrada de \"hooks.{}\" não é um objeto", spec.name))?;
+            let group_obj = group.as_object_mut().ok_or_else(
+                || tr!(catalog, "hooks-error-group-not-object", "event" => spec.name),
+            )?;
             let Some(hook_list_value) = group_obj.get_mut("hooks") else {
                 continue;
             };
-            let hook_list = hook_list_value.as_array_mut().ok_or_else(|| {
-                format!(
-                    "\"hooks\" dentro de \"hooks.{}\" não é uma lista",
-                    spec.name
-                )
-            })?;
+            let hook_list = hook_list_value.as_array_mut().ok_or_else(
+                || tr!(catalog, "hooks-error-group-hooks-not-array", "event" => spec.name),
+            )?;
             let before_len = hook_list.len();
             hook_list.retain(|hook| !hook_command_matches(hook, spec.suffix));
             if hook_list.len() != before_len {
@@ -493,38 +533,52 @@ fn apply_uninstall(root: &mut Map<String, Value>) -> Result<bool, String> {
     Ok(changed)
 }
 
-fn install_at(path: &Path, exe: &str, yes: bool) -> io::Result<()> {
-    let before = read_settings(path)?;
+fn install_at(catalog: &nas_i18n::Catalog, path: &Path, exe: &str, yes: bool) -> io::Result<()> {
+    let before = read_settings(catalog, path)?;
     let before_text = before.as_ref().map(pretty).unwrap_or_default();
 
     let mut root = match before {
         Some(Value::Object(map)) => map,
         Some(_) => {
             eprintln!(
-                "{}: esperava um objeto JSON no topo, arquivo não tocado",
-                path.display()
+                "{}",
+                tr!(catalog, "hooks-unexpected-top-level", "path" => path.display().to_string())
             );
             return Err(io::Error::other("estrutura inesperada"));
         }
         None => Map::new(),
     };
 
-    let changed = apply_install(&mut root, exe).map_err(|msg| {
-        eprintln!("{}: {msg}, arquivo não tocado", path.display());
+    let changed = apply_install(catalog, &mut root, exe).map_err(|msg| {
+        eprintln!(
+            "{}",
+            tr!(
+                catalog,
+                "hooks-structural-error",
+                "path" => path.display().to_string(),
+                "error" => msg
+            )
+        );
         io::Error::other("estrutura inesperada")
     })?;
 
     if !changed {
-        println!("já instalado em {} — sem mudanças.", path.display());
+        println!(
+            "{}",
+            tr!(catalog, "hooks-install-no-changes", "path" => path.display().to_string())
+        );
         return Ok(());
     }
 
-    confirm_and_write(path, &before_text, &Value::Object(root), yes)
+    confirm_and_write(catalog, path, &before_text, &Value::Object(root), yes)
 }
 
-fn uninstall_at(path: &Path, yes: bool) -> io::Result<()> {
-    let Some(before_value) = read_settings(path)? else {
-        println!("{} não existe — nada a remover.", path.display());
+fn uninstall_at(catalog: &nas_i18n::Catalog, path: &Path, yes: bool) -> io::Result<()> {
+    let Some(before_value) = read_settings(catalog, path)? else {
+        println!(
+            "{}",
+            tr!(catalog, "hooks-uninstall-not-found", "path" => path.display().to_string())
+        );
         return Ok(());
     };
 
@@ -532,36 +586,53 @@ fn uninstall_at(path: &Path, yes: bool) -> io::Result<()> {
         Value::Object(map) => map,
         _ => {
             eprintln!(
-                "{}: esperava um objeto JSON no topo, arquivo não tocado",
-                path.display()
+                "{}",
+                tr!(catalog, "hooks-unexpected-top-level", "path" => path.display().to_string())
             );
             return Err(io::Error::other("estrutura inesperada"));
         }
     };
     let before_text = pretty(&Value::Object(root.clone()));
 
-    let changed = apply_uninstall(&mut root).map_err(|msg| {
-        eprintln!("{}: {msg}, arquivo não tocado", path.display());
+    let changed = apply_uninstall(catalog, &mut root).map_err(|msg| {
+        eprintln!(
+            "{}",
+            tr!(
+                catalog,
+                "hooks-structural-error",
+                "path" => path.display().to_string(),
+                "error" => msg
+            )
+        );
         io::Error::other("estrutura inesperada")
     })?;
 
     if !changed {
-        println!("sem hooks do nas em {} — nada a remover.", path.display());
+        println!(
+            "{}",
+            tr!(catalog, "hooks-uninstall-no-nas-hooks", "path" => path.display().to_string())
+        );
         return Ok(());
     }
 
-    confirm_and_write(path, &before_text, &Value::Object(root), yes)
+    confirm_and_write(catalog, path, &before_text, &Value::Object(root), yes)
 }
 
 /// Mostra o diff entre `before_text` e `after`, pede confirmação (a
 /// menos que `yes`), e só então grava — nunca na ordem contrária.
 /// Sem terminal interativo e sem `yes`: explica e devolve erro, sem
 /// gravar nada (docs/observacao.md).
-fn confirm_and_write(path: &Path, before_text: &str, after: &Value, yes: bool) -> io::Result<()> {
+fn confirm_and_write(
+    catalog: &nas_i18n::Catalog,
+    path: &Path,
+    before_text: &str,
+    after: &Value,
+    yes: bool,
+) -> io::Result<()> {
     let after_text = pretty(after);
-    print_diff(path, before_text, &after_text);
+    print_diff(catalog, path, before_text, &after_text);
 
-    if !yes && !confirmed_interactively(path)? {
+    if !yes && !confirmed_interactively(catalog, path)? {
         return Err(io::Error::other("instalação cancelada"));
     }
 
@@ -569,35 +640,44 @@ fn confirm_and_write(path: &Path, before_text: &str, after: &Value, yes: bool) -
         fs::create_dir_all(parent)?;
     }
     nas_history::write_atomic(path, after_text.as_bytes())?;
-    println!("gravado em {}.", path.display());
+    println!(
+        "{}",
+        tr!(catalog, "hooks-written", "path" => path.display().to_string())
+    );
     Ok(())
 }
 
-fn print_diff(path: &Path, before_text: &str, after_text: &str) {
+fn print_diff(catalog: &nas_i18n::Catalog, path: &Path, before_text: &str, after_text: &str) {
     let label = path.display().to_string();
     let diff = similar::TextDiff::from_lines(before_text, after_text)
         .unified_diff()
-        .header(&format!("{label} (atual)"), &format!("{label} (proposto)"))
+        .header(
+            &tr!(catalog, "hooks-diff-current", "path" => label.clone()),
+            &tr!(catalog, "hooks-diff-proposed", "path" => label),
+        )
         .to_string();
     print!("{diff}");
     let _ = io::stdout().flush();
 }
 
-fn confirmed_interactively(path: &Path) -> io::Result<bool> {
+fn confirmed_interactively(catalog: &nas_i18n::Catalog, path: &Path) -> io::Result<bool> {
     if !io::stdin().is_terminal() {
         eprintln!(
-            "sem terminal interativo e sem --yes: nada gravado em {}.",
-            path.display()
+            "{}",
+            tr!(catalog, "hooks-no-tty", "path" => path.display().to_string())
         );
         return Ok(false);
     }
-    print!("gravar em {}? [s/N] ", path.display());
+    print!(
+        "{} ",
+        tr!(catalog, "hooks-confirm-write-prompt", "path" => path.display().to_string())
+    );
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
     let answer = answer.trim().to_lowercase();
     if answer != "s" && answer != "sim" && answer != "y" && answer != "yes" {
-        println!("cancelado — nada gravado.");
+        println!("{}", tr!(catalog, "hooks-cancelled"));
         return Ok(false);
     }
     Ok(true)
@@ -607,11 +687,12 @@ fn confirmed_interactively(path: &Path) -> io::Result<bool> {
 /// `.claude/settings.local.json` — docs/observacao.md, passo 8. Uma
 /// aproximação de `.gitignore` (prefixo de diretório e um `*` por
 /// componente), suficiente pra um aviso, não um motor completo.
-fn warn_if_not_gitignored(project_root: &Path) {
+fn warn_if_not_gitignored(catalog: &nas_i18n::Catalog, project_root: &Path) {
     const REL_PATH: &str = ".claude/settings.local.json";
     if !gitignore_covers(project_root, REL_PATH) {
         eprintln!(
-            "aviso: {REL_PATH} não parece estar no .gitignore deste projeto — considere adicioná-lo, pra não acabar versionando um caminho de binário específico desta máquina."
+            "{}",
+            tr!(catalog, "hooks-gitignore-warning", "path" => REL_PATH)
         );
     }
 }
@@ -678,12 +759,16 @@ mod tests {
         serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
     }
 
+    fn test_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
     #[test]
     fn install_em_arquivo_inexistente_cria_os_tres_eventos() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".claude").join("settings.local.json");
 
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
 
         let value = read_json(&path);
         let commands = find_nas_commands(value.as_object().unwrap());
@@ -714,7 +799,7 @@ mod tests {
         )
         .unwrap();
 
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
 
         let value = read_json(&path);
         assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
@@ -730,9 +815,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
         let first = fs::read_to_string(&path).unwrap();
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
         let second = fs::read_to_string(&path).unwrap();
 
         assert_eq!(
@@ -746,8 +831,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        install_at(&path, "/caminho/velho/nas", true).unwrap();
-        install_at(&path, "/caminho/novo/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/caminho/velho/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/caminho/novo/nas", true).unwrap();
 
         let value = read_json(&path);
         let commands = find_nas_commands(value.as_object().unwrap());
@@ -788,7 +873,7 @@ mod tests {
         let path = dir.path().join("settings.local.json");
         let exe = "/caminho com espaço/nas";
 
-        install_at(&path, exe, true).unwrap();
+        install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let value = read_json(&path);
         let commands = find_nas_commands(value.as_object().unwrap());
@@ -833,7 +918,7 @@ mod tests {
         )
         .unwrap();
 
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
 
         let value = read_json(&path);
         let commands = find_nas_commands(value.as_object().unwrap());
@@ -851,7 +936,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
         let exe = "/opt/nas/bin/nas";
-        install_at(&path, exe, true).unwrap();
+        install_at(&test_catalog(), &path, exe, true).unwrap();
 
         // Diverge o matcher do grupo do nas, e acrescenta um grupo de
         // outra ferramenta no mesmo evento com um matcher também
@@ -867,7 +952,7 @@ mod tests {
             }));
         fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
 
-        install_at(&path, exe, true).unwrap();
+        install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let after = read_json(&path);
         assert_eq!(after["hooks"]["PreToolUse"][0]["matcher"], WATCHED_MATCHER);
@@ -882,13 +967,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
         let exe = "/opt/nas/bin/nas";
-        install_at(&path, exe, true).unwrap();
+        install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let mut value = read_json(&path);
         value["hooks"]["SessionStart"][0]["matcher"] = serde_json::json!("algo");
         fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
 
-        install_at(&path, exe, true).unwrap();
+        install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let after = read_json(&path);
         assert!(
@@ -901,7 +986,7 @@ mod tests {
     fn uninstall_remove_so_as_entradas_do_nas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        install_at(&path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
 
         // Entrada de outra ferramenta no mesmo matcher que o nas usa.
         let mut value = read_json(&path);
@@ -914,7 +999,7 @@ mod tests {
             }));
         fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
 
-        uninstall_at(&path, true).unwrap();
+        uninstall_at(&test_catalog(), &path, true).unwrap();
 
         let after = read_json(&path);
         assert!(find_nas_commands(after.as_object().unwrap()).is_empty());
@@ -933,7 +1018,7 @@ mod tests {
     fn uninstall_sem_arquivo_nao_e_erro() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        uninstall_at(&path, true).unwrap();
+        uninstall_at(&test_catalog(), &path, true).unwrap();
         assert!(!path.exists());
     }
 
@@ -943,7 +1028,7 @@ mod tests {
         let path = dir.path().join("settings.local.json");
         fs::write(&path, "{ isto não é json").unwrap();
 
-        let err = install_at(&path, "/opt/nas/bin/nas", true);
+        let err = install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true);
         assert!(err.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ isto não é json");
     }
@@ -953,7 +1038,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        let err = install_at(&path, "/opt/nas/bin/nas", false);
+        let err = install_at(&test_catalog(), &path, "/opt/nas/bin/nas", false);
         assert!(err.is_err(), "sem TTY e sem --yes deveria recusar gravar");
         assert!(!path.exists());
     }
