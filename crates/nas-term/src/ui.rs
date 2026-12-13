@@ -2057,9 +2057,11 @@ mod tests {
         insta::assert_snapshot!(rendered);
     }
 
-    /// docs/decisions/0014-linha-de-comando-direta.md — `/` abre a
-    /// linha de comando direta na echo area, sem tela cheia: o texto
-    /// do buffer continua visível por cima (ao contrário da paleta).
+    /// docs/decisions/0014-linha-de-comando-direta.md (emenda da
+    /// tecla de divisão: ">" substitui "/", que virou a divisão de
+    /// janelas, docs/decisions/0015-windows.md) — ">" abre a linha de
+    /// comando direta na echo area, sem tela cheia: o texto do buffer
+    /// continua visível por cima (ao contrário da paleta).
     #[test]
     fn tela_com_linha_de_comando_direta_vazia() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -2074,7 +2076,7 @@ mod tests {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.move_to_buffer_end(cursor);
         }
-        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('>'), KeyModifiers::NONE));
 
         let rendered = render_to_string(&mut app, 50, 6);
         insta::assert_snapshot!(rendered);
@@ -2089,7 +2091,7 @@ mod tests {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('>'), KeyModifiers::NONE));
         for c in "check".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
@@ -2117,7 +2119,7 @@ mod tests {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.move_to_buffer_end(cursor);
         }
-        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('>'), KeyModifiers::NONE));
         for c in "goto-line abc".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
@@ -2190,10 +2192,8 @@ mod tests {
             doc.move_to_buffer_end(cursor);
         }
 
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char(':'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+;: split-right
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
 
         let rendered = render_to_string(&mut app, 30, 5);
         insta::assert_snapshot!(rendered);
@@ -2205,14 +2205,10 @@ mod tests {
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char(':'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+;: split-right
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char('K'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+k: split-below
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE)); // k: split-below
 
         let rendered = render_to_string(&mut app, 30, 7);
         insta::assert_snapshot!(rendered);
@@ -2240,14 +2236,10 @@ mod tests {
         }
         let mut app = App::with_layout(document, Layout::Qwerty);
 
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char(':'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+;: split-right
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char('K'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+k: split-below
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE)); // k: split-below
 
         // A second buffer, opened into the third window, then that
         // window closed again — the buffer stays open (closing a
@@ -2284,10 +2276,8 @@ mod tests {
         use ratatui::style::Modifier as StyleModifier;
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char(':'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+;: split-right
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
+        app.handle_key(KeyEvent::new(KeyCode::Char(';'), KeyModifiers::NONE)); // ;: split-right
 
         let backend = TestBackend::new(20, 4);
         let mut terminal = Terminal::new(backend).expect("terminal de teste");
