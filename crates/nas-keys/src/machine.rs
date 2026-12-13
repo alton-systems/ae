@@ -1143,8 +1143,14 @@ impl Machine {
 
     /// Em insert, só as teclas do keymap (M-SPC) são interceptadas — o
     /// resto cai para a edição normal (`nas-insert-map` só sobrescreve a
-    /// troca de modo).
+    /// troca de modo). The key following a pending prefix (e.g. `M-/`
+    /// from `[universal]`, docs/decisions/0015-windows.md, split-key
+    /// amendment) has to be checked first — nothing else below this
+    /// looks at `self.pending`, so it would never resolve otherwise.
     fn handle_insert(&mut self, key: Key) -> Vec<Action> {
+        if let Some(pending) = self.pending.clone() {
+            return self.resolve_pending(pending, key);
+        }
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
             return self.run_binding(binding);
         }
@@ -2368,29 +2374,70 @@ mod tests {
     }
 
     #[test]
-    fn alt_shift_direction_splits_and_focuses_the_new_window() {
-        // docs/keys.md §5.8, amendment 2026-12-12: Shift intensifies
-        // the same direction radical `Alt+j`/`;`/`k`/`l` already uses
-        // to navigate — "go past the edge" (split) instead of moving
-        // to the neighboring window (focus). `Key` has no Shift
-        // field, so Shift is the letter's uppercase form, same as
-        // everywhere else in nas-keys.
+    fn alt_shift_direction_is_unbound_reserved_for_move_window() {
+        // docs/decisions/0015-windows.md, split-key amendment:
+        // splitting moved off Alt+Shift+direction onto the "/"
+        // prefix (below) — Alt+Shift+direction itself is left
+        // unbound, reserved for a future move-window, as in i3.
         let mut machine = Machine::new();
+        for key in [
+            Key::with_alt(KeyCode::Char('J')),
+            Key::with_alt(KeyCode::Char(':')),
+            Key::with_alt(KeyCode::Char('K')),
+            Key::with_alt(KeyCode::Char('L')),
+        ] {
+            assert_eq!(machine.handle_key(key, false), Vec::new());
+        }
+    }
+
+    #[test]
+    fn slash_prefix_splits_in_each_direction_and_esc_cancels() {
+        // docs/decisions/0015-windows.md, split-key amendment: "/"
+        // reads as "divide" — the same direction radicals as
+        // navigation/resize, no Shift form (the prefix itself already
+        // says "split").
+        for (key, expected) in [
+            (Key::char('j'), Action::SplitLeft),
+            (Key::char(';'), Action::SplitRight),
+            (Key::char('k'), Action::SplitBelow),
+            (Key::char('l'), Action::SplitAbove),
+        ] {
+            let mut machine = Machine::new();
+            assert_eq!(machine.handle_key(Key::char('/'), false), Vec::new());
+            assert_eq!(machine.handle_key(key, false), vec![expected]);
+        }
+
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('/'), false);
+        assert_eq!(machine.handle_key(Key::escape(), false), Vec::new());
+        // Esc cancelled the prefix — the next direction key is a
+        // plain movement again, not a split.
         assert_eq!(
-            machine.handle_key(Key::with_alt(KeyCode::Char('J')), false),
-            vec![Action::SplitLeft]
+            machine.handle_key(Key::char('j'), false),
+            vec![Action::MoveLeft]
+        );
+    }
+
+    #[test]
+    fn alt_slash_opens_the_split_prefix_from_insert_too() {
+        // docs/decisions/0015-windows.md, split-key amendment: the
+        // same prefix "M-/" opens in [universal], so splitting works
+        // from Insert without leaving it first.
+        let mut machine = Machine::new();
+        machine.handle_key(Key::with_alt(KeyCode::Char(' ')), false); // Alt+Space: Visual -> Insert
+        assert_eq!(machine.state(), ModalState::Insert);
+        assert_eq!(
+            machine.handle_key(Key::with_alt(KeyCode::Char('/')), false),
+            Vec::new()
         );
         assert_eq!(
-            machine.handle_key(Key::with_alt(KeyCode::Char(':')), false),
+            machine.handle_key(Key::char(';'), false),
             vec![Action::SplitRight]
         );
         assert_eq!(
-            machine.handle_key(Key::with_alt(KeyCode::Char('K')), false),
-            vec![Action::SplitBelow]
-        );
-        assert_eq!(
-            machine.handle_key(Key::with_alt(KeyCode::Char('L')), false),
-            vec![Action::SplitAbove]
+            machine.state(),
+            ModalState::Insert,
+            "the split prefix never changes the modal state"
         );
     }
 
@@ -2411,19 +2458,15 @@ mod tests {
             (Key::alt_char('i'), Action::EqualizeWindows),
             (Key::alt_char('e'), Action::ToggleSplitAxis),
             (Key::alt_char('j'), Action::FocusWindowLeft),
-            (Key::with_alt(KeyCode::Char('J')), Action::SplitLeft),
             (Key::alt_char('k'), Action::FocusWindowDown),
-            (Key::with_alt(KeyCode::Char('K')), Action::SplitBelow),
             (Key::alt_char('l'), Action::FocusWindowUp),
-            (Key::with_alt(KeyCode::Char('L')), Action::SplitAbove),
         ] {
             assert_eq!(qwerty.handle_key(physical, false), vec![expected]);
             assert_eq!(abnt.handle_key(physical, false), vec![expected]);
         }
 
         // The one binding where the physical key differs: qwerty
-        // types `;`/`:` directly; ABNT2 types them via the physical
-        // `ç` key, unshifted/shifted.
+        // types `;` directly; ABNT2 types it via the physical `ç` key.
         assert_eq!(
             qwerty.handle_key(Key::alt_char(';'), false),
             vec![Action::FocusWindowRight]
@@ -2432,12 +2475,36 @@ mod tests {
             abnt.handle_key(Key::alt_char('ç'), false),
             vec![Action::FocusWindowRight]
         );
+    }
+
+    #[test]
+    fn split_prefix_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
+        // docs/decisions/0015-windows.md, split-key amendment: once
+        // the "/" prefix is open, j/k/l are physically identical in
+        // both layouts; only `;` (qwerty) vs. the physical `ç` key
+        // (ABNT2) differs — same split as every other j/k/l/; table.
+        let mut qwerty = Machine::new();
+        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+
+        for (physical, expected) in [
+            (Key::char('j'), Action::SplitLeft),
+            (Key::char('k'), Action::SplitBelow),
+            (Key::char('l'), Action::SplitAbove),
+        ] {
+            qwerty.handle_key(Key::char('/'), false);
+            abnt.handle_key(Key::char('/'), false);
+            assert_eq!(qwerty.handle_key(physical, false), vec![expected]);
+            assert_eq!(abnt.handle_key(physical, false), vec![expected]);
+        }
+
+        qwerty.handle_key(Key::char('/'), false);
+        abnt.handle_key(Key::char('/'), false);
         assert_eq!(
-            qwerty.handle_key(Key::with_alt(KeyCode::Char(':')), false),
+            qwerty.handle_key(Key::char(';'), false),
             vec![Action::SplitRight]
         );
         assert_eq!(
-            abnt.handle_key(Key::with_alt(KeyCode::Char('Ç')), false),
+            abnt.handle_key(Key::char('ç'), false),
             vec![Action::SplitRight]
         );
     }
@@ -2665,20 +2732,19 @@ mod tests {
         let abnt_delete = find(&abnt.command_catalog(&english_catalog()), "delete");
         assert_eq!(qwerty_delete.keys, abnt_delete.keys);
 
-        // Same thing for a [universal] (Alt class) entry: split-right
-        // is Alt+Shift+; in qwerty terms — canonical `:` — which
-        // displays as the ABNT2 user's own physical key, `Ç` (Shift
-        // of the key that produces `ç`), not `:`.
+        // Same thing for a "split" prefix entry (docs/decisions/
+        // 0015-windows.md, split-key amendment): split-right is "/"
+        // then ";" in qwerty terms — each key of the sequence
+        // translates on its own, so the ABNT2 user sees the physical
+        // keys that produce canonical "/" then canonical ";" for
+        // them, `;` then `ç` (table[';']='/'` and `table['ç']=';'`).
         let qwerty_split_right = find(&qwerty.command_catalog(&english_catalog()), "split-right");
         assert_eq!(
             qwerty_split_right.keys,
-            vec![Key::with_alt(KeyCode::Char(':'))]
+            vec![Key::char('/'), Key::char(';')]
         );
         let abnt_split_right = find(&abnt.command_catalog(&english_catalog()), "split-right");
-        assert_eq!(
-            abnt_split_right.keys,
-            vec![Key::with_alt(KeyCode::Char('Ç'))]
-        );
+        assert_eq!(abnt_split_right.keys, vec![Key::char(';'), Key::char('ç')]);
     }
 
     /// Dynamic-key CI check (docs/decisions/0016-i18n.md §5): every
@@ -2701,15 +2767,16 @@ mod tests {
     }
 
     /// Same check as above, for the handful of names `describe` is
-    /// called with that aren't themselves a command (the three prefix
-    /// names of `keymap/default.toml`, and `"review"`, the
-    /// which-key label of `Machine::review_hint`) — not part of
-    /// `all_command_names` (a prefix isn't an executable command),
-    /// but still a `command-desc-<name>` key a which-key hint needs.
+    /// called with that aren't themselves a command (the prefix names
+    /// of `keymap/default.toml`, and `"review"`/`"resize"`, the
+    /// which-key labels of `Machine::review_hint`/`resize_hint`) —
+    /// not part of `all_command_names` (a prefix isn't an executable
+    /// command), but still a `command-desc-<name>` key a which-key
+    /// hint needs.
     #[test]
     fn every_prefix_and_review_label_has_a_command_desc_key_in_english() {
         let catalog = english_catalog();
-        for name in ["go", "leader", "tempo", "review"] {
+        for name in ["go", "leader", "tempo", "split", "review", "resize"] {
             let key = format!("command-desc-{name}");
             assert_ne!(
                 catalog.get(&key),

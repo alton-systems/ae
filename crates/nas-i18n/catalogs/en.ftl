@@ -51,6 +51,7 @@ command-desc-word = word
 command-desc-paragraph = paragraph
 command-desc-go = go to
 command-desc-leader = leader
+command-desc-split = split
 command-desc-char-left = up to here, backward
 command-desc-char-right = up to here
 command-desc-line-start = to the start of the line

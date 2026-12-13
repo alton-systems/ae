@@ -42,6 +42,7 @@ command-desc-word = palavra
 command-desc-paragraph = parágrafo
 command-desc-go = ir para
 command-desc-leader = líder
+command-desc-split = dividir
 command-desc-char-left = até aqui, pra trás
 command-desc-char-right = até aqui
 command-desc-line-start = até o início da linha
