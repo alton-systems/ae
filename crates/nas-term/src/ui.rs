@@ -1241,7 +1241,8 @@ fn prompt_label(app: &App, kind: PromptKind) -> String {
         PromptKind::CheckpointName => tr!(app.catalog(), "prompt-checkpoint-name"),
         PromptKind::RestoreCheckpoint => tr!(app.catalog(), "prompt-restore-checkpoint"),
         PromptKind::DeleteHistoryConfirm => {
-            tr!(app.catalog(), "prompt-delete-history-confirm")
+            let word = crate::app::history_delete_confirm_word(app.catalog());
+            tr!(app.catalog(), "prompt-delete-history-confirm", "word" => word)
         }
     }
 }

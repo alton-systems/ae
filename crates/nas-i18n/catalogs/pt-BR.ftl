@@ -300,13 +300,16 @@ review-action-blocked = Ação não disponível na revisão.
 resize-footer-hint = Esc/Enter concluído
 
 # Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.
-# O literal "apagar" fica sem tradução de propósito: é exatamente a
-# palavra de confirmação que `nas_history::delete_project_history`
-# confere, independente do idioma da interface — nas-history fica fora
-# do catálogo de interface (ADR 0016 §1).
+# history-delete-confirm-word é a palavra de onde o prompt e a
+# conferência em `App::confirm_delete_history` resolvem as duas,
+# então nunca ficam fora de sincronia (revisão da PR 7); "delete"
+# também é sempre aceito, em qualquer idioma, pra quem já está com a
+# interface em inglês nunca precisar digitar uma palavra de outra
+# língua.
 prompt-checkpoint-name = Nome do checkpoint
 prompt-restore-checkpoint = Restaurar checkpoint (nome ou id)
-prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digite "apagar" para confirmar
+prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digite "{ $word }" para confirmar
+history-delete-confirm-word = apagar
 
 message-history-empty = Nenhuma mensagem ainda.
 message-history-title = Histórico de mensagens (mais recente primeiro) — qualquer tecla fecha

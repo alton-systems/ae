@@ -322,13 +322,15 @@ review-action-blocked = Action not available during the review.
 resize-footer-hint = Esc/Enter done
 
 # Prompt labels for checkpoints/history (Ctrl+t n/r/z) — PR 4b.
-# The literal "apagar" stays untranslated on purpose: it's the exact
-# confirmation word `nas_history::delete_project_history` checks for,
-# regardless of interface language — nas-history sits outside the
-# interface catalog's scope (ADR 0016 §1).
+# history-delete-confirm-word is the word the prompt and the check in
+# `App::confirm_delete_history` both resolve from, so they always
+# agree (PR 7 review); "delete" is additionally always accepted, in
+# any language, so a user on an already-English interface is never
+# asked to type a word from another one.
 prompt-checkpoint-name = Checkpoint name
 prompt-restore-checkpoint = Restore checkpoint (name or id)
-prompt-delete-history-confirm = Delete this project's entire history — type "apagar" to confirm
+prompt-delete-history-confirm = Delete this project's entire history — type "{ $word }" to confirm
+history-delete-confirm-word = delete
 
 message-history-empty = No messages yet.
 message-history-title = Message history (newest first) — any key closes
