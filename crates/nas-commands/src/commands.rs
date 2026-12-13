@@ -56,24 +56,17 @@ pub fn register_all(registry: &mut Registry) {
             true,
             edit,
         )
-        .with_dynamic_effect(Effect::WriteFile, |args| {
-            // Mesmo padrão `true` do campo `EditArgs::save` (revisão
-            // pós-benchmark) — lido aqui direto do JSON crú, sem
-            // passar pelo `Deserialize` de `EditArgs`, porque é usado
-            // pra decidir aprovação *antes* de validar o resto dos
-            // argumentos (ADR 0006 §5). Os dois precisam concordar: se
-            // só um mudasse, `save` ausente poderia executar com um
-            // efeito diferente do que foi aprovado.
-            if args
-                .get("save")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(true)
-            {
-                Effect::WriteFile
-            } else {
-                Effect::WriteBuffer
-            }
-        }),
+        .with_dynamic_effect(Effect::WriteFile, effect_for_save),
+    );
+    registry.register(
+        typed_command(
+            "replace",
+            "Replaces every match of pattern in a file as one change. Literal unless regex: true; case is smart by default. Refuses if nothing matches or expected_count differs. Saves to disk by default (save: false: buffer only).",
+            Effect::WriteFile,
+            true,
+            replace,
+        )
+        .with_dynamic_effect(Effect::WriteFile, effect_for_save),
     );
     registry.register(typed_command(
         "list_symbols",
@@ -405,6 +398,26 @@ fn list_files(
     Ok(ListFilesResult { files })
 }
 
+/// The effect of a call to a command with a `save` argument that
+/// defaults to `true` (`edit`, `replace`): `WriteFile` when it saves,
+/// `WriteBuffer` with `save: false`. Read straight from the raw JSON,
+/// without going through the argument struct's `Deserialize`, because
+/// approval is decided *before* the rest of the arguments are validated
+/// (ADR 0006 §5). It must agree with `default_save`: if only one of
+/// them changed, a call without `save` could run with a different
+/// effect from the one that was approved.
+fn effect_for_save(args: &serde_json::Value) -> Effect {
+    if args
+        .get("save")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
+    {
+        Effect::WriteFile
+    } else {
+        Effect::WriteBuffer
+    }
+}
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct EditArgs {
     pub path: String,
@@ -538,6 +551,139 @@ fn edit(ctx: &mut CommandContext, args: EditArgs) -> Result<EditResult, CommandE
         to,
         saved,
         snippet,
+        warning,
+    })
+}
+
+// How `replace` matches letter case — `nas_editor::CaseMode` in the
+// tool's JSON vocabulary. Plain comments, not doc comments, here and
+// on `ReplaceArgs`: `schemars` would copy doc comments into the schema
+// every AI session pays for in `tools/list` (nas-mcp's size budget).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReplaceCase {
+    // Case-insensitive unless the pattern has an uppercase letter.
+    #[default]
+    Smart,
+    Sensitive,
+    Insensitive,
+}
+
+impl From<ReplaceCase> for nas_editor::CaseMode {
+    fn from(case: ReplaceCase) -> Self {
+        match case {
+            ReplaceCase::Smart => nas_editor::CaseMode::Smart,
+            ReplaceCase::Sensitive => nas_editor::CaseMode::Sensitive,
+            ReplaceCase::Insensitive => nas_editor::CaseMode::Insensitive,
+        }
+    }
+}
+
+// The `replace` tool's arguments: the same query the `Space r` prompt
+// and `>replace` build (`nas_editor::ReplaceQuery`), plus the tool-only
+// `line_range`/`expected_count`/`save` —
+// docs/decisions/0017-search-and-replace.md §8. Descriptions are kept
+// to what the field name doesn't already say.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ReplaceArgs {
+    pub path: String,
+    pub pattern: String,
+    #[schemars(description = "with regex: $1/${name} groups, $$, \\n")]
+    pub replacement: String,
+    #[serde(default)]
+    pub regex: bool,
+    #[serde(default)]
+    pub case: ReplaceCase,
+    #[serde(default)]
+    pub whole_word: bool,
+    #[serde(default)]
+    #[schemars(description = "[first, last] lines, 1-based")]
+    pub line_range: Option<[usize; 2]>,
+    #[serde(default)]
+    #[schemars(description = "refuse unless exactly this many matches")]
+    pub expected_count: Option<usize>,
+    // Default `true`, same as `edit` (`effect_for_save`).
+    #[serde(default = "default_save")]
+    pub save: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReplaceResult {
+    /// How many matches were found and replaced.
+    pub count: usize,
+    /// The 1-based lines (in the text after the replace) where a
+    /// replacement starts, without repeats.
+    pub lines: Vec<usize>,
+    pub saved: bool,
+    /// Same warning as `ReadResult::warning`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
+fn replace(ctx: &mut CommandContext, args: ReplaceArgs) -> Result<ReplaceResult, CommandError> {
+    let path = ctx.workspace.resolve(&args.path)?;
+    ctx.workspace.open(&path)?;
+    let warning = ctx.workspace.sync_with_disk(&path)?;
+
+    let query = nas_editor::ReplaceQuery {
+        pattern: args.pattern,
+        replacement: args.replacement,
+        regex: args.regex,
+        case: args.case.into(),
+        whole_word: args.whole_word,
+    };
+    let compiled = query.compile().map_err(CommandError::InvalidPattern)?;
+
+    let document = ctx.workspace.document(&path)?;
+    let scope = args.line_range.map(|[from_line, to_line]| {
+        let range = char_range_for_lines(&document.full_text(), from_line, to_line);
+        (range.start, range.end)
+    });
+    let found = document.find_replacements(&compiled, scope, usize::MAX);
+    let count = found.items.len();
+    if count == 0 {
+        return Err(CommandError::PatternNotFound);
+    }
+    if let Some(expected) = args.expected_count
+        && expected != count
+    {
+        return Err(CommandError::CountMismatch {
+            expected,
+            found: count,
+        });
+    }
+
+    let document = ctx.workspace.document_mut(&path).expect("checked above");
+    // No window/cursor involved — same as `edit`.
+    let changes = document.apply_replacements(&mut nas_editor::Cursor::at_start(), &found.items);
+    if let Some(tracking_warning) =
+        ctx.workspace
+            .record_changes(ctx.author.clone(), "replace", &path, &changes)?
+    {
+        ctx.warnings.push(tracking_warning);
+    }
+
+    let saved = if args.save {
+        save_to_disk(ctx, &path)?;
+        true
+    } else {
+        false
+    };
+
+    // Changes are in sequential coordinates and document order, so each
+    // one's `from` is already its final offset: only the ones after it
+    // move, and they're to its right.
+    let updated_text = ctx.workspace.document(&path)?.full_text();
+    let mut lines: Vec<usize> = changes
+        .iter()
+        .map(|change| line_number_for_offset(&updated_text, change.from))
+        .collect();
+    lines.dedup();
+
+    Ok(ReplaceResult {
+        count,
+        lines,
+        saved,
         warning,
     })
 }
@@ -2367,17 +2513,17 @@ mod tests {
     }
 
     #[test]
-    fn registry_expoe_os_doze_comandos_com_efeito() {
+    fn registry_exposes_all_thirteen_commands_with_an_effect() {
         let mut registry = Registry::new();
         register_all(&mut registry);
 
-        assert_eq!(registry.specs().len(), 12);
+        assert_eq!(registry.specs().len(), 13);
         let edit_spec = registry.get("edit").expect("edit deveria existir");
         assert_eq!(edit_spec.effect, Effect::WriteFile);
         assert!(registry.get("comando-que-nao-existe").is_none());
         assert!(
             registry.specs().iter().all(|spec| spec.exposed_to_ai),
-            "os doze comandos deveriam estar marcados como expostos à IA"
+            "every command should be marked as exposed to the AI"
         );
     }
 
@@ -2574,5 +2720,221 @@ mod tests {
         .expect_err("devia recusar");
         assert!(matches!(err, CommandError::Io(_)));
         assert!(!outside_target.exists());
+    }
+
+    // ---- replace (docs/decisions/0017-search-and-replace.md §8) ----
+
+    fn ai_author() -> Author {
+        Author::Ai {
+            agent: "test".to_string(),
+            session: "s1".to_string(),
+        }
+    }
+
+    fn replace_args(path: &str, pattern: &str, replacement: &str) -> ReplaceArgs {
+        ReplaceArgs {
+            path: path.to_string(),
+            pattern: pattern.to_string(),
+            replacement: replacement.to_string(),
+            regex: false,
+            case: ReplaceCase::Smart,
+            whole_word: false,
+            line_range: None,
+            expected_count: None,
+            save: false,
+        }
+    }
+
+    fn buffer_text(context: &mut CommandContext, path: &str) -> String {
+        context
+            .workspace
+            .document(std::path::Path::new(path))
+            .expect("open")
+            .full_text()
+    }
+
+    #[test]
+    fn replace_changes_every_match_as_one_journal_group_with_the_ai_as_author() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.txt", "foo\nbar foo\nfoo");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+
+        let result =
+            replace(&mut context, replace_args(&path_str, "foo", "quux")).expect("replace");
+        assert_eq!(result.count, 3);
+        assert_eq!(result.lines, vec![1, 2, 3]);
+        assert!(!result.saved);
+        assert_eq!(buffer_text(&mut context, &path_str), "quux\nbar quux\nquux");
+
+        ws.journal_mut()
+            .expect("journal")
+            .flush(nas_history::now_unix())
+            .expect("flush");
+        let history_dir = ws.history_dir().expect("history_dir").to_path_buf();
+        let entries = nas_history::file_history(&history_dir, &path_str).expect("journal");
+        assert_eq!(entries.len(), 3);
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.author == ai_author() && e.command == "replace")
+        );
+        let group = entries[0].group.clone().expect("grouped");
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.group.as_deref() == Some(group.as_str()))
+        );
+    }
+
+    #[test]
+    fn replace_regex_with_capture_groups_and_whole_word() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.rs", "let x = 1;\nlet xs = 2;");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+
+        let args = ReplaceArgs {
+            regex: true,
+            whole_word: true,
+            ..replace_args(&path_str, r"let (x) =", "let mut $1 =")
+        };
+        let result = replace(&mut context, args).expect("replace");
+        assert_eq!(result.count, 1);
+        assert_eq!(
+            buffer_text(&mut context, &path_str),
+            "let mut x = 1;\nlet xs = 2;"
+        );
+    }
+
+    #[test]
+    fn replace_refuses_on_count_mismatch_without_changing_anything() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.txt", "a a a");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+
+        let args = ReplaceArgs {
+            expected_count: Some(2),
+            ..replace_args(&path_str, "a", "b")
+        };
+        let err = replace(&mut context, args).expect_err("3 matches, 2 expected");
+        assert!(matches!(
+            err,
+            CommandError::CountMismatch {
+                expected: 2,
+                found: 3
+            }
+        ));
+        assert_eq!(buffer_text(&mut context, &path_str), "a a a");
+
+        let args = ReplaceArgs {
+            expected_count: Some(3),
+            ..replace_args(&path_str, "a", "b")
+        };
+        replace(&mut context, args).expect("count matches");
+        assert_eq!(buffer_text(&mut context, &path_str), "b b b");
+    }
+
+    #[test]
+    fn replace_refuses_when_nothing_matches_or_the_pattern_is_invalid() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.txt", "abc");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+
+        let err = replace(&mut context, replace_args(&path_str, "zzz", "y")).unwrap_err();
+        assert!(matches!(err, CommandError::PatternNotFound));
+
+        let args = ReplaceArgs {
+            regex: true,
+            ..replace_args(&path_str, "(a", "y")
+        };
+        let err = replace(&mut context, args).unwrap_err();
+        assert!(matches!(
+            err,
+            CommandError::InvalidPattern(nas_editor::ReplaceError::InvalidRegex(_))
+        ));
+
+        let args = ReplaceArgs {
+            regex: true,
+            ..replace_args(&path_str, "(a)", "$2")
+        };
+        let err = replace(&mut context, args).unwrap_err();
+        assert!(matches!(
+            err,
+            CommandError::InvalidPattern(nas_editor::ReplaceError::UnknownGroup(_))
+        ));
+        assert_eq!(buffer_text(&mut context, &path_str), "abc");
+    }
+
+    #[test]
+    fn replace_line_range_limits_the_matches() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.txt", "x\nx\nx\nx");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+
+        let args = ReplaceArgs {
+            line_range: Some([2, 3]),
+            ..replace_args(&path_str, "x", "y")
+        };
+        let result = replace(&mut context, args).expect("replace");
+        assert_eq!(result.lines, vec![2, 3]);
+        assert_eq!(buffer_text(&mut context, &path_str), "x\ny\ny\nx");
+    }
+
+    #[test]
+    fn replace_effect_depends_on_save_like_edit() {
+        let mut registry = Registry::new();
+        register_all(&mut registry);
+        let spec = registry.get("replace").expect("replace is registered");
+        assert!(spec.exposed_to_ai);
+        assert_eq!(spec.max_effect, Effect::WriteFile);
+        assert_eq!(
+            spec.effective_effect(&serde_json::json!({})),
+            Effect::WriteFile
+        );
+        assert_eq!(
+            spec.effective_effect(&serde_json::json!({ "save": false })),
+            Effect::WriteBuffer
+        );
+    }
+
+    #[test]
+    fn replace_saves_by_default_only_once_write_file_is_approved() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write(dir.path(), "a.txt", "old old");
+        let path_str = path.to_string_lossy().into_owned();
+        let mut ws = workspace(dir.path());
+        let mut context = ctx(&mut ws, ai_author());
+        let mut registry = Registry::new();
+        register_all(&mut registry);
+        let args = serde_json::json!({ "path": path_str, "pattern": "old", "replacement": "new" });
+
+        let err = registry
+            .run("replace", &mut context, args.clone())
+            .expect_err("saving needs approval");
+        assert!(matches!(
+            err,
+            CommandError::NeedsApproval {
+                effect: Effect::WriteFile,
+                ..
+            }
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old old");
+
+        context.approved_effects.insert(Effect::WriteFile);
+        let result = registry
+            .run("replace", &mut context, args)
+            .expect("approved");
+        assert_eq!(result["count"], 2);
+        assert_eq!(result["saved"], true);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new new");
     }
 }

@@ -62,6 +62,13 @@ pub enum CommandError {
     /// cada item já formatado como `"nome (linha N)"`, pra
     /// desambiguar (ex.: com o nome qualificado `Tipo::metodo`).
     AmbiguousSymbol(Vec<String>),
+    /// `replace`: the pattern or replacement can't be used.
+    InvalidPattern(nas_editor::ReplaceError),
+    /// `replace`: nothing matched.
+    PatternNotFound,
+    /// `replace`: `expected_count` was given and the number of matches
+    /// differs — nothing was changed.
+    CountMismatch { expected: usize, found: usize },
 }
 
 impl fmt::Display for CommandError {
@@ -113,6 +120,14 @@ impl fmt::Display for CommandError {
             CommandError::AmbiguousSymbol(candidates) => {
                 write!(f, "nome ambíguo — candidatos: {}", candidates.join(", "))
             }
+            CommandError::InvalidPattern(err) => write!(f, "{err}"),
+            CommandError::PatternNotFound => {
+                write!(f, "pattern not found — nothing was changed")
+            }
+            CommandError::CountMismatch { expected, found } => write!(
+                f,
+                "expected {expected} matches but found {found} — nothing was changed; adjust the pattern, line_range or expected_count"
+            ),
         }
     }
 }
@@ -122,6 +137,7 @@ impl std::error::Error for CommandError {
         match self {
             CommandError::InvalidArgs(err) | CommandError::Serialize(err) => Some(err),
             CommandError::Io(err) => Some(err),
+            CommandError::InvalidPattern(err) => Some(err),
             _ => None,
         }
     }
