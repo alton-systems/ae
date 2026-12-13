@@ -404,3 +404,13 @@ see that ADR's own split-key amendment. `>` replaces it there.
 
 `docs/keys.md` §5.8 gets the `[prefixes.split]` table and drops the
 `Alt+Shift+direction` row; §5.9's command-line key updates to `>`.
+
+## Amendment (2026-12-13, active-window-style)
+
+§4's "every other window's status line is dimmed" (above) is now a
+real dark bar — explicit background/foreground, not `Modifier::DIM`,
+which read too faintly to tell the active window apart with several
+stacked — and the same dimming now also reaches an inactive window's
+text, syntax colors and gutter (toward that same background), gated
+by `dim_inactive_windows` (default on, docs/config.md); the dark bar
+itself stays regardless of that option.
