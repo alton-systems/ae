@@ -418,3 +418,8 @@ hooks-no-tty = sem terminal interativo e sem --yes: nada gravado em { $path }.
 hooks-confirm-write-prompt = gravar em { $path }? [s/N]
 hooks-cancelled = cancelado — nada gravado.
 hooks-gitignore-warning = aviso: { $path } não parece estar no .gitignore deste projeto — considere adicioná-lo, pra não acabar versionando um caminho de binário específico desta máquina.
+
+# Search and replace (docs/decisions/0017-search-and-replace.md).
+replace-error-empty-pattern = nada pra buscar
+replace-error-invalid-regex = regex inválida: { $detail }
+replace-error-unknown-group = a substituição usa o grupo { $group }, que o padrão não tem

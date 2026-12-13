@@ -438,3 +438,10 @@ hooks-no-tty = no interactive terminal and no --yes: nothing written to { $path 
 hooks-confirm-write-prompt = write to { $path }? [y/N]
 hooks-cancelled = cancelled — nothing written.
 hooks-gitignore-warning = warning: { $path } doesn't seem to be in this project's .gitignore — consider adding it, to avoid versioning a binary path specific to this machine.
+
+# Search and replace (docs/decisions/0017-search-and-replace.md) —
+# `nas_editor::ReplaceError::catalog_key`. `$detail` is the regex
+# parser's own short reason, in English, never translated.
+replace-error-empty-pattern = nothing to search for
+replace-error-invalid-regex = invalid regex: { $detail }
+replace-error-unknown-group = the replacement uses group { $group }, which the pattern doesn't have

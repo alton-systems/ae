@@ -1,10 +1,13 @@
 //! Estado do editor: documentos, cursores e transações.
 //!
 //! Construído sobre `helix-core` (rope, transações, histórico), isolado
-//! dentro do módulo `document` — ver docs/decisions/0001-helix-como-biblioteca.md.
+//! dentro dos módulos `document` e `replace` (docs/decisions/0017-search-and-replace.md)
+//! — ver docs/decisions/0001-helix-como-biblioteca.md.
 //! O resto do nas só deve ver os tipos reexportados aqui, nunca
 //! `helix_core` diretamente.
 
 mod document;
+mod replace;
 
 pub use document::{Cursor, Document, OpenError, Position, RegionObject, TextChange};
+pub use replace::{CaseMode, CompiledQuery, ReplaceError, ReplaceQuery, Replacement, Replacements};
