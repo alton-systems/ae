@@ -62,11 +62,14 @@ struct InvalidEntry {
     reason: InvalidKeyReason,
 }
 
+/// Delegates to `InvalidKeyReason`'s own `catalog_key`/`catalog_args`
+/// (docs/decisions/0016-i18n.md §2), instead of matching the reason
+/// here — same two catalog keys as before this delegation existed.
 fn reason_label(catalog: &nas_i18n::Catalog, reason: InvalidKeyReason) -> String {
-    match reason {
-        InvalidKeyReason::Relative => tr!(catalog, "history-prune-reason-relative"),
-        InvalidKeyReason::OutsideRoot => tr!(catalog, "history-prune-reason-outside-root"),
-    }
+    catalog.get_args(
+        reason.catalog_key(),
+        Some(&nas_i18n::args_from(reason.catalog_args())),
+    )
 }
 
 fn prune_keys(catalog: &nas_i18n::Catalog, args: impl Iterator<Item = String>) -> io::Result<()> {
@@ -292,7 +295,7 @@ mod tests {
         let valid = root.join("a.txt").display().to_string();
         nas_history::ensure_tracked(history.path(), &valid, Some(b"ok")).unwrap();
 
-        prune_keys_at(&test_catalog(), history.path(), root, true).expect("não deveria falhar");
+        prune_keys_at(&test_catalog(), history.path(), root, true).expect("should not fail");
 
         assert!(
             nas_history::get_tracked(history.path(), &valid)
