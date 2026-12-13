@@ -12,6 +12,7 @@ toml = "1.2.1"
 sha2 = "0.10"
 similar = "2.7.0"
 tracing = "0.1.44"
+nas-i18n = { path = "../nas-i18n" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

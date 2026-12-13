@@ -8,6 +8,7 @@
 //! um deles tenha aberto o arquivo por um caminho relativo ou por um
 //! link simbólico.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,42 @@ pub enum InvalidKeyReason {
     /// É absoluto, mas fora da raiz canônica deste projeto — um
     /// arquivo aberto (e editado) de outro projeto na mesma sessão.
     OutsideRoot,
+}
+
+/// English-only, for `tracing` logs and test assertions — never shown
+/// to a user directly (docs/decisions/0016-i18n.md §2). A human-
+/// facing render goes through [`InvalidKeyReason::catalog_key`]
+/// instead.
+impl fmt::Display for InvalidKeyReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InvalidKeyReason::Relative => write!(f, "relative"),
+            InvalidKeyReason::OutsideRoot => write!(f, "outside the root"),
+        }
+    }
+}
+
+impl InvalidKeyReason {
+    /// The interface catalog key for this reason
+    /// (docs/decisions/0016-i18n.md §2) — paired with
+    /// [`InvalidKeyReason::catalog_args`] by whichever call site
+    /// renders this to a human (`nas history prune-keys`'s
+    /// `reason_label`), instead of [`InvalidKeyReason`]'s own
+    /// English-only `Display`.
+    pub fn catalog_key(&self) -> &'static str {
+        match self {
+            InvalidKeyReason::Relative => "history-prune-reason-relative",
+            InvalidKeyReason::OutsideRoot => "history-prune-reason-outside-root",
+        }
+    }
+
+    /// The Fluent placeables [`InvalidKeyReason::catalog_key`]'s
+    /// message needs — none, for either variant.
+    pub fn catalog_args(&self) -> Vec<(&'static str, nas_i18n::FluentValue<'static>)> {
+        match self {
+            InvalidKeyReason::Relative | InvalidKeyReason::OutsideRoot => vec![],
+        }
+    }
 }
 
 /// Uma chave de histórico é válida pra este projeto se, e só se, for
@@ -148,5 +185,35 @@ mod tests {
         assert!(is_valid_project_key(root, "/projeto/a.rs"));
         assert!(!is_valid_project_key(root, "a.rs"));
         assert!(!is_valid_project_key(root, "/fora/a.rs"));
+    }
+
+    fn english_catalog() -> nas_i18n::Catalog {
+        nas_i18n::Catalog::load("en", None).0
+    }
+
+    /// Exhaustive error coverage (docs/decisions/0016-i18n.md §5):
+    /// one sample per `InvalidKeyReason` variant, each resolving to a
+    /// real English catalog entry. The `match` with no `_` arm is the
+    /// actual check — it fails to compile the day a new variant is
+    /// added here without a sample.
+    #[test]
+    fn every_invalid_key_reason_variant_resolves_to_a_key_in_english() {
+        let samples = [InvalidKeyReason::Relative, InvalidKeyReason::OutsideRoot];
+        fn exhaustive(reason: &InvalidKeyReason) {
+            match reason {
+                InvalidKeyReason::Relative | InvalidKeyReason::OutsideRoot => {}
+            }
+        }
+
+        let catalog = english_catalog();
+        for reason in &samples {
+            exhaustive(reason);
+            let key = reason.catalog_key();
+            assert_ne!(
+                catalog.get(key),
+                key,
+                "missing english catalog entry for {key:?}"
+            );
+        }
     }
 }
