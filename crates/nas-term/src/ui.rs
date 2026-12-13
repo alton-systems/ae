@@ -488,10 +488,14 @@ const INACTIVE_STATUS_FG: Color = Color::Rgb(0x7A, 0x82, 0x8E);
 /// normal distance from it — enough to read as dimmed while keeping
 /// each scope's color distinct from every other (a linear blend
 /// preserves relative differences, so syntax highlighting stays
-/// legible in an inactive window, just quieter). Used for every
-/// explicit color in an inactive window's content and gutter;
-/// `Color` variants other than `Rgb` pass through unchanged (nothing
-/// in this file uses them for text).
+/// legible in an inactive window, just quieter). Only blends
+/// `Color::Rgb` — every color this dims is either resolved from the
+/// theme (always `Rgb`, `nas_config::Theme::style` only ever stores
+/// an `(u8, u8, u8)` triple) or one of this file's own `Rgb`
+/// constants (`WRAP_CONTINUATION_COLOR` and the like); a named or
+/// indexed `Color` passes through unchanged — `dim_style`, below, is
+/// what callers actually want when the color in hand might be one of
+/// those (e.g. `review_line`'s `Color::Red`/`Color::Green`).
 fn dim_toward_background(color: Color) -> Color {
     const FACTOR: f32 = 0.58;
     let Color::Rgb(r, g, b) = color else {
@@ -502,6 +506,20 @@ fn dim_toward_background(color: Color) -> Color {
     };
     let blend = |c: u8, bg_c: u8| (bg_c as f32 + (c as f32 - bg_c as f32) * FACTOR).round() as u8;
     Color::Rgb(blend(r, br), blend(g, bg), blend(b, bb))
+}
+
+/// Dims `style` for an inactive window: blends its foreground toward
+/// the background when it's an explicit `Color::Rgb`
+/// (`dim_toward_background`); otherwise — no foreground at all (a
+/// theme with no `"text"` scope), or a named/indexed color
+/// `dim_toward_background` can't blend — falls back to
+/// `Modifier::DIM`, the same fallback tmux's own `window-style`/
+/// `window-active-style` uses for a color it can't dim numerically.
+fn dim_style(style: Style) -> Style {
+    match style.fg {
+        Some(Color::Rgb(r, g, b)) => style.fg(dim_toward_background(Color::Rgb(r, g, b))),
+        _ => style.add_modifier(Modifier::DIM),
+    }
 }
 
 fn draw_gutter(
@@ -655,22 +673,20 @@ fn render_visual_row(
 /// O estilo ratatui de um escopo de destaque (`None` = texto normal)
 /// — sempre a partir do escopo `"text"` do tema: cor ausente (ex.:
 /// `heading`/`link`, que só mudam negrito/sublinhado) herda a cor
-/// normal do texto, nunca fica sem cor nenhuma. `dim` blends that
-/// color toward `INACTIVE_BG` (docs/decisions/0015-windows.md,
-/// active-window-style amendment) — an inactive window's text and
-/// syntax colors, never the active one's.
+/// normal do texto. A theme with no `"text"` scope at all
+/// (`Theme::style` then returns `Style::default()`, no color) can
+/// still end up with none, though — which is exactly why `dim`
+/// (docs/decisions/0015-windows.md, active-window-style amendment)
+/// goes through `dim_style`, not `dim_toward_background` directly:
+/// it still dims an inactive window via `Modifier::DIM` even then,
+/// not only when there's an RGB color to blend.
 fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>, dim: bool) -> Style {
     let text = theme.style("text");
     let scope = scope_key.map(|key| theme.style(key)).unwrap_or_default();
 
     let mut style = Style::default();
     if let Some((r, g, b)) = scope.fg.or(text.fg) {
-        let color = Color::Rgb(r, g, b);
-        style = style.fg(if dim {
-            dim_toward_background(color)
-        } else {
-            color
-        });
+        style = style.fg(Color::Rgb(r, g, b));
     }
     if text.bold || scope.bold {
         style = style.add_modifier(Modifier::BOLD);
@@ -680,6 +696,9 @@ fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>, dim: bool)
     }
     if text.underline || scope.underline {
         style = style.add_modifier(Modifier::UNDERLINED);
+    }
+    if dim {
+        style = dim_style(style);
     }
     style
 }
@@ -801,10 +820,11 @@ fn review_line(
     };
     // An unfocused review window dims like any other
     // (docs/decisions/0015-windows.md, active-window-style
-    // amendment) — review has no syntax colors to blend, just the
-    // diff red/green.
-    if dim && let Some(fg) = style.fg {
-        style = style.fg(dim_toward_background(fg));
+    // amendment) — through `dim_style`, since `Color::Red`/
+    // `Color::Green` are named colors `dim_toward_background` can't
+    // blend on their own (it only blends `Color::Rgb`).
+    if dim {
+        style = dim_style(style);
     }
     Line::from(Span::styled(text, style))
 }
@@ -2430,6 +2450,47 @@ mod tests {
         assert!(
             right_status.modifier.contains(StyleModifier::REVERSED),
             "the active window's status line should be reversed"
+        );
+    }
+
+    /// Review finding on the active-window-style amendment (PR 63):
+    /// `dim_toward_background` only blends `Color::Rgb`, so a style
+    /// with no foreground at all, or a named/indexed one, used to
+    /// come out of `dim_style` completely undimmed. Can't build an
+    /// actual `nas_config::Theme` with no `"text"` scope through the
+    /// public loader to exercise `resolved_style` end to end — the
+    /// embedded default always seeds `"text"`'s `fg`, and a user
+    /// theme only overrides it field by field, never removes it —
+    /// but a theme like that is exactly what would make
+    /// `resolved_style` produce the no-fg `Style` this test builds
+    /// directly; `review_line`'s `Color::Red`/`Color::Green` are the
+    /// real, reachable case of the named-color branch.
+    #[test]
+    fn dim_style_without_an_rgb_fg_falls_back_to_modifier_dim() {
+        let no_fg = dim_style(Style::default());
+        assert_eq!(no_fg.fg, None);
+        assert!(
+            no_fg.add_modifier.contains(Modifier::DIM),
+            "no fg at all (a theme with no \"text\" scope) should dim via Modifier::DIM"
+        );
+
+        let named = dim_style(Style::default().fg(Color::Red));
+        assert_eq!(
+            named.fg,
+            Some(Color::Red),
+            "a named color can't be blended, so it's left as is"
+        );
+        assert!(
+            named.add_modifier.contains(Modifier::DIM),
+            "a named color (review_line's Color::Red/Color::Green) should dim via Modifier::DIM"
+        );
+
+        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let rgb = dim_style(Style::default().fg(normal_text));
+        assert_eq!(rgb.fg, Some(dim_toward_background(normal_text)));
+        assert!(
+            !rgb.add_modifier.contains(Modifier::DIM),
+            "an Rgb color blends instead of falling back to Modifier::DIM"
         );
     }
 
