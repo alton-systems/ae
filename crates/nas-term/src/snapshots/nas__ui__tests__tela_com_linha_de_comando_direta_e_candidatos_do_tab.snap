@@ -1,5 +1,6 @@
 ---
 source: crates/nas-term/src/ui.rs
+assertion_line: 2248
 expression: rendered
 ---
 1                                                 
@@ -11,4 +12,4 @@ checkpoint-diff
 checkpoint-list                                   
 checkpoint-new                                    
 checkpoint-restore                                
-/checkpoint-
+>checkpoint-

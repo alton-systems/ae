@@ -1173,21 +1173,24 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
     lines
 }
 
-/// O texto da linha de entrada em si — sempre com o `/` que a abriu
-/// na frente, mesmo que o sinal de cada submodo (`(`/`!`/`?`) já
-/// tenha sido digitado e decidido o modo (`CommandLine::push_char`
-/// não guarda o sinal, só o texto depois dele — ver o comentário de
+/// O texto da linha de entrada em si — sempre com o `>` que a abriu
+/// na frente (split-key amendment, docs/decisions/0014-linha-de-
+/// comando-direta.md and docs/decisions/0015-windows.md: this was
+/// `/` before that key became the window-split prefix instead),
+/// mesmo que o sinal de cada submodo (`(`/`!`/`?`) já tenha sido
+/// digitado e decidido o modo (`CommandLine::push_char` não guarda o
+/// sinal, só o texto depois dele — ver o comentário de
 /// `CommandLineMode`). Reaproveitado por `place_command_line_cursor`
 /// pra medir onde o cursor cai.
 fn command_line_display_text(command_line: &CommandLine) -> String {
     match command_line.mode() {
-        CommandLineMode::Name { typed, .. } => format!("/{typed}"),
+        CommandLineMode::Name { typed, .. } => format!(">{typed}"),
         CommandLineMode::Arguments(args) => {
-            format!("/{} {}", args.command_name(), args.arg_input())
+            format!(">{} {}", args.command_name(), args.arg_input())
         }
-        CommandLineMode::Steel(text) => format!("/({text}"),
-        CommandLineMode::Shell(text) => format!("/!{text}"),
-        CommandLineMode::Ai(text) => format!("/?{text}"),
+        CommandLineMode::Steel(text) => format!(">({text}"),
+        CommandLineMode::Shell(text) => format!(">!{text}"),
+        CommandLineMode::Ai(text) => format!(">?{text}"),
     }
 }
 
@@ -2199,6 +2202,42 @@ mod tests {
 
         let rendered = render_to_string(&mut app, 50, 6);
         insta::assert_snapshot!(rendered);
+    }
+
+    /// Bug fix (PR #64's review): `command_line_display_text` kept
+    /// hardcoding `/` in front of the typed text, in every one of
+    /// its five branches, even after the split-key amendment moved
+    /// the key that opens the command line to `>` — the function
+    /// never actually looked at which key opened it (it can't; by
+    /// the time `CommandLine::push_char` sees a character, the
+    /// opening key is long gone), so it just always drew the old
+    /// one. Covers all five `CommandLineMode` variants.
+    #[test]
+    fn command_line_display_text_always_starts_with_greater_than() {
+        let mut name_mode = CommandLine::new();
+        for c in "goto".chars() {
+            name_mode.push_char(c);
+        }
+        assert_eq!(command_line_display_text(&name_mode), ">goto");
+
+        let mut arguments_mode = CommandLine::new();
+        arguments_mode.enter_arguments("goto-line".to_string(), "5".to_string());
+        assert_eq!(command_line_display_text(&arguments_mode), ">goto-line 5");
+
+        let mut steel_mode = CommandLine::new();
+        steel_mode.push_char('(');
+        steel_mode.push_char('+');
+        assert_eq!(command_line_display_text(&steel_mode), ">(+");
+
+        let mut shell_mode = CommandLine::new();
+        shell_mode.push_char('!');
+        shell_mode.push_char('l');
+        assert_eq!(command_line_display_text(&shell_mode), ">!l");
+
+        let mut ai_mode = CommandLine::new();
+        ai_mode.push_char('?');
+        ai_mode.push_char('q');
+        assert_eq!(command_line_display_text(&ai_mode), ">?q");
     }
 
     /// docs/decisions/0014-linha-de-comando-direta.md (emenda da
