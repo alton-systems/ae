@@ -141,9 +141,10 @@ new mechanism, the same pattern applied to a new prefix:
 | `Ctrl+w d` | shrink the active window | free, mnemonic ("diminuir" = "shrink"); doesn't collide with the global "delete" verb (`d` in `[visual]`) because each system prefix is its own closed table — the same already holds for `a` in `[system_prefixes.tempo]` ("autoria"), unrelated to `a` in `[objects.whole]` |
 
 Every action gets a `[commands]` entry (name + description), so all
-seven show up in the palette and the `/` command line for free — the
-same mechanism any other command already uses (`docs/keys.md` §5.9),
-no special-case dispatch code per command.
+seven show up in the palette and the direct command line for free
+(`/` at the time this was written, `>` after the split-key amendment
+below) — the same mechanism any other command already uses
+(`docs/keys.md` §5.9), no special-case dispatch code per command.
 
 This does **not** resolve the open decision in `docs/keys.md` §10
 about moving `Ctrl+b` to the alternate class — it already anticipated

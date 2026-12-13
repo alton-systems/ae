@@ -85,7 +85,8 @@ ou nomear um checkpoint `antes (v2)` continuam funcionando.
 - Com `ArgSpec` (`command_line_spec` acha algo): entra em modo de
   argumentos com `arg_input` vazio — mesmo resultado de ter digitado
   o espaço à mão, com a assinatura visível esperando o argumento.
-  `/goto-line` + `Enter` nunca abre `PromptKind::GotoLine`.
+  `/goto-line` (today `>goto-line` — see the split-key amendment
+  below) + `Enter` nunca abre `PromptKind::GotoLine`.
 - Sem `ArgSpec` (ex. `save`, `quit`): despacha direto, igual a
   selecionar esse nome na paleta sem argumento e apertar `Enter` já
   fazia (`execute_catalog_command`, extraído de
