@@ -284,6 +284,9 @@ pra aquele escopo.
 | `link` | `underline` | Link (Markdown) |
 | `"ui.replace.new"` | `fg = "#A3C9A0"`, `bold` | The replacement text the replace preview shows (docs/decisions/0017-search-and-replace.md §4) |
 | `"ui.replace.current"` | `reverse` | The match the replace prompt is on |
+| `"ui.selection"` | `reverse` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
+| `"ui.selection.secondary"` | `bg = "#51565C"` | Every other selection — a muted background, never underline (that means a link) |
+| `"ui.cursor.secondary"` | `reverse` | Every cursor but the primary, one cell at its head |
 
 The `ui.*` scopes style interface marks drawn over the text, not
 syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare
@@ -293,7 +296,9 @@ Cada campo de um estilo é um destes quatro: `fg` (texto no formato
 `"#RRGGBB"`), `bold`, `italic`, `underline` (os três últimos,
 booleanos). A fifth, `reverse` (boolean, swaps foreground and
 background), was added for `ui.replace.current`; it works in any
-scope. Um escopo ou campo fora dessa lista é um **erro de
+scope. A sixth, `bg` (`"#RRGGBB"`, the background), was added for
+`ui.selection.secondary`; it also works in any scope, and a reserved
+state colour there warns like one in `fg`. Um escopo ou campo fora dessa lista é um **erro de
 validação** (o arquivo inteiro falha a carregar), não um valor
 ignorado em silêncio.
 
