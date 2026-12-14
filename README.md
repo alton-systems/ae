@@ -120,7 +120,7 @@ The full specification is [`docs/keys.md`](docs/keys.md).
 | Split | prefix `/` | `/ ;` split right, `/ k` split below |
 | Toggle, windows and buffers | Alt | `Alt+Space` Insert ↔ Visual, `Alt+j` `;` `k` `l` move between windows, `Alt+f` zoom, `Alt+Shift+Q` close a window, `Alt+b` previous buffer, `Alt+Shift+B` buffer list |
 | System | Ctrl | `Ctrl+s` save, `Ctrl+o` open a file, `Ctrl+k` close a buffer, `Ctrl+q` quit |
-| Time | prefix `Ctrl+t` | history and checkpoints: `Ctrl+t n` new checkpoint, `Ctrl+t v` review, `Ctrl+t a` authorship |
+| Time | prefix `@` (`Alt+@` from Insert) | history and checkpoints: `@ n` new checkpoint, `@ v` review, `@ b` authorship, `@ @` every checkpoint |
 
 Every key can be changed in `keymap.toml` ([`docs/config.md`](docs/config.md)).
 
