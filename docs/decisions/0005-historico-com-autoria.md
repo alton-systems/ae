@@ -528,3 +528,74 @@ crate) — por isso está aqui, não direto em código, seguindo a regra do
 
 - docs/decisions/0022-working-modes-with-ai.md — each journal entry also records the working mode (§3).
 - docs/decisions/0023-authorship-beyond-the-commit.md — this history's authorship carried past the commit (git notes) and shown on the cursor line.
+
+## Amendment (2026-12-14, the `@` prefix)
+
+The history keys (§8) move from the `Ctrl+t` prefix to `@`, by
+Gabriel's decision. `Ctrl+t` is removed entirely.
+
+**Why `@`.** `@` reads as "at a point in time", the same meaning it has
+in git's reflog syntax (`HEAD@{1}`, `@{yesterday}`), and it joins nas's
+family of symbol prefixes: `/` split, `|` cursors, `>` command line,
+`@` time. Ctrl stays the system class (open, save, close, reload,
+quit), one key each.
+
+**Keys** (`[prefixes.time]`, docs/keys.md §5.14):
+
+| Before | Now | Command |
+|---|---|---|
+| `Ctrl+t n` | `@ n` | checkpoint-new |
+| `Ctrl+t l` | `@ @` | checkpoint-list (time, twice: every time) |
+| `Ctrl+t e` | `@ =` | checkpoint-diff |
+| `Ctrl+t r` | `@ r` | checkpoint-restore |
+| `Ctrl+t a` | `@ b` | checkpoint-blame |
+| `Ctrl+t m` | `@ m` | message-history |
+| `Ctrl+t v` | `@ v` | review-open |
+| `Ctrl+t V` | `@ V` | review-open-picker |
+| `Ctrl+t z` | `@ z` | history-delete (still destructive, still asks for the confirmation word) |
+
+`@` opens the prefix in Visual and Review; `Alt+@` (`[universal]`)
+opens it from any state, Insert included, as `Alt+/` does for split.
+In Insert a bare `@` is text.
+
+**What changed underneath.**
+
+- `[prefixes.time]` is a modal prefix whose entries are system
+  commands: a modal table may now name a `SystemAction`, carried as
+  `Action::System` and run by `nas-term` exactly as a Ctrl key would.
+  An entry can be declared `{ action = ..., destructive = true }`; the
+  which-key hint and the palette show it apart, in the alarm colour.
+- The system-prefix machinery (`[system_prefixes]`, the pending system
+  prefix in `nas-term`, the hint in declared order) is gone; the `@`
+  hint is sorted like every other prefix hint, with `z` last on its own
+  line. A leftover `[system_prefixes]` table in a user's `keymap.toml`
+  is ignored with a warning, never an error.
+- Text that named a key now asks the keymap for it: the start screen
+  ("type @ v to review AI changes") and the restore confirmation
+  ("@ r again with the same name confirms").
+
+**The Kitty keyboard flag.** `@` is Shift+2 on US and ABNT2. A bare
+`@` arrives as plain text everywhere, but `Alt+@` didn't: nas asked the
+Kitty protocol only for `DISAMBIGUATE_ESCAPE_CODES`, under which
+`Alt+Shift+2` is reported as the base key `2` plus Shift and Alt
+(`CSI 50;4u`). nas's uppercase fallback can turn `Alt+Shift+q` into
+`Alt+Q`, but not `2` into `@`, and rows differ between layouts (`6` is
+`^` on US, `¨` on ABNT2), so nas can't map it itself. nas now also asks
+for `REPORT_ALTERNATE_KEYS`: the terminal adds the layout's shifted
+character (`CSI 50:64;4u`), crossterm puts it in place of the base
+key, and `Alt+Shift+2` reads as `Alt+@` on any layout. The uppercase
+fallback stays for terminals that send the base key anyway. Legacy
+encoding (e.g. tmux without the protocol) is unaffected: `Alt+@` is
+`ESC @` there.
+
+This changes how every Alt+Shift combo is reported, so the existing
+bindings were checked, on qwerty and qwerty-abnt, under the new Kitty
+encoding, the old one and legacy: `Alt+Shift+Q`, `Alt+Shift+B`,
+`Alt+/`, `Alt+b`, `Alt+ç`, `:` / `Ç`, `ç`, `|`, `>`, `/`, `@`, the
+capitals (`J K L W S N V U`). Each resolves exactly as before
+(`crates/nas-term/src/key_encoding_tests.rs`, which feeds the escape
+bytes through crossterm's own parser over a pseudo-terminal). The
+qwerty-abnt translation table is still needed: plain and Shift-only
+keys still arrive as text. With alternate keys Kitty also reports the
+key's US position, which could replace the table for Alt combos, but
+crossterm 0.28.1 drops that field; nothing is removed.

@@ -571,3 +571,14 @@ nas não tem equivalente), sem precisar de nenhuma contagem manual.
 ## Related decisions (added 2026-12-14)
 
 - docs/decisions/0023-authorship-beyond-the-commit.md — review state becomes one of the layers over the text, sharing one presentation (§5).
+
+## Amendment (2026-12-14, the `@` prefix)
+
+The review keys move with the rest of the history keys from the
+`Ctrl+t` prefix to `@` (docs/decisions/0005-historico-com-autoria.md,
+amendment of the same date): `Ctrl+t v` is now `@ v` (open the review
+on the default checkpoint) and `Ctrl+t V` is `@ V` (choose the
+checkpoint first). `Alt+@ v` opens it from Insert. Everything else in
+this ADR stands; `@` also works from inside the review, which falls
+through to Visual for it (§4), and the start screen now reads "type
+@ v to review AI changes".

@@ -125,7 +125,7 @@ indent_with_spaces = true
 
 Aplicado **por cima** de `crates/nas-keys/keymap/default.toml` —
 você só escreve as diferenças, nunca o keymap inteiro. O merge é por
-tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[system_prefixes.tempo]`,
+tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[prefixes.time]`,
 `[universal]`, `[resize]` etc. se combinam uma a uma com a tabela
 correspondente do padrão — `[universal]` é a classe alternar (Alt),
 janela (navegar/dividir/fechar/zoom/redimensionar/inverter eixo,
@@ -218,6 +218,18 @@ erro:
 /home/alguem/.config/nas/keymap.toml: [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
 ```
 
+### `[system_prefixes]` is no longer read
+
+The history keys moved from the `Ctrl+t` prefix to `@`
+(`[prefixes.time]`, docs/keys.md §5.14). A `[system_prefixes]` table
+left in an old `keymap.toml` has no effect, and only warns:
+
+```
+/home/alguem/.config/nas/keymap.toml: [system_prefixes] is no longer read — the history keys moved from Ctrl+t to [prefixes.time], opened by "@" (docs/keys.md §5.14)
+```
+
+To change a history key now, write it in `[prefixes.time]`.
+
 ### Apelidos (`[aliases]`)
 
 A linha de comando da paleta (docs/decisions/0013-linha-de-comando.md,
@@ -254,8 +266,8 @@ Removido com `chave = false`, como qualquer outro atalho:
 j = false            # desliga "j" (mover à esquerda)
 z = "move-left"      # e liga no lugar dele
 
-[system_prefixes.tempo]
-m = false            # desliga Ctrl+t m (histórico de mensagens)
+[prefixes.time]
+m = false            # desliga @ m (histórico de mensagens)
 
 [aliases]
 w = "save"           # "w" na linha de comando acha/executa "save"

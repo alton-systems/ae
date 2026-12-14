@@ -127,6 +127,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 | Sistema | Ctrl | o editor como programa: arquivos, buffers, sessão | todos |
 | Ir para | prefixo `g` | saltar para um destino | Visual |
 | Líder | prefixo `Espaço` | comandos de alto nível sobre o texto | Visual |
+| Time | prefix `@` (`Alt+@` from any state) | history, checkpoints and the review: the text at a point in time (§5.14) | Visual (`Alt+@`: all) |
 
 Para decidir onde uma ação nova entra: mexe no **texto**, sem
 modificador; **alterna** entre duas coisas, Alt; mexe no **editor como
@@ -268,7 +269,6 @@ unidade `w`/`W` (§5.1).
 | `Ctrl+o` | seletor de arquivos: abre num buffer novo, ou troca pro já aberto |
 | `Ctrl+k` | close the current buffer (asks if it has unsaved changes). A window that showed it goes back to its previous buffer; closing the last real buffer brings back `*intro*` (§5.13), or an empty `[no name]` with `start_screen` off |
 | `Ctrl+r` | recarregar o buffer atual a partir do disco (pergunta se tiver alterações não salvas) |
-| `Ctrl+t` | prefixo "tempo" — histórico e checkpoints (tabela abaixo) |
 
 `o` and `b` are no longer Visual commands. Opening a file is the
 editor acting as a *program*, so it's `Ctrl+o`; switching buffers only
@@ -309,26 +309,9 @@ descrição de cada comando vem do catálogo de interface
 só sabe perguntar `Machine::system_action(tecla)` — nenhum atalho
 desta classe está escrito direto no código do nas-term.
 
-**Prefixo `Ctrl+t` ("tempo"):** histórico com autoria e checkpoints
-do projeto (docs/decisions/0005-historico-com-autoria.md). A tecla
-seguinte, **sem** Ctrl, escolhe o comando — mesma ideia do líder
-(§5.6), só que dentro da classe sistema, em `[system_prefixes.tempo]`:
-
-| Atalho | Ação | Por quê esta letra |
-|---|---|---|
-| `Ctrl+t n` | novo checkpoint nomeado do projeto | `n`ovo, livre |
-| `Ctrl+t l` | listar checkpoints | `l`istar, livre |
-| `Ctrl+t e` | diff entre os dois checkpoints mais recentes | `d` já é apagar (verbo); `e`ntre as duas versões |
-| `Ctrl+t r` | restaurar um checkpoint | `r`estaurar, livre |
-| `Ctrl+t a` | autoria — histórico de edições do arquivo atual | `a`utoria (`b` was `Ctrl+b`, switch buffer, when this was chosen) |
-| `Ctrl+t m` | message history (the echo area's), in the read-only `*messages*` buffer, newest first | `m`ensagens, livre |
-| `Ctrl+t v` | revisar — abre numa janela nova, ao lado da ativa, no checkpoint padrão (§5.10); já havendo uma, só dá foco a ela | `v`er/revisar, livre |
-| `Ctrl+t V` | revisar — abre a lista de checkpoints pra escolher | Shift leva a ação ao extremo (regra 3): em vez do caminho direto, mostra **todas** as opções antes de decidir |
-| `Ctrl+t z` | apagar o histórico do projeto (exige digitar "apagar") | sem uso melhor por perto; ação rara e destrutiva, letra "longe" das outras |
-
-`Ctrl+t` por si só não faz nada além de abrir o prefixo — uma tecla
-que não esteja na tabela cancela, como qualquer outro prefixo (§3,
-regra 4) e volta a resolver normalmente.
+The history and checkpoint keys used to be a `Ctrl+t` prefix here.
+They moved to the `@` prefix (§5.14, 2026-12-14); `Ctrl+t` now does
+nothing.
 
 Não use combinações de Ctrl que cheguem iguais a outras teclas no
 terminal: `Ctrl+i` (Tab), `Ctrl+m` e `Ctrl+j` (Enter), `Ctrl+[` (Esc),
@@ -497,7 +480,7 @@ also tmux's default prefix, so inside tmux it never reached nas):
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
-  `*messages*` (`Ctrl+t m`). They're listed and switched to like any
+  `*messages*` (`@ m`). They're listed and switched to like any
   buffer. Switching away from the review's own window ends the review
   session, as `Ctrl+o`/`Ctrl+k` from it do.
 
@@ -630,7 +613,7 @@ paleta, generalizada pros três.
 Um nome exato (já resolvido por apelido) seguido de `Enter`, sem
 espaço nenhum digitado: se o comando pede argumento, entra em modo de
 argumentos com o campo vazio — a assinatura aparece esperando o
-argumento, **nunca** abre o prompt antigo (`Ctrl+t`/`g l`/etc. de
+argumento, **nunca** abre o prompt antigo (`@ n`/`g l`/etc. de
 antes da paleta existir). Se não pede argumento, despacha direto —
 mesmo resultado de selecionar esse nome na paleta sem argumento e
 apertar `Enter`. Um nome que não bate com nada mostra "comando
@@ -645,13 +628,13 @@ dentro da busca).
 Primeiro estado além de Insert/Visual/Sequential (§2/§5.4) — um
 buffer somente leitura com os trechos alterados de uma sessão de IA
 (ou de outro checkpoint escolhido), um por arquivo tocado
-(docs/decisions/0008-modo-de-revisao.md). Aberto por `Ctrl+t v`/
-`Ctrl+t V` (§5.7), nunca por uma tecla do próprio Visual, numa janela
+(docs/decisions/0008-modo-de-revisao.md). Aberto por `@ v`/
+`@ V` (§5.14), nunca por uma tecla do próprio Visual, numa janela
 nova ao lado da ativa (docs/decisions/0015-windows.md §5) — não mais
 substituindo o buffer da janela ativa.
 
 **O estado modal segue o foco.** `Review` só vale enquanto a janela
-da revisão é a ativa: mudar o foco pra ela (`Ctrl+t v`, ou
+da revisão é a ativa: mudar o foco pra ela (`@ v`, ou
 `Alt+direção` indo até ela) entra em `Review`; sair da janela da
 revisão por qualquer um desses mesmos caminhos volta pro `Visual`. As
 teclas da tabela abaixo (aceitar/rejeitar/navegar por trecho) só
@@ -889,7 +872,7 @@ in the middle — no backgrounds, boxes or headings:
    type  Space p          for all commands
    type  >                for the command line
    type  / ç              to split the window
-   type  Ctrl+t v         to review AI changes
+   type  @ v              to review AI changes
    type  Ctrl+q           to quit
 
         ● claude-code · 3 hunks to review
@@ -908,7 +891,7 @@ in the middle — no backgrounds, boxes or headings:
 - **The live line** — "● agent · N hunks to review", in the "needs
   you" colour — shows only while there are AI hunks with no
   accept/reject mark since the review checkpoint: the same checkpoint
-  and hunks `Ctrl+t v` opens on (§5.10). With nothing pending it isn't
+  and hunks `@ v` opens on (§5.10). With nothing pending it isn't
   drawn at all. It refreshes on the idle tick when the journal
   changes.
 - The screen is drawn in any window that shows `*intro*`. Keys do
@@ -938,6 +921,46 @@ is read-only"), never shows `[+]`, and is drawn as plain text — only
 the review buffer is drawn as a diff. Its
 URL lives in one constant (`SUPPORT_URL`, `crates/nas-term/src/
 sponsor.rs`), so it can later point to GitHub Sponsors.
+
+### 5.14 Time (prefix `@`)
+
+`@` is the time prefix: the authored history, checkpoints and the
+review (docs/decisions/0005-historico-com-autoria.md,
+0008-modo-de-revisao.md). It reads as "at a point in time", the
+meaning it has in git's reflog syntax (`HEAD@{1}`, `@{yesterday}`),
+and it joins nas's symbol family: `/` split, `|` cursors, `>` command
+line, `@` time.
+
+`@` opens it in Visual and Review; `Alt+@` (`[universal]`) opens the
+same prefix from any state, Insert included, the way `Alt+/` opens the
+split prefix. In Insert a bare `@` is text.
+
+| Keys | Action | Why this key |
+|---|---|---|
+| `@ n` | new named checkpoint of the project | **n**ew |
+| `@ @` | list the checkpoints | time, twice: every time |
+| `@ =` | diff between the two most recent checkpoints | `=` compares |
+| `@ r` | restore a checkpoint | **r**estore |
+| `@ b` | authorship — the current file's edit history | **b**lame |
+| `@ m` | message history (the echo area's), in the read-only `*messages*` buffer, newest first | **m**essages |
+| `@ v` | review — opens in a new window beside the active one, on the default checkpoint (§5.10); with one open, only focuses it | **v**iew/review |
+| `@ V` | review — the list of checkpoints to choose from | Shift intensifies (rule 3): every option before deciding |
+| `@ z` | delete the project's history (asks for the confirmation word) | rare and destructive, far from the rest; the hint and the palette show it apart, in the alarm colour |
+
+The table is data, `[prefixes.time]` in `default.toml`. Its commands
+stay system commands (`SystemAction`), named from a modal prefix; `z`
+is declared `{ action = "history-delete", destructive = true }`. A key
+outside the table cancels, like any prefix (§3, rule 4).
+
+**How `@` arrives.** On US and ABNT2 alike `@` is Shift+2, on the
+number row, outside the layout diagrams: the qwerty-abnt translation
+leaves it alone. A bare `@` is plain text under every encoding. For
+`Alt+@`, nas asks the Kitty keyboard protocol for
+`REPORT_ALTERNATE_KEYS` as well as `DISAMBIGUATE_ESCAPE_CODES`: an
+Alt+Shift combo then comes with the layout's shifted character, so
+`Alt+Shift+2` is `Alt+@`, not `Alt+2`. A legacy terminal (tmux without
+the protocol) sends `ESC @`, which is `Alt+@` too. The terminal tests
+are in `crates/nas-term/src/key_encoding_tests.rs`.
 
 ## 6. Teclas reservadas (não implementadas)
 
