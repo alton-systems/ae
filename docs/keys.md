@@ -646,6 +646,19 @@ alterações não salvas." quando já havia um buffer aberto (a rejeição
 entra ali, sem salvar sozinho — o usuário decide quando salvar, como
 qualquer outra edição dele).
 
+**Grouped hunks** (docs/decisions/0017-search-and-replace.md §7): the
+hunks of one multi-region edit — a replace, or the undo of one, by you
+or by the AI through the `replace` tool — show together under a single
+header ("replace 'foo' → 'bar' · 12 matches · author"), each with a
+short "· line N" line of its own. The keys don't change, only their
+target: with the cursor anywhere in the group (header or any of its
+hunks), `Enter` accepts the whole group and `u` restores the whole
+group as one change (one undo step in the file), refusing all of it if
+any one hunk no longer is exactly what was left; `h k`/`h l` stop once
+per group, at its header. `g h` still goes to the hunk under the
+cursor (on the header, the group's first). A hunk that the group's edit shares with other edits (you
+typed in a replaced line) stays on its own, outside the group.
+
 **Um trecho pode ser "arquivo removido"** — o arquivo existia no
 checkpoint e não existe mais (nem buffer, nem disco): aparece como um
 trecho só, com o conteúdo antigo inteiro do lado `-`. `Enter` aceita

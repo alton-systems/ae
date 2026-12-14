@@ -2,14 +2,14 @@
 
 ## Status
 
-Proposed. The plan was approved by Gabriel (2026-12-13), with the
-decisions recorded below; this ADR stays "Proposed" until the
-interactive part (PR 2) has been tried by hand. Implementation in
+Accepted (2026-12-14), with PR 3. The plan was approved by Gabriel
+(2026-12-13), with the decisions recorded below, and implemented in
 three PRs — see "Plan of PRs". PR 1 delivered the engine, the history
-support and the `replace` tool, with no new UI. PR 2 delivers the
-`Space r` prompt, the live preview, the confirm step and `>replace`;
-where it settled something the plan left open, or differs from it,
-the section below says so under "PR 2:".
+support and the `replace` tool, with no new UI. PR 2 delivered the
+`Space r` prompt, the live preview, the confirm step and `>replace`.
+PR 3 delivers review grouping and wraps the preview with soft wrap
+on. Where a PR settled something the plan left open, or differs from
+it, the section says so under "PR 2:" or "PR 3:".
 
 ## Context
 
@@ -275,6 +275,32 @@ all of them in **one** transaction, under the same "still exactly what
 was left" check as today (ADR 0008 §3). Hunks with mixed origins stay
 on their own. `h k`/`h l` move between groups.
 
+PR 3:
+
+- **Membership** comes from the same walk over the journal as
+  authorship (`nas_history::hunk_origin`, which `attribute_hunk` now
+  wraps): each span also remembers its entry's group, and a hunk is
+  G's when the spans touching it carry G and nothing else.
+- **Header and order.** The header text comes from
+  `nas_history::journal_group_summary`: command, author, entry count,
+  and the removed/inserted text when every entry has the same (a
+  literal replace). A regex replace, whose matches differ, reads
+  "replace · 12 matches · author". Any other group — an undo of a
+  replace — reads "undo · 12 changes · author". Quoted texts are kept
+  on one line and cut at 40 characters. A group's hunks are moved
+  next to each other, at the place of its first hunk, even when a
+  mixed hunk sits between them. Each hunk keeps a short "· line N"
+  sub-header, so the cursor and `g h` still have a place to point.
+- **Reject's check is by position**, per hunk: each hunk's "after"
+  text must still sit exactly where the review found it. The
+  single-hunk check — the "after" text must occur exactly once in the
+  file — can't work for a group: a replace leaves many identical
+  lines. If any hunk fails, the whole group is refused and nothing
+  changes. The restore is one `apply_replacements` transaction,
+  journaled as one `review-reject` group.
+- **Navigation.** `h k` from above the first hunk (the summary line)
+  now lands on the first stop instead of skipping it.
+
 ### 8. The command contract
 
 - **One query type** in `nas-editor`: `ReplaceQuery { pattern,
@@ -362,7 +388,8 @@ on their own. `h k`/`h l` move between groups.
    (`etapa-replace-2`): the keymap tables, the sed-form parser,
    rendering, theme scopes, catalogs, docs/keys.md (`Space r` from
    reserved to §5.6, its keys in §5.11).
-3. **Review grouping** (§7).
+3. **Review grouping** (§7) (`etapa-replace-3`), plus wrapping the
+   composed preview line when soft wrap is on (§4).
 
 ## Out of scope
 
