@@ -215,6 +215,12 @@ buffer-external-change-pending = { $file } mudou no disco — Ctrl+R recarrega
 buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
 buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
 buffer-undo-none = Nada para desfazer.
+selections-only-one = Só uma seleção — nada a remover.
+selections-no-line-below = Não há linha abaixo pra pôr um cursor.
+selections-no-line-above = Não há linha acima pra pôr um cursor.
+selections-no-word = Nenhuma palavra sob o cursor.
+selections-all-occurrences = Todas as ocorrências já estão selecionadas.
+status-selections = { $count } sel
 
 # Checkpoints e histórico (Ctrl+t n/l/e/a/r/z) — PR 4b.
 history-not-available = Histórico não disponível.

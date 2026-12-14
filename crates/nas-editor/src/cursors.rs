@@ -63,6 +63,11 @@ impl Cursors {
         self.ranges[self.primary]
     }
 
+    /// The primary range, borrowed.
+    pub fn primary_ref(&self) -> &Cursor {
+        &self.ranges[self.primary]
+    }
+
     /// Where the primary sits in [`Cursors::ranges`].
     pub fn primary_index(&self) -> usize {
         self.primary

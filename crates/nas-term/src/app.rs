@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use nas_editor::{Document, OpenError, RegionObject, TextChange};
+use nas_editor::{Document, OpenError, RegionObject};
 use nas_history::{Author, CheckpointManifest, FileChange, Journal, ProjectId, format_timestamp};
 use nas_i18n::tr;
 use nas_keys::{
@@ -175,6 +175,35 @@ impl Buffer {
         let current_revision = self.document.revision();
         let expected_revision = self.highlighter_revision + changes.len() as u64;
 
+        // One multi-cursor edit (or any queue that reads as one pass
+        // over the text, each change starting at or after where the
+        // previous one ended): every change's start is the same in the
+        // text it was made in and in the current text, so the edits are
+        // computed on the document itself and applied with a single
+        // reparse, however many there are
+        // (docs/decisions/0018-multiple-selections.md §7).
+        if expected_revision == current_revision && is_one_pass(&changes) {
+            let edits: Vec<nas_syntax::Edit> = changes
+                .iter()
+                .map(|change| {
+                    let start_byte = self.document.char_to_byte(change.from);
+                    let line = self.document.char_to_line(change.from);
+                    let column = start_byte - self.document.line_to_byte(line);
+                    nas_syntax::Edit {
+                        start_byte: start_byte as u32,
+                        start_point: (line as u32, column as u32),
+                        removed: &change.removed,
+                        inserted: &change.inserted,
+                    }
+                })
+                .collect();
+            let source = self.document.full_text();
+            self.highlighter.apply_edits(&edits, &source);
+            self.highlighted_source = source;
+            self.highlighter_revision = current_revision;
+            return;
+        }
+
         if changes.len() > MAX_INCREMENTAL_BATCH || expected_revision != current_revision {
             let source = self.document.full_text();
             self.highlighter = nas_syntax::Highlighter::new(self.document.path(), true, &source);
@@ -203,6 +232,15 @@ impl Buffer {
         }
         self.highlighter_revision = current_revision;
     }
+}
+
+/// Whether `changes` read as one pass over the text: each one starts
+/// at or after the end of what the previous one inserted — true of the
+/// regions of one transaction, in sequential coordinates.
+fn is_one_pass(changes: &[nas_editor::TextChange]) -> bool {
+    changes
+        .windows(2)
+        .all(|pair| pair[1].from >= pair[0].from + pair[0].inserted.chars().count())
 }
 
 /// Acima deste tanto de edições enfileiradas num só frame, trocar
@@ -484,6 +522,9 @@ pub struct App {
     /// sessão sem display gráfico); quando está, `y` lê de lá primeiro,
     /// pra colar o que foi copiado em outro programa.
     pub clipboard: String,
+    /// The parts of the last copy, one per selection, whose joined text
+    /// is `clipboard` (docs/decisions/0018-multiple-selections.md §3).
+    clipboard_parts: Vec<String>,
     /// Texto que `main.rs` deve escrever na área de transferência do
     /// sistema (OSC 52 + `arboard`) depois desta tecla — `App` não tem
     /// acesso a E/S real, pra ficar testável sem terminal nem display.
@@ -656,6 +697,7 @@ impl App {
             replace_history: Vec::new(),
             replace_sed_error: None,
             clipboard: String::new(),
+            clipboard_parts: Vec::new(),
             pending_clipboard_write: None,
             pending_paste: false,
             history: Arc::new(Mutex::new(None)),
@@ -984,8 +1026,11 @@ impl App {
         if old_buffer == new_buffer {
             return;
         }
+        // Only the primary is kept for the buffer (docs/decisions/
+        // 0018-multiple-selections.md §6): coming back resumes one
+        // cursor.
         let (old_cursor, old_scroll, old_scroll_left) =
-            (window.cursor, window.scroll, window.scroll_left);
+            (window.cursors.primary(), window.scroll, window.scroll_left);
         self.buffers[old_buffer].last_cursor = old_cursor;
         self.buffers[old_buffer].last_scroll = old_scroll;
         self.buffers[old_buffer].last_scroll_left = old_scroll_left;
@@ -998,7 +1043,8 @@ impl App {
         );
         if let Some(window) = self.windows.get_mut(window_id) {
             window.buffer = new_buffer;
-            window.cursor = new_cursor;
+            window.cursors.set_single(new_cursor);
+            window.session_group = None;
             window.scroll = new_scroll;
             window.scroll_left = new_scroll_left;
         }
@@ -1050,7 +1096,9 @@ impl App {
             .get(self.active_window)
             .expect("active_window always points at an existing window");
         let mut window = crate::window::Window::new(source.buffer);
-        window.cursor = source.cursor;
+        // The new window gets only the primary; the old one keeps its
+        // whole set (docs/decisions/0018-multiple-selections.md §6).
+        window.cursors.set_single(source.cursors.primary());
         window.scroll = source.scroll;
         window.scroll_left = source.scroll_left;
         let new_window = self.split_from(self.active_window, axis, window, new_window_first);
@@ -1260,19 +1308,30 @@ impl App {
         &mut self.buffers[index].document
     }
 
-    /// The active window's cursor.
+    /// The active window's primary cursor.
     pub fn cursor(&self) -> &nas_editor::Cursor {
         self.cursor_for_window(self.active_window)
     }
 
-    /// `window_id`'s own cursor — used by `ui::draw` to place every
-    /// window's cursor/selection, not just the active one's.
+    /// `window_id`'s primary cursor — used by `ui::draw` to place every
+    /// window's cursor, not just the active one's.
     pub fn cursor_for_window(&self, window_id: crate::window::WindowId) -> &nas_editor::Cursor {
+        self.cursors_for_window(window_id).primary_ref()
+    }
+
+    /// The active window's every cursor/selection.
+    pub fn cursors(&self) -> &nas_editor::Cursors {
+        self.cursors_for_window(self.active_window)
+    }
+
+    /// `window_id`'s every cursor/selection
+    /// (docs/decisions/0018-multiple-selections.md §1).
+    pub fn cursors_for_window(&self, window_id: crate::window::WindowId) -> &nas_editor::Cursors {
         &self
             .windows
             .get(window_id)
             .expect("window_id always points at an existing window")
-            .cursor
+            .cursors
     }
 
     /// The active window's document and cursor together — needed
@@ -1281,9 +1340,22 @@ impl App {
     /// can't be called in the same expression (both would borrow
     /// `self` mutably), so this does the field-disjoint borrow once,
     /// in one place.
+    ///
+    /// The window is collapsed to its primary first: whoever asks for
+    /// one cursor acts on one cursor — a jump, a prompt, the review
+    /// (docs/decisions/0018-multiple-selections.md §6). Anything that
+    /// acts on every cursor uses `document_and_cursors_mut`.
     pub(crate) fn document_and_cursor_mut(&mut self) -> (&mut Document, &mut nas_editor::Cursor) {
         let (document, window) = self.document_and_window_mut();
-        (document, &mut window.cursor)
+        (document, window.cursors.collapsed_mut())
+    }
+
+    /// The active window's document and every cursor of it — for the
+    /// moves and edits that act on every selection
+    /// (docs/decisions/0018-multiple-selections.md §3).
+    pub(crate) fn document_and_cursors_mut(&mut self) -> (&mut Document, &mut nas_editor::Cursors) {
+        let (document, window) = self.document_and_window_mut();
+        (document, &mut window.cursors)
     }
 
     /// `document_and_cursor_mut`, for an arbitrary window — used by
@@ -1298,7 +1370,7 @@ impl App {
         window_id: crate::window::WindowId,
     ) -> (&mut Document, &mut nas_editor::Cursor) {
         let (document, window) = self.document_and_window_mut_for(window_id);
-        (document, &mut window.cursor)
+        (document, window.cursors.collapsed_mut())
     }
 
     /// The active window's document and full window (cursor, scroll,
@@ -1389,11 +1461,28 @@ impl App {
         change: &nas_editor::TextChange,
         skip: Option<crate::window::WindowId>,
     ) {
+        self.propagate_changes(buffer, std::slice::from_ref(change), skip);
+    }
+
+    /// [`Self::propagate_change`] for every change of one edit at once
+    /// — a multi-cursor edit, an undo: each window maps its ranges
+    /// through all of them in one pass (`Cursors::after_changes`,
+    /// docs/decisions/0018-multiple-selections.md §1). A window left
+    /// with one cursor ends its multi-cursor session.
+    fn propagate_changes(
+        &mut self,
+        buffer: usize,
+        changes: &[nas_editor::TextChange],
+        skip: Option<crate::window::WindowId>,
+    ) {
         for (id, window) in self.windows.iter_mut() {
             if window.buffer != buffer || Some(id) == skip {
                 continue;
             }
-            window.cursor = window.cursor.after_change(change);
+            window.cursors.after_changes(changes);
+            if !window.cursors.is_multi() {
+                window.session_group = None;
+            }
         }
     }
 
@@ -1401,9 +1490,14 @@ impl App {
     /// performed on its own buffer — the common case (every
     /// interactive edit in `apply_action`).
     fn propagate_active_edit(&mut self, change: &nas_editor::TextChange) {
+        self.propagate_active_edits(std::slice::from_ref(change));
+    }
+
+    /// [`Self::propagate_active_edit`] for every change of one edit.
+    fn propagate_active_edits(&mut self, changes: &[nas_editor::TextChange]) {
         let buffer = self.active_buffer_index();
         let active_window = self.active_window;
-        self.propagate_change(buffer, change, Some(active_window));
+        self.propagate_changes(buffer, changes, Some(active_window));
     }
 
     /// Clamps every window showing `buffer` to the document's current
@@ -1422,9 +1516,7 @@ impl App {
             if window.buffer != buffer {
                 continue;
             }
-            window.cursor.position = window.cursor.position.min(len);
-            window.cursor.selection_anchor =
-                window.cursor.selection_anchor.map(|anchor| anchor.min(len));
+            window.cursors.clamp(len);
         }
     }
 
@@ -1667,9 +1759,22 @@ impl App {
             return;
         };
 
-        let has_selection = self.document().selection_range(self.cursor()).is_some();
+        let has_selection = self.cursors().has_selection();
+        self.modal.set_multiple_cursors(self.cursors().is_multi());
         for action in self.modal.handle_key(nas_key, has_selection) {
             self.apply_action(action);
+        }
+        self.end_session_if_single_cursor();
+    }
+
+    /// A multi-cursor session ends when the active window is back to
+    /// one cursor (docs/decisions/0018-multiple-selections.md §4): the
+    /// next time it has several, their edits start a new group.
+    fn end_session_if_single_cursor(&mut self) {
+        if let Some(window) = self.windows.get_mut(self.active_window)
+            && !window.cursors.is_multi()
+        {
+            window.session_group = None;
         }
     }
 
@@ -1812,126 +1917,51 @@ impl App {
         }
 
         match action {
-            Action::MoveLeft => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_left(cursor);
-            }
-            Action::MoveRight => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_right(cursor);
-            }
+            Action::MoveLeft => self.move_cursors(Document::move_left),
+            Action::MoveRight => self.move_cursors(Document::move_right),
             Action::MoveUp => self.move_vertical_visual(false),
             Action::MoveDown => self.move_vertical_visual(true),
-            Action::MoveLineStart => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_to_line_start(cursor);
-            }
-            Action::MoveLineEnd => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_to_line_end(cursor);
-            }
-            Action::MoveBufferStart => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_to_buffer_start(cursor);
-            }
-            Action::MoveBufferEnd => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_to_buffer_end(cursor);
-            }
-            Action::MoveWordForward => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_word_forward(cursor);
-            }
-            Action::MoveWordBackward => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_word_backward(cursor);
-            }
-            Action::MoveParagraphForward => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_paragraph_forward(cursor);
-            }
-            Action::MoveParagraphBackward => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.move_paragraph_backward(cursor);
-            }
+            Action::MoveLineStart => self.move_cursors(Document::move_to_line_start),
+            Action::MoveLineEnd => self.move_cursors(Document::move_to_line_end),
+            Action::MoveBufferStart => self.move_cursors(Document::move_to_buffer_start),
+            Action::MoveBufferEnd => self.move_cursors(Document::move_to_buffer_end),
+            Action::MoveWordForward => self.move_cursors(Document::move_word_forward),
+            Action::MoveWordBackward => self.move_cursors(Document::move_word_backward),
+            Action::MoveParagraphForward => self.move_cursors(Document::move_paragraph_forward),
+            Action::MoveParagraphBackward => self.move_cursors(Document::move_paragraph_backward),
             Action::DeleteForward => {
-                let (from, to) = self
-                    .document()
-                    .region_for(self.cursor(), RegionObject::CharRight);
-                let removed = self.document().text_in(from, to);
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.delete_forward(cursor);
-                self.propagate_active_edit(&TextChange {
-                    from,
-                    to,
-                    removed: removed.clone(),
-                    inserted: String::new(),
-                });
-                self.journal_record("delete-forward", from, to, removed, String::new());
+                let was_multi = self.cursors().is_multi();
+                let (doc, cursors) = self.document_and_cursors_mut();
+                let changes = doc.delete_forward_at_cursors(cursors);
+                self.record_cursor_edit("delete-forward", changes, was_multi);
             }
             Action::DeleteBackward => {
-                let (from, to) = self
-                    .document()
-                    .region_for(self.cursor(), RegionObject::CharLeft);
-                let removed = self.document().text_in(from, to);
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.delete_backward(cursor);
-                self.propagate_active_edit(&TextChange {
-                    from,
-                    to,
-                    removed: removed.clone(),
-                    inserted: String::new(),
-                });
-                self.journal_record("delete-backward", from, to, removed, String::new());
+                let was_multi = self.cursors().is_multi();
+                let (doc, cursors) = self.document_and_cursors_mut();
+                let changes = doc.delete_backward_at_cursors(cursors);
+                self.record_cursor_edit("delete-backward", changes, was_multi);
             }
             Action::Undo => self.undo(),
             Action::InsertChar(c) => {
-                let from = self.cursor().position;
-                if c == '\t' && self.config.indent_with_spaces {
-                    // ADR 0007-configuracao-em-camadas.md, Parte 2:
-                    // `tab_width`/`indent_with_spaces` parametrizam o
-                    // que `Tab` já faz hoje (inserir algo) — nunca
-                    // uma tecla ou ação nova. `replace_region(from,
-                    // from, ...)` é uma inserção pura (nada é
-                    // removido) numa transação só — `u` desfaz os N
-                    // espaços de uma vez, não espaço por espaço
-                    // (revisão do PR #25); `insert_char` repetido N
-                    // vezes faria N transações.
-                    let spaces = " ".repeat(self.config.tab_width);
-                    let count = spaces.chars().count();
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.replace_region(cursor, from, from, &spaces);
-                    doc.set_cursor(cursor, from + count);
-                    self.propagate_active_edit(&TextChange {
-                        from,
-                        to: from,
-                        removed: String::new(),
-                        inserted: spaces.clone(),
-                    });
-                    self.journal_record("insert", from, from, String::new(), spaces);
+                // ADR 0007-configuracao-em-camadas.md, Parte 2:
+                // `tab_width`/`indent_with_spaces` parametrizam o que
+                // `Tab` já faz hoje (inserir algo) — os N espaços numa
+                // transação só, um `u` (revisão do PR #25).
+                let text = if c == '\t' && self.config.indent_with_spaces {
+                    " ".repeat(self.config.tab_width)
                 } else {
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.insert_char(cursor, c);
-                    self.propagate_active_edit(&TextChange {
-                        from,
-                        to: from,
-                        removed: String::new(),
-                        inserted: c.to_string(),
-                    });
-                    self.journal_record("insert", from, from, String::new(), c.to_string());
-                }
+                    c.to_string()
+                };
+                let was_multi = self.cursors().is_multi();
+                let (doc, cursors) = self.document_and_cursors_mut();
+                let changes = doc.insert_at_cursors(cursors, &text);
+                self.record_cursor_edit("insert", changes, was_multi);
             }
             Action::InsertNewline => {
-                let from = self.cursor().position;
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.insert_newline(cursor);
-                self.propagate_active_edit(&TextChange {
-                    from,
-                    to: from,
-                    removed: String::new(),
-                    inserted: "\n".to_string(),
-                });
-                self.journal_record("insert", from, from, String::new(), "\n".to_string());
+                let was_multi = self.cursors().is_multi();
+                let (doc, cursors) = self.document_and_cursors_mut();
+                let changes = doc.insert_newline_at_cursors(cursors);
+                self.record_cursor_edit("insert", changes, was_multi);
             }
             Action::PromptSearch => {
                 let origin = self.cursor().position;
@@ -1945,10 +1975,7 @@ impl App {
             Action::PromptReplace => self.open_replace_prompt(),
             Action::OpenCommandPalette => self.open_command_palette(),
             Action::OpenCommandLine => self.open_command_line(),
-            Action::StartSelection => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.start_selection(cursor);
-            }
+            Action::StartSelection => self.move_cursors(|doc, cursor| doc.start_selection(cursor)),
             Action::SelectAll => {
                 let (doc, cursor) = self.document_and_cursor_mut();
                 doc.select_all(cursor);
@@ -1959,8 +1986,8 @@ impl App {
             Action::Paste => self.pending_paste = true,
             Action::VerbObject(verb, object) => self.apply_verb_object(verb, object),
             Action::ClearSelection => {
-                let (doc, cursor) = self.document_and_cursor_mut();
-                doc.clear_selection(cursor);
+                let (_, cursors) = self.document_and_cursors_mut();
+                cursors.clear_anchors();
             }
             Action::ReviewAccept => self.review_accept(),
             Action::ReviewReject => self.review_reject(),
@@ -1993,13 +2020,19 @@ impl App {
             Action::ResizeGrowWidth => self.resize_border(crate::window::Axis::Horizontal, true),
             Action::ResizeGrowHeight => self.resize_border(crate::window::Axis::Vertical, true),
             Action::ResizeShrinkHeight => self.resize_border(crate::window::Axis::Vertical, false),
-            Action::AddCursorBelow
-            | Action::AddCursorAbove
-            | Action::SelectNextOccurrence
-            | Action::RotatePrimaryForward
-            | Action::RotatePrimaryBackward
-            | Action::RemovePrimarySelection
-            | Action::KeepPrimarySelection => {}
+            Action::AddCursorBelow => self.add_cursor_on_adjacent_line(true),
+            Action::AddCursorAbove => self.add_cursor_on_adjacent_line(false),
+            Action::SelectNextOccurrence => self.select_next_occurrence(),
+            Action::RotatePrimaryForward => self.document_and_cursors_mut().1.rotate_primary(true),
+            Action::RotatePrimaryBackward => {
+                self.document_and_cursors_mut().1.rotate_primary(false)
+            }
+            Action::RemovePrimarySelection => {
+                if !self.document_and_cursors_mut().1.remove_primary() {
+                    self.set_status_message(tr!(self.catalog, "selections-only-one"));
+                }
+            }
+            Action::KeepPrimarySelection => self.document_and_cursors_mut().1.collapse(),
         }
     }
 
@@ -2082,74 +2115,18 @@ impl App {
     /// quebra, cai no `Document::move_up`/`move_down` de sempre —
     /// idêntico ao comportamento de antes desta etapa.
     fn move_vertical_visual(&mut self, forward: bool) {
-        if !self.effective_wrap() {
-            let (doc, cursor) = self.document_and_cursor_mut();
-            if forward {
+        let wrap = self.effective_wrap();
+        let (width, _) = self.last_viewport;
+        // Every cursor moves (docs/decisions/0018-multiple-selections.md §3).
+        self.move_cursors(|doc, cursor| {
+            if wrap {
+                move_vertical_wrapped(doc, cursor, width, forward);
+            } else if forward {
                 doc.move_down(cursor);
             } else {
                 doc.move_up(cursor);
             }
-            return;
-        }
-
-        let (width, _) = self.last_viewport;
-        let (doc, cursor) = self.document_and_cursor_mut();
-        let position = doc.cursor_position(cursor);
-        let cursor_global = cursor.position;
-        let line_start = doc.line_start_offset(position.line);
-        let local_char = cursor_global - line_start;
-        let segments = crate::wrap::segments_for_line(doc, true, width, position.line);
-        let seg_idx = crate::wrap::segment_index_for_char(&segments, local_char);
-        let seg = segments[seg_idx];
-        let local_visual = doc.visual_width_between(line_start + seg.start_char, cursor_global);
-        let screen_col = crate::wrap::screen_column(&seg, local_visual);
-
-        let target_seg_idx = if forward {
-            seg_idx.checked_add(1).filter(|&i| i < segments.len())
-        } else {
-            seg_idx.checked_sub(1)
-        };
-
-        if let Some(target_idx) = target_seg_idx {
-            let target = segments[target_idx];
-            let target_local = crate::wrap::local_column(&target, screen_col);
-            let from = line_start + target.start_char;
-            let to = line_start + target.end_char;
-            let offset = doc.char_offset_for_visual_column(from, to, target_local);
-            doc.set_cursor(cursor, offset);
-            return;
-        }
-
-        // Já estava no primeiro/último segmento desta linha lógica —
-        // tenta a linha vizinha, como `Document::move_up`/`move_down`
-        // fariam (sem efeito se já for a primeira/última do arquivo).
-        let total_lines = doc.len_lines();
-        let target_line = if forward {
-            if position.line + 1 >= total_lines {
-                return;
-            }
-            position.line + 1
-        } else {
-            if position.line == 0 {
-                return;
-            }
-            position.line - 1
-        };
-
-        let target_segments = crate::wrap::segments_for_line(doc, true, width, target_line);
-        let target_seg = if forward {
-            target_segments[0]
-        } else {
-            *target_segments
-                .last()
-                .expect("wrap_line nunca devolve vazio")
-        };
-        let target_local = crate::wrap::local_column(&target_seg, screen_col);
-        let target_line_start = doc.line_start_offset(target_line);
-        let from = target_line_start + target_seg.start_char;
-        let to = target_line_start + target_seg.end_char;
-        let offset = doc.char_offset_for_visual_column(from, to, target_local);
-        doc.set_cursor(cursor, offset);
+        });
     }
 
     fn open_prompt(&mut self, kind: PromptKind) {
@@ -2746,29 +2723,192 @@ impl App {
             }
         }
 
+        // The whole buffer is one region, whatever the cursors.
+        if object == Object::WholeBuffer {
+            self.document_and_cursors_mut().1.collapse();
+        }
         let region = to_region_object(object);
-        let (from, to) = self.document().region_for(self.cursor(), region);
         match verb {
             Verb::Copy => {
-                let text = self.document().text_in(from, to);
-                self.write_clipboard_if_nonempty(text);
+                let texts = self.document().object_texts(self.cursors(), region);
+                self.write_clipboard_parts(texts);
             }
             Verb::Delete | Verb::Cut => {
-                let text = {
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.delete_region(cursor, from, to)
-                };
-                self.propagate_active_edit(&TextChange {
-                    from,
-                    to,
-                    removed: text.clone(),
-                    inserted: String::new(),
-                });
+                let was_multi = self.cursors().is_multi();
+                let (doc, cursors) = self.document_and_cursors_mut();
+                let (changes, texts) = doc.delete_object_at_cursors(cursors, region);
                 let command = format!("{}:{}", verb.command_name(), object.command_name());
-                self.journal_record(&command, from, to, text.clone(), String::new());
-                self.write_clipboard_if_nonempty(text);
+                self.record_cursor_edit(&command, changes, was_multi);
+                self.write_clipboard_parts(texts);
             }
         }
+    }
+
+    /// Every cursor moved by `step` (a `Document` movement), then
+    /// merged where they meet (docs/decisions/0018-multiple-selections.md
+    /// §3).
+    fn move_cursors(&mut self, mut step: impl FnMut(&mut Document, &mut nas_editor::Cursor)) {
+        let (doc, cursors) = self.document_and_cursors_mut();
+        cursors.update(|cursor| step(doc, cursor));
+    }
+
+    /// After the active window edited at its cursors: maps every other
+    /// window on the buffer through `changes` and journals them — under
+    /// the window's multi-cursor session group when the edit was made
+    /// with several cursors (`was_multi`, counted before the edit:
+    /// cursors that met during it still made a multi-cursor edit),
+    /// the usual way otherwise (docs/decisions/0018-multiple-selections.md
+    /// §4). Nothing changed, nothing recorded.
+    fn record_cursor_edit(
+        &mut self,
+        command: &str,
+        changes: Vec<nas_editor::TextChange>,
+        was_multi: bool,
+    ) {
+        if changes.is_empty() {
+            return;
+        }
+        self.propagate_active_edits(&changes);
+        if was_multi {
+            self.journal_session(command, changes);
+        } else {
+            self.journal_changes(command, changes);
+        }
+    }
+
+    /// Journals one multi-cursor edit of the active window into its
+    /// session group, starting one if there is none
+    /// (`Journal::record_in_group`, docs/decisions/0018-multiple-selections.md
+    /// §4).
+    fn journal_session(&mut self, command: &str, changes: Vec<nas_editor::TextChange>) {
+        let Some(window) = self.windows.get_mut(self.active_window) else {
+            return;
+        };
+        let group = window
+            .session_group
+            .get_or_insert_with(nas_history::new_group_id)
+            .clone();
+        let file = history_key(self.document());
+        if file != UNNAMED_BUFFER
+            && let Some(history_dir) = self.history_dir()
+        {
+            let disk_content = std::fs::read(&file).ok();
+            let _ = nas_history::ensure_tracked(&history_dir, &file, disk_content.as_deref());
+        }
+        let Ok(mut guard) = self.history.lock() else {
+            return;
+        };
+        let Some(journal) = guard.as_mut() else {
+            return;
+        };
+        let grouped: Vec<nas_history::GroupedChange> = changes
+            .into_iter()
+            .map(|change| nas_history::GroupedChange {
+                from: change.from,
+                to: change.to,
+                removed: change.removed,
+                inserted: change.inserted,
+            })
+            .collect();
+        let _ = journal.record_in_group(
+            nas_history::now_unix(),
+            Author::User,
+            command,
+            file,
+            &group,
+            &grouped,
+        );
+    }
+
+    /// `v k`/`v l` (docs/decisions/0018-multiple-selections.md §2): a
+    /// copy of the primary one line down/up becomes the new primary.
+    fn add_cursor_on_adjacent_line(&mut self, down: bool) {
+        let primary = *self.cursor();
+        match self.document().cursor_on_adjacent_line(&primary, down) {
+            Some(cursor) => self.document_and_cursors_mut().1.push_primary(cursor),
+            None => {
+                let key = if down {
+                    "selections-no-line-below"
+                } else {
+                    "selections-no-line-above"
+                };
+                self.set_status_message(tr!(self.catalog, key));
+            }
+        }
+    }
+
+    /// `v n` (docs/decisions/0018-multiple-selections.md §2): without
+    /// selections, every cursor selects the word under it; with them,
+    /// the next occurrence of the primary's text — a whole word when
+    /// the primary is exactly one — is added as the new primary,
+    /// wrapping around and skipping occurrences already selected.
+    fn select_next_occurrence(&mut self) {
+        let primary = *self.cursor();
+        let selected = self
+            .document()
+            .selection_range(&primary)
+            .filter(|(from, to)| from < to);
+        let Some((from, to)) = selected else {
+            self.select_words_under_cursors();
+            return;
+        };
+        let document = self.document();
+        let text = document.text_in(from, to);
+        let whole_word = document.is_whole_word(from, to);
+        let taken: std::collections::HashSet<(usize, usize)> = self
+            .cursors()
+            .ranges()
+            .iter()
+            .filter_map(|range| document.selection_range(range))
+            .collect();
+        let mut after = to;
+        let mut found = None;
+        for _ in 0..=taken.len() {
+            let Some(occurrence) = document.find_occurrence(&text, after, whole_word) else {
+                break;
+            };
+            if !taken.contains(&occurrence) {
+                found = Some(occurrence);
+                break;
+            }
+            after = occurrence.1;
+        }
+        match found {
+            Some((start, end)) => {
+                self.document_and_cursors_mut()
+                    .1
+                    .push_primary(nas_editor::Cursor {
+                        position: end,
+                        selection_anchor: Some(start),
+                    })
+            }
+            None => self.set_status_message(tr!(self.catalog, "selections-all-occurrences")),
+        }
+    }
+
+    /// The first `v n`: each cursor selects the word it touches. A
+    /// cursor touching no word gets an empty selection where it is, so
+    /// every range still has an anchor (ADR 0018 §1's invariant).
+    fn select_words_under_cursors(&mut self) {
+        let words: Vec<Option<(usize, usize)>> = self
+            .cursors()
+            .ranges()
+            .iter()
+            .map(|range| self.document().word_at(range.position))
+            .collect();
+        if words.iter().all(Option::is_none) {
+            self.set_status_message(tr!(self.catalog, "selections-no-word"));
+            return;
+        }
+        let (_, cursors) = self.document_and_cursors_mut();
+        let mut words = words.into_iter();
+        cursors.update(|cursor| match words.next().flatten() {
+            Some((start, end)) => {
+                cursor.selection_anchor = Some(start);
+                cursor.position = end;
+            }
+            None => cursor.selection_anchor = Some(cursor.position),
+        });
     }
 
     /// Registra uma mudança no journal de histórico do projeto, com
@@ -2851,10 +2991,29 @@ impl App {
         }
     }
 
-    fn write_clipboard_if_nonempty(&mut self, text: String) {
-        if !text.is_empty() {
-            self.clipboard = text.clone();
-            self.pending_clipboard_write = Some(text);
+    /// One register entry per selection (docs/decisions/
+    /// 0018-multiple-selections.md §3): `clipboard_parts` keeps them,
+    /// and the system clipboard gets them joined with `\n`. Nothing
+    /// is written when every part is empty.
+    fn write_clipboard_parts(&mut self, parts: Vec<String>) {
+        if parts.iter().all(String::is_empty) {
+            return;
+        }
+        let text = parts.join("\n");
+        self.clipboard = text.clone();
+        self.clipboard_parts = parts;
+        self.pending_clipboard_write = Some(text);
+    }
+
+    /// What a paste inserts: the parts last copied while the clipboard
+    /// still holds exactly their joined text, otherwise the clipboard
+    /// as one part — something else was copied since, here or in
+    /// another program.
+    fn paste_parts(&self, text: &str) -> Vec<String> {
+        if self.clipboard_parts.join("\n") == text {
+            self.clipboard_parts.clone()
+        } else {
+            vec![text.to_string()]
         }
     }
 
@@ -2869,108 +3028,46 @@ impl App {
         if !std::mem::take(&mut self.pending_paste) {
             return;
         }
-        if self.document().selection_range(self.cursor()).is_some() {
-            let (doc, cursor) = self.document_and_cursor_mut();
-            doc.delete_selection(cursor);
-        }
         let text = self.clipboard.clone();
-        self.paste_text(&text);
+        let parts = self.paste_parts(&text);
+        self.paste_parts_at_cursors(&parts);
+        self.end_session_if_single_cursor();
+    }
+
+    /// Pastes `parts` at every cursor, replacing the selections — one
+    /// transaction, one undo step, for one cursor too
+    /// (docs/decisions/0018-multiple-selections.md §3).
+    fn paste_parts_at_cursors(&mut self, parts: &[String]) {
+        let was_multi = self.cursors().is_multi();
+        let (doc, cursors) = self.document_and_cursors_mut();
+        let changes = doc.paste_at_cursors(cursors, parts);
+        self.record_cursor_edit("paste", changes, was_multi);
     }
 
     fn copy(&mut self) {
-        if let Some(text) = self.document().selected_text(self.cursor()) {
-            self.write_clipboard_if_nonempty(text);
-        }
-        let (doc, cursor) = self.document_and_cursor_mut();
-        doc.clear_selection(cursor);
+        let texts = self.document().selected_texts(self.cursors());
+        self.write_clipboard_parts(texts);
+        self.document_and_cursors_mut().1.clear_anchors();
     }
 
     fn cut(&mut self) {
-        let Some((from, to)) = self.document().selection_range(self.cursor()) else {
-            return;
-        };
-        let text = self
-            .document()
-            .selected_text(self.cursor())
-            .unwrap_or_default();
-        let (doc, cursor) = self.document_and_cursor_mut();
-        doc.delete_selection(cursor);
-        self.propagate_active_edit(&TextChange {
-            from,
-            to,
-            removed: text.clone(),
-            inserted: String::new(),
-        });
-        self.journal_record("cut", from, to, text.clone(), String::new());
-        self.write_clipboard_if_nonempty(text);
+        let was_multi = self.cursors().is_multi();
+        let (doc, cursors) = self.document_and_cursors_mut();
+        let (changes, texts) = doc.delete_selections(cursors);
+        self.record_cursor_edit("cut", changes, was_multi);
+        self.write_clipboard_parts(texts);
     }
 
-    /// Apaga a seleção agora, sem tocar na área de transferência — `d`
-    /// com uma seleção ativa (docs/keys.md §4.2).
+    /// Deletes the selection right away without touching the clipboard
+    /// — `d` with an active selection (docs/keys.md §4.2). Every
+    /// selection, with several cursors.
     fn delete_selection_action(&mut self) {
-        let Some((from, to)) = self.document().selection_range(self.cursor()) else {
-            return;
-        };
-        let removed = self
-            .document()
-            .selected_text(self.cursor())
-            .unwrap_or_default();
-        let (doc, cursor) = self.document_and_cursor_mut();
-        doc.delete_selection(cursor);
-        self.propagate_active_edit(&TextChange {
-            from,
-            to,
-            removed: removed.clone(),
-            inserted: String::new(),
-        });
-        self.journal_record("delete", from, to, removed, String::new());
+        let was_multi = self.cursors().is_multi();
+        let (doc, cursors) = self.document_and_cursors_mut();
+        let (changes, _) = doc.delete_selections(cursors);
+        self.record_cursor_edit("delete", changes, was_multi);
     }
 
-    /// Insere `text` no documento, caractere a caractere — exceto
-    /// quebras de linha (`"\n"`, `"\r\n"` ou `"\r"` sozinho, tratadas
-    /// como uma única quebra), que passam por `insert_newline` pra
-    /// respeitar o estilo de quebra de linha do documento atual, em vez
-    /// de reproduzir literalmente o que veio colado.
-    fn paste_text(&mut self, text: &str) {
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            let from = self.cursor().position;
-            let inserted = match c {
-                '\n' => {
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.insert_newline(cursor);
-                    "\n".to_string()
-                }
-                '\r' => {
-                    if chars.peek() == Some(&'\n') {
-                        chars.next();
-                    }
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.insert_newline(cursor);
-                    "\n".to_string()
-                }
-                _ => {
-                    let (doc, cursor) = self.document_and_cursor_mut();
-                    doc.insert_char(cursor, c);
-                    c.to_string()
-                }
-            };
-            self.propagate_active_edit(&TextChange {
-                from,
-                to: from,
-                removed: String::new(),
-                inserted: inserted.clone(),
-            });
-            self.journal_record("paste", from, from, String::new(), inserted);
-        }
-    }
-
-    /// Texto colado pelo terminal via bracketed paste
-    /// (`Event::Paste` do crossterm) — nunca passa pela máquina modal,
-    /// então nunca é interpretado como comando do estado Visual, só
-    /// como texto. Vai pro prompt ativo, se houver um; senão, substitui
-    /// uma seleção ativa (como `y`) e insere direto no documento,
-    /// independente do estado modal.
     pub fn handle_paste(&mut self, text: String) {
         if let Some(prompt) = &mut self.replace_prompt {
             // The confirm step has no text to paste into.
@@ -3001,11 +3098,8 @@ impl App {
             }
             return;
         }
-        if self.document().selection_range(self.cursor()).is_some() {
-            let (doc, cursor) = self.document_and_cursor_mut();
-            doc.delete_selection(cursor);
-        }
-        self.paste_text(&text);
+        self.paste_parts_at_cursors(&[text]);
+        self.end_session_if_single_cursor();
     }
 
     /// Enquanto uma linha de entrada está ativa, só ela recebe teclas —
@@ -3165,10 +3259,10 @@ impl App {
         };
         let len = self.buffers[buffer].document.len_chars();
         if let Some(target) = self.windows.get_mut(window) {
-            target.cursor = nas_editor::Cursor {
+            target.cursors.set_single(nas_editor::Cursor {
                 position: cursor.position.min(len),
                 selection_anchor: cursor.selection_anchor.map(|anchor| anchor.min(len)),
-            };
+            });
         }
     }
 
@@ -3957,7 +4051,10 @@ impl App {
             };
             if window.buffer == removed {
                 window.buffer = fallback;
-                (window.cursor, window.scroll, window.scroll_left) = fallback_view;
+                let (cursor, scroll, scroll_left) = fallback_view;
+                window.cursors.set_single(cursor);
+                window.session_group = None;
+                (window.scroll, window.scroll_left) = (scroll, scroll_left);
             } else if window.buffer > removed {
                 window.buffer -= 1;
             }
@@ -3987,8 +4084,8 @@ impl App {
         let (document, window) = self.document_and_window_mut_for(window_id);
 
         if !wrap {
-            let position = document.cursor_position(&window.cursor);
-            let visual_column = document.cursor_visual_column(&window.cursor);
+            let position = document.cursor_position(window.cursors.primary_ref());
+            let visual_column = document.cursor_visual_column(window.cursors.primary_ref());
 
             if position.line < window.scroll.line {
                 window.scroll = crate::wrap::ScrollAnchor {
@@ -4015,8 +4112,8 @@ impl App {
         // roadmap da etapa 0011-quebra-de-linha).
         window.scroll_left = 0;
 
-        let position = document.cursor_position(&window.cursor);
-        let cursor_global = window.cursor.position;
+        let position = document.cursor_position(window.cursors.primary_ref());
+        let cursor_global = window.cursors.primary().position;
         let line_start = document.line_start_offset(position.line);
         let local_char = cursor_global - line_start;
         let segments = crate::wrap::segments_for_line(document, true, width, position.line);
@@ -4302,14 +4399,21 @@ impl App {
         }
     }
 
+    /// Undoes the last edit of the active buffer and puts back the
+    /// selections it started from — every cursor of a multi-cursor
+    /// edit (docs/decisions/0018-multiple-selections.md §3). An undo is
+    /// journaled as its own change (a group, with several regions) and
+    /// ends the window's multi-cursor session: the next edit starts a
+    /// new group (ADR 0018 §4).
     fn undo(&mut self) {
-        let (doc, cursor) = self.document_and_cursor_mut();
-        match doc.undo(cursor) {
+        let (doc, cursors) = self.document_and_cursors_mut();
+        match doc.undo_cursors(cursors) {
             Some(changes) => {
-                for change in &changes {
-                    self.propagate_active_edit(change);
-                }
+                self.propagate_active_edits(&changes);
                 self.journal_changes("undo", changes);
+                if let Some(window) = self.windows.get_mut(self.active_window) {
+                    window.session_group = None;
+                }
             }
             None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
         }
@@ -4656,7 +4760,7 @@ impl App {
             if let Some(window) = self.windows.get_mut(window_id) {
                 self.buffers[buffer_index]
                     .document
-                    .set_cursor(&mut window.cursor, 0);
+                    .set_cursor(window.cursors.collapsed_mut(), 0);
             }
             self.set_active_window(window_id);
             self.status_message = None;
@@ -5023,7 +5127,7 @@ impl App {
         if let Some(window) = self.windows.get_mut(window_id) {
             self.buffers[buffer_index]
                 .document
-                .set_cursor(&mut window.cursor, offset);
+                .set_cursor(window.cursors.collapsed_mut(), offset);
         }
     }
 
@@ -5661,7 +5765,10 @@ impl App {
             for (_, window) in self.windows.iter_mut() {
                 if window.buffer == session.buffer_index {
                     window.buffer = fallback;
-                    (window.cursor, window.scroll, window.scroll_left) = fallback_view;
+                    let (cursor, scroll, scroll_left) = fallback_view;
+                    window.cursors.set_single(cursor);
+                    window.session_group = None;
+                    (window.scroll, window.scroll_left) = (scroll, scroll_left);
                 } else if window.buffer > session.buffer_index {
                     window.buffer -= 1;
                 }
@@ -6642,6 +6749,73 @@ fn to_display_path(path: &Path, root: &Path) -> PathBuf {
 /// na busca (docs/keys.md §5.7).
 fn looks_like_path(input: &str) -> bool {
     input.starts_with('~') || input.contains('/')
+}
+
+/// One cursor down (`forward`) or up by one **visual** row, with soft
+/// wrap on (docs/decisions/0011-quebra-de-linha.md §4) — like `gj`/`gk`
+/// in Vim, keeping the screen column.
+fn move_vertical_wrapped(
+    doc: &mut Document,
+    cursor: &mut nas_editor::Cursor,
+    width: usize,
+    forward: bool,
+) {
+    let position = doc.cursor_position(cursor);
+    let cursor_global = cursor.position;
+    let line_start = doc.line_start_offset(position.line);
+    let local_char = cursor_global - line_start;
+    let segments = crate::wrap::segments_for_line(doc, true, width, position.line);
+    let seg_idx = crate::wrap::segment_index_for_char(&segments, local_char);
+    let seg = segments[seg_idx];
+    let local_visual = doc.visual_width_between(line_start + seg.start_char, cursor_global);
+    let screen_col = crate::wrap::screen_column(&seg, local_visual);
+
+    let target_seg_idx = if forward {
+        seg_idx.checked_add(1).filter(|&i| i < segments.len())
+    } else {
+        seg_idx.checked_sub(1)
+    };
+
+    if let Some(target_idx) = target_seg_idx {
+        let target = segments[target_idx];
+        let target_local = crate::wrap::local_column(&target, screen_col);
+        let from = line_start + target.start_char;
+        let to = line_start + target.end_char;
+        let offset = doc.char_offset_for_visual_column(from, to, target_local);
+        doc.set_cursor(cursor, offset);
+        return;
+    }
+
+    // Já estava no primeiro/último segmento desta linha lógica —
+    // tenta a linha vizinha, como `Document::move_up`/`move_down`
+    // fariam (sem efeito se já for a primeira/última do arquivo).
+    let total_lines = doc.len_lines();
+    let target_line = if forward {
+        if position.line + 1 >= total_lines {
+            return;
+        }
+        position.line + 1
+    } else {
+        if position.line == 0 {
+            return;
+        }
+        position.line - 1
+    };
+
+    let target_segments = crate::wrap::segments_for_line(doc, true, width, target_line);
+    let target_seg = if forward {
+        target_segments[0]
+    } else {
+        *target_segments
+            .last()
+            .expect("wrap_line nunca devolve vazio")
+    };
+    let target_local = crate::wrap::local_column(&target_seg, screen_col);
+    let target_line_start = doc.line_start_offset(target_line);
+    let from = target_line_start + target_seg.start_char;
+    let to = target_line_start + target_seg.end_char;
+    let offset = doc.char_offset_for_visual_column(from, to, target_local);
+    doc.set_cursor(cursor, offset);
 }
 
 #[cfg(test)]
@@ -10977,8 +11151,8 @@ mod tests {
         assert_ne!(second, first, "split-right focuses the new window");
         assert_eq!(app.windows.get(second).unwrap().buffer, buffer);
         assert_eq!(
-            app.windows.get(second).unwrap().cursor,
-            app.windows.get(first).unwrap().cursor,
+            app.windows.get(second).unwrap().cursors.primary(),
+            app.windows.get(first).unwrap().cursors.primary(),
             "a freshly split window starts with the same cursor as the one it split from"
         );
 
@@ -11289,7 +11463,12 @@ mod tests {
         // The first window's cursor sits right at the start of
         // "world" (position 6) — entirely after where the second
         // window is about to type.
-        app.windows.get_mut(first).unwrap().cursor.position = 6;
+        app.windows
+            .get_mut(first)
+            .unwrap()
+            .cursors
+            .collapsed_mut()
+            .position = 6;
 
         app.active_window = second;
         app.handle_key(key(KeyCode::Char('g')));
@@ -11299,10 +11478,16 @@ mod tests {
         assert_eq!(text(&app), "XXhello world");
         // The editing window's own cursor lands right after what it
         // just typed — unchanged from single-window behavior.
-        assert_eq!(app.windows.get(second).unwrap().cursor.position, 2);
+        assert_eq!(
+            app.windows.get(second).unwrap().cursors.primary().position,
+            2
+        );
         // The other window's cursor shifts forward by the same two
         // characters, still sitting right at the start of "world".
-        assert_eq!(app.windows.get(first).unwrap().cursor.position, 8);
+        assert_eq!(
+            app.windows.get(first).unwrap().cursors.primary().position,
+            8
+        );
     }
 
     #[test]
@@ -11318,7 +11503,12 @@ mod tests {
         // The first window's cursor sits in the middle of "hello"
         // (position 2) — a position the second window is about to
         // delete out from under it entirely.
-        app.windows.get_mut(first).unwrap().cursor.position = 2;
+        app.windows
+            .get_mut(first)
+            .unwrap()
+            .cursors
+            .collapsed_mut()
+            .position = 2;
 
         app.active_window = second;
         app.handle_key(key(KeyCode::Char('g')));
@@ -11333,7 +11523,10 @@ mod tests {
         // Cursor::after_change's documented rule: a position inside a
         // deleted range collapses to the start of the edit, for any
         // window other than the one that performed it.
-        assert_eq!(app.windows.get(first).unwrap().cursor.position, 0);
+        assert_eq!(
+            app.windows.get(first).unwrap().cursors.primary().position,
+            0
+        );
     }
 
     #[test]
@@ -11559,7 +11752,7 @@ mod tests {
     fn esc_from_the_review_window_ends_the_session_and_collapses_the_split() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
         assert_eq!(app.windows.len(), 2);
-        let code_cursor_before = app.windows.get(code_window).unwrap().cursor;
+        let code_cursor_before = app.windows.get(code_window).unwrap().cursors.primary();
 
         app.handle_key(key(KeyCode::Esc));
 
@@ -11575,7 +11768,7 @@ mod tests {
         );
         assert_eq!(app.modal.state(), ModalState::Visual);
         assert_eq!(
-            app.windows.get(code_window).unwrap().cursor,
+            app.windows.get(code_window).unwrap().cursors.primary(),
             code_cursor_before,
             "the code window's own cursor is untouched"
         );
@@ -11833,7 +12026,7 @@ mod tests {
             .expect("cursor deveria estar sobre um trecho, mesmo sem foco");
         assert_eq!(app.review.as_ref().unwrap().hunks[idx].hash, hash_a);
         assert_eq!(
-            app.windows.get(code_window).unwrap().cursor,
+            app.windows.get(code_window).unwrap().cursors.primary(),
             nas_editor::Cursor::at_start(),
             "the code window's own cursor was never touched by the rebuild"
         );
@@ -12612,5 +12805,292 @@ mod tests {
         let text = review_text(&app, project_dir.path());
         let header = text.lines().nth(group.header_line).unwrap().to_string();
         assert!(header.starts_with("undo · 2 changes · "), "{header}");
+    }
+
+    // ---- Multiple selections (docs/decisions/0018-multiple-selections.md) ----
+
+    /// An app on a fresh file holding `content` — opened from disk, so
+    /// the content is not an undo step.
+    fn app_on_file(dir: &Path, content: &str) -> App {
+        let path = dir.join("a.txt");
+        fs::write(&path, content).unwrap();
+        App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty)
+    }
+
+    fn heads(app: &App) -> Vec<usize> {
+        app.cursors().ranges().iter().map(|r| r.position).collect()
+    }
+
+    fn press(app: &mut App, keys: &str) {
+        for c in keys.chars() {
+            app.handle_key(key(KeyCode::Char(c)));
+        }
+    }
+
+    #[test]
+    fn three_cursors_type_together_and_one_undo_puts_all_three_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "ab\ncd\nef");
+        press(&mut app, ";vkk");
+        assert_eq!(heads(&app), vec![1, 4, 7]);
+        // Enter isn't in the v prefix: it disarms it and enters Insert.
+        type_text(&mut app, "X");
+        assert_eq!(text(&app), "aXb\ncXd\neXf");
+        assert_eq!(heads(&app), vec![2, 6, 10]);
+
+        press(&mut app, "u");
+        assert_eq!(text(&app), "ab\ncd\nef");
+        assert_eq!(heads(&app), vec![1, 4, 7]);
+
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(
+            heads(&app),
+            vec![7],
+            "Esc keeps the primary, the last added"
+        );
+    }
+
+    #[test]
+    fn moves_and_backspace_act_on_every_cursor() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "abc\nabc");
+        press(&mut app, "vk");
+        app.handle_key(key(KeyCode::Esc)); // disarms the prefix only
+        assert_eq!(app.cursors().len(), 2);
+        press(&mut app, ":"); // line end, both
+        assert_eq!(heads(&app), vec![3, 7]);
+        app.handle_key(key(KeyCode::Backspace));
+        assert_eq!(text(&app), "ab\nab");
+        assert_eq!(heads(&app), vec![2, 5]);
+    }
+
+    #[test]
+    fn v_n_selects_the_word_then_adds_occurrences_and_esc_steps_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "foo bar foo food");
+        press(&mut app, "vnn");
+        let selections: Vec<_> = app
+            .cursors()
+            .ranges()
+            .iter()
+            .map(|r| app.document().selection_range(r).unwrap())
+            .collect();
+        assert_eq!(selections, vec![(0, 3), (8, 11)], "whole words only");
+        press(&mut app, "n");
+        assert_eq!(app.cursors().len(), 2);
+        assert!(app.status_message().is_some(), "every occurrence is taken");
+
+        app.handle_key(key(KeyCode::Esc)); // disarm
+        app.handle_key(key(KeyCode::Esc)); // collapse, keeping the selection
+        assert_eq!(app.cursors().len(), 1);
+        assert_eq!(app.document().selection_range(app.cursor()), Some((8, 11)));
+        app.handle_key(key(KeyCode::Esc)); // clear the selection
+        assert_eq!(app.document().selection_range(app.cursor()), None);
+    }
+
+    #[test]
+    fn deleting_several_selections_and_undoing_brings_them_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "foo bar foo");
+        press(&mut app, "vnn");
+        app.handle_key(key(KeyCode::Esc));
+        press(&mut app, "d");
+        assert_eq!(text(&app), " bar ");
+        press(&mut app, "u");
+        assert_eq!(text(&app), "foo bar foo");
+        assert_eq!(app.cursors().len(), 2);
+        assert!(app.cursors().has_selection());
+    }
+
+    #[test]
+    fn rotate_and_remove_the_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "a\nb\nc");
+        press(&mut app, "vkk");
+        assert_eq!(app.cursor().position, 4);
+        press(&mut app, ";");
+        assert_eq!(app.cursor().position, 0, "wraps to the first");
+        press(&mut app, "j");
+        assert_eq!(app.cursor().position, 4);
+        press(&mut app, "d");
+        assert_eq!(heads(&app), vec![0, 2]);
+        press(&mut app, "dd");
+        assert_eq!(app.cursors().len(), 1);
+        assert!(app.status_message().is_some(), "only one left");
+    }
+
+    #[test]
+    fn a_cursor_below_the_last_line_is_refused_with_a_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "a\nb");
+        press(&mut app, "vkk");
+        assert_eq!(app.cursors().len(), 2);
+        assert!(app.status_message().is_some());
+    }
+
+    #[test]
+    fn copy_keeps_one_part_per_selection_and_paste_spreads_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "one\ntwo\nsix");
+        press(&mut app, "s:vkk");
+        app.handle_key(key(KeyCode::Esc));
+        press(&mut app, "c");
+        assert_eq!(app.clipboard, "one\ntwo\nsix");
+        press(&mut app, "y");
+        app.apply_pending_paste();
+        assert_eq!(text(&app), "oneone\ntwotwo\nsixsix");
+
+        // Something else was copied since: every cursor gets all of it.
+        app.clipboard = "Z".to_string();
+        press(&mut app, "y");
+        app.apply_pending_paste();
+        assert_eq!(text(&app), "oneoneZ\ntwotwoZ\nsixsixZ");
+    }
+
+    #[test]
+    fn a_multi_line_paste_with_one_cursor_is_one_undo_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "");
+        app.clipboard = "hello\nworld".to_string();
+        press(&mut app, "y");
+        app.apply_pending_paste();
+        assert_eq!(text(&app), "hello\nworld");
+        press(&mut app, "u");
+        assert_eq!(text(&app), "");
+    }
+
+    #[test]
+    fn a_multi_cursor_session_is_one_journal_group_and_an_undo_is_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "ab\ncd\nef");
+        attached_history(&mut app, dir.path());
+        press(&mut app, ";vkk");
+        type_text(&mut app, "XY");
+        app.flush_history();
+        let entries = journal_entries(dir.path());
+        assert_eq!(entries.len(), 3, "typing merges per region: {entries:?}");
+        assert!(entries.iter().all(|e| e.inserted == "XY"));
+        let first_group = entries[0].group.clone().expect("a group");
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.group.as_ref() == Some(&first_group))
+        );
+
+        press(&mut app, "u");
+        type_text(&mut app, "Z");
+        app.flush_history();
+        let entries = journal_entries(dir.path());
+        let undo: Vec<_> = entries.iter().filter(|e| e.command == "undo").collect();
+        assert_eq!(undo.len(), 3);
+        let undo_group = undo[0].group.clone().unwrap();
+        assert_ne!(undo_group, first_group);
+        let after: Vec<_> = entries.iter().filter(|e| e.inserted == "Z").collect();
+        assert_eq!(after.len(), 3);
+        let new_group = after[0].group.clone().unwrap();
+        assert_ne!(new_group, first_group, "a new session group after the undo");
+        assert_ne!(new_group, undo_group);
+    }
+
+    #[test]
+    fn another_window_on_the_buffer_maps_through_a_multi_cursor_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "ab\ncd\nef");
+        let first = app.active_window;
+        press(&mut app, ";vkk");
+        app.handle_key(key(KeyCode::Esc));
+        press(&mut app, "/;");
+        let second = app.active_window;
+        assert_ne!(first, second);
+        assert_eq!(app.cursors().len(), 1, "a split takes only the primary");
+        press(&mut app, "K");
+        app.set_active_window(first);
+        assert_eq!(app.cursors().len(), 3, "the old window kept its set");
+        type_text(&mut app, "X");
+        assert_eq!(
+            app.windows.get(second).unwrap().cursors.primary().position,
+            11
+        );
+    }
+
+    #[test]
+    fn a_multi_cursor_session_shows_as_one_review_block() {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let path = project_dir.path().join("a.txt");
+        fs::write(&path, "x 1\nm\nx 2\nm\nx 3\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+        let key_path = history_key(app.document());
+        nas_history::create_checkpoint(
+            &history_dir,
+            "before",
+            claude("s1"),
+            nas_history::now_unix(),
+            true,
+            &[(key_path, app.document().full_text().into_bytes())],
+        )
+        .expect("checkpoint");
+
+        press(&mut app, "vnnn");
+        app.handle_key(key(KeyCode::Esc));
+        press(&mut app, "d");
+        type_text(&mut app, "y");
+        app.handle_key(key(KeyCode::Esc));
+        app.flush_history();
+        assert_eq!(text(&app), "y 1\nm\ny 2\nm\ny 3\n");
+
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('v')));
+        let session = app.review.as_ref().expect("review open");
+        assert_eq!(session.hunks.len(), 3);
+        assert!(
+            session
+                .hunks
+                .windows(2)
+                .all(|pair| pair[0].same_group(&pair[1])),
+            "every hunk is in the session's group"
+        );
+        let group = session.hunks[0].group.as_ref().unwrap();
+        assert_eq!(group.summary.command, None, "delete, then insert");
+        let text = review_text(&app, project_dir.path());
+        let header = text.lines().nth(group.header_line).unwrap().to_string();
+        assert!(
+            header.starts_with("multi-cursor · 6 changes · "),
+            "{header}"
+        );
+    }
+
+    /// ADR 0018 §7: typing at 1,000 and 10,000 cursors in a Rust file,
+    /// syntax-highlight sync included. Run with
+    /// `cargo test --release -p nas-term -- --ignored typing_at_many --nocapture`.
+    #[test]
+    #[ignore]
+    fn typing_at_many_cursors_stays_fast() {
+        for count in [1_000usize, 10_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.rs");
+            fs::write(&path, "let value = 1;\n".repeat(count)).unwrap();
+            let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+            let ranges: Vec<nas_editor::Cursor> = (0..count)
+                .map(|line| nas_editor::Cursor {
+                    position: line * 15 + 4,
+                    selection_anchor: None,
+                })
+                .collect();
+            let active = app.active_window;
+            app.windows.get_mut(active).unwrap().cursors =
+                nas_editor::Cursors::from_ranges(ranges, 0);
+            app.handle_key(key(KeyCode::Enter));
+            let started = Instant::now();
+            for c in "abcdefghij".chars() {
+                app.handle_key(key(KeyCode::Char(c)));
+                app.sync_highlighters();
+            }
+            let per_key = started.elapsed() / 10;
+            eprintln!("typing at {count} cursors: {per_key:?} per keystroke");
+            assert_eq!(app.cursors().len(), count);
+            assert!(per_key < Duration::from_millis(100), "{per_key:?}");
+        }
     }
 }

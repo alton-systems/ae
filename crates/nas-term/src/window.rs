@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use nas_editor::Cursor;
+use nas_editor::Cursors;
 use ratatui::layout::{Constraint, Layout, Rect};
 
 /// Identifies an open buffer in `App::buffers` — a plain index today.
@@ -37,7 +37,14 @@ pub struct WindowId(pub u64);
 #[derive(Debug, Clone)]
 pub struct Window {
     pub buffer: BufferId,
-    pub cursor: Cursor,
+    /// Every cursor/selection of this window, one of them primary
+    /// (docs/decisions/0018-multiple-selections.md §1).
+    pub cursors: Cursors,
+    /// The journal group of the multi-cursor session going on in this
+    /// window, if any: every edit made with more than one cursor joins
+    /// it, until the window is back to one cursor, an undo, or its
+    /// buffer changes (docs/decisions/0018-multiple-selections.md §4).
+    pub session_group: Option<String>,
     pub scroll: crate::wrap::ScrollAnchor,
     pub scroll_left: usize,
 }
@@ -46,7 +53,8 @@ impl Window {
     pub fn new(buffer: BufferId) -> Self {
         Self {
             buffer,
-            cursor: Cursor::at_start(),
+            cursors: Cursors::default(),
+            session_group: None,
             scroll: crate::wrap::ScrollAnchor::default(),
             scroll_left: 0,
         }

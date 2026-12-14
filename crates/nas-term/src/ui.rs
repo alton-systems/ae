@@ -607,9 +607,19 @@ fn draw_content(
     // just `Ctrl+w <direction>`) keeps a live `selection_anchor` on
     // its own `Cursor`, so this has to be an explicit `None` here,
     // not just "nothing else sets it".
-    let selection = (!dim)
-        .then(|| document.selection_range(app.cursor_for_window(window_id)))
-        .flatten();
+    // Every selection and every secondary cursor on screen — the
+    // primary's head is the terminal's own cursor
+    // (docs/decisions/0018-multiple-selections.md §5).
+    let selection = if dim || rows.is_empty() {
+        Vec::new()
+    } else {
+        let first_line = rows[0].logical_line;
+        let last_line = rows[rows.len() - 1].logical_line;
+        let from = document.line_start_offset(first_line);
+        let to = document.line_start_offset(last_line) + document.line(last_line).chars().count();
+        selection_marks(app.cursors_for_window(window_id), from, to)
+    };
+    let selection = selection.as_slice();
     // Not the global `app.modal.state() == Review` — modal state is
     // shared by every window, but which buffer this *window* shows
     // isn't (docs/decisions/0015-windows.md §4): check this window's
@@ -695,7 +705,7 @@ fn render_visual_row(
     window_id: crate::window::WindowId,
     row: &crate::wrap::VisualRow,
     highlights: &[nas_syntax::HighlightSpan],
-    selection: Option<(usize, usize)>,
+    selection: &[SelectionMark],
     marks: &[PreviewMark],
     dim: bool,
 ) -> Line<'static> {
@@ -722,6 +732,7 @@ fn render_visual_row(
         highlights,
         app.theme(),
         selection,
+        seg.end_char == line_len_chars,
         dim,
     );
     if !marks.is_empty() {
@@ -776,30 +787,118 @@ fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>, dim: bool)
     style
 }
 
-/// Monta a linha combinando destaque de sintaxe e seleção ativa —
-/// seleção sempre por cima (`Modifier::REVERSED`), sem apagar a cor
-/// do destaque por baixo.
-/// `line_start_char`/`line_start_byte` são a posição absoluta de onde
-/// `text` começa no documento, nas duas unidades que cada camada usa
-/// (seleção em caracteres, destaque em bytes).
+/// What a [`SelectionMark`] draws, lowest priority first: where marks
+/// overlap, the later kind wins (docs/decisions/0018-multiple-selections.md
+/// §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SelectionKind {
+    /// Any selection but the primary's — `ui.selection.secondary`.
+    Secondary,
+    /// The primary's selection — `ui.selection`.
+    Primary,
+    /// The cell at a secondary cursor's head — `ui.cursor.secondary`.
+    Cursor,
+}
+
+impl SelectionKind {
+    fn scope(self) -> &'static str {
+        match self {
+            SelectionKind::Secondary => "ui.selection.secondary",
+            SelectionKind::Primary => "ui.selection",
+            SelectionKind::Cursor => "ui.cursor.secondary",
+        }
+    }
+}
+
+/// A character range (document offsets) drawn as a selection or a
+/// secondary cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SelectionMark {
+    start: usize,
+    end: usize,
+    kind: SelectionKind,
+}
+
+/// The selections and secondary cursors of `cursors` that touch
+/// `from..=to` — found by binary search, since the ranges are sorted
+/// and disjoint, so a frame only looks at what's visible.
+fn selection_marks(cursors: &nas_editor::Cursors, from: usize, to: usize) -> Vec<SelectionMark> {
+    let bounds = |range: &nas_editor::Cursor| match range.selection_anchor {
+        Some(anchor) => (anchor.min(range.position), anchor.max(range.position)),
+        None => (range.position, range.position),
+    };
+    let ranges = cursors.ranges();
+    let first = ranges.partition_point(|range| bounds(range).1 < from);
+    let mut marks = Vec::new();
+    for (index, range) in ranges.iter().enumerate().skip(first) {
+        let (start, end) = bounds(range);
+        if start > to {
+            break;
+        }
+        let is_primary = index == cursors.primary_index();
+        if start < end {
+            marks.push(SelectionMark {
+                start,
+                end,
+                kind: if is_primary {
+                    SelectionKind::Primary
+                } else {
+                    SelectionKind::Secondary
+                },
+            });
+        }
+        if !is_primary {
+            marks.push(SelectionMark {
+                start: range.position,
+                end: range.position + 1,
+                kind: SelectionKind::Cursor,
+            });
+        }
+    }
+    marks
+}
+
+/// Builds a line from syntax highlighting and selections — each
+/// selection mark's `ui.*` style laid over the syntax colour, never
+/// erasing it (docs/decisions/0018-multiple-selections.md §5).
+/// `line_start_char`/`line_start_byte` are where `text` starts in the
+/// document, in the two units the layers use (selections in
+/// characters, highlights in bytes). `ends_line`: `text` runs to the
+/// end of its logical line, so a secondary cursor sitting there (past
+/// the last character) is drawn as one extra cell.
+#[allow(clippy::too_many_arguments)]
 fn styled_line(
     text: String,
     line_start_char: usize,
     line_start_byte: usize,
     highlights: &[nas_syntax::HighlightSpan],
     theme: &nas_config::Theme,
-    selection: Option<(usize, usize)>,
+    selection: &[SelectionMark],
+    ends_line: bool,
     dim: bool,
 ) -> Line<'static> {
+    let line_len_chars = text.chars().count();
+    let line_end_char = line_start_char + line_len_chars;
+    let trailing_cursor = ends_line
+        && selection
+            .iter()
+            .any(|mark| mark.kind == SelectionKind::Cursor && mark.start == line_end_char);
     let line_len_bytes = text.len();
     if line_len_bytes == 0 {
-        return Line::styled(text, resolved_style(theme, None, dim));
+        let mut line = Line::styled(text, resolved_style(theme, None, dim));
+        if trailing_cursor {
+            line.spans.push(Span::styled(
+                " ",
+                ui_scope_style(theme, SelectionKind::Cursor.scope()),
+            ));
+        }
+        return line;
     }
     let line_end_byte = line_start_byte + line_len_bytes;
 
     // Pontos de corte (bytes locais à linha): início/fim de cada
-    // destaque que toca esta linha, mais início/fim da seleção, se
-    // tocar. Os escopos nunca se sobrepõem (cada `highlights.scm`
+    // destaque que toca esta linha, mais início/fim de cada seleção
+    // que tocar. Os escopos nunca se sobrepõem (cada `highlights.scm`
     // deste crate cobre nós-folha disjuntos — ver nas-syntax), então
     // basta achar, pra cada sub-trecho, o único destaque que o cobre.
     let mut cuts = vec![0usize, line_len_bytes];
@@ -817,28 +916,28 @@ fn styled_line(
         }
     }
 
-    let selection_local = selection.and_then(|(sel_start, sel_end)| {
-        let line_len_chars = text.chars().count();
-        let line_end_char = line_start_char + line_len_chars;
-        if sel_end <= line_start_char || sel_start >= line_end_char {
-            return None;
+    let char_byte = |n: usize| {
+        text.char_indices()
+            .nth(n)
+            .map(|(byte, _)| byte)
+            .unwrap_or(line_len_bytes)
+    };
+    let mut selected: Vec<(usize, usize, SelectionKind)> = Vec::new();
+    for mark in selection {
+        if mark.end <= line_start_char || mark.start >= line_end_char {
+            continue;
         }
-        let local_start_char = sel_start
+        let local_start = mark
+            .start
             .saturating_sub(line_start_char)
             .min(line_len_chars);
-        let local_end_char = sel_end.saturating_sub(line_start_char).min(line_len_chars);
-        let char_byte = |n: usize| {
-            text.char_indices()
-                .nth(n)
-                .map(|(byte, _)| byte)
-                .unwrap_or(line_len_bytes)
-        };
-        let (start, end) = (char_byte(local_start_char), char_byte(local_end_char));
-        (start < end).then_some((start, end))
-    });
-    if let Some((start, end)) = selection_local {
-        cuts.push(start);
-        cuts.push(end);
+        let local_end = mark.end.saturating_sub(line_start_char).min(line_len_chars);
+        let (start, end) = (char_byte(local_start), char_byte(local_end));
+        if start < end {
+            cuts.push(start);
+            cuts.push(end);
+            selected.push((start, end, mark.kind));
+        }
     }
 
     cuts.sort_unstable();
@@ -855,13 +954,21 @@ fn styled_line(
             .find(|(s, e, _)| *s <= start && end <= *e)
             .map(|(.., scope)| scope.key());
         let mut style = resolved_style(theme, scope, dim);
-        if let Some((sel_start, sel_end)) = selection_local
-            && start >= sel_start
-            && end <= sel_end
+        if let Some(kind) = selected
+            .iter()
+            .filter(|(s, e, _)| *s <= start && end <= *e)
+            .map(|&(.., kind)| kind)
+            .max()
         {
-            style = style.add_modifier(Modifier::REVERSED);
+            style = style.patch(ui_scope_style(theme, kind.scope()));
         }
         spans.push(Span::styled(chunk.to_string(), style));
+    }
+    if trailing_cursor {
+        spans.push(Span::styled(
+            " ",
+            ui_scope_style(theme, SelectionKind::Cursor.scope()),
+        ));
     }
     Line::from(spans)
 }
@@ -874,6 +981,9 @@ fn ui_scope_style(theme: &nas_config::Theme, key: &str) -> Style {
     let mut style = Style::default();
     if let Some((r, g, b)) = scope.fg {
         style = style.fg(Color::Rgb(r, g, b));
+    }
+    if let Some((r, g, b)) = scope.bg {
+        style = style.bg(Color::Rgb(r, g, b));
     }
     if scope.bold {
         style = style.add_modifier(Modifier::BOLD);
@@ -1044,7 +1154,7 @@ fn composed_preview_rows(
     window_id: crate::window::WindowId,
     rows: &[crate::wrap::VisualRow],
     highlights: &[nas_syntax::HighlightSpan],
-    selection: Option<(usize, usize)>,
+    selection: &[SelectionMark],
     marks: &[PreviewMark],
     width: usize,
     height: usize,
@@ -1096,6 +1206,7 @@ fn composed_preview_rows(
             highlights,
             app.theme(),
             selection,
+            true,
             dim,
         );
         let cells = preview_cells(&base, line_start, line_end, true, marks, app.theme());
@@ -1392,6 +1503,17 @@ fn draw_status(
 
     let position = document.cursor_position(app.cursor_for_window(window_id));
     let position_text = format!("{}:{}", position.line + 1, position.column + 1);
+    // "3 sel" whenever the window has several cursors
+    // (docs/decisions/0018-multiple-selections.md §5).
+    let count = app.cursors_for_window(window_id).len();
+    let position_text = if count > 1 {
+        format!(
+            "{}  {position_text}",
+            tr!(app.catalog(), "status-selections", "count" => count)
+        )
+    } else {
+        position_text
+    };
     let position_width = (position_text.chars().count() as u16).min(area.width);
 
     let cols =
@@ -3367,5 +3489,52 @@ mod tests {
         let screen = render_to_string(&mut app, 30, 13);
         assert!(screen.contains("4 xa long"), "{screen}");
         insta::assert_snapshot!(screen);
+    }
+
+    /// docs/decisions/0018-multiple-selections.md §5: the primary
+    /// selection reversed, another selection on a muted background,
+    /// a secondary cursor as one reversed cell, and "2 sel" in the
+    /// status line.
+    #[test]
+    fn primary_and_secondary_selections_and_the_count_in_the_status_line() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::style::Modifier as StyleModifier;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "foo x\nfoo y\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        for c in "vnn".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(app.cursors().len(), 2);
+
+        let backend = TestBackend::new(30, 5);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let x0 = (0..30u16)
+            .find(|&x| buffer[(x, 0)].symbol() == "f")
+            .expect("the first line is drawn");
+
+        // Line 1: the secondary selection "foo", then its head's cell.
+        for x in x0..x0 + 3 {
+            assert_eq!(buffer[(x, 0)].bg, Color::Rgb(0x51, 0x56, 0x5C));
+            assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::REVERSED));
+            assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::UNDERLINED));
+        }
+        assert!(
+            buffer[(x0 + 3, 0)]
+                .modifier
+                .contains(StyleModifier::REVERSED)
+        );
+        // Line 2: the primary selection, reversed as before.
+        for x in x0..x0 + 3 {
+            assert!(buffer[(x, 1)].modifier.contains(StyleModifier::REVERSED));
+        }
+        let screen = render_to_string(&mut app, 30, 5);
+        let status = screen.lines().nth(3).unwrap();
+        assert!(status.ends_with("2 sel  2:4"), "{status}");
     }
 }
