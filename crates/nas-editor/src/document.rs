@@ -18,10 +18,11 @@ use std::time::SystemTime;
 use helix_core::chars::{CharCategory, categorize_char};
 use helix_core::line_ending::LineEnding;
 use helix_core::{
-    Operation, Rope, Selection, Tendril, Transaction, graphemes, history, line_ending,
+    Operation, Range, Rope, Selection, Tendril, Transaction, graphemes, history, line_ending,
 };
 
-use crate::replace::{CompiledQuery, Replacement, Replacements};
+use crate::cursors::Cursors;
+use crate::replace::{CaseMode, CompiledQuery, ReplaceQuery, Replacement, Replacements};
 
 /// Erro ao abrir um arquivo: além de erros de E/S comuns, um arquivo que
 /// não é UTF-8 válido é recusado — nunca chega a existir um `Document` com
@@ -1021,13 +1022,22 @@ impl Document {
         transaction: Transaction,
         original: history::State,
     ) -> Vec<TextChange> {
+        let changes = self.commit(transaction, original);
+        cursor.selection_anchor = None;
+        changes
+    }
+
+    /// [`Document::apply`] without a cursor: queues the changes,
+    /// advances `revision`, mutates the rope and commits to the undo
+    /// history, whose stored selection (`original.selection`) is what
+    /// undo puts back (docs/decisions/0018-multiple-selections.md §3).
+    fn commit(&mut self, transaction: Transaction, original: history::State) -> Vec<TextChange> {
         let changes = describe_transaction(&original.doc, &transaction);
         self.pending_changes.extend(changes.iter().cloned());
         self.revision += changes.len() as u64;
         transaction.apply(&mut self.rope);
         self.history.commit_revision(&transaction, &original);
         self.modified = true;
-        cursor.selection_anchor = None;
         changes
     }
 
@@ -1093,25 +1103,48 @@ impl Document {
         }
     }
 
-    /// Desfaz a última edição, devolvendo o que mudou (pra journalar) —
-    /// `None` se não havia nada a desfazer. `cursor` é a janela que
-    /// pediu o desfazer; é ela que fica clampada dentro do novo
-    /// tamanho do documento, exatamente como antes do `Cursor` existir
-    /// como tipo separado.
-    ///
-    /// Undoing a multi-region edit (a replace-all) is still **one**
-    /// step, and yields one change per region, in the same sequential
-    /// coordinates as [`describe_transaction`] — the caller journals
-    /// them as one group (docs/decisions/0017-search-and-replace.md §5).
+    /// Undoes the last edit for a window with a single cursor — see
+    /// [`Document::undo_cursors`]; `cursor` ends up as the primary of
+    /// the selection that edit started from.
     pub fn undo(&mut self, cursor: &mut Cursor) -> Option<Vec<TextChange>> {
+        let mut cursors = Cursors::single(*cursor);
+        let changes = self.undo_cursors(&mut cursors);
+        *cursor = cursors.primary();
+        changes
+    }
+
+    /// Undoes the last edit, returning what changed (to journal it) —
+    /// `None` when there is nothing to undo.
+    ///
+    /// `cursors` (the window that asked) gets back the selection the
+    /// undone edit started from — every range of a multi-cursor edit,
+    /// and for one cursor the place the edit was made
+    /// (docs/decisions/0018-multiple-selections.md §3). A range whose
+    /// anchor equals its head comes back as a plain cursor. An edit
+    /// that stored no selection leaves `cursors` clamped to the new
+    /// length.
+    ///
+    /// Undoing a multi-region edit (a replace-all, a multi-cursor edit)
+    /// is still **one** step, and yields one change per region, in the
+    /// same sequential coordinates as [`describe_transaction`] — the
+    /// caller journals them as one group
+    /// (docs/decisions/0017-search-and-replace.md §5).
+    pub fn undo_cursors(&mut self, cursors: &mut Cursors) -> Option<Vec<TextChange>> {
         let inversion = self.history.undo()?;
         let changes = describe_transaction(&self.rope, inversion);
+        let restored = inversion.selection().cloned();
         self.pending_changes.extend(changes.iter().cloned());
         self.revision += changes.len() as u64;
         inversion.apply(&mut self.rope);
-        cursor.position = cursor.position.min(self.rope.len_chars());
         self.modified = true;
-        cursor.selection_anchor = None;
+        let len = self.rope.len_chars();
+        match restored {
+            Some(selection) => *cursors = cursors_from_selection(&selection, len),
+            None => {
+                cursors.clear_anchors();
+                cursors.clamp(len);
+            }
+        }
         Some(changes)
     }
 
@@ -1203,6 +1236,383 @@ impl Document {
         cursor.position = mapped.position.min(self.rope.len_chars());
         changes
     }
+}
+
+/// Where each cursor lands after [`Document::edit_each`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    /// After the text that replaced its region — typing, pasting.
+    AfterText,
+    /// At the start of its region — deleting.
+    AtStart,
+}
+
+/// Editing with many cursors (docs/decisions/0018-multiple-selections.md
+/// §3): every method makes **one** transaction over every range of a
+/// [`Cursors`] — one undo step that puts the whole set back — and
+/// returns its changes in sequential coordinates, like every other edit.
+impl Document {
+    /// One edit per range: `edits[i]` replaces `from..to` with `text`
+    /// for `cursors.ranges()[i]`. Regions that overlap are merged into
+    /// one first (two cursors in one word deleting it); regions that
+    /// change nothing are left out. Every range then becomes a plain
+    /// cursor where `landing` says, and ranges that meet merge.
+    /// Nothing to change leaves `cursors` alone and returns nothing.
+    fn edit_each(
+        &mut self,
+        cursors: &mut Cursors,
+        edits: Vec<(usize, usize, String)>,
+        landing: Landing,
+    ) -> Vec<TextChange> {
+        debug_assert_eq!(edits.len(), cursors.len());
+        let len = self.rope.len_chars();
+        // (from, to, text, the ranges whose edit this region is)
+        let mut indexed: Vec<(usize, usize, String, usize)> = edits
+            .into_iter()
+            .enumerate()
+            .map(|(index, (from, to, text))| {
+                let to = to.min(len);
+                (from.min(to), to, text, index)
+            })
+            .collect();
+        indexed.sort_by_key(|(from, to, ..)| (*from, *to));
+        let mut regions: Vec<(usize, usize, String, Vec<usize>)> = Vec::new();
+        for (from, to, text, index) in indexed {
+            if let Some(last) = regions.last_mut()
+                && from < last.1
+            {
+                last.1 = last.1.max(to);
+                last.2.push_str(&text);
+                last.3.push(index);
+                continue;
+            }
+            regions.push((from, to, text, vec![index]));
+        }
+        let is_noop = |rope: &Rope, from: usize, to: usize, text: &str| {
+            from == to && text.is_empty() || rope.slice(from..to) == text
+        };
+        if regions
+            .iter()
+            .all(|(from, to, text, _)| is_noop(&self.rope, *from, *to, text))
+        {
+            return Vec::new();
+        }
+
+        // Where every range lands, in the text after the edit.
+        let mut landed = cursors.ranges().to_vec();
+        let mut delta = 0isize;
+        for (from, to, text, members) in &regions {
+            let start = from.checked_add_signed(delta).unwrap_or(0);
+            let text_len = text.chars().count();
+            let at = match landing {
+                Landing::AfterText => start + text_len,
+                Landing::AtStart => start,
+            };
+            for &member in members {
+                landed[member] = Cursor {
+                    position: at,
+                    selection_anchor: None,
+                };
+            }
+            delta += text_len as isize - (to - from) as isize;
+        }
+
+        let original = history::State {
+            doc: self.rope.clone(),
+            selection: selection_of(cursors),
+        };
+        let changes = regions
+            .into_iter()
+            .filter(|(from, to, text, _)| !is_noop(&self.rope, *from, *to, text))
+            .map(|(from, to, text, _)| {
+                let text = (!text.is_empty()).then(|| Tendril::from(text.as_str()));
+                (from, to, text)
+            })
+            .collect::<Vec<_>>();
+        let transaction = Transaction::change(&self.rope, changes.into_iter());
+        let applied = self.commit(transaction, original);
+        *cursors = Cursors::from_ranges(landed, cursors.primary_index());
+        applied
+    }
+
+    /// Inserts `text` at every head, verbatim; each cursor ends after
+    /// it. Anchors are dropped, as typing with one cursor does.
+    pub fn insert_at_cursors(&mut self, cursors: &mut Cursors, text: &str) -> Vec<TextChange> {
+        let edits = cursors
+            .ranges()
+            .iter()
+            .map(|range| (range.position, range.position, text.to_string()))
+            .collect();
+        self.edit_each(cursors, edits, Landing::AfterText)
+    }
+
+    /// A line break in the document's own style at every head.
+    pub fn insert_newline_at_cursors(&mut self, cursors: &mut Cursors) -> Vec<TextChange> {
+        let ending = self.line_ending.as_str().to_string();
+        self.insert_at_cursors(cursors, &ending)
+    }
+
+    /// Pastes: `parts[i]` goes to range `i` when there is one part per
+    /// range, otherwise every range gets all the parts joined with
+    /// `\n` (docs/decisions/0018-multiple-selections.md §3). With
+    /// selections, each selection is replaced; without, the text goes
+    /// in at each head. Line breaks (`\n`, `\r\n`, a lone `\r`) become
+    /// the document's own. One transaction — one undo step — however
+    /// long the text and however many cursors.
+    pub fn paste_at_cursors(&mut self, cursors: &mut Cursors, parts: &[String]) -> Vec<TextChange> {
+        let ending = self.line_ending.as_str();
+        let spread = parts.len() == cursors.len();
+        let joined = normalize_line_endings(&parts.join("\n"), ending);
+        let edits = cursors
+            .ranges()
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                let (from, to) = range_bounds(range);
+                let text = if spread {
+                    normalize_line_endings(&parts[index], ending)
+                } else {
+                    joined.clone()
+                };
+                (from, to, text)
+            })
+            .collect();
+        self.edit_each(cursors, edits, Landing::AfterText)
+    }
+
+    /// `Backspace` at every cursor: the grapheme before each head. A
+    /// cursor at the start of the document is left where it is.
+    pub fn delete_backward_at_cursors(&mut self, cursors: &mut Cursors) -> Vec<TextChange> {
+        self.delete_object_at_cursors(cursors, RegionObject::CharLeft)
+            .0
+    }
+
+    /// `Delete` at every cursor: the grapheme after each head.
+    pub fn delete_forward_at_cursors(&mut self, cursors: &mut Cursors) -> Vec<TextChange> {
+        self.delete_object_at_cursors(cursors, RegionObject::CharRight)
+            .0
+    }
+
+    /// The text of `object`'s region for every range, in range order —
+    /// for copying without deleting.
+    pub fn object_texts(&self, cursors: &Cursors, object: RegionObject) -> Vec<String> {
+        cursors
+            .ranges()
+            .iter()
+            .map(|range| {
+                let (from, to) = self.region_for(range, object);
+                self.text_in(from, to)
+            })
+            .collect()
+    }
+
+    /// Deletes `object`'s region at every range (a verb with an object,
+    /// docs/keys.md §5.3); each cursor ends at the start of what it
+    /// removed. Also returns the text of each range's region, in range
+    /// order, for the register.
+    pub fn delete_object_at_cursors(
+        &mut self,
+        cursors: &mut Cursors,
+        object: RegionObject,
+    ) -> (Vec<TextChange>, Vec<String>) {
+        let mut texts = Vec::with_capacity(cursors.len());
+        let edits = cursors
+            .ranges()
+            .iter()
+            .map(|range| {
+                let (from, to) = self.region_for(range, object);
+                texts.push(self.text_in(from, to));
+                (from, to, String::new())
+            })
+            .collect();
+        (self.edit_each(cursors, edits, Landing::AtStart), texts)
+    }
+
+    /// The selected text of every range, in range order; empty when
+    /// there are no selections.
+    pub fn selected_texts(&self, cursors: &Cursors) -> Vec<String> {
+        if !cursors.has_selection() {
+            return Vec::new();
+        }
+        cursors
+            .ranges()
+            .iter()
+            .map(|range| {
+                let (from, to) = range_bounds(range);
+                self.text_in(from, to)
+            })
+            .collect()
+    }
+
+    /// Deletes every selection; each cursor ends where its selection
+    /// started. Returns each selection's text, in range order. Without
+    /// selections, nothing happens.
+    pub fn delete_selections(&mut self, cursors: &mut Cursors) -> (Vec<TextChange>, Vec<String>) {
+        let texts = self.selected_texts(cursors);
+        if texts.is_empty() {
+            return (Vec::new(), texts);
+        }
+        let edits = cursors
+            .ranges()
+            .iter()
+            .map(|range| {
+                let (from, to) = range_bounds(range);
+                (from, to, String::new())
+            })
+            .collect();
+        let changes = self.edit_each(cursors, edits, Landing::AtStart);
+        // Empty selections change nothing, but they still end.
+        cursors.clear_anchors();
+        (changes, texts)
+    }
+
+    /// `cursor` moved one logical line down (`down`) or up — its head
+    /// and its anchor each keep their visual column, clamped to the
+    /// target line's end, like `move_down`/`move_up` — or `None` at the
+    /// edge of the document. For adding a cursor on the next line
+    /// (`v k`/`v l`, docs/decisions/0018-multiple-selections.md §2).
+    pub fn cursor_on_adjacent_line(&self, cursor: &Cursor, down: bool) -> Option<Cursor> {
+        let shift = |pos: usize| -> Option<usize> {
+            let line = self.rope.char_to_line(pos);
+            let target = if down {
+                (line + 1 < self.rope.len_lines()).then_some(line + 1)?
+            } else {
+                line.checked_sub(1)?
+            };
+            let line_start = self.rope.line_to_char(line);
+            let column = grapheme_width_between(&self.rope, line_start, pos);
+            let target_start = self.rope.line_to_char(target);
+            let target_end = line_ending::line_end_char_index(&self.rope.slice(..), target);
+            Some(self.char_offset_for_visual_column(target_start, target_end, column))
+        };
+        Some(Cursor {
+            position: shift(cursor.position)?,
+            selection_anchor: match cursor.selection_anchor {
+                Some(anchor) => Some(shift(anchor)?),
+                None => None,
+            },
+        })
+    }
+
+    /// The word around `pos` — touching it from either side — as a
+    /// character range, or `None` when `pos` touches no word character.
+    pub fn word_at(&self, pos: usize) -> Option<(usize, usize)> {
+        let len = self.rope.len_chars();
+        let is_word =
+            |at: usize| at < len && categorize_char(self.rope.char(at)) == CharCategory::Word;
+        let seed = if is_word(pos) {
+            pos
+        } else if pos > 0 && is_word(pos - 1) {
+            pos - 1
+        } else {
+            return None;
+        };
+        let mut start = seed;
+        while start > 0 && is_word(start - 1) {
+            start -= 1;
+        }
+        let mut end = seed;
+        while is_word(end) {
+            end += 1;
+        }
+        Some((start, end))
+    }
+
+    /// Whether `from..to` is exactly one whole word.
+    pub fn is_whole_word(&self, from: usize, to: usize) -> bool {
+        from < to && self.word_at(from) == Some((from, to))
+    }
+
+    /// The first occurrence of `text` starting at or after `after`,
+    /// wrapping around to the start of the document — exact case, and
+    /// a whole word when `whole_word` — through the search engine of
+    /// docs/decisions/0017-search-and-replace.md. `None` when there is
+    /// none, or `text` is empty.
+    pub fn find_occurrence(
+        &self,
+        text: &str,
+        after: usize,
+        whole_word: bool,
+    ) -> Option<(usize, usize)> {
+        let query = ReplaceQuery {
+            pattern: text.to_string(),
+            replacement: String::new(),
+            regex: false,
+            case: CaseMode::Sensitive,
+            whole_word,
+        }
+        .compile()
+        .ok()?;
+        let len = self.rope.len_chars();
+        let after = after.min(len);
+        [(after, len), (0, len)].into_iter().find_map(|scope| {
+            self.find_replacements(&query, Some(scope), 1)
+                .items
+                .first()
+                .map(|found| (found.from, found.to))
+        })
+    }
+}
+
+/// Start and end of a range, `start <= end` (a plain cursor is an empty
+/// range at its head).
+fn range_bounds(range: &Cursor) -> (usize, usize) {
+    match range.selection_anchor {
+        Some(anchor) => (anchor.min(range.position), anchor.max(range.position)),
+        None => (range.position, range.position),
+    }
+}
+
+/// Every line break in `text` (`\r\n`, `\n`, a lone `\r`) as `ending`.
+fn normalize_line_endings(text: &str, ending: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push_str(ending);
+            }
+            '\n' => out.push_str(ending),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `cursors` as the helix `Selection` the undo history stores.
+fn selection_of(cursors: &Cursors) -> Selection {
+    let ranges = cursors
+        .ranges()
+        .iter()
+        .map(|range| {
+            Range::new(
+                range.selection_anchor.unwrap_or(range.position),
+                range.position,
+            )
+        })
+        .collect();
+    Selection::new(ranges, cursors.primary_index())
+}
+
+/// A stored selection back as [`Cursors`], clamped to `len`: a range
+/// whose anchor is its head is a plain cursor.
+fn cursors_from_selection(selection: &Selection, len: usize) -> Cursors {
+    let ranges = selection
+        .ranges()
+        .iter()
+        .map(|range| {
+            let head = range.head.min(len);
+            let anchor = range.anchor.min(len);
+            Cursor {
+                position: head,
+                selection_anchor: (anchor != head).then_some(anchor),
+            }
+        })
+        .collect();
+    Cursors::from_ranges(ranges, selection.primary_index())
 }
 
 /// Escreve `rope` em `path` atomicamente: cria um arquivo temporário na
@@ -2492,5 +2902,165 @@ mod tests {
         ];
         doc.apply_replacements(&mut cursor, &stale);
         assert_eq!(doc_text(&doc), "Xdef");
+    }
+}
+
+#[cfg(test)]
+mod multi_cursor_tests {
+    use super::*;
+
+    fn doc_with(text: &str) -> Document {
+        let mut doc = Document::empty();
+        doc.replace_all(&mut Cursor::at_start(), text);
+        doc
+    }
+
+    fn point(position: usize) -> Cursor {
+        Cursor {
+            position,
+            selection_anchor: None,
+        }
+    }
+
+    fn sel(anchor: usize, position: usize) -> Cursor {
+        Cursor {
+            position,
+            selection_anchor: Some(anchor),
+        }
+    }
+
+    fn heads(cursors: &Cursors) -> Vec<usize> {
+        cursors
+            .ranges()
+            .iter()
+            .map(|range| range.position)
+            .collect()
+    }
+
+    #[test]
+    fn typing_at_three_cursors_is_one_undo_step_that_restores_all_three() {
+        let mut doc = doc_with("ab\ncd\nef");
+        let mut cursors = Cursors::from_ranges(vec![point(1), point(4), point(7)], 1);
+        let changes = doc.insert_at_cursors(&mut cursors, "X");
+        assert_eq!(doc.full_text(), "aXb\ncXd\neXf");
+        assert_eq!(changes.len(), 3);
+        assert_eq!(heads(&cursors), vec![2, 6, 10]);
+        assert_eq!(cursors.primary(), point(6));
+
+        let undone = doc.undo_cursors(&mut cursors).expect("one step");
+        assert_eq!(undone.len(), 3);
+        assert_eq!(doc.full_text(), "ab\ncd\nef");
+        assert_eq!(heads(&cursors), vec![1, 4, 7]);
+        assert_eq!(cursors.primary(), point(4));
+    }
+
+    #[test]
+    fn backspace_skips_a_cursor_at_the_start_and_cursors_that_meet_merge() {
+        let mut doc = doc_with("abcd");
+        let mut cursors = Cursors::from_ranges(vec![point(0), point(2), point(3)], 0);
+        doc.delete_backward_at_cursors(&mut cursors);
+        assert_eq!(doc.full_text(), "ad");
+        assert_eq!(heads(&cursors), vec![0, 1]);
+        doc.delete_backward_at_cursors(&mut cursors);
+        assert_eq!(doc.full_text(), "d");
+        assert_eq!(heads(&cursors), vec![0]);
+    }
+
+    #[test]
+    fn overlapping_regions_are_deleted_once() {
+        // Two cursors inside one word, `d w ;`: the regions overlap.
+        let mut doc = doc_with("hello world");
+        let mut cursors = Cursors::from_ranges(vec![point(1), point(3)], 0);
+        let (changes, texts) =
+            doc.delete_object_at_cursors(&mut cursors, RegionObject::WordForward);
+        assert_eq!(doc.full_text(), "h world");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(texts, vec!["ello".to_string(), "lo".to_string()]);
+        assert_eq!(heads(&cursors), vec![1]);
+    }
+
+    #[test]
+    fn deleting_selections_restores_them_on_undo() {
+        let mut doc = doc_with("foo bar foo");
+        let mut cursors = Cursors::from_ranges(vec![sel(0, 3), sel(8, 11)], 0);
+        let (_, texts) = doc.delete_selections(&mut cursors);
+        assert_eq!(texts, vec!["foo".to_string(), "foo".to_string()]);
+        assert_eq!(doc.full_text(), " bar ");
+        assert_eq!(cursors.ranges(), &[point(0), point(5)]);
+        doc.undo_cursors(&mut cursors);
+        assert_eq!(doc.full_text(), "foo bar foo");
+        assert_eq!(cursors.ranges(), &[sel(0, 3), sel(8, 11)]);
+    }
+
+    #[test]
+    fn paste_spreads_one_part_per_selection_and_falls_back_to_the_whole_text() {
+        let mut doc = doc_with("a b c");
+        let mut cursors = Cursors::from_ranges(vec![sel(0, 1), sel(2, 3), sel(4, 5)], 0);
+        let parts = vec!["1".to_string(), "2".to_string(), "3".to_string()];
+        doc.paste_at_cursors(&mut cursors, &parts);
+        assert_eq!(doc.full_text(), "1 2 3");
+        assert_eq!(heads(&cursors), vec![1, 3, 5]);
+
+        let two = vec!["x".to_string(), "y".to_string()];
+        doc.paste_at_cursors(&mut cursors, &two);
+        assert_eq!(doc.full_text(), "1x\ny 2x\ny 3x\ny");
+    }
+
+    #[test]
+    fn a_multi_line_paste_is_one_undo_step_with_the_files_line_ending() {
+        let mut doc = Document::empty();
+        doc.line_ending = LineEnding::Crlf;
+        let mut cursors = Cursors::default();
+        doc.paste_at_cursors(&mut cursors, &["one\ntwo\r\nthree".to_string()]);
+        assert_eq!(doc.full_text(), "one\r\ntwo\r\nthree");
+        assert_eq!(cursors.primary(), point(15));
+        doc.undo_cursors(&mut cursors);
+        assert_eq!(doc.full_text(), "");
+        assert!(doc.undo_cursors(&mut cursors).is_none());
+    }
+
+    #[test]
+    fn undo_puts_a_single_cursor_back_where_the_edit_was_made() {
+        let mut doc = doc_with("hello");
+        let mut cursors = Cursors::single(point(2));
+        doc.insert_at_cursors(&mut cursors, "XY");
+        cursors.set_single(point(7));
+        doc.undo_cursors(&mut cursors);
+        assert_eq!(doc.full_text(), "hello");
+        assert_eq!(cursors.ranges(), &[point(2)]);
+    }
+
+    #[test]
+    fn nothing_to_change_commits_nothing() {
+        let mut doc = doc_with("ab");
+        let revision = doc.revision();
+        let mut cursors = Cursors::single(point(0));
+        assert!(doc.delete_backward_at_cursors(&mut cursors).is_empty());
+        assert_eq!(doc.revision(), revision);
+    }
+
+    #[test]
+    fn a_cursor_on_the_next_line_keeps_its_column_clamped_to_the_line_end() {
+        let doc = doc_with("abcdef\nab\nabcdef");
+        let below = doc.cursor_on_adjacent_line(&point(4), true).unwrap();
+        assert_eq!(below, point(9));
+        let selection = doc.cursor_on_adjacent_line(&sel(1, 3), true).unwrap();
+        assert_eq!(selection, sel(8, 9));
+        assert_eq!(doc.cursor_on_adjacent_line(&point(4), false), None);
+        assert_eq!(doc.cursor_on_adjacent_line(&point(12), true), None);
+    }
+
+    #[test]
+    fn word_at_and_the_next_whole_word_occurrence_wrapping_around() {
+        let doc = doc_with("foo food foo");
+        assert_eq!(doc.word_at(1), Some((0, 3)));
+        assert_eq!(doc.word_at(3), Some((0, 3)));
+        assert_eq!(doc.word_at(8), Some((4, 8)));
+        assert!(doc.is_whole_word(0, 3));
+        assert!(!doc.is_whole_word(4, 7));
+        assert_eq!(doc.find_occurrence("foo", 3, true), Some((9, 12)));
+        assert_eq!(doc.find_occurrence("foo", 3, false), Some((4, 7)));
+        assert_eq!(doc.find_occurrence("foo", 12, true), Some((0, 3)));
+        assert_eq!(doc.find_occurrence("bar", 0, true), None);
     }
 }
