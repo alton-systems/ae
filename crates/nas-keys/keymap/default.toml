@@ -111,11 +111,14 @@ SPC = { prefix = "leader" }
 # amendment) — the same prefix "M-/" opens in [universal], so it
 # also works from Insert.
 "/" = { prefix = "split" }
-# "v" ("vários", several): multiple selections (docs/decisions/
-# 0018-multiple-selections.md §2). `repeat = true` keeps the prefix
-# armed after each of its keys, so "v k k k" adds three cursors; a key
-# it doesn't claim then disarms it and runs normally.
-v = { prefix = "selections", repeat = true }
+# "|" reads as a text cursor, the way "/" reads as a cut: multiple
+# selections (docs/decisions/0018-multiple-selections.md §2, prefix
+# amendment). On ABNT2 it is Shift + the key left of Z; neither layout
+# diagram (layout.rs) holds it, so it reaches the keymap unchanged.
+# `repeat = true` keeps the prefix armed after each of its keys, so
+# "| k k k" adds three cursors; a key it doesn't claim then disarms it
+# and runs normally.
+"|" = { prefix = "selections", repeat = true }
 
 [prefixes.go]
 g = "move-buffer-start"
