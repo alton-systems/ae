@@ -28,8 +28,26 @@ pub const RESERVED_STATE_COLORS: [(u8, u8, u8); 3] = [
 /// (este crate não depende de `nas-syntax`, então a lista é
 /// duplicada aqui; `nas-term`, que depende dos dois, é quem garante
 /// que elas combinam — ver o teste de integração lá).
+///
+/// `ui.*` scopes style interface elements drawn over the text, not
+/// syntax: `ui.replace.new` is the replacement text the replace
+/// preview inserts, `ui.replace.current` the match the prompt is on
+/// (docs/decisions/0017-search-and-replace.md §4). In `theme.toml`
+/// they're written as quoted keys (`["ui.replace.new"]`), since a bare
+/// dotted key would be a nested TOML table.
 const SCOPE_KEYS: &[&str] = &[
-    "text", "comment", "keyword", "string", "number", "constant", "type", "heading", "code", "link",
+    "text",
+    "comment",
+    "keyword",
+    "string",
+    "number",
+    "constant",
+    "type",
+    "heading",
+    "code",
+    "link",
+    "ui.replace.new",
+    "ui.replace.current",
 ];
 
 /// O tema embutido "console" (item 3 do roadmap da etapa) — único
@@ -67,6 +85,13 @@ fg = "#C9BFAE"
 
 [link]
 underline = true
+
+["ui.replace.new"]
+fg = "#A3C9A0"
+bold = true
+
+["ui.replace.current"]
+reverse = true
 "##;
 
 /// O estilo de um escopo — qualquer campo ausente de um
@@ -78,6 +103,10 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// Swap foreground and background — how `ui.replace.current`
+    /// marks the current match without picking a background color
+    /// that might clash with the terminal's.
+    pub reverse: bool,
 }
 
 /// O tema resolvido — padrão embutido com o `theme.toml` do usuário
@@ -200,6 +229,7 @@ fn parse_theme_toml(
                 "bold" => style.bold = as_bool(file, scope, "bold", field_value)?,
                 "italic" => style.italic = as_bool(file, scope, "italic", field_value)?,
                 "underline" => style.underline = as_bool(file, scope, "underline", field_value)?,
+                "reverse" => style.reverse = as_bool(file, scope, "reverse", field_value)?,
                 other => {
                     return Err(ConfigError::new(
                         file,
@@ -333,6 +363,23 @@ mod tests {
             &*warnings[0].kind,
             ConfigErrorKind::ReservedColor { scope, .. } if scope == "comment"
         ));
+    }
+
+    #[test]
+    fn replace_preview_scopes_have_a_default_and_take_quoted_keys() {
+        let theme = Theme::default();
+        assert!(theme.style("ui.replace.new").fg.is_some());
+        assert!(theme.style("ui.replace.current").reverse);
+
+        let (theme, warnings) = load_theme(
+            file(),
+            Some("[\"ui.replace.current\"]\nreverse = false\nunderline = true\n"),
+        )
+        .expect("quoted ui scope should load");
+        assert!(warnings.is_empty());
+        let current = theme.style("ui.replace.current");
+        assert!(!current.reverse);
+        assert!(current.underline);
     }
 
     #[test]
