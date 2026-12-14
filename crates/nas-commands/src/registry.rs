@@ -205,7 +205,7 @@ impl Registry {
             )
         {
             ctx.warnings.push(format!(
-                "não foi possível criar o checkpoint automático da sessão: {err}"
+                "could not create the automatic session checkpoint: {err}"
             ));
         }
 
@@ -226,10 +226,7 @@ impl Registry {
             && let Err(err) = journal.flush(nas_history::now_unix())
             && let Ok(value) = &mut result
         {
-            append_warning(
-                value,
-                format!("não foi possível gravar o histórico em disco: {err}"),
-            );
+            append_warning(value, format!("could not write the history to disk: {err}"));
         }
 
         if let Ok(value) = &mut result {

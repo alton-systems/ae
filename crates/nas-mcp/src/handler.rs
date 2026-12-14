@@ -165,13 +165,13 @@ impl EffectDecision {
 /// isso também — tudo negado até o arquivo ser corrigido (ADR 0007
 /// §3).
 fn deny_message(command: &str, effect: Effect, invalid_policy_reason: Option<&str>) -> String {
-    let key = effect.policy_key().unwrap_or("desconhecido");
+    let key = effect.policy_key().unwrap_or("unknown");
     match invalid_policy_reason {
         Some(reason) => format!(
-            "{command:?} tem efeito {effect:?} ({key:?}), que pede aprovação — o arquivo de política deste projeto é inválido, por isso nada é liberado: {reason}. Rode `nas --permissions` pra ver o caminho e corrigir."
+            "{command:?} has effect {effect:?} ({key:?}), which needs approval — this project's permission policy is invalid, so nothing is allowed: {reason}. Run `nas --permissions` to see its path and fix it."
         ),
         None => format!(
-            "{command:?} tem efeito {effect:?} ({key:?}), que pede aprovação e não está liberado neste projeto — rode `nas --permissions` pra ver ou criar o arquivo de política e liberar {key:?}."
+            "{command:?} has effect {effect:?} ({key:?}), which needs approval and is not allowed in this project — run `nas --permissions` to see or create the permission policy and allow {key:?}."
         ),
     }
 }
@@ -252,7 +252,7 @@ fn render_file_list(value: &serde_json::Value) -> String {
 fn render_edit(value: &serde_json::Value) -> String {
     let snippet = text_field(value, "snippet");
     if value["saved"].as_bool() == Some(true) {
-        format!("{snippet}\n\n(gravado no disco)")
+        format!("{snippet}\n\n(saved to disk)")
     } else {
         snippet
     }
@@ -417,7 +417,7 @@ impl NasMcpHandler {
             .filter(|spec| spec.exposed_to_ai)
         else {
             return Err(McpError::invalid_params(
-                format!("ferramenta desconhecida: {:?}", request.name),
+                format!("unknown tool: {:?}", request.name),
                 None,
             ));
         };
@@ -430,7 +430,7 @@ impl NasMcpHandler {
 
         let Ok(mut workspace) = self.workspace.lock() else {
             return Err(McpError::internal_error(
-                "estado interno corrompido (lock envenenado)",
+                "internal state is corrupted (poisoned lock)",
                 None,
             ));
         };
@@ -688,7 +688,7 @@ mod tests {
     #[test]
     fn mensagem_de_recusa_com_arquivo_invalido_cita_o_motivo() {
         let message = deny_message("save_file", Effect::WriteFile, Some("TOML inválido: x"));
-        assert!(message.contains("inválido"));
+        assert!(message.contains("invalid"));
         assert!(message.contains("TOML inválido: x"));
     }
 

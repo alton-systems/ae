@@ -331,7 +331,7 @@ fn save_file_recusado_sem_permissions_toml() {
         "save_file deveria recusar sem permissions.toml liberando write-file"
     );
     assert!(
-        text.to_lowercase().contains("aprova") && text.contains("nas --permissions"),
+        text.to_lowercase().contains("approval") && text.contains("nas --permissions"),
         "mensagem de recusa não menciona aprovação/nas --permissions: {text}"
     );
 
@@ -424,7 +424,7 @@ fn save_file_recusado_com_permissions_toml_invalido() {
         "save_file deveria recusar com permissions.toml inválido"
     );
     assert!(
-        text.to_lowercase().contains("inválido"),
+        text.to_lowercase().contains("invalid"),
         "mensagem de recusa não menciona o arquivo inválido: {text}"
     );
 
@@ -529,7 +529,7 @@ fn save_file_recusa_quando_o_disco_mudou() {
         "save_file deveria recusar quando o disco mudou: {text}"
     );
     assert!(
-        text.contains("open_file") || text.to_lowercase().contains("mudou"),
+        text.contains("open_file") || text.to_lowercase().contains("changed"),
         "mensagem de recusa não menciona o disco mudado: {text}"
     );
 
@@ -559,7 +559,7 @@ fn save_file_recusa_quando_o_disco_mudou() {
     let (is_error, text) = mcp.call_tool_text("open_file", json!({"path": "foo.txt"}));
     assert!(!is_error, "reabrir devia funcionar: {text}");
     assert!(
-        text.to_lowercase().contains("descart"),
+        text.to_lowercase().contains("discard"),
         "reabrir devia avisar que descartou a edição não salva: {text}"
     );
     let read_texts = mcp.call_tool_content_texts("read", json!({"path": "foo.txt"}));
@@ -668,7 +668,7 @@ fn leituras_devolvem_texto_puro_e_aviso_num_segundo_bloco() {
         "1 linha um editada\n2 linha dois\n3 linha tres"
     );
     assert!(
-        read_texts[1].to_lowercase().contains("mudou"),
+        read_texts[1].to_lowercase().contains("changed"),
         "segundo bloco devia ser o aviso: {read_texts:?}"
     );
 
@@ -705,7 +705,7 @@ fn intervalo_save_e_simbolos_funcionam_ponta_a_ponta_via_mcp() {
     );
     assert_eq!(
         read_texts,
-        vec!["linhas 2–3 de 5\n2 dois\n3 tres".to_string()]
+        vec!["lines 2–3 of 5\n2 dois\n3 tres".to_string()]
     );
 
     // `edit` com `save: true`, sem `open_file` antes — abre sozinho,
@@ -721,7 +721,7 @@ fn intervalo_save_e_simbolos_funcionam_ponta_a_ponta_via_mcp() {
         "snippet devia mostrar a linha editada: {edit_texts:?}"
     );
     assert!(
-        edit_texts[0].contains("gravado no disco"),
+        edit_texts[0].contains("saved to disk"),
         "devia avisar que gravou no disco: {edit_texts:?}"
     );
     assert_eq!(
@@ -763,7 +763,7 @@ fn caminho_fora_da_raiz_e_recusado_via_mcp() {
         mcp.call_tool_text("open_file", json!({"path": outside_file.to_string_lossy()}));
     assert!(is_error, "caminho fora da raiz deveria ser recusado");
     assert!(
-        text.to_lowercase().contains("raiz") || text.to_lowercase().contains("root"),
+        text.to_lowercase().contains("root"),
         "mensagem de recusa não menciona a raiz: {text}"
     );
 

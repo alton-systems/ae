@@ -171,7 +171,7 @@ impl Workspace {
             .err()
             .map(|err| {
                 format!(
-                    "não foi possível guardar o original de {file} no histórico — um checkpoint futuro pode não conseguir restaurá-lo: {err}"
+                    "could not record the original of {file} in the history — a later checkpoint may not be able to restore it: {err}"
                 )
             })
     }
@@ -249,7 +249,7 @@ impl Workspace {
         document.reload()?;
         if had_unsaved_changes {
             return Ok(Some(format!(
-                "{} mudou no disco — as alterações ainda não salvas deste buffer foram descartadas; releia antes de editar de novo",
+                "{} changed on disk — this buffer's unsaved changes were discarded; read it again before editing",
                 path.display()
             )));
         }
@@ -283,7 +283,7 @@ impl Workspace {
         if path.symlink_metadata().is_ok() || self.documents.contains_key(path) {
             return Err(CommandError::Io(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("{} já existe", path.display()),
+                format!("{} already exists", path.display()),
             )));
         }
         let mut warning = None;
@@ -291,7 +291,7 @@ impl Workspace {
             let file = path.to_string_lossy().into_owned();
             if let Err(err) = nas_history::ensure_tracked(history_dir, &file, None) {
                 warning = Some(format!(
-                    "não foi possível guardar {file} como criado nesta sessão no histórico — um checkpoint futuro pode não conseguir desfazer esta criação: {err}"
+                    "could not record {file} as created in this session — a later checkpoint may not be able to undo its creation: {err}"
                 ));
             }
         }
@@ -349,7 +349,7 @@ impl Workspace {
         }
         if document.is_modified() {
             return Ok(Some(format!(
-                "{} mudou no disco desde a última leitura — este buffer tem alterações ainda não salvas, nada foi recarregado",
+                "{} changed on disk since it was read — this buffer has unsaved changes, so nothing was reloaded",
                 path.display()
             )));
         }
@@ -408,13 +408,13 @@ fn canonicalize_lenient(path: &Path) -> io::Result<PathBuf> {
     loop {
         let file_name = ancestor
             .file_name()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho inválido"))?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid path"))?
             .to_owned();
         remainder.push(file_name);
         let Some(parent) = ancestor.parent().map(Path::to_path_buf) else {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                "nenhum ancestral existente",
+                "no existing ancestor directory",
             ));
         };
         if let Ok(canonical_parent) = parent.canonicalize() {
