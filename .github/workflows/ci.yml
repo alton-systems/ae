@@ -44,3 +44,15 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check licenses
+
+  # Security advisories (RustSec) for every dependency in Cargo.lock.
+  # Kept apart from `licenses` so a new advisory shows up as its own
+  # red job. An advisory with no fixed version yet goes in deny.toml's
+  # `[advisories] ignore`, with a reason and a date to revisit.
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
