@@ -9,6 +9,7 @@ mod hook;
 mod hooks_install;
 mod logging;
 mod palette;
+mod replace;
 mod ui;
 mod window;
 mod wrap;
@@ -526,7 +527,12 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
         // arquivos varrendo, o timeout encurta pra
         // `FILE_SELECTOR_POLL_INTERVAL`, só pra não deixar a lista
         // dele parada na tela enquanto o usuário não aperta nada.
-        let poll_timeout = if app.file_selector_is_scanning() {
+        // A replace preview on a large buffer waits for the keys to
+        // stop (docs/decisions/0017-search-and-replace.md §9) — poll
+        // at its own short interval so it shows up right after.
+        let poll_timeout = if app.replace_preview_pending() {
+            replace::DEBOUNCE_DELAY
+        } else if app.file_selector_is_scanning() {
             FILE_SELECTOR_POLL_INTERVAL
         } else {
             EXTERNAL_CHANGE_CHECK_INTERVAL
@@ -535,6 +541,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.poll_file_selector();
             app.check_external_changes();
             app.check_review_live_update();
+            app.poll_replace_preview();
         } else {
             match event::read()? {
                 Event::Key(key) if key.kind != KeyEventKind::Release => app.handle_key(key),

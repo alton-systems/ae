@@ -11,9 +11,10 @@ use nas_commands::{ArgKind, ArgSpec};
 use nas_i18n::tr;
 use nas_keys::CatalogEntry;
 
-/// Os comandos que o modo de argumentos cobre nesta etapa — só os
+/// Os comandos que o modo de argumentos cobre nesta etapa — os
 /// quatro que já tinham um prompt de teclado antes de existir uma
-/// linha de comando; `switch-buffer` e `history-delete` ficam de
+/// linha de comando, plus `replace` (docs/decisions/
+/// 0017-search-and-replace.md §8), whose own prompt is `Space r`; `switch-buffer` e `history-delete` ficam de
 /// fora de propósito, e os comandos do registro `nas-commands`
 /// (`edit`, `open_file`, `search` da ferramenta...) nunca entram
 /// aqui — ver issue #52. Chaveado pelo **nome real** do catálogo,
@@ -55,6 +56,17 @@ const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
             name: "arg-name-pattern",
             kind: ArgKind::FreeText,
             optional: false,
+        }],
+    ),
+    // `/pattern/replacement/flags` (docs/decisions/
+    // 0017-search-and-replace.md §8) — parsed by `replace::parse_sed`;
+    // empty opens the `Space r` prompt instead, hence optional.
+    (
+        "replace",
+        &[ArgSpec {
+            name: "arg-name-expression",
+            kind: ArgKind::FreeText,
+            optional: true,
         }],
     ),
 ];

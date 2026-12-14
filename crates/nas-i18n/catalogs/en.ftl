@@ -462,3 +462,42 @@ hooks-gitignore-warning = warning: { $path } doesn't seem to be in this project'
 replace-error-empty-pattern = nothing to search for
 replace-error-invalid-regex = invalid regex: { $detail }
 replace-error-unknown-group = the replacement uses group { $group }, which the pattern doesn't have
+
+# The replace prompt (`Space r`, `>replace`) — docs/decisions/
+# 0017-search-and-replace.md §1/§4. Option labels are short on purpose:
+# they share one line with their keys.
+replace-prompt-label = replace
+replace-option-regex = regex
+replace-option-case = case: { $mode }
+replace-case-smart = smart
+replace-case-sensitive = exact
+replace-case-insensitive = ignore
+replace-option-word = word
+replace-option-in-selection = in selection
+replace-option-next-field = replacement
+replace-option-all = all
+replace-option-step = one by one
+replace-count = { $current } of { $total }
+replace-count-capped = { $current } of { $total }+
+replace-no-matches = no matches
+replace-step-progress = { $accepted ->
+        [0] none accepted
+       *[other] { $accepted } accepted
+    }, { $skipped ->
+        [0] none skipped
+       *[other] { $skipped } skipped
+    }
+replace-done = { $count ->
+        [0] Nothing replaced.
+        [one] Replaced 1 match.
+       *[other] Replaced { $count } matches.
+    }
+replace-done-step = { $count ->
+        [0] Nothing replaced ({ $total } skipped).
+        [one] Replaced 1 of { $total } matches.
+       *[other] Replaced { $count } of { $total } matches.
+    }
+replace-read-only = This buffer is read-only — nothing to replace here.
+replace-sed-bad-delimiter = start with a delimiter, like /pattern/replacement/flags
+replace-sed-unknown-flag = unknown flag "{ $flag }" — r regex, c exact case, i ignore case, w whole word
+arg-name-expression = expression

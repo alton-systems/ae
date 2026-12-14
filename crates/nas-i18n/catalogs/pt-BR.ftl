@@ -440,3 +440,43 @@ hooks-gitignore-warning = aviso: { $path } não parece estar no .gitignore deste
 replace-error-empty-pattern = nada pra buscar
 replace-error-invalid-regex = regex inválida: { $detail }
 replace-error-unknown-group = a substituição usa o grupo { $group }, que o padrão não tem
+
+# O prompt de substituir (`Espaço r`, `>replace`) — docs/decisions/
+# 0017-search-and-replace.md §1/§4.
+replace-prompt-label = substituir
+replace-option-regex = regex
+replace-option-case = maiúsculas: { $mode }
+replace-case-smart = auto
+replace-case-sensitive = exatas
+replace-case-insensitive = ignorar
+replace-option-word = palavra
+replace-option-in-selection = na seleção
+replace-option-next-field = substituição
+replace-option-all = tudo
+replace-option-step = um por um
+replace-count = { $current } de { $total }
+replace-count-capped = { $current } de { $total }+
+replace-no-matches = nenhuma ocorrência
+replace-step-progress = { $accepted ->
+        [0] nenhuma aceita
+        [one] 1 aceita
+       *[other] { $accepted } aceitas
+    }, { $skipped ->
+        [0] nenhuma pulada
+        [one] 1 pulada
+       *[other] { $skipped } puladas
+    }
+replace-done = { $count ->
+        [0] Nada foi substituído.
+        [one] 1 ocorrência substituída.
+       *[other] { $count } ocorrências substituídas.
+    }
+replace-done-step = { $count ->
+        [0] Nada foi substituído ({ $total } puladas).
+        [one] 1 de { $total } ocorrências substituída.
+       *[other] { $count } de { $total } ocorrências substituídas.
+    }
+replace-read-only = Este buffer é somente leitura — nada pra substituir aqui.
+replace-sed-bad-delimiter = comece com um delimitador, como /padrão/substituição/flags
+replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúsculas exatas, i ignorar maiúsculas, w palavra inteira
+arg-name-expression = expressão
