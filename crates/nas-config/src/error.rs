@@ -251,12 +251,12 @@ impl fmt::Display for ConfigErrorKind {
             ConfigErrorKind::ExpectedStyleTable { scope } => {
                 write!(
                     f,
-                    "{scope}: expected a style table (fg/bold/italic/underline)"
+                    "{scope}: expected a style table (fg/bold/italic/underline/reverse)"
                 )
             }
             ConfigErrorKind::UnknownStyleField { scope, field } => write!(
                 f,
-                "{scope}.{field}: unknown style field (use fg, bold, italic or underline)"
+                "{scope}.{field}: unknown style field (use fg, bold, italic, underline or reverse)"
             ),
             ConfigErrorKind::ExpectedColorText { scope } => {
                 write!(f, "{scope}.fg: expected a string")
