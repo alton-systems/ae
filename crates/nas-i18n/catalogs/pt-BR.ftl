@@ -5,6 +5,7 @@
 
 window-split-review-refused = Não é possível dividir a janela de revisão.
 window-close-only-window = Só há uma janela — nada para fechar.
+window-close-no-window = Não há janela ali.
 window-toggle-axis-only-window = Só há uma janela — nada para inverter.
 window-resize-no-border = Não há borda pra mover nesse eixo.
 
@@ -60,6 +61,7 @@ command-desc-paragraph = parágrafo
 command-desc-go = ir para
 command-desc-leader = líder
 command-desc-split = dividir
+command-desc-close = fechar uma janela
 command-desc-char-left = até aqui, pra trás
 command-desc-char-right = até aqui
 command-desc-line-start = até o início da linha
@@ -111,6 +113,19 @@ command-desc-split-right = dividir à direita
 command-desc-split-below = dividir embaixo
 command-desc-split-above = dividir acima
 command-desc-close-window = fechar esta janela
+command-desc-close-window-left = fechar a janela à esquerda
+command-desc-close-window-right = fechar a janela à direita
+command-desc-close-window-down = fechar a janela abaixo
+command-desc-close-window-up = fechar a janela acima
+command-desc-close-window-1 = fechar a janela 1
+command-desc-close-window-2 = fechar a janela 2
+command-desc-close-window-3 = fechar a janela 3
+command-desc-close-window-4 = fechar a janela 4
+command-desc-close-window-5 = fechar a janela 5
+command-desc-close-window-6 = fechar a janela 6
+command-desc-close-window-7 = fechar a janela 7
+command-desc-close-window-8 = fechar a janela 8
+command-desc-close-window-9 = fechar a janela 9
 command-desc-only-window = manter só esta janela
 command-desc-equalize-windows = igualar os tamanhos das janelas
 command-desc-grow-window = aumentar esta janela

@@ -1,0 +1,24 @@
+---
+source: crates/nas-term/src/ui.rs
+expression: labelled
+---
+1                             │1                            
+                              │           ██████            
+                              │               ██            
+                              │           ██████            
+                              │           ██                
+                ██            │           ██████            
+                ██            │                             
+                ██            │[sem nome]                1:1
+                ██            │1                            
+                ██            │           ██████            
+                              │               ██            
+                              │           ██████            
+                              │               ██            
+                              │           ██████            
+[sem nome]                 1:1│[V] [sem n                1:1
+M-q  close a window                                         
+; close the window to the right                             
+j close the window to the left                              
+k close the window below                                    
+l close the window above

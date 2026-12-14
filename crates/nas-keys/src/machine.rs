@@ -421,6 +421,19 @@ pub enum Action {
     /// i3's binding; was plain `Alt+f` before the amendment, now
     /// `ZoomWindow`'s key.
     CloseWindow,
+    /// `Alt+q j`/`;`/`k`/`l` — closes the window to the left/right/
+    /// below/above of the active one, without moving focus
+    /// (docs/keys.md §5.8, docs/decisions/0015-windows.md, close-prefix
+    /// amendment).
+    CloseWindowLeft,
+    CloseWindowRight,
+    CloseWindowDown,
+    CloseWindowUp,
+    /// `Alt+q <n>` — closes the window labelled `n` (1–9, numbered
+    /// left to right, top to bottom) while the close prefix is
+    /// pending; the active window's own number closes it, like
+    /// `CloseWindow`.
+    CloseWindowNumber(u8),
     /// `Alt+s` — keeps only the active window, closing every other
     /// one (buffers stay open).
     OnlyWindow,
@@ -547,6 +560,15 @@ impl Action {
             Action::SplitBelow => "split-below",
             Action::SplitAbove => "split-above",
             Action::CloseWindow => "close-window",
+            Action::CloseWindowLeft => "close-window-left",
+            Action::CloseWindowRight => "close-window-right",
+            Action::CloseWindowDown => "close-window-down",
+            Action::CloseWindowUp => "close-window-up",
+            Action::CloseWindowNumber(n) => {
+                return CLOSE_WINDOW_NUMBER_NAMES
+                    .get(usize::from(*n).checked_sub(1)?)
+                    .copied();
+            }
             Action::OnlyWindow => "only-window",
             Action::EqualizeWindows => "equalize-windows",
             Action::GrowWindow => "grow-window",
@@ -655,6 +677,19 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::SplitBelow,
     Action::SplitAbove,
     Action::CloseWindow,
+    Action::CloseWindowLeft,
+    Action::CloseWindowRight,
+    Action::CloseWindowDown,
+    Action::CloseWindowUp,
+    Action::CloseWindowNumber(1),
+    Action::CloseWindowNumber(2),
+    Action::CloseWindowNumber(3),
+    Action::CloseWindowNumber(4),
+    Action::CloseWindowNumber(5),
+    Action::CloseWindowNumber(6),
+    Action::CloseWindowNumber(7),
+    Action::CloseWindowNumber(8),
+    Action::CloseWindowNumber(9),
     Action::OnlyWindow,
     Action::EqualizeWindows,
     Action::GrowWindow,
@@ -672,6 +707,20 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::RotatePrimaryBackward,
     Action::RemovePrimarySelection,
     Action::KeepPrimarySelection,
+];
+
+/// The command names of `Action::CloseWindowNumber(1..=9)`, in order
+/// — window labels stop at 9, one digit each.
+pub(crate) const CLOSE_WINDOW_NUMBER_NAMES: [&str; 9] = [
+    "close-window-1",
+    "close-window-2",
+    "close-window-3",
+    "close-window-4",
+    "close-window-5",
+    "close-window-6",
+    "close-window-7",
+    "close-window-8",
+    "close-window-9",
 ];
 
 /// Special bindings that aren't an `Action` (see [`Binding`] in
@@ -909,6 +958,20 @@ impl Machine {
         self.layout_table = layout.translation_table();
     }
 
+    /// Whether the pending prefix binds any key to a window number
+    /// (`Action::CloseWindowNumber`) — then every window shows its
+    /// number until the prefix resolves (docs/keys.md §5.8, the close
+    /// prefix). Generic: any prefix that binds a number gets the
+    /// labels, whatever its name or key.
+    pub fn pending_window_labels(&self) -> bool {
+        match &self.pending {
+            Some(Pending::Prefix(name) | Pending::RepeatPrefix(name)) => {
+                self.keymap.prefix_binds_window_number(name)
+            }
+            _ => false,
+        }
+    }
+
     /// As teclas acumuladas no estado Sequential (vazio em qualquer outro
     /// estado).
     pub fn pending_sequence(&self) -> &[Key] {
@@ -927,7 +990,20 @@ impl Machine {
             Pending::Prefix(name) | Pending::RepeatPrefix(name) => Some(PendingHint {
                 keys: self.key_text_for_prefix(name),
                 label: self.keymap.describe(name, catalog),
-                entries: without_destructive(self.keymap.hint_for_prefix(name, catalog)),
+                // The window numbers are labelled on the windows
+                // themselves (`pending_window_labels`), not listed.
+                entries: without_destructive(
+                    self.keymap
+                        .hint_for_prefix(name, catalog)
+                        .into_iter()
+                        .filter(|(key, _)| {
+                            !matches!(
+                                self.keymap.prefix_action(name, *key),
+                                Some(Action::CloseWindowNumber(_))
+                            )
+                        })
+                        .collect(),
+                ),
                 ordered: false,
             }),
             Pending::Verb(verb) => Some(PendingHint {
@@ -1813,6 +1889,11 @@ mod tests {
                 | Action::SplitBelow
                 | Action::SplitAbove
                 | Action::CloseWindow
+                | Action::CloseWindowLeft
+                | Action::CloseWindowRight
+                | Action::CloseWindowDown
+                | Action::CloseWindowUp
+                | Action::CloseWindowNumber(_)
                 | Action::OnlyWindow
                 | Action::EqualizeWindows
                 | Action::GrowWindow
@@ -1849,7 +1930,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 55);
+        assert_eq!(NAMED_ACTIONS.len(), 68);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2573,6 +2654,95 @@ mod tests {
             machine.handle_key(Key::char('j'), false),
             vec![Action::MoveLeft]
         );
+    }
+
+    // ---- The close prefix (docs/decisions/0015-windows.md, close-prefix amendment) ----
+
+    #[test]
+    fn alt_q_then_a_direction_or_a_number_closes_that_window() {
+        for (key, expected) in [
+            (Key::char('j'), Action::CloseWindowLeft),
+            (Key::char(';'), Action::CloseWindowRight),
+            (Key::char('k'), Action::CloseWindowDown),
+            (Key::char('l'), Action::CloseWindowUp),
+            (Key::char('1'), Action::CloseWindowNumber(1)),
+            (Key::char('9'), Action::CloseWindowNumber(9)),
+        ] {
+            let mut machine = Machine::new();
+            assert_eq!(machine.handle_key(Key::alt_char('q'), false), Vec::new());
+            assert_eq!(machine.handle_key(key, false), vec![expected]);
+            assert!(!machine.pending_window_labels());
+        }
+    }
+
+    #[test]
+    fn the_close_prefix_works_from_insert_and_under_qwerty_abnt() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::enter(), false); // Visual -> Insert
+        machine.handle_key(Key::alt_char('q'), false);
+        assert_eq!(
+            machine.handle_key(Key::char('k'), false),
+            vec![Action::CloseWindowDown]
+        );
+
+        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        abnt.handle_key(Key::alt_char('q'), false);
+        assert_eq!(
+            abnt.handle_key(Key::char('ç'), false),
+            vec![Action::CloseWindowRight]
+        );
+    }
+
+    #[test]
+    fn the_close_prefix_works_from_the_review() {
+        let mut machine = Machine::new();
+        machine.enter_review();
+        machine.handle_key(Key::alt_char('q'), false);
+        assert!(machine.pending_window_labels());
+        assert_eq!(
+            machine.handle_key(Key::char('2'), false),
+            vec![Action::CloseWindowNumber(2)]
+        );
+        assert_eq!(machine.state(), ModalState::Review);
+    }
+
+    #[test]
+    fn window_labels_show_only_while_the_close_prefix_is_pending() {
+        let mut machine = Machine::new();
+        assert!(!machine.pending_window_labels());
+        machine.handle_key(Key::char('/'), false);
+        assert!(
+            !machine.pending_window_labels(),
+            "the split prefix binds no number"
+        );
+        machine.handle_key(Key::escape(), false);
+        machine.handle_key(Key::alt_char('q'), false);
+        assert!(machine.pending_window_labels());
+        machine.handle_key(Key::escape(), false);
+        assert!(!machine.pending_window_labels());
+    }
+
+    #[test]
+    fn any_other_key_after_alt_q_cancels_without_running() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::alt_char('q'), false);
+        assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
+        assert_eq!(
+            machine.handle_key(Key::char('j'), false),
+            vec![Action::MoveLeft]
+        );
+    }
+
+    #[test]
+    fn the_close_hint_lists_the_directions_but_not_the_numbers() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::alt_char('q'), false);
+        let hint = machine.pending_hint(&english_catalog()).unwrap();
+        let keys: Vec<Key> = hint.entries.iter().map(|(key, ..)| *key).collect();
+        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert!(!keys.contains(&Key::char('1')));
+        assert_eq!(hint.label, "close a window");
     }
 
     // ---- Multiple selections (docs/decisions/0018-multiple-selections.md §2) ----

@@ -187,6 +187,25 @@ j = "split-left"
 k = "split-below"
 l = "split-above"
 
+# "M-q" in [universal]: the same direction radicals close the
+# neighbour that way, focus staying put; a digit closes the window
+# showing that number (1-9, left to right, top to bottom). Binding a
+# number is what makes the windows show their labels.
+[prefixes.close]
+j = "close-window-left"
+";" = "close-window-right"
+k = "close-window-down"
+l = "close-window-up"
+1 = "close-window-1"
+2 = "close-window-2"
+3 = "close-window-3"
+4 = "close-window-4"
+5 = "close-window-5"
+6 = "close-window-6"
+7 = "close-window-7"
+8 = "close-window-8"
+9 = "close-window-9"
+
 [objects.word]
 j = "word-backward"
 ";" = "word-forward"
@@ -242,6 +261,11 @@ z = { action = "history-delete", destructive = true }
 "M-i" = "equalize-windows"
 "M-e" = "toggle-split-axis"
 "M-r" = "enter-resize"
+# "M-q" closes a window other than the active one, without moving to
+# it (docs/decisions/0015-windows.md, close-prefix amendment): a
+# direction, or the number every window shows while it's pending.
+# "M-Q" (close the active window) stays as it is.
+"M-q" = { prefix = "close" }
 # Same prefix "/" opens in [visual] (below) — so splitting works from
 # Insert too, without leaving it first (docs/decisions/0015-windows.md,
 # split-key amendment).

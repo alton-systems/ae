@@ -7,6 +7,7 @@
 
 window-split-review-refused = Can't split the review window.
 window-close-only-window = Only one window — nothing to close.
+window-close-no-window = No window there.
 window-toggle-axis-only-window = Only one window — nothing to flip.
 window-resize-no-border = No border to move on that axis.
 
@@ -69,6 +70,7 @@ command-desc-paragraph = paragraph
 command-desc-go = go to
 command-desc-leader = leader
 command-desc-split = split
+command-desc-close = close a window
 command-desc-char-left = up to here, backward
 command-desc-char-right = up to here
 command-desc-line-start = to the start of the line
@@ -120,6 +122,19 @@ command-desc-split-right = split to the right
 command-desc-split-below = split below
 command-desc-split-above = split above
 command-desc-close-window = close this window
+command-desc-close-window-left = close the window to the left
+command-desc-close-window-right = close the window to the right
+command-desc-close-window-down = close the window below
+command-desc-close-window-up = close the window above
+command-desc-close-window-1 = close window 1
+command-desc-close-window-2 = close window 2
+command-desc-close-window-3 = close window 3
+command-desc-close-window-4 = close window 4
+command-desc-close-window-5 = close window 5
+command-desc-close-window-6 = close window 6
+command-desc-close-window-7 = close window 7
+command-desc-close-window-8 = close window 8
+command-desc-close-window-9 = close window 9
 command-desc-only-window = keep only this window
 command-desc-equalize-windows = equalize window sizes
 command-desc-grow-window = grow this window
