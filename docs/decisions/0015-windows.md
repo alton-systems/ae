@@ -415,3 +415,15 @@ stacked — and the same dimming now also reaches an inactive window's
 text, syntax colors and gutter (toward that same background), gated
 by `dim_inactive_windows` (default on, docs/config.md); the dark bar
 itself stays regardless of that option.
+
+## Amendment (2026-12-14, close-prefix)
+
+Decided by Gabriel after a day of testing: `Alt+q` opens a close
+prefix, `[prefixes.close]` (in `[universal]`, like `Alt+/`), that
+closes a window other than the active one without moving to it —
+`j`/`;`/`k`/`l` for the neighbour that way, or the number every
+window shows while the prefix is pending (1–9, left to right, top to
+bottom, tmux's `display-panes`). The rules of `close-window` still
+hold: never the last window, closing the review window ends the
+session, closing unzooms, the buffer stays open. `Alt+Shift+Q` and
+`Alt+s` are unchanged. docs/keys.md §5.8 has the table.

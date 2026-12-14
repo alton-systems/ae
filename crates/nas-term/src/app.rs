@@ -1134,27 +1134,75 @@ impl App {
     /// `only_this_window` trigger, just from the window-management
     /// side instead.
     fn close_window(&mut self) {
+        self.close_window_by_id(self.active_window);
+    }
+
+    /// Closes `closing`, active or not (docs/decisions/0015-windows.md,
+    /// close-prefix amendment). Its buffer stays open; its cursors go
+    /// with it. Refuses to close the last window. Closing the active
+    /// window moves focus to the first one left; closing another keeps
+    /// focus where it is. Either way the zoom ends, and closing the
+    /// review's window ends the review session.
+    fn close_window_by_id(&mut self, closing: crate::window::WindowId) {
         if self.windows.len() <= 1 {
             self.set_status_message(tr!(self.catalog, "window-close-only-window"));
             return;
         }
-        let closing = self.active_window;
         let was_review_window = self
             .review
             .as_ref()
             .is_some_and(|session| session.window_id == closing);
         self.layout.remove(closing);
         self.windows.remove(closing);
-        let fallback = self
-            .layout
-            .window_ids()
-            .first()
-            .copied()
-            .expect("at least one window remains after closing a non-last one");
-        self.set_active_window(fallback);
+        if closing == self.active_window {
+            let fallback = self
+                .layout
+                .window_ids()
+                .first()
+                .copied()
+                .expect("at least one window remains after closing a non-last one");
+            self.set_active_window(fallback);
+        } else {
+            self.zoomed = None;
+        }
         if was_review_window {
             self.end_review_session();
         }
+    }
+
+    /// `Alt+q j`/`;`/`k`/`l` — closes the window next to the active one
+    /// in `direction`, focus staying put. Nothing there: a message.
+    fn close_neighbour_window(&mut self, direction: crate::window::Direction) {
+        match self
+            .layout
+            .focus_in_direction(self.last_window_area, self.active_window, direction)
+        {
+            Some(target) => self.close_window_by_id(target),
+            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+        }
+    }
+
+    /// `Alt+q <n>` — closes the window labelled `n`
+    /// (`window_label_order`); the active window's own number closes
+    /// it, like `Alt+Shift+q`. No such window: a message.
+    fn close_numbered_window(&mut self, number: u8) {
+        let target = usize::from(number)
+            .checked_sub(1)
+            .and_then(|index| self.window_label_order().get(index).copied());
+        match target {
+            Some((target, _)) => self.close_window_by_id(target),
+            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+        }
+    }
+
+    /// Every window with the area it was last drawn in, in label order:
+    /// left to right, top to bottom (by the top-left corner — the order
+    /// is the layout's alone, so it is the same each time the close
+    /// prefix opens). Window `n` in the labels is entry `n - 1`.
+    pub fn window_label_order(&self) -> Vec<(crate::window::WindowId, ratatui::layout::Rect)> {
+        let mut leaves = self.layout.leaf_rects(self.last_window_area);
+        leaves.sort_by_key(|(_, rect)| (rect.y, rect.x));
+        leaves
     }
 
     /// `Alt+s` — keeps only the active window, closing every other
@@ -2010,6 +2058,13 @@ impl App {
             Action::SplitBelow => self.split_below(),
             Action::SplitAbove => self.split_above(),
             Action::CloseWindow => self.close_window(),
+            Action::CloseWindowLeft => self.close_neighbour_window(crate::window::Direction::Left),
+            Action::CloseWindowRight => {
+                self.close_neighbour_window(crate::window::Direction::Right)
+            }
+            Action::CloseWindowDown => self.close_neighbour_window(crate::window::Direction::Down),
+            Action::CloseWindowUp => self.close_neighbour_window(crate::window::Direction::Up),
+            Action::CloseWindowNumber(number) => self.close_numbered_window(number),
             Action::OnlyWindow => self.only_this_window(),
             Action::EqualizeWindows => self.layout.equalize(),
             Action::GrowWindow => self.resize_active_window(true),
@@ -13105,5 +13160,156 @@ mod tests {
             assert_eq!(app.cursors().len(), count);
             assert!(per_key < Duration::from_millis(100), "{per_key:?}");
         }
+    }
+
+    // ---- The close prefix (docs/decisions/0015-windows.md, close-prefix amendment) ----
+
+    /// Three windows on an 80×24 area: `left` full height, `top_right`
+    /// and `bottom_right` stacked; `bottom_right` is active. Labels:
+    /// 1 = left, 2 = top_right, 3 = bottom_right.
+    fn three_windows() -> (
+        App,
+        crate::window::WindowId,
+        crate::window::WindowId,
+        crate::window::WindowId,
+    ) {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        let left = app.active_window;
+        press(&mut app, "/;");
+        let top_right = app.active_window;
+        press(&mut app, "/k");
+        let bottom_right = app.active_window;
+        (app, left, top_right, bottom_right)
+    }
+
+    fn alt_q(app: &mut App, then: char) {
+        app.handle_key(alt_key(KeyCode::Char('q')));
+        app.handle_key(key(KeyCode::Char(then)));
+    }
+
+    #[test]
+    fn each_direction_after_alt_q_closes_that_neighbour_and_keeps_focus() {
+        // (split key, focus the first window back, close key)
+        for (split, back_to_first, close) in [
+            (';', false, 'j'),
+            (';', true, ';'),
+            ('k', true, 'k'),
+            ('k', false, 'l'),
+        ] {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+            let first = app.active_window;
+            app.handle_key(key(KeyCode::Char('/')));
+            app.handle_key(key(KeyCode::Char(split)));
+            let second = app.active_window;
+            let (keep, gone) = if back_to_first {
+                app.set_active_window(first);
+                (first, second)
+            } else {
+                (second, first)
+            };
+            alt_q(&mut app, close);
+            assert_eq!(app.windows.len(), 1, "split {split}, close {close}");
+            assert!(app.windows.get(gone).is_none());
+            assert_eq!(app.active_window, keep, "focus stays where it was");
+        }
+    }
+
+    #[test]
+    fn alt_q_towards_nothing_shows_a_message_and_leaves_the_prefix() {
+        let (mut app, ..) = three_windows();
+        alt_q(&mut app, 'k');
+        assert_eq!(app.windows.len(), 3);
+        let expected = tr!(app.catalog, "window-close-no-window");
+        assert_eq!(app.status_message(), Some(expected.as_str()));
+        assert!(!app.modal.pending_window_labels());
+    }
+
+    #[test]
+    fn alt_q_and_a_number_closes_that_window() {
+        let (mut app, left, top_right, bottom_right) = three_windows();
+        let numbers: Vec<_> = app.window_label_order().iter().map(|(id, _)| *id).collect();
+        assert_eq!(numbers, vec![left, top_right, bottom_right]);
+
+        alt_q(&mut app, '2');
+        assert!(app.windows.get(top_right).is_none());
+        assert_eq!(app.active_window, bottom_right);
+
+        // A number past the last window: a message, nothing closed.
+        alt_q(&mut app, '7');
+        assert_eq!(app.windows.len(), 2);
+        assert!(app.status_message().is_some());
+    }
+
+    #[test]
+    fn alt_q_and_the_active_windows_own_number_closes_it_like_alt_shift_q() {
+        let (mut app, left, _, bottom_right) = three_windows();
+        app.handle_key(alt_key(KeyCode::Char('f'))); // zoom
+        assert_eq!(app.zoomed, Some(bottom_right));
+        alt_q(&mut app, '3');
+        assert!(app.windows.get(bottom_right).is_none());
+        assert_eq!(app.windows.len(), 2);
+        assert_ne!(app.active_window, bottom_right);
+        assert_eq!(app.zoomed, None, "closing the zoomed window unzooms");
+        alt_q(&mut app, '1');
+        assert!(app.windows.get(left).is_none());
+    }
+
+    #[test]
+    fn closing_another_window_while_zoomed_unzooms() {
+        let (mut app, left, _, bottom_right) = three_windows();
+        app.handle_key(alt_key(KeyCode::Char('f')));
+        alt_q(&mut app, '1');
+        assert!(app.windows.get(left).is_none());
+        assert_eq!(app.active_window, bottom_right);
+        assert_eq!(app.zoomed, None);
+    }
+
+    #[test]
+    fn alt_q_never_closes_the_last_window() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        alt_q(&mut app, '1');
+        assert_eq!(app.windows.len(), 1);
+        let expected = tr!(app.catalog, "window-close-only-window");
+        assert_eq!(app.status_message(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn any_other_key_after_alt_q_cancels_and_closes_nothing() {
+        let (mut app, ..) = three_windows();
+        app.handle_key(alt_key(KeyCode::Char('q')));
+        assert!(app.modal.pending_window_labels());
+        app.handle_key(key(KeyCode::Char('x')));
+        assert!(!app.modal.pending_window_labels());
+        assert_eq!(app.windows.len(), 3);
+        assert_eq!(text(&app), "", "the key did not run either");
+        app.handle_key(alt_key(KeyCode::Char('q')));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(!app.modal.pending_window_labels());
+        assert_eq!(app.windows.len(), 3);
+    }
+
+    #[test]
+    fn closing_the_review_window_through_alt_q_ends_the_session() {
+        let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        let review_window = app.review.as_ref().unwrap().window_id;
+        app.set_active_window(code_window);
+        let review_number = app
+            .window_label_order()
+            .iter()
+            .position(|(id, _)| *id == review_window)
+            .unwrap()
+            + 1;
+        alt_q(
+            &mut app,
+            char::from_digit(review_number as u32, 10).unwrap(),
+        );
+        assert_eq!(app.windows.len(), 1);
+        assert_eq!(app.active_window, code_window);
+        assert!(app.review.is_none(), "the review session ended");
+        assert_eq!(app.modal.state(), ModalState::Visual);
     }
 }

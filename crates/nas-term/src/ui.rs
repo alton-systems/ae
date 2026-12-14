@@ -88,6 +88,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             app.layout.leaf_rects(windows_area)
         }
     };
+    let drawn_windows = leaves.clone();
 
     // The active window's content area, its rows, and — when the
     // replace preview composed its rows (`composed_preview_rows`) —
@@ -170,6 +171,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             let composed_cursor = composed.map(|composed| composed.cursor);
             active_content = Some((content_area, visual_rows, composed_cursor));
         }
+    }
+
+    if app.modal.pending_window_labels() {
+        draw_window_labels(frame, app, &drawn_windows);
     }
 
     draw_echo_area(frame, echo_area, &echo_lines);
@@ -1896,6 +1901,73 @@ fn prompt_label(app: &App, kind: PromptKind) -> String {
     }
 }
 
+/// The digits of the window labels, 3 cells wide and 5 tall, drawn
+/// doubled across (6 × 5) so they read as square.
+const LABEL_DIGITS: [[&str; 5]; 10] = [
+    ["###", "# #", "# #", "# #", "###"],
+    ["  #", "  #", "  #", "  #", "  #"],
+    ["###", "  #", "###", "#  ", "###"],
+    ["###", "  #", "###", "  #", "###"],
+    ["# #", "# #", "###", "  #", "  #"],
+    ["###", "#  ", "###", "  #", "###"],
+    ["###", "#  ", "###", "# #", "###"],
+    ["###", "  #", "  #", "  #", "  #"],
+    ["###", "# #", "###", "# #", "###"],
+    ["###", "# #", "###", "  #", "###"],
+];
+
+/// While a prefix that closes windows by number is pending (the close
+/// prefix, docs/keys.md §5.8), each drawn window shows its number large
+/// in its centre, on a cleared box, like tmux's display-panes. Numbers
+/// come from `App::window_label_order`, so they don't depend on what
+/// is drawn: zoomed, the one window still shows its own number. A
+/// window too small for the big digit gets a one-cell label.
+fn draw_window_labels(frame: &mut Frame, app: &App, drawn: &[(crate::window::WindowId, Rect)]) {
+    let order = app.window_label_order();
+    let style = Style::default().add_modifier(Modifier::BOLD);
+    for (window_id, area) in drawn {
+        let Some(index) = order.iter().position(|(id, _)| id == window_id) else {
+            continue;
+        };
+        let number = index + 1;
+        if number > 9 {
+            continue;
+        }
+        // Box: the 6×5 glyph plus one cell of margin on every side.
+        let (box_width, box_height) = (8u16, 7u16);
+        if area.width < box_width || area.height < box_height {
+            let cell = Rect {
+                x: area.x + area.width.saturating_sub(1) / 2,
+                y: area.y + area.height.saturating_sub(1) / 2,
+                width: 1.min(area.width),
+                height: 1.min(area.height),
+            };
+            frame.render_widget(
+                Paragraph::new(Span::styled(number.to_string(), style)),
+                cell,
+            );
+            continue;
+        }
+        let label_box = Rect {
+            x: area.x + (area.width - box_width) / 2,
+            y: area.y + (area.height - box_height) / 2,
+            width: box_width,
+            height: box_height,
+        };
+        let mut lines = vec![Line::from("")];
+        for row in LABEL_DIGITS[number] {
+            let cells: String = row
+                .chars()
+                .map(|c| if c == '#' { "██" } else { "  " })
+                .collect();
+            lines.push(Line::from(Span::styled(format!(" {cells} "), style)));
+        }
+        lines.push(Line::from(""));
+        frame.render_widget(ratatui::widgets::Clear, label_box);
+        frame.render_widget(Paragraph::new(lines), label_box);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3536,5 +3608,54 @@ mod tests {
         let screen = render_to_string(&mut app, 30, 5);
         let status = screen.lines().nth(3).unwrap();
         assert!(status.ends_with("2 sel  2:4"), "{status}");
+    }
+
+    /// The close prefix (docs/keys.md §5.8): while `Alt+q` is pending,
+    /// every window shows its number large in its centre; the labels
+    /// go away once the prefix resolves.
+    #[test]
+    fn window_number_labels_while_the_close_prefix_is_pending() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let plain = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        for c in "/;/k".chars() {
+            app.handle_key(plain(c));
+        }
+        let before = render_to_string(&mut app, 60, 20);
+        assert!(!before.contains('█'), "no labels before the prefix");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT));
+        let labelled = render_to_string(&mut app, 60, 20);
+        insta::assert_snapshot!(labelled);
+
+        app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!render_to_string(&mut app, 60, 20).contains('█'));
+    }
+
+    /// The palette lists the new keys: the close prefix's (`M-q j`,
+    /// `M-q 1`) and the multiple-selections prefix's (`| k`).
+    #[test]
+    fn the_palette_shows_the_close_and_selections_keys() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        for (query, expected) in [
+            ("close the window to the left", "M-q j"),
+            ("close window 1", "M-q 1"),
+            ("add a cursor below", "| k"),
+        ] {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+            for c in query.chars() {
+                app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+            }
+            let rendered = render_to_string(&mut app, 60, 10);
+            assert!(
+                rendered
+                    .lines()
+                    .any(|line| line.starts_with(expected) && line.contains(query)),
+                "{query}:\n{rendered}"
+            );
+        }
     }
 }

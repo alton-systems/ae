@@ -361,6 +361,7 @@ qualquer entrada desta tabela em `[universal]` (docs/config.md).
 | `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1), iguais aos do i3 |
 | `Alt+f` | alternar **zoom** da janela ativa (tela cheia, restaura o layout e as proporções de antes ao repetir) | `f` do i3's "**f**ullscreen", mesma tecla |
 | `Alt+Shift+Q` | **f**echar esta janela (o buffer continua aberto) | `Q` do i3's `$mod+Shift+q` ("**q**uit"/kill); Shift é a guarda contra fechar sem querer, mesma razão do i3 |
+| `Alt+q` | prefix: close **another** window without moving to it (the close prefix, below) | the same `q` as `Alt+Shift+Q`, without the Shift guard — the prefix's own second key is the guard |
 | `Alt+s` | manter **s**ó esta janela | livre, mnemônico ("só") |
 | `Alt+i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
 | `Alt+e` | inverter o **e**ixo da divisão que contém diretamente a janela ativa (lado a lado ↔ empilhada) | `e` do i3's "**e**ixo"/`layout toggle split` |
@@ -409,6 +410,32 @@ segundo lado mostrando o mesmo buffer somente-leitura sem como
 conduzir a sessão por ali. Mover o foco, dividir, fechar a janela
 ativa ou abrir a revisão primeiro tira do zoom, se estiver nele — o
 zoom nunca sobrevive a uma dessas quatro ações.
+
+**Close prefix (`Alt+q`):** closes a window other than the active
+one, **focus staying where it is** (docs/decisions/0015-windows.md,
+close-prefix amendment). It lives in `[prefixes.close]`, opened by
+`"M-q"` in `[universal]`, so it works from Visual, Insert and Review:
+
+| Key | Action |
+|---|---|
+| `j` / `;` / `k` / `l` | close the window to the left / right / below / above; with no window that way, a short message, and the prefix is gone |
+| `1`–`9` | close the window showing that number |
+
+While the prefix is pending, every window shows its number large in
+its centre, like tmux's `display-panes`. The numbers follow the
+layout, left to right and top to bottom, so the same layout always
+gets the same numbers. The active window's own number closes it,
+the same as `Alt+Shift+Q`. `Esc` cancels; any other key cancels
+without running. The digits mean something only after `Alt+q`, so
+they never meet `Alt+1`…`Alt+9`, reserved for workspaces. A prefix
+shows the labels because it binds a number (`close-window-<n>`), not
+because of its name — the hint lists only the directions, since the
+windows label themselves.
+
+The same rules as `Alt+Shift+Q` hold: the last window is never
+closed; closing the review window ends the review session; closing
+any window ends the zoom; a window's buffer stays open, and its
+cursors (§5.12) go with it.
 
 `grow-window`/`shrink-window` continuam existindo como comandos —
 aparecem na paleta de comandos (§5.9) — mas sem tecla padrão: o modo
@@ -814,6 +841,7 @@ the review, `|` is blocked, like every key that edits the text.
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço h` | ajuda |
 | `Espaço t` | falar com a IA (a "tia") |
+| `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `Alt+q` close windows and never collide with these |
 
 ## 7. O que não está implementado, e por quê
 

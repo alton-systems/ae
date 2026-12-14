@@ -500,9 +500,15 @@ impl Keymap {
     /// A tecla que abre o prefixo nomeado `name` em `[visual]` (`g`,
     /// `Espaço`) — pra mostrar no título da dica which-key.
     pub(crate) fn key_for_prefix(&self, name: &str) -> Option<Key> {
+        // `[visual]` first, so a prefix bound in both (the split prefix:
+        // "/" and "M-/") shows its bare key; then `[universal]`, for a
+        // prefix only an Alt chord opens (the close prefix, "M-q").
+        let opens =
+            |(_, binding): &(&Key, &Binding)| matches!(binding, Binding::Prefix(n) if n == name);
         self.visual
             .iter()
-            .find(|(_, binding)| matches!(binding, Binding::Prefix(n) if n == name))
+            .find(opens)
+            .or_else(|| self.universal.iter().find(opens))
             .map(|(key, _)| *key)
     }
 
@@ -542,6 +548,24 @@ impl Keymap {
 
     /// As teclas válidas e suas descrições para um prefixo pendente
     /// (`g`, líder) — para a dica da barra de status.
+    /// The action `key` runs inside prefix `name`, if it is a plain
+    /// action binding.
+    pub(crate) fn prefix_action(&self, name: &str, key: Key) -> Option<Action> {
+        match self.prefixes.get(name)?.get(&key)? {
+            Binding::Action(action) => Some(*action),
+            _ => None,
+        }
+    }
+
+    /// Whether prefix `name` binds any key to a window number.
+    pub(crate) fn prefix_binds_window_number(&self, name: &str) -> bool {
+        self.prefixes.get(name).is_some_and(|bindings| {
+            bindings
+                .values()
+                .any(|binding| matches!(binding, Binding::Action(Action::CloseWindowNumber(_))))
+        })
+    }
+
     pub(crate) fn hint_for_prefix(
         &self,
         name: &str,
@@ -1323,6 +1347,10 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "split-below" => Action::SplitBelow,
         "split-above" => Action::SplitAbove,
         "close-window" => Action::CloseWindow,
+        "close-window-left" => Action::CloseWindowLeft,
+        "close-window-right" => Action::CloseWindowRight,
+        "close-window-down" => Action::CloseWindowDown,
+        "close-window-up" => Action::CloseWindowUp,
         "only-window" => Action::OnlyWindow,
         "equalize-windows" => Action::EqualizeWindows,
         "grow-window" => Action::GrowWindow,
@@ -1340,7 +1368,13 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "rotate-primary-backward" => Action::RotatePrimaryBackward,
         "remove-primary-selection" => Action::RemovePrimarySelection,
         "keep-primary-selection" => Action::KeepPrimarySelection,
-        _ => return Err(KeymapError::UnknownAction(name.to_string())),
+        _ => match crate::machine::CLOSE_WINDOW_NUMBER_NAMES
+            .iter()
+            .position(|candidate| *candidate == name)
+        {
+            Some(index) => Action::CloseWindowNumber(index as u8 + 1),
+            None => return Err(KeymapError::UnknownAction(name.to_string())),
+        },
     })
 }
 
