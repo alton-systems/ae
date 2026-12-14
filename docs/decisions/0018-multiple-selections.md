@@ -248,10 +248,20 @@ cursors and selections. The status line shows "3 sel" before
 Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
 
 - Typing is one transaction with N regions; rope clones are O(1);
-  syntax-highlight sync already handles many-region edits since
-  replace-all; mapping other windows is one linear pass (§1). Goal:
-  under 16 ms per keystroke at 10,000 cursors in a release build,
-  checked by an `#[ignore]` timing test.
+  mapping other windows is one linear pass (§1). Syntax-highlight
+  sync applies the regions of one transaction to the tree and
+  reparses once (`Highlighter::apply_edits`) instead of a parse per
+  region or a full reparse past 64 changes. Goal: under 16 ms per
+  keystroke at 10,000 cursors in a release build, checked by an
+  `#[ignore]` timing test (`typing_at_many_cursors_stays_fast`).
+- Measured in PR 1 (release, a 10,000-line Rust file, highlight sync
+  included): about 4 ms per keystroke at 1,000 cursors and 5.5 ms at
+  10,000 with no highlighting, but about 27 ms at 10,000 with
+  highlighting — edits spread over the whole file make the
+  incremental reparse as costly as a full one. The goal is met
+  without highlighting and missed with it at the cap; the timing test
+  asserts a 100 ms ceiling. Deferring the reparse to idle time is the
+  next step if this shows up in daily use.
 - The undo history stores the ranges with every revision: about 16
   bytes per range per keystroke, 160 KB per keystroke at the cap.
 - PR 2: anything that would create more than 10,000 selections
