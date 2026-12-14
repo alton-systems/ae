@@ -1,6 +1,5 @@
 ---
 source: crates/nas-term/src/start_screen.rs
-assertion_line: 335
 expression: "render(&mut app, 80, 26)"
 ---
 1                                                                               
@@ -19,7 +18,7 @@ expression: "render(&mut app, 80, 26)"
 ~                  type  Space p          for all commands                      
 ~                  type  >                for the command line                  
 ~                  type  / ç              to split the window                   
-~                  type  Ctrl+t v         to review AI changes                  
+~                  type  @ v              to review AI changes                  
 ~                  type  Ctrl+q           to quit                               
 ~                                                                               
 ~                       ● claude-code · 3 hunks to review                       

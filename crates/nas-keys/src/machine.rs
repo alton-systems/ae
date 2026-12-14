@@ -190,15 +190,12 @@ impl Object {
     }
 }
 
-/// Um comando da classe sistema (docs/keys.md §5.7): Ctrl + tecla, em
-/// qualquer estado — abrir/salvar/fechar arquivo, trocar de buffer,
-/// sair do editor, ou um comando de histórico/checkpoint sob o
-/// prefixo `Ctrl+t` ("tempo"). Resolvido por [`Machine::system_action`]
-/// (direto) ou [`Machine::system_prefix_action`] (depois de
-/// [`Machine::system_prefix`] indicar um prefixo pendente),
-/// independente do estado (Insert/Visual/Sequential) e de qualquer
-/// prefixo/verbo/unidade pendente da máquina modal — a classe sistema
-/// é o editor como *programa*, não uma edição de texto.
+/// A system command (docs/keys.md §5.7): the editor as a *program*, not
+/// a text edit — open, save, close, reload, quit, and the history and
+/// review commands. The first group is the Ctrl class, resolved by
+/// [`Machine::system_action`] in any state. The history group is bound
+/// in the "time" prefix (`@`, `M-@`), a modal prefix, through
+/// [`Action::System`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SystemAction {
     Save,
@@ -209,25 +206,25 @@ pub enum SystemAction {
     /// descartando qualquer edição local não salva (pede confirmação
     /// se houver uma) — docs/decisions/0005 §1.
     ReloadBuffer,
-    /// `Ctrl+t n` — cria um checkpoint nomeado do projeto.
+    /// `@ n` — cria um checkpoint nomeado do projeto.
     CheckpointNew,
-    /// `Ctrl+t l` — lista os checkpoints do projeto.
+    /// `@ @` — lista os checkpoints do projeto.
     CheckpointList,
-    /// `Ctrl+t e` — diff entre os dois checkpoints mais recentes.
+    /// `@ =` — diff entre os dois checkpoints mais recentes.
     CheckpointDiff,
-    /// `Ctrl+t r` — restaura um checkpoint.
+    /// `@ r` — restaura um checkpoint.
     CheckpointRestore,
-    /// `Ctrl+t a` — autoria (histórico de edições) do arquivo atual.
+    /// `@ b` — autoria (histórico de edições) do arquivo atual.
     CheckpointBlame,
-    /// `Ctrl+t z` — apaga o histórico do projeto, com confirmação.
+    /// `@ z` — apaga o histórico do projeto, com confirmação.
     HistoryDelete,
-    /// `Ctrl+t m` — abre o histórico de mensagens (a echo area,
+    /// `@ m` — abre o histórico de mensagens (a echo area,
     /// docs/keys.md regra 8) numa visualização — "mensagens".
     MessageHistory,
-    /// `Ctrl+t v` — abre a revisão **direto**, no padrão (sessão de
+    /// `@ v` — abre a revisão **direto**, no padrão (sessão de
     /// IA mais recente) — docs/decisions/0008-modo-de-revisao.md §1/§4.
     ReviewOpen,
-    /// `Ctrl+t V` (Shift) — abre a revisão com a lista de checkpoints
+    /// `@ V` (Shift) — abre a revisão com a lista de checkpoints
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
     ReviewOpenPicker,
     /// Palette and command line only, no key: opens the read-only
@@ -517,6 +514,11 @@ pub enum Action {
     SelectAllOccurrences,
     /// `| /`: each selection split into its lines.
     SplitSelectionsIntoLines,
+    /// A system command (`checkpoint-new`, `review-open`, ...) bound in a
+    /// modal table — the history keys live in the "time" prefix (`@`,
+    /// `M-@`), a modal prefix, while staying system commands. `nas-term`
+    /// runs it exactly as a Ctrl key would (`dispatch_system_action`).
+    System(SystemAction),
 }
 
 impl Action {
@@ -625,6 +627,7 @@ impl Action {
             Action::RemoveMatchingSelections => "remove-matching-selections",
             Action::SelectAllOccurrences => "select-all-occurrences",
             Action::SplitSelectionsIntoLines => "split-selections-into-lines",
+            Action::System(action) => action.command_name(),
             Action::DeleteForward
             | Action::DeleteBackward
             | Action::InsertChar(_)
@@ -784,7 +787,7 @@ const SPECIAL_BINDING_NAMES: &[&str] = &[
 /// the source of truth for "which commands exist" for
 /// [`Keymap::catalog`] and for `validate_aliases`, now that
 /// descriptions no longer live in a `[commands]` table of the keymap.
-/// Never includes a prefix name (`go`, `leader`, `tempo`) —
+/// Never includes a prefix name (`go`, `leader`, `time`) —
 /// a prefix isn't, by itself, an executable command; see
 /// `Keymap::catalog`, which still describes prefixes outside this
 /// list, by looking the same catalog up under the
@@ -834,26 +837,21 @@ enum Pending {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingHint {
     /// A tecla (ou teclas) que levou a este pendente — ex.: `"d"`,
-    /// `"g"`, `"d w"` (verbo seguido de unidade), `"Ctrl+t"`. Vazia se
+    /// `"g"`, `"d w"` (verbo seguido de unidade), `"@"`. Vazia se
     /// não houver uma tecla única (não deveria acontecer em uso
     /// normal, só uma salvaguarda).
     pub keys: String,
     pub label: String,
-    /// Tecla, descrição, e se é uma ação destrutiva (só o prefixo de
-    /// sistema usa o terceiro campo — a máquina modal nunca marca
-    /// nada como destrutivo).
+    /// Key, description, and whether it's destructive (a prefix key
+    /// declared `destructive = true`, today only `@ z`). In no
+    /// meaningful order — they come from a `HashMap`, and whoever shows
+    /// them sorts them.
     pub entries: Vec<(Key, String, bool)>,
-    /// `true` se `entries` já está na ordem que deveria ser mostrada
-    /// (a ordem declarada no TOML, do prefixo de sistema) — `false`
-    /// se vem de um `HashMap` sem ordem significativa (a máquina
-    /// modal), e quem exibe precisa alfabetizar por conta própria pra
-    /// ficar determinístico.
-    pub ordered: bool,
 }
 
 /// Um comando do catálogo da paleta de comandos (`Espaço p`/`Shift+Espaço`,
 /// docs/keys.md "paleta de comandos") — **todo** nome de `[commands]`
-/// do keymap, menos os próprios prefixos (`go`, `leader`, `tempo`), já
+/// do keymap, menos os próprios prefixos (`go`, `leader`, `time`), já
 /// com o keymap do usuário aplicado. Produzido por
 /// [`Machine::command_catalog`], com as teclas traduzidas pro layout
 /// físico do usuário (pra exibição — ver [`crate::layout::to_physical`]).
@@ -870,11 +868,10 @@ pub struct CatalogEntry {
     /// existia (`chave = false`, docs/config.md) — em qualquer um dos
     /// dois casos, o comando continua na paleta (docs/keys.md).
     pub keys: Vec<Key>,
-    /// `true` se a **primeira** tecla de `keys` é Ctrl (classe sistema) —
-    /// nunca a segunda: `Ctrl+t n` é Ctrl só na tecla que abre o
-    /// prefixo, nunca na que o completa.
+    /// `true` if the **first** key of `keys` is Ctrl (the system
+    /// class) — never a later one. The time prefix (`@ n`) isn't Ctrl.
     pub ctrl: bool,
-    /// Ação destrutiva (hoje só `history-delete`, `Ctrl+t z`) — a
+    /// Ação destrutiva (hoje só `history-delete`, `@ z`) — a
     /// paleta marca essas com a mesma cor de alerta que o which-key já
     /// usa (`ui::which_key_lines`, `HINT_DESTRUCTIVE_COLOR`).
     pub destructive: bool,
@@ -909,9 +906,8 @@ pub enum CommandTarget {
     System(SystemAction),
 }
 
-/// A máquina modal nunca marca nada como destrutivo — só o prefixo de
-/// sistema (`Ctrl+t z`) tem esse conceito. Completa o terceiro campo
-/// com `false` pra encaixar no formato comum de `PendingHint::entries`.
+/// Fills `PendingHint::entries`' third field with `false`, for hints
+/// with no destructive keys (only a prefix declares any).
 fn without_destructive(entries: Vec<(Key, String)>) -> Vec<(Key, String, bool)> {
     entries
         .into_iter()
@@ -1055,7 +1051,8 @@ impl Machine {
                 // The window numbers are labelled on the windows
                 // themselves (`pending_window_labels`), not listed;
                 // re-armed, only the keys that stay in the prefix are.
-                entries: without_destructive(
+                entries: self.with_destructive(
+                    name,
                     self.keymap
                         .hint_for_prefix(name, catalog)
                         .into_iter()
@@ -1071,13 +1068,11 @@ impl Machine {
                         })
                         .collect(),
                 ),
-                ordered: false,
             }),
             Pending::Verb(verb) => Some(PendingHint {
                 keys: self.key_text_for_verb(*verb),
                 label: self.keymap.describe(verb.command_name(), catalog),
                 entries: without_destructive(self.keymap.hint_for_verb(catalog)),
-                ordered: false,
             }),
             Pending::VerbUnit(verb, unit) => Some(PendingHint {
                 keys: format!(
@@ -1091,13 +1086,11 @@ impl Machine {
                     self.keymap.describe(unit.command_name(), catalog)
                 ),
                 entries: without_destructive(self.keymap.hint_for_unit(*unit, catalog)),
-                ordered: false,
             }),
             Pending::Unit(unit) => Some(PendingHint {
                 keys: self.key_text_for_unit(*unit),
                 label: self.keymap.describe(unit.command_name(), catalog),
                 entries: without_destructive(self.keymap.hint_for_unit(*unit, catalog)),
-                ordered: false,
             }),
         }
     }
@@ -1106,7 +1099,7 @@ impl Machine {
     /// comandos") — **every** command name that exists
     /// (`nas_keys::all_command_names`, since ADR 0016 §2 — no longer a
     /// `[commands]` table of the keymap), minus the prefixes
-    /// themselves (`go`, `leader`, `tempo`), with the shortcut that
+    /// themselves (`go`, `leader`, `time`), with the shortcut that
     /// reaches it on its own from Visual, if there is one, and keys
     /// already translated to the physical layout in use (for display —
     /// the machine still resolves everything in canonical qwerty
@@ -1167,6 +1160,21 @@ impl Machine {
         self.display_key(layout::to_physical(&self.layout_table, qwerty))
     }
 
+    /// Marks the keys of prefix `name` declared destructive (`@ z`).
+    fn with_destructive(
+        &self,
+        name: &str,
+        entries: Vec<(Key, String)>,
+    ) -> Vec<(Key, String, bool)> {
+        entries
+            .into_iter()
+            .map(|(key, desc)| {
+                let destructive = self.keymap.is_destructive(name, key);
+                (key, desc, destructive)
+            })
+            .collect()
+    }
+
     /// `shown_key` over a hint's entries.
     fn shown_entries(&self, entries: Vec<(Key, String, bool)>) -> Vec<(Key, String, bool)> {
         entries
@@ -1191,7 +1199,6 @@ impl Machine {
             keys: String::new(),
             label: self.keymap.describe("review", catalog),
             entries: self.shown_entries(without_destructive(self.keymap.hint_for_review(catalog))),
-            ordered: false,
         })
     }
 
@@ -1207,7 +1214,6 @@ impl Machine {
             keys: String::new(),
             label: self.keymap.describe("resize", catalog),
             entries: self.shown_entries(without_destructive(self.keymap.hint_for_resize(catalog))),
-            ordered: false,
         })
     }
 
@@ -1258,7 +1264,6 @@ impl Machine {
                     .map(|(key, desc)| (self.shown_key(key), desc))
                     .collect(),
             ),
-            ordered: false,
         }
     }
 
@@ -1306,43 +1311,6 @@ impl Machine {
     pub fn system_action(&self, key: Key) -> Option<SystemAction> {
         let key = layout::to_qwerty(&self.layout_table, key);
         self.keymap.system_action(&key)
-    }
-
-    /// O nome do prefixo de sistema que `key` abre (`Ctrl+t` →
-    /// `"tempo"`, docs/keys.md §5.7), se houver um — `None` se `key`
-    /// resolve direto por [`Machine::system_action`] ou não existe em
-    /// `[system]`. Tão puro/estável quanto `system_action`: só
-    /// consulta o keymap, não muda estado. Quem chama (`nas-term`) é
-    /// responsável por guardar que um prefixo está pendente e
-    /// resolver a tecla seguinte com [`Machine::system_prefix_action`]
-    /// — a máquina modal em si não sabe de prefixos de sistema.
-    pub fn system_prefix(&self, key: Key) -> Option<String> {
-        let key = layout::to_qwerty(&self.layout_table, key);
-        self.keymap.system_prefix_key(&key).map(str::to_string)
-    }
-
-    /// O comando ligado a `key` dentro do prefixo de sistema `name`
-    /// (ex.: depois de `Ctrl+t`, `n` → `CheckpointNew`).
-    pub fn system_prefix_action(&self, name: &str, key: Key) -> Option<SystemAction> {
-        let key = layout::to_qwerty(&self.layout_table, key);
-        self.keymap.system_prefix_action(name, &key)
-    }
-
-    /// Rótulo e teclas válidas pra um prefixo de sistema pendente —
-    /// mesma ideia de [`Machine::pending_hint`], mas pro `Ctrl+t` da
-    /// classe sistema, que a máquina modal não controla.
-    pub fn system_prefix_hint(&self, name: &str, catalog: &nas_i18n::Catalog) -> PendingHint {
-        let keys = self
-            .keymap
-            .key_for_system_prefix(name)
-            .map(|k| format!("Ctrl+{k}"))
-            .unwrap_or_default();
-        PendingHint {
-            keys,
-            label: self.keymap.describe(name, catalog),
-            entries: self.keymap.hint_for_system_prefix(name, catalog),
-            ordered: true,
-        }
     }
 
     /// Equivalente a `nas--lighter`: um rótulo curto para a barra de
@@ -1413,7 +1381,7 @@ impl Machine {
     }
 
     /// Entra em `Review` — chamado por `nas-term` ao abrir a revisão
-    /// (`Ctrl+t v`/`Ctrl+t V`, classe sistema, fora desta máquina),
+    /// (`@ v`/`@ V`, classe sistema, fora desta máquina),
     /// nunca pela máquina modal sozinha: montar o buffer sintético é
     /// responsabilidade de quem chama, não desta crate (ADR 0008 §2).
     pub fn enter_review(&mut self) {
@@ -2026,6 +1994,8 @@ mod tests {
                 | Action::RemoveMatchingSelections
                 | Action::SelectAllOccurrences
                 | Action::SplitSelectionsIntoLines => true,
+                // Named through `SystemAction::ALL` instead.
+                Action::System(_) => false,
                 Action::DeleteForward
                 | Action::DeleteBackward
                 | Action::InsertChar(_)
@@ -2661,26 +2631,57 @@ mod tests {
         assert!(machine.pending_sequence().is_empty());
     }
 
+    /// Every key of the time prefix runs its system command, on both
+    /// layouts: "@" and "=" sit on the number row, outside the layout
+    /// diagrams, so they're the same key on qwerty and qwerty-abnt.
     #[test]
-    fn prefixo_de_sistema_ctrl_t_resolve_as_sub_teclas_de_tempo() {
+    fn each_time_key_runs_its_command_in_both_layouts() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            for (key, action) in [
+                ('n', SystemAction::CheckpointNew),
+                ('@', SystemAction::CheckpointList),
+                ('=', SystemAction::CheckpointDiff),
+                ('r', SystemAction::CheckpointRestore),
+                ('b', SystemAction::CheckpointBlame),
+                ('m', SystemAction::MessageHistory),
+                ('v', SystemAction::ReviewOpen),
+                ('V', SystemAction::ReviewOpenPicker),
+                ('z', SystemAction::HistoryDelete),
+            ] {
+                let mut machine = Machine::with_layout(layout);
+                assert!(machine.handle_key(Key::char('@'), false).is_empty());
+                assert_eq!(
+                    machine.handle_key(Key::char(key), false),
+                    vec![Action::System(action)],
+                    "{layout:?}: @ {key}"
+                );
+                assert!(machine.pending_hint(&english_catalog()).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn ctrl_t_is_no_longer_a_system_key() {
         let machine = Machine::new();
-
         assert_eq!(machine.system_action(Key::char('t')), None);
-        assert_eq!(
-            machine.system_prefix(Key::char('t')),
-            Some("tempo".to_string())
-        );
-        assert_eq!(machine.system_prefix(Key::char('s')), None);
+    }
 
-        assert_eq!(
-            machine.system_prefix_action("tempo", Key::char('n')),
-            Some(SystemAction::CheckpointNew)
-        );
-        assert_eq!(
-            machine.system_prefix_action("tempo", Key::char('z')),
-            Some(SystemAction::HistoryDelete)
-        );
-        assert_eq!(machine.system_prefix_action("tempo", Key::char('x')), None);
+    #[test]
+    fn the_time_hint_marks_history_delete_destructive() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('@'), false);
+        let hint = machine
+            .pending_hint(&english_catalog())
+            .expect("time pending");
+        assert_eq!(hint.keys, "@");
+        let destructive: Vec<Key> = hint
+            .entries
+            .iter()
+            .filter(|(_, _, destructive)| *destructive)
+            .map(|(key, _, _)| *key)
+            .collect();
+        assert_eq!(destructive, vec![Key::char('z')]);
+        assert_eq!(hint.entries.len(), 9);
     }
 
     #[test]
@@ -2690,7 +2691,6 @@ mod tests {
         // used to hold moved to the Alt class instead.
         let machine = Machine::new();
         assert_eq!(machine.system_action(Key::char('w')), None);
-        assert_eq!(machine.system_prefix(Key::char('w')), None);
     }
 
     #[test]
@@ -3320,19 +3320,25 @@ mod tests {
     }
 
     #[test]
-    fn prefixo_de_sistema_tambem_resolve_em_qualquer_estado() {
-        let mut machine = Machine::new();
-        machine.handle_key(Key::enter(), false); // Visual -> Insert
-        assert_eq!(machine.state(), ModalState::Insert);
+    fn alt_at_opens_the_time_prefix_from_insert() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut machine = Machine::with_layout(layout);
+            machine.handle_key(Key::enter(), false); // Visual -> Insert
+            assert_eq!(machine.state(), ModalState::Insert);
 
-        assert_eq!(
-            machine.system_prefix(Key::char('t')),
-            Some("tempo".to_string())
-        );
-        assert_eq!(
-            machine.system_prefix_action("tempo", Key::char('l')),
-            Some(SystemAction::CheckpointList)
-        );
+            assert!(machine.handle_key(Key::alt_char('@'), false).is_empty());
+            assert_eq!(
+                machine.handle_key(Key::char('v'), false),
+                vec![Action::System(SystemAction::ReviewOpen)],
+                "{layout:?}"
+            );
+            assert_eq!(machine.state(), ModalState::Insert, "{layout:?}");
+            // Plain "@" in Insert still types itself.
+            assert_eq!(
+                machine.handle_key(Key::char('@'), false),
+                vec![Action::InsertChar('@')]
+            );
+        }
     }
 
     #[test]
@@ -3452,7 +3458,7 @@ mod tests {
     #[test]
     fn every_prefix_and_review_label_has_a_command_desc_key_in_english() {
         let catalog = english_catalog();
-        for name in ["go", "leader", "tempo", "split", "review", "resize"] {
+        for name in ["go", "leader", "time", "split", "review", "resize"] {
             let key = format!("command-desc-{name}");
             assert_ne!(
                 catalog.get(&key),

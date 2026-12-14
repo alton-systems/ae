@@ -22,7 +22,7 @@ use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 /// arquivo de dados").
 const HINT_KEY_COLOR: Color = Color::Yellow;
 
-/// Cor de uma opção destrutiva (ex.: `Ctrl+t z`) numa dica which-key —
+/// Cor de uma opção destrutiva (ex.: `@ z`) numa dica which-key —
 /// provisória, mesma ressalva de `HINT_KEY_COLOR`.
 const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
 
@@ -519,9 +519,9 @@ fn draw_buffer_list(
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
-/// `Ctrl+t V` (docs/decisions/0008-modo-de-revisao.md §4): a lista
+/// `@ V` (docs/decisions/0008-modo-de-revisao.md §4): a lista
 /// selecionável de checkpoints pra escolher o "antes" da revisão —
-/// mesmos dados de `Ctrl+t l` (`checkpoint_list`), mas navegável
+/// mesmos dados de `@ @` (`checkpoint_list`), mas navegável
 /// (`↑`/`↓`, `Enter` confirma, `Esc` cancela) em vez de só mostrada.
 fn draw_review_picker(
     frame: &mut Frame,
@@ -548,9 +548,8 @@ fn draw_review_picker(
 
 /// O atalho de um comando do catálogo, pra exibição — vazio se o
 /// comando não tiver um atalho que o alcance sozinho (ver
-/// `CatalogEntry::keys`); `Ctrl+` só na primeira tecla, nunca na
-/// segunda (`CatalogEntry::ctrl`, ex.: `Ctrl+t n`, nunca `Ctrl+t
-/// Ctrl+n`).
+/// `CatalogEntry::keys`); `Ctrl+` only on the first key
+/// (`CatalogEntry::ctrl`): today every Ctrl shortcut is a single key.
 fn shortcut_label(entry: &CatalogEntry) -> String {
     entry
         .keys
@@ -1689,10 +1688,6 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         return vec![Line::from(truncate_right(message, width))];
     }
 
-    if let Some(prefix) = app.pending_system_prefix() {
-        return which_key_lines(app.modal.system_prefix_hint(prefix, app.catalog()), width);
-    }
-
     if let Some(hint) = app.modal.pending_hint(app.catalog()) {
         return which_key_lines(hint, width);
     }
@@ -1752,14 +1747,10 @@ fn entry_text(key: Key, description: &str) -> String {
 /// de alerta — o que também força o layout crescido mesmo quando o
 /// resto caberia numa linha só.
 ///
-/// As entradas de um prefixo de sistema já vêm na ordem declarada no
-/// TOML (`hint.ordered`); as da máquina modal vêm de um `HashMap` e
-/// são alfabetizadas aqui, pra não depender da ordem de iteração do
-/// hash.
+/// The entries come from a `HashMap`; they're sorted here, so the hint
+/// never depends on the hash's iteration order.
 fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
-    if !hint.ordered {
-        hint.entries.sort_by_key(|(key, _, _)| key.to_string());
-    }
+    hint.entries.sort_by_key(|(key, _, _)| key.to_string());
 
     let (destructive, normal): (Vec<_>, Vec<_>) =
         hint.entries.into_iter().partition(|(_, _, d)| *d);
@@ -2200,7 +2191,7 @@ mod tests {
     }
 
     #[test]
-    fn tela_com_dica_which_key_do_ctrl_t_todas_as_nove_opcoes_visiveis() {
+    fn which_key_hint_of_the_time_prefix_shows_all_nine_options() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut document = Document::empty();
@@ -2214,7 +2205,7 @@ mod tests {
             doc.move_to_buffer_end(cursor);
         }
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
 
         let rendered = render_to_string(&mut app, 80, 12);
         insta::assert_snapshot!(rendered);
@@ -2225,7 +2216,7 @@ mod tests {
     /// Monta um projeto com um checkpoint automático de sessão de IA
     /// (`before`) e o conteúdo atual em disco (`after`), um por
     /// arquivo em `files` — sem abrir a revisão ainda (quem chama
-    /// decide `Ctrl+t v`/`Ctrl+t V`).
+    /// decide `@ v`/`@ V`).
     fn setup_review_project(
         files: &[(&str, &str, &str)],
     ) -> (tempfile::TempDir, tempfile::TempDir, App) {
@@ -2292,7 +2283,7 @@ mod tests {
             ("b.txt", "b original\n", "b editado pela ia\n"),
         ]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 24), &project);
@@ -2374,7 +2365,7 @@ mod tests {
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
         app.flush_history();
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 20), &project);
@@ -2388,7 +2379,7 @@ mod tests {
         let (project, _state, mut app) =
             setup_review_project(&[("a.txt", "antes\n", "depois da ia\n")]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
         // "h k" leva ao único trecho.
         app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
@@ -2478,7 +2469,7 @@ mod tests {
         let (project, _state, mut app) =
             setup_review_project(&[("a.txt", "antes\n", "depois da ia\n")]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 14), &project);
@@ -2486,7 +2477,7 @@ mod tests {
     }
 
     #[test]
-    fn lista_do_ctrl_t_v_mostra_os_checkpoints_selecionaveis() {
+    fn the_review_picker_lists_selectable_checkpoints() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let (project, state, mut app) =
@@ -2506,7 +2497,7 @@ mod tests {
         )
         .unwrap();
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT));
 
         let rendered = render_to_string(&mut app, 80, 10);
@@ -3013,7 +3004,7 @@ mod tests {
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
-        // "delete project history" (Ctrl+t z) é o único comando
+        // "delete project history" (@ z) é o único comando
         // destrutivo do keymap padrão — busca restrita a ele.
         for c in "delete project history".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));

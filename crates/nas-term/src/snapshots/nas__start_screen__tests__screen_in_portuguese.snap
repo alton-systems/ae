@@ -1,6 +1,5 @@
 ---
 source: crates/nas-term/src/start_screen.rs
-assertion_line: 342
 expression: "render(&mut app, 80, 26)"
 ---
 1                                                                               
@@ -20,7 +19,7 @@ expression: "render(&mut app, 80, 26)"
 ~            digite  Space p          para todos os comandos                    
 ~            digite  >                para a linha de comando                   
 ~            digite  / ç              para dividir a janela                     
-~            digite  Ctrl+t v         para revisar as mudanças da IA            
+~            digite  @ v              para revisar as mudanças da IA            
 ~            digite  Ctrl+q           para sair                                 
 ~                                                                               
 ~                                                                               

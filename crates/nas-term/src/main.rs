@@ -8,6 +8,8 @@ mod file_selector;
 mod history_cli;
 mod hook;
 mod hooks_install;
+#[cfg(all(test, unix))]
+mod key_encoding_tests;
 mod logging;
 mod palette;
 mod replace;
@@ -669,8 +671,13 @@ fn setup_terminal() -> io::Result<Terminal<Backend>> {
     if supports_keyboard_enhancement().unwrap_or(false) {
         execute!(
             io::stdout(),
+            // REPORT_ALTERNATE_KEYS: an Alt+Shift combo comes with
+            // the layout's shifted character, so `Alt+Shift+2` reads
+            // as `Alt+@` (`M-@`, the time prefix), not `Alt+2`
+            // (`app::translate_key`, `key_encoding_tests`).
             event::PushKeyboardEnhancementFlags(
                 KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
             )
         )?;
     }

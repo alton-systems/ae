@@ -128,6 +128,11 @@ pub enum ConfigErrorKind {
     /// (ADR 0016 §2) — ignorada ao montar o keymap, nunca erro; só um
     /// aviso (`crate::keymap_layer::legacy_commands_table_warning`).
     CommandsTableLeftover,
+    /// The user's `keymap.toml` still has a `[system_prefixes]` table
+    /// (the old `Ctrl+t` prefix): ignored, never an error — the history
+    /// keys moved to `[prefixes.time]`, `@`
+    /// (`crate::keymap_layer::legacy_system_prefixes_warning`).
+    SystemPrefixesTableLeftover,
     /// `keymap.toml` do usuário ainda usa um nome antigo de ação
     /// (docs/decisions/0013-linha-de-comando.md) — aviso, nunca erro
     /// (`crate::keymap_layer::legacy_action_warnings`).
@@ -170,6 +175,9 @@ impl ConfigErrorKind {
             ConfigErrorKind::InternalMergeError { .. } => "config-error-internal-merge-error",
             ConfigErrorKind::Keymap(err) => err.catalog_key(),
             ConfigErrorKind::CommandsTableLeftover => "config-error-commands-table-leftover",
+            ConfigErrorKind::SystemPrefixesTableLeftover => {
+                "config-error-system-prefixes-table-leftover"
+            }
             ConfigErrorKind::RenamedAction { .. } => "config-error-renamed-action",
             ConfigErrorKind::ExpectedTableAtRoot => "config-error-expected-table-at-root",
             ConfigErrorKind::UnknownThemeScope { .. } => "config-error-unknown-theme-scope",
@@ -198,6 +206,7 @@ impl ConfigErrorKind {
             }
             ConfigErrorKind::Keymap(err) => err.catalog_args(),
             ConfigErrorKind::CommandsTableLeftover => vec![],
+            ConfigErrorKind::SystemPrefixesTableLeftover => vec![],
             ConfigErrorKind::RenamedAction { old, new } => {
                 vec![("old", old.clone().into()), ("new", new.clone().into())]
             }
@@ -251,6 +260,11 @@ impl fmt::Display for ConfigErrorKind {
                 f,
                 "[commands] is no longer read from here — command descriptions now come \
                  from ~/.config/nas/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)"
+            ),
+            ConfigErrorKind::SystemPrefixesTableLeftover => write!(
+                f,
+                "[system_prefixes] is no longer read — the history keys moved from Ctrl+t \
+                 to [prefixes.time], opened by \"@\""
             ),
             ConfigErrorKind::RenamedAction { old, new } => {
                 write!(f, "old name {old:?}, use {new:?}")
@@ -456,6 +470,7 @@ mod tests {
             },
             ConfigErrorKind::Keymap(nas_keys::KeymapError::InvalidKey("x".to_string())),
             ConfigErrorKind::CommandsTableLeftover,
+            ConfigErrorKind::SystemPrefixesTableLeftover,
             ConfigErrorKind::RenamedAction {
                 old: "x".to_string(),
                 new: "y".to_string(),
@@ -499,6 +514,7 @@ mod tests {
                 | ConfigErrorKind::InternalMergeError { .. }
                 | ConfigErrorKind::Keymap(_)
                 | ConfigErrorKind::CommandsTableLeftover
+                | ConfigErrorKind::SystemPrefixesTableLeftover
                 | ConfigErrorKind::RenamedAction { .. }
                 | ConfigErrorKind::ExpectedTableAtRoot
                 | ConfigErrorKind::UnknownThemeScope { .. }

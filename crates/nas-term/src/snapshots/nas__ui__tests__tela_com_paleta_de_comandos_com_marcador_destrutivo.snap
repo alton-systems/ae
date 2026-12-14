@@ -1,7 +1,6 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 2164
 expression: rendered
 ---
 Command palette  »  delete project history                  
-Ctrl+t z  ! delete project history
+@ z  ! delete project history

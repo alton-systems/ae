@@ -1,6 +1,5 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 1435
 expression: rendered
 ---
 Review — choose a checkpoint  »  ↑/↓ chooses, Enter confirms, Esc cancels       

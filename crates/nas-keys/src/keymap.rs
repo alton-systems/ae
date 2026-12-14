@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
 
-use indexmap::IndexMap;
 use serde::Deserialize;
 
 use crate::key::Key;
@@ -299,35 +298,16 @@ pub struct Keymap {
     /// (`Keymap::catalog`, `CatalogEntry::aliases`).
     aliases: HashMap<String, String>,
     system: HashMap<Key, SystemAction>,
-    /// Teclas de `[system]` que entram num prefixo nomeado (`Ctrl+t`
-    /// → `"tempo"`) em vez de resolver direto pra uma `SystemAction` —
-    /// a tecla seguinte (sem Ctrl) é quem resolve, em
-    /// `system_prefixes`.
-    system_prefix_keys: HashMap<Key, String>,
-    /// `[system_prefixes.<nome>]`: a tecla (sem Ctrl) que completa um
-    /// prefixo de sistema pendente — hoje só `"tempo"`
-    /// (docs/keys.md §5.7, prefixo `Ctrl+t`). Um `Vec`, não um
-    /// `HashMap`, porque a **ordem de declaração no TOML importa**
-    /// pra dica which-key (docs/keys.md regra 8) — ela não é
-    /// alfabetizada como as dicas da máquina modal.
-    system_prefixes: HashMap<String, Vec<SystemPrefixEntry>>,
+    /// The keys of each prefix declared `{ action = ..., destructive =
+    /// true }` (today only `@ z`, `history-delete`): the which-key hint
+    /// and the palette show them apart, in the alarm colour. Keys in
+    /// canonical qwerty, like every table.
+    destructive_keys: HashMap<String, HashSet<Key>>,
     /// The keys that re-arm each prefix declared with `rearm = [...]`
     /// (docs/decisions/0018-multiple-selections.md §2, re-arm
     /// amendment) — a property of the prefix, wherever it is opened
     /// from. Keys in canonical qwerty, like every table.
     rearm_keys: HashMap<String, HashSet<Key>>,
-}
-
-/// Uma tecla dentro de um prefixo de sistema (`[system_prefixes.*]`),
-/// na ordem em que apareceu no TOML.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SystemPrefixEntry {
-    pub key: Key,
-    pub action: SystemAction,
-    /// Uma ação destrutiva (hoje só `history-delete`) sempre aparece
-    /// por último, na própria linha, destacada — ver
-    /// `ui::which_key_lines` em `nas-term`.
-    pub destructive: bool,
 }
 
 impl Keymap {
@@ -457,53 +437,11 @@ impl Keymap {
         self.system.get(key).copied()
     }
 
-    /// O nome do prefixo de sistema que `key` abre (`Ctrl+t` →
-    /// `"tempo"`), se houver um.
-    pub(crate) fn system_prefix_key(&self, key: &Key) -> Option<&str> {
-        self.system_prefix_keys.get(key).map(String::as_str)
-    }
-
-    /// O comando ligado a `key` dentro do prefixo de sistema `name`
-    /// (ex.: `"tempo"`, `n` → `checkpoint-new`).
-    pub(crate) fn system_prefix_action(&self, name: &str, key: &Key) -> Option<SystemAction> {
-        self.system_prefixes
-            .get(name)?
-            .iter()
-            .find(|entry| entry.key == *key)
-            .map(|entry| entry.action)
-    }
-
-    /// As teclas válidas, suas descrições e se são destrutivas, para
-    /// um prefixo de sistema pendente (`Ctrl+t`) — mesma ideia de
-    /// `hint_for_prefix`, mas para `[system_prefixes.*]`. **Na ordem
-    /// declarada no TOML** (não alfabetizada) — ver `SystemPrefixEntry`.
-    pub(crate) fn hint_for_system_prefix(
-        &self,
-        name: &str,
-        catalog: &nas_i18n::Catalog,
-    ) -> Vec<(Key, String, bool)> {
-        let Some(entries) = self.system_prefixes.get(name) else {
-            return Vec::new();
-        };
-        entries
-            .iter()
-            .map(|entry| {
-                (
-                    entry.key,
-                    self.describe(entry.action.command_name(), catalog),
-                    entry.destructive,
-                )
-            })
-            .collect()
-    }
-
-    /// A tecla (sem Ctrl) que abre o prefixo de sistema `name` — pra
-    /// mostrar "Ctrl+<tecla>" no título da dica which-key.
-    pub(crate) fn key_for_system_prefix(&self, name: &str) -> Option<Key> {
-        self.system_prefix_keys
-            .iter()
-            .find(|(_, n)| n.as_str() == name)
-            .map(|(key, _)| *key)
+    /// Whether `key` inside prefix `name` is marked destructive.
+    pub(crate) fn is_destructive(&self, name: &str, key: Key) -> bool {
+        self.destructive_keys
+            .get(name)
+            .is_some_and(|keys| keys.contains(&key))
     }
 
     /// A tecla que abre o prefixo nomeado `name` em `[visual]` (`g`,
@@ -646,7 +584,7 @@ impl Keymap {
     /// source of truth for "which commands exist" now that
     /// descriptions no longer live in a `[commands]` table of the
     /// keymap (docs/decisions/0016-i18n.md §2); already excludes the
-    /// prefixes themselves (`go`, `leader`, `tempo` — docs/keys.md,
+    /// prefixes themselves (`go`, `leader`, `time` — docs/keys.md,
     /// "Prefixos não aparecem como itens") by construction — not just
     /// the ones reachable by key: a command with no shortcut (by
     /// nature, or because the user's keymap removed the only binding
@@ -769,13 +707,27 @@ fn collect_modal_catalog(
     keymap: &Keymap,
     out: &mut Vec<RawCatalogEntry>,
 ) {
+    collect_modal_catalog_in(bindings, None, prefix, keymap, out);
+}
+
+/// [`collect_modal_catalog`], knowing which prefix `bindings` is
+/// (`None` at the top), so a destructive key is marked as such.
+fn collect_modal_catalog_in(
+    bindings: &HashMap<Key, Binding>,
+    prefix_name: Option<&str>,
+    prefix: &[Key],
+    keymap: &Keymap,
+    out: &mut Vec<RawCatalogEntry>,
+) {
     for (key, binding) in bindings {
         let mut keys = prefix.to_vec();
         keys.push(*key);
         match binding {
             Binding::Action(action) => {
                 if let Some(name) = action.command_name() {
-                    out.push((name.to_string(), keys, false, false));
+                    let destructive =
+                        prefix_name.is_some_and(|prefix| keymap.is_destructive(prefix, *key));
+                    out.push((name.to_string(), keys, false, destructive));
                 }
             }
             Binding::EnterInsert => out.push(("enter-insert".to_string(), keys, false, false)),
@@ -807,7 +759,7 @@ fn collect_modal_catalog(
             }
             Binding::Prefix(name) => {
                 if let Some(sub) = keymap.prefixes.get(name) {
-                    collect_modal_catalog(sub, &keys, keymap, out);
+                    collect_modal_catalog_in(sub, Some(name), &keys, keymap, out);
                 }
             }
         }
@@ -853,25 +805,10 @@ fn collect_review_object_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>
     }
 }
 
-/// A classe sistema (`[system]` + `[system_prefixes.*]`) — a primeira
-/// tecla é sempre Ctrl; a segunda (quando houver, pelo prefixo
-/// `Ctrl+t`), nunca.
+/// The system class (`[system]`): always one Ctrl key.
 fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
     for (key, action) in &keymap.system {
         out.push((action.command_name().to_string(), vec![*key], true, false));
-    }
-    for (key, prefix_name) in &keymap.system_prefix_keys {
-        let Some(entries) = keymap.system_prefixes.get(prefix_name) else {
-            continue;
-        };
-        for entry in entries {
-            out.push((
-                entry.action.command_name().to_string(),
-                vec![*key, entry.key],
-                true,
-                entry.destructive,
-            ));
-        }
     }
 }
 
@@ -967,27 +904,9 @@ enum RawBinding {
     Unit {
         unit: String,
     },
-}
-
-/// Uma entrada de `[system]`: ou resolve direto pra um comando
-/// (`"save"`), ou entra num prefixo nomeado (`{ prefix = "tempo" }`)
-/// que espera mais uma tecla, resolvida em `[system-prefixes.<nome>]`.
-#[derive(Debug, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum RawSystemBinding {
-    Named(String),
-    Prefix { prefix: String },
-}
-
-/// Uma entrada de `[system_prefixes.<nome>]`: ou só o nome do comando
-/// (`"checkpoint-new"`), ou uma forma detalhada marcando a ação como
-/// destrutiva (`{ action = "history-delete", destructive = true }`) —
-/// uma ação destrutiva sempre aparece por último, na própria linha,
-/// na dica which-key (ver `ui::which_key_lines` em `nas-term`).
-#[derive(Debug, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum RawSystemPrefixEntry {
-    Named(String),
+    /// `{ action = "history-delete", destructive = true }`: a command
+    /// marked destructive. In a prefix table, the which-key hint and
+    /// the palette show it apart, in the alarm colour.
     Detailed {
         action: String,
         #[serde(default)]
@@ -1023,14 +942,12 @@ struct RawKeymap {
     objects: RawObjects,
     #[serde(default)]
     aliases: HashMap<String, String>,
+    /// `[system]`: Ctrl + key, straight to a command name. (The old
+    /// `[system_prefixes]` table, `Ctrl+t`, is gone: the history keys
+    /// moved to `[prefixes.time]`, `@`. A leftover one is ignored here
+    /// and warned about by `nas-config`.)
     #[serde(default)]
-    system: HashMap<String, RawSystemBinding>,
-    /// A ordem das chaves dentro de cada `IndexMap` é a ordem em que
-    /// apareceram no TOML — preservada de propósito (ver
-    /// `SystemPrefixEntry`), diferente dos outros `HashMap` deste
-    /// struct, cuja ordem não importa.
-    #[serde(default)]
-    system_prefixes: HashMap<String, IndexMap<String, RawSystemPrefixEntry>>,
+    system: HashMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1074,7 +991,21 @@ impl RawKeymap {
         }
         let visual = resolve_bindings(self.visual)?;
         let (objects_horizontal, objects_vertical) = derive_movement_objects(&visual);
-        let (system, system_prefix_keys) = resolve_system(self.system)?;
+        let mut destructive_keys: HashMap<String, HashSet<Key>> = HashMap::new();
+        for (name, bindings) in &self.prefixes {
+            for (spec, binding) in bindings {
+                if let RawBinding::Detailed {
+                    destructive: true, ..
+                } = binding
+                {
+                    destructive_keys
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(parse_key(spec)?);
+                }
+            }
+        }
+        let system = resolve_system(self.system)?;
         validate_aliases(&self.aliases)?;
         Ok(Keymap {
             insert: resolve_bindings(self.insert)?,
@@ -1098,8 +1029,7 @@ impl RawKeymap {
             objects_file: resolve_objects(self.objects.file)?,
             aliases: self.aliases,
             system,
-            system_prefix_keys,
-            system_prefixes: resolve_system_prefixes(self.system_prefixes)?,
+            destructive_keys,
             rearm_keys,
         })
     }
@@ -1167,8 +1097,11 @@ fn resolve_bindings(
                     "enter-sequential" => Binding::EnterSequential,
                     "enter-resize" => Binding::EnterResize,
                     "repeat" => Binding::Repeat,
-                    _ => Binding::Action(parse_action(&name)?),
+                    _ => Binding::Action(parse_modal_or_system_action(&name)?),
                 },
+                RawBinding::Detailed { action, .. } => {
+                    Binding::Action(parse_modal_or_system_action(&action)?)
+                }
             };
             Ok((key, binding))
         })
@@ -1203,56 +1136,23 @@ fn resolve_objects(raw: HashMap<String, String>) -> Result<HashMap<Key, Object>,
         .collect()
 }
 
-/// Separa `[system]` em ações diretas e teclas que entram num
-/// prefixo nomeado (`{ prefix = "tempo" }`) — ver [`RawSystemBinding`].
-/// Resultado de separar `[system]` em ações diretas e teclas que
-/// entram num prefixo nomeado — ver [`resolve_system`].
-type ResolvedSystem = (HashMap<Key, SystemAction>, HashMap<Key, String>);
-
-fn resolve_system(raw: HashMap<String, RawSystemBinding>) -> Result<ResolvedSystem, KeymapError> {
-    let mut actions = HashMap::new();
-    let mut prefix_keys = HashMap::new();
-    for (key_spec, binding) in raw {
-        let key = parse_key(&key_spec)?;
-        match binding {
-            RawSystemBinding::Named(name) => {
-                actions.insert(key, parse_system_action(&name)?);
-            }
-            RawSystemBinding::Prefix { prefix } => {
-                prefix_keys.insert(key, prefix);
-            }
-        }
-    }
-    Ok((actions, prefix_keys))
+/// `[system]`: each Ctrl key straight to a [`SystemAction`].
+fn resolve_system(raw: HashMap<String, String>) -> Result<HashMap<Key, SystemAction>, KeymapError> {
+    raw.into_iter()
+        .map(|(key_spec, name)| Ok((parse_key(&key_spec)?, parse_system_action(&name)?)))
+        .collect()
 }
 
-fn resolve_system_prefixes(
-    raw: HashMap<String, IndexMap<String, RawSystemPrefixEntry>>,
-) -> Result<HashMap<String, Vec<SystemPrefixEntry>>, KeymapError> {
-    raw.into_iter()
-        .map(|(name, bindings)| {
-            let resolved = bindings
-                .into_iter()
-                .map(|(key_spec, raw_entry)| {
-                    let key = parse_key(&key_spec)?;
-                    let (action_name, destructive) = match raw_entry {
-                        RawSystemPrefixEntry::Named(action) => (action, false),
-                        RawSystemPrefixEntry::Detailed {
-                            action,
-                            destructive,
-                        } => (action, destructive),
-                    };
-                    let action = parse_system_action(&action_name)?;
-                    Ok(SystemPrefixEntry {
-                        key,
-                        action,
-                        destructive,
-                    })
-                })
-                .collect::<Result<_, KeymapError>>()?;
-            Ok((name, resolved))
-        })
-        .collect()
+/// A command name in a modal table (`[visual]`, `[prefixes.*]`, ...):
+/// a modal [`Action`], or a [`SystemAction`] wrapped in
+/// [`Action::System`] — the history keys live in `[prefixes.time]`
+/// (`@`), a modal prefix, while staying system commands.
+fn parse_modal_or_system_action(name: &str) -> Result<Action, KeymapError> {
+    parse_action(name).or_else(|err| {
+        parse_system_action(name)
+            .map(Action::System)
+            .map_err(|_| err)
+    })
 }
 
 fn parse_key(spec: &str) -> Result<Key, KeymapError> {
@@ -1712,7 +1612,7 @@ z = "move-right"
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
         let names: Vec<&str> = catalog.iter().map(|entry| entry.name.as_str()).collect();
 
-        for prefix in ["go", "leader", "tempo", "split"] {
+        for prefix in ["go", "leader", "time", "split"] {
             assert!(!names.contains(&prefix), "{prefix} não deveria aparecer");
         }
 
@@ -1750,8 +1650,10 @@ z = "move-right"
             .iter()
             .find(|entry| entry.name == "checkpoint-new")
             .expect("checkpoint-new no catálogo");
-        assert_eq!(checkpoint_new.keys, vec![Key::char('t'), Key::char('n')]);
-        assert!(checkpoint_new.ctrl);
+        // The time prefix: "@" in [visual] sorts before "M-@" in
+        // [universal], the same tiebreak as the split prefix.
+        assert_eq!(checkpoint_new.keys, vec![Key::char('@'), Key::char('n')]);
+        assert!(!checkpoint_new.ctrl);
 
         let history_delete = catalog
             .iter()
@@ -1859,42 +1761,65 @@ z = "move-right"
     }
 
     #[test]
-    fn prefixo_de_sistema_tempo_no_keymap_padrao() {
+    fn the_time_prefix_holds_the_history_keys() {
         let keymap = Keymap::default_keymap();
 
-        // 't' não resolve direto — abre o prefixo "tempo".
+        // Ctrl+t is gone; "@" in [visual] and "M-@" in [universal]
+        // open the same "time" prefix.
         assert_eq!(keymap.system_action(&Key::char('t')), None);
-        assert_eq!(keymap.system_prefix_key(&Key::char('t')), Some("tempo"));
+        assert_eq!(
+            keymap.visual.get(&Key::char('@')),
+            Some(&Binding::Prefix("time".to_string()))
+        );
+        assert_eq!(
+            keymap.universal.get(&Key::alt_char('@')),
+            Some(&Binding::Prefix("time".to_string()))
+        );
 
+        for (key, action) in [
+            ('n', SystemAction::CheckpointNew),
+            ('@', SystemAction::CheckpointList),
+            ('=', SystemAction::CheckpointDiff),
+            ('r', SystemAction::CheckpointRestore),
+            ('b', SystemAction::CheckpointBlame),
+            ('m', SystemAction::MessageHistory),
+            ('v', SystemAction::ReviewOpen),
+            ('V', SystemAction::ReviewOpenPicker),
+            ('z', SystemAction::HistoryDelete),
+        ] {
+            assert_eq!(
+                keymap.prefix_action("time", Key::char(key)),
+                Some(Action::System(action)),
+                "@ {key}"
+            );
+        }
+        assert_eq!(keymap.prefix_action("time", Key::char('x')), None);
+
+        assert!(keymap.is_destructive("time", Key::char('z')));
+        assert!(!keymap.is_destructive("time", Key::char('n')));
+    }
+
+    #[test]
+    fn a_modal_table_can_name_a_system_command() {
         assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('n')),
-            Some(SystemAction::CheckpointNew)
+            parse_modal_or_system_action("checkpoint-new").unwrap(),
+            Action::System(SystemAction::CheckpointNew)
         );
         assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('l')),
-            Some(SystemAction::CheckpointList)
+            parse_modal_or_system_action("move-left").unwrap(),
+            Action::MoveLeft
         );
-        assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('e')),
-            Some(SystemAction::CheckpointDiff)
-        );
-        assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('r')),
-            Some(SystemAction::CheckpointRestore)
-        );
-        assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('a')),
-            Some(SystemAction::CheckpointBlame)
-        );
-        assert_eq!(
-            keymap.system_prefix_action("tempo", &Key::char('z')),
-            Some(SystemAction::HistoryDelete)
-        );
-        assert_eq!(keymap.system_prefix_action("tempo", &Key::char('x')), None);
-        assert_eq!(
-            keymap.system_prefix_action("outro-prefixo", &Key::char('n')),
-            None
-        );
+        assert!(matches!(
+            parse_modal_or_system_action("no-such-command"),
+            Err(KeymapError::UnknownAction(name)) if name == "no-such-command"
+        ));
+    }
+
+    #[test]
+    fn a_leftover_system_prefixes_table_is_ignored() {
+        let source = format!("{DEFAULT_TOML}\n[system_prefixes.tempo]\nn = \"checkpoint-new\"\n");
+        let keymap = Keymap::from_toml_str(&source).expect("an old table must not break loading");
+        assert_eq!(keymap.system_action(&Key::char('t')), None);
     }
 
     #[test]

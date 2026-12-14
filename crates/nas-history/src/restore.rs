@@ -1,6 +1,6 @@
 //! Restaurar o projeto inteiro pro estado de um checkpoint —
 //! docs/decisions/0005-historico-com-autoria.md §4/§7. Uma função
-//! só, compartilhada por `nas-term` (`Ctrl+t r`) e `nas-commands`
+//! só, compartilhada por `nas-term` (`@ r`) e `nas-commands`
 //! (`checkpoint_restore`, docs/decisions/0006 §1) — antes, cada um
 //! tinha sua própria cópia do mesmo algoritmo.
 //!

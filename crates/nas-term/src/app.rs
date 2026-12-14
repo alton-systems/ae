@@ -356,12 +356,12 @@ fn splice_text(text: &str, from_char: usize, to_char: usize, inserted: &str) -> 
 pub enum PromptKind {
     Search,
     GotoLine,
-    /// `Ctrl+t n` — nome do novo checkpoint.
+    /// `@ n` — nome do novo checkpoint.
     CheckpointName,
-    /// `Ctrl+t r` — nome (ou trecho do nome/id) do checkpoint a
+    /// `@ r` — nome (ou trecho do nome/id) do checkpoint a
     /// restaurar.
     RestoreCheckpoint,
-    /// `Ctrl+t z` — requires typing the confirmation word resolved
+    /// `@ z` — requires typing the confirmation word resolved
     /// from the catalog ([`history_delete_confirm_word`]), or
     /// "delete" in any language.
     DeleteHistoryConfirm,
@@ -436,7 +436,7 @@ impl ReviewHunk {
     }
 }
 
-/// Uma revisão aberta (`Ctrl+t v`/`Ctrl+t V`) — docs/decisions/0008-modo-de-revisao.md
+/// Uma revisão aberta (`@ v`/`@ V`) — docs/decisions/0008-modo-de-revisao.md
 /// §1/§5. `buffer_index` é o buffer sintético (sempre o mais recente
 /// a ser criado; removido ao sair).
 ///
@@ -445,7 +445,7 @@ impl ReviewHunk {
 /// (accept/reject/navigate) while it's the active window;
 /// `App::sync_modal_for_active_window` keeps the modal state in sync
 /// with focus. `origin_window` is the window that was active when
-/// `Ctrl+t v` opened this session — `App::review_goto`'s (`g h`)
+/// `@ v` opened this session — `App::review_goto`'s (`g h`)
 /// preferred target, as long as it still exists. Removing the buffer
 /// itself is now `end_review_session`'s job, not `close_review`'s
 /// alone.
@@ -468,12 +468,12 @@ struct ReviewSession {
     journal_stat: (Option<SystemTime>, Option<u64>),
 }
 
-/// A lista selecionável de `Ctrl+t V` — mesma ideia de seleção da
+/// A lista selecionável de `@ V` — mesma ideia de seleção da
 /// paleta de comandos (`↑`/`↓` dando a volta nas pontas, `Enter`
 /// confirma, `Esc` cancela), mas sobre checkpoints, não
 /// `CatalogEntry` — dados diferentes, mesmo padrão de interação.
 pub struct ReviewPicker {
-    /// Mais recente primeiro — mesma ordem que `Ctrl+t l` já mostra.
+    /// Mais recente primeiro — mesma ordem que `@ @` já mostra.
     checkpoints: Vec<CheckpointManifest>,
     pub selected: usize,
 }
@@ -584,13 +584,9 @@ pub struct App {
     /// que chamem `attach_project`). `ProjectId::ensure_history_dir`
     /// é idempotente, então `history_dir()` pode chamá-lo de novo a
     /// cada comando de checkpoint sem custo relevante — isso também é
-    /// o que recria a pasta depois de `Ctrl+t z` apagar tudo.
+    /// o que recria a pasta depois de `@ z` apagar tudo.
     project: Option<(ProjectId, PathBuf)>,
-    /// `Ctrl+t` foi pressionado: a próxima tecla (sem Ctrl) resolve
-    /// dentro do prefixo nomeado (hoje só `"tempo"`) — ver
-    /// `Machine::system_prefix`.
-    pending_system_prefix: Option<String>,
-    /// `Ctrl+t r` encontrou um checkpoint cujos arquivos afetados têm
+    /// `@ r` encontrou um checkpoint cujos arquivos afetados têm
     /// alterações não salvas — guarda o id do checkpoint, pra só
     /// confirmar se o mesmo nome for restaurado de novo. Mesma ideia
     /// de `whole_buffer_confirm_pending`.
@@ -674,10 +670,10 @@ pub struct App {
     /// `None` quando `main.rs` não ligou nenhuma configuração
     /// (como em todos os testes deste módulo).
     config_paths: Option<ConfigPaths>,
-    /// A revisão aberta (`Ctrl+t v`/`Ctrl+t V`), se houver uma — ver
+    /// A revisão aberta (`@ v`/`@ V`), se houver uma — ver
     /// [`ReviewSession`]. `docs/decisions/0008-modo-de-revisao.md`.
     review: Option<ReviewSession>,
-    /// A lista selecionável de `Ctrl+t V`, enquanto não confirmada —
+    /// A lista selecionável de `@ V`, enquanto não confirmada —
     /// ver [`ReviewPicker`]. Igual a `overlay`/`prompt`/`palette`:
     /// nenhuma tecla chega à máquina modal enquanto ativa.
     pub review_picker: Option<ReviewPicker>,
@@ -750,7 +746,6 @@ impl App {
             pending_paste: false,
             history: Arc::new(Mutex::new(None)),
             project: None,
-            pending_system_prefix: None,
             restore_confirm_pending: None,
             external_overwrite_confirm_pending: false,
             reload_confirm_pending: false,
@@ -912,7 +907,7 @@ impl App {
 
     /// Liga este `App` ao projeto identificado (raiz do Git ou
     /// diretório atual) e a `$XDG_STATE_HOME` — habilita os comandos
-    /// de checkpoint do prefixo `Ctrl+t` (novo, listar, diff,
+    /// de checkpoint do prefixo `@` (novo, listar, diff,
     /// restaurar, autoria, apagar histórico), que precisam da pasta
     /// de histórico além do journal. Sem chamar isto, esses comandos
     /// respondem "histórico não disponível" em vez de fazer nada.
@@ -1364,7 +1359,7 @@ impl App {
     /// Review is only interactive as the active window
     /// (docs/decisions/0015-windows.md §5, PR 2: "modal state follows
     /// focus"), so moving focus has to keep `self.modal` in step with
-    /// it, the same way `Ctrl+t v`/`Esc` already do explicitly.
+    /// it, the same way `@ v`/`Esc` already do explicitly.
     /// Clearing `zoomed` here is what makes focus moves, splits,
     /// closing a window and opening review all zoom out first (i3
     /// amendment) — every one of them already calls this to land on
@@ -1384,7 +1379,7 @@ impl App {
     /// Puts `self.modal` in the state the active window calls for:
     /// `Review` while it's the review's own window, `Visual`
     /// otherwise — switching either way exactly as a real `Esc` or
-    /// `Ctrl+t v` would (`Machine::enter_review`/`exit_review`,
+    /// `@ v` would (`Machine::enter_review`/`exit_review`,
     /// already idempotent-safe to call redundantly: both reset
     /// `pending`, but only ever get called here when the state is
     /// actually about to change). Called by `set_active_window` and by
@@ -1711,13 +1706,6 @@ impl App {
         )
     }
 
-    /// O prefixo de sistema pendente (`Ctrl+t` → `"tempo"`), se
-    /// houver um esperando a próxima tecla — pra `ui.rs` mostrar a
-    /// dica na barra de status.
-    pub fn pending_system_prefix(&self) -> Option<&str> {
-        self.pending_system_prefix.as_deref()
-    }
-
     /// A mensagem ativa na echo area, se houver uma — `None` depois
     /// de expirar (ver `expire_status_message_if_needed`) ou de uma
     /// tecla qualquer tê-la descartado.
@@ -1728,7 +1716,7 @@ impl App {
     /// O histórico de mensagens, mais antiga primeiro — como o
     /// `*Messages*` do Emacs (docs/keys.md regra 8): a mensagem
     /// inteira, mesmo que a echo area só mostre uma versão cortada.
-    /// `Ctrl+t m` (`show_message_history`) abre uma visualização dele.
+    /// `@ m` (`show_message_history`) abre uma visualização dele.
     pub fn message_history(&self) -> &[String] {
         &self.message_history
     }
@@ -1814,11 +1802,6 @@ impl App {
 
         if self.prompt.is_some() {
             self.handle_prompt_key(key);
-            return;
-        }
-
-        if let Some(prefix) = self.pending_system_prefix.take() {
-            self.handle_system_prefix_key(&prefix, key);
             return;
         }
 
@@ -1912,43 +1895,29 @@ impl App {
         }
     }
 
-    /// Ctrl + tecla: a classe sistema (docs/keys.md §5.7), resolvida
-    /// pelo keymap (`[system]` em `default.toml`), não mais escrita
-    /// direto aqui. Uma tecla pode resolver direto pra uma ação, ou
-    /// abrir um prefixo nomeado (`Ctrl+t`, "tempo") que espera mais
-    /// uma tecla — `handle_system_prefix_key` resolve essa.
+    /// Ctrl + key: the system class (docs/keys.md §5.7), resolved by
+    /// the keymap's `[system]`. A key it doesn't hold (`Ctrl+t` since
+    /// the history keys moved to `@`) does nothing.
     fn handle_system_key(&mut self, key: KeyEvent) {
         let Some(nas_key) = translate_key(key) else {
             return;
         };
-
-        if let Some(prefix) = self.modal.system_prefix(nas_key) {
-            self.pending_system_prefix = Some(prefix);
-            self.quit_confirm_pending = false;
-            self.close_confirm_pending = false;
-            self.status_message = None;
-            return;
-        }
-
         let Some(system_action) = self.modal.system_action(nas_key) else {
             return;
         };
         self.dispatch_system_action(system_action);
     }
 
-    /// A segunda tecla de um prefixo de sistema pendente (ex.: o `n`
-    /// de `Ctrl+t n`) — tecla fora da tabela do prefixo não faz nada,
-    /// como qualquer outro prefixo inválido (docs/keys.md §3, regra
-    /// 4). `pending_system_prefix` já foi consumido por quem chama
-    /// (`handle_key`) antes desta função ser chamada.
-    fn handle_system_prefix_key(&mut self, prefix: &str, key: KeyEvent) {
-        let Some(nas_key) = translate_key(key) else {
-            return;
-        };
-        let Some(action) = self.modal.system_prefix_action(prefix, nas_key) else {
-            return;
-        };
-        self.dispatch_system_action(action);
+    /// The keys that run command `name`, written as the start screen
+    /// writes them (`start_screen::key_label`: "@ r", "Ctrl+s"), or the
+    /// command line (">name") when the keymap binds it to no key.
+    fn command_key_label(&self, name: &str) -> String {
+        self.modal
+            .command_catalog(&self.catalog)
+            .into_iter()
+            .find(|entry| entry.name == name && !entry.keys.is_empty())
+            .map(|entry| crate::start_screen::key_label(self, &entry))
+            .unwrap_or_else(|| format!(">{name}"))
     }
 
     /// `Quit`, `CloseBuffer`, `Save` e `ReloadBuffer` cuidam da própria
@@ -2126,6 +2095,7 @@ impl App {
             Action::ToggleWrap => self.toggle_wrap(),
             Action::PreviousBuffer => self.switch_to_previous_buffer(),
             Action::SwitchBuffer => self.open_buffer_list(),
+            Action::System(action) => self.dispatch_system_action(action),
             Action::FocusWindowLeft => self.focus_window(crate::window::Direction::Left),
             Action::FocusWindowRight => self.focus_window(crate::window::Direction::Right),
             Action::FocusWindowDown => self.focus_window(crate::window::Direction::Down),
@@ -4889,7 +4859,7 @@ impl App {
         );
     }
 
-    /// `Ctrl+t n`: cria um checkpoint nomeado com o estado atual de
+    /// `@ n`: cria um checkpoint nomeado com o estado atual de
     /// **todo arquivo rastreado** do projeto — não só os que mudaram
     /// desde o checkpoint anterior (correção de
     /// docs/decisions/0005 §4: só assim restaurar um checkpoint antigo
@@ -4944,7 +4914,7 @@ impl App {
         }
     }
 
-    /// `Ctrl+t l`: lista os checkpoints do projeto, mais recente
+    /// `@ @`: lista os checkpoints do projeto, mais recente
     /// primeiro, num `Overlay` — cada linha já identifica o autor
     /// (`você`/`IA (agente)`/...), pra reconhecer de cara o
     /// checkpoint automático "antes da sessão de `<agent>`" de uma
@@ -4978,7 +4948,7 @@ impl App {
         }
     }
 
-    /// `Ctrl+t e`: diff entre os dois checkpoints mais recentes, num
+    /// `@ =`: diff entre os dois checkpoints mais recentes, num
     /// `Overlay`. Comparar dois checkpoints quaisquer (escolhidos pelo
     /// usuário) fica pra quando houver uma lista navegável — por ora,
     /// os dois últimos já cobrem o caso comum de revisar a última
@@ -5025,7 +4995,7 @@ impl App {
         }
     }
 
-    /// `Ctrl+t a`: autoria (histórico de edições) do arquivo do
+    /// `@ b`: autoria (histórico de edições) do arquivo do
     /// buffer ativo, num `Overlay` — ver `nas_history::file_history`.
     fn checkpoint_blame(&mut self) {
         let Some(history_dir) = self.history_dir() else {
@@ -5108,13 +5078,13 @@ impl App {
         (hunks, text, total_hunks, accepted, rejected)
     }
 
-    /// `Ctrl+t v`: abre a revisão numa janela nova, ao lado da janela
+    /// `@ v`: abre a revisão numa janela nova, ao lado da janela
     /// ativa (docs/decisions/0015-windows.md §5, PR 2) — no checkpoint
     /// padrão, sem lista. `checkpoint_override` (`Some`, de
-    /// `Ctrl+t V`) troca o "antes" por outro checkpoint escolhido. Se
+    /// `@ V`) troca o "antes" por outro checkpoint escolhido. Se
     /// já há uma revisão aberta, não cria uma segunda janela/buffer:
     /// carrega o checkpoint (o mesmo, ou outro escolhido via
-    /// `Ctrl+t V`) na janela já existente e só dá foco a ela.
+    /// `@ V`) na janela já existente e só dá foco a ela.
     fn open_review(&mut self, checkpoint_override: Option<String>) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
@@ -5199,8 +5169,8 @@ impl App {
         self.status_message = None;
     }
 
-    /// `Ctrl+t V`: monta a lista selecionável de checkpoints — mesmos
-    /// dados de `Ctrl+t l`, com o padrão (acima) pré-selecionado.
+    /// `@ V`: monta a lista selecionável de checkpoints — mesmos
+    /// dados de `@ @`, com o padrão (acima) pré-selecionado.
     fn open_review_picker(&mut self) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
@@ -5213,7 +5183,7 @@ impl App {
         }
         let default_id = Self::default_review_checkpoint(&checkpoints);
         let mut ordered = checkpoints;
-        ordered.reverse(); // mais recente primeiro, como Ctrl+t l.
+        ordered.reverse(); // mais recente primeiro, como @ @.
         let selected = default_id
             .and_then(|id| ordered.iter().position(|c| c.id == id))
             .unwrap_or(0);
@@ -5957,7 +5927,7 @@ impl App {
     /// janela irmã (docs/decisions/0015-windows.md §5, PR 2) — a
     /// revisão continua aberta e com o foco, só a janela irmã muda de
     /// arquivo/linha. A janela-alvo é, em ordem de preferência: a
-    /// janela que estava ativa quando `Ctrl+t v` abriu esta sessão
+    /// janela que estava ativa quando `@ v` abriu esta sessão
     /// (`ReviewSession::origin_window`), se ainda existir; senão a
     /// irmã da própria janela de revisão na árvore de layout
     /// (`WindowTree::sibling`); sem nenhuma das duas (ex.: a revisão
@@ -6233,7 +6203,7 @@ impl App {
     }
 
     /// The AI hunks still waiting for review since the review
-    /// checkpoint — the same checkpoint and hunks `Ctrl+t v` opens on
+    /// checkpoint — the same checkpoint and hunks `@ v` opens on
     /// (`default_review_checkpoint`, `gather_review_hunks`), counting
     /// those with no accept/reject mark that aren't the user's own
     /// edits alone. The agent is the one whose session made the
@@ -6518,7 +6488,7 @@ impl App {
         self.open_special_buffer(MESSAGES, &text);
     }
 
-    /// `Ctrl+t r`: restaura o checkpoint cujo nome (ou id) contém
+    /// `@ r`: restaura o checkpoint cujo nome (ou id) contém
     /// `query` — o mais recente, se mais de um bater. Pede
     /// confirmação (repetir com o mesmo `query`) se algum arquivo
     /// afetado tiver um buffer aberto com alterações não salvas.
@@ -6577,7 +6547,8 @@ impl App {
                     "files" => extra.join(", ")
                 ));
             }
-            warning.push(tr!(self.catalog, "checkpoint-restore-confirm-suffix"));
+            let key = self.command_key_label("checkpoint-restore");
+            warning.push(tr!(self.catalog, "checkpoint-restore-confirm-suffix", "key" => key));
             self.set_status_message(warning.join(" "));
             return;
         }
@@ -6722,7 +6693,7 @@ impl App {
         nas_history::move_to_trash(Path::new(path))
     }
 
-    /// `Ctrl+t z`: apaga o histórico do projeto inteiro — only if
+    /// `@ z`: apaga o histórico do projeto inteiro — only if
     /// `input` matches [`history_delete_confirm_word`], or "delete"
     /// in any language (docs/decisions/0005 §5, docs/decisions/
     /// 0016-i18n.md "Status of the migration"). Reabre um journal
@@ -6879,7 +6850,7 @@ fn history_error_text(catalog: &nas_i18n::Catalog, error: &nas_history::HistoryE
     )
 }
 
-/// The word `Ctrl+t z` asks for before it deletes a project's entire
+/// The word `@ z` asks for before it deletes a project's entire
 /// history, resolved from the catalog so the prompt and the check in
 /// [`App::confirm_delete_history`] always agree
 /// (docs/decisions/0016-i18n.md "Status of the migration"). Falls
@@ -6932,7 +6903,7 @@ fn checkpoint_created_message(
 }
 
 /// A checkpoint's row, in `checkpoint_list` and
-/// `ui::draw_review_picker` (same data, `Ctrl+t l`/`Ctrl+t V`) — one
+/// `ui::draw_review_picker` (same data, `@ @`/`@ V`) — one
 /// function for both, instead of the same row format duplicated.
 pub(crate) fn checkpoint_row(
     catalog: &nas_i18n::Catalog,
@@ -6967,7 +6938,7 @@ pub(crate) fn format_author(catalog: &nas_i18n::Catalog, author: &Author) -> Str
 }
 
 /// O nível de certeza, por extenso — docs/decisions/0009 §4: ao lado
-/// do autor na revisão e em `Ctrl+t a`, não só "quem", mas "com que
+/// do autor na revisão e em `@ b`, não só "quem", mas "com que
 /// certeza".
 fn format_evidence(catalog: &nas_i18n::Catalog, evidence: nas_history::Evidence) -> String {
     match evidence {
@@ -7377,16 +7348,20 @@ pub fn history_key(document: &Document) -> String {
 /// `None` para teclas que o nas-keys não precisa conhecer (F-keys,
 /// PageUp/Down, modificadores sozinhos, etc.).
 ///
-/// `Alt+Shift+<letter>` (window-split bindings, docs/keys.md §5.8)
-/// needs the uppercase form here, since `nas_keys::Key` has no Shift
-/// field — Shift is always the letter's own case. A legacy terminal
-/// already sends it uppercase for an Alt combo, so this is a no-op
-/// there; under the Kitty keyboard protocol with only
-/// `DISAMBIGUATE_ESCAPE_CODES` (main.rs) — no `REPORT_ALTERNATE_KEYS`
-/// — the terminal reports the base, unshifted codepoint plus a
-/// separate Shift bit instead, so without this, Alt+Shift+j would be
-/// indistinguishable from plain Alt+j.
-fn translate_key(key: KeyEvent) -> Option<Key> {
+/// `nas_keys::Key` has no Shift field: Shift is in the character
+/// itself (`J`, `@`). Under the Kitty keyboard protocol nas asks for
+/// `REPORT_ALTERNATE_KEYS` too (main.rs), so an Alt+Shift combo comes
+/// with the layout's shifted character, which crossterm puts in place
+/// of the base key (`Alt+Shift+2` is `Alt+@`, `Alt+Shift+q` is
+/// `Alt+Q`). A legacy terminal sends the shifted character too
+/// (`ESC @`, `ESC Q`).
+///
+/// The uppercase below is the fallback for a terminal that reports the
+/// base key plus a Shift bit anyway (Kitty without alternate keys): it
+/// still makes `Alt+Shift+q` read as `Alt+Q`. It can't recover a
+/// shifted symbol (`2` stays `2`), which is why the flag is asked for.
+/// See `key_encoding_tests`.
+pub(crate) fn translate_key(key: KeyEvent) -> Option<Key> {
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     let code = match key.code {
@@ -8068,7 +8043,7 @@ mod tests {
         // mesclagem real) — aqui, simulado direto no keymap, só pra
         // confirmar que o comando continua na paleta, sem atalho, e
         // que Enter ainda executa (abre o prompt de confirmação,
-        // exatamente como `Ctrl+t z` faria).
+        // exatamente como `@ z` faria).
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         let keymap = nas_keys::Keymap::from_toml_str(&nas_keys::DEFAULT_TOML.replace(
             "z = { action = \"history-delete\", destructive = true }\n",
@@ -9143,7 +9118,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_n_cria_checkpoint_com_buffers_abertos_que_mudaram() {
+    fn time_n_cria_checkpoint_com_buffers_abertos_que_mudaram() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -9156,7 +9131,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola mundo");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         assert_eq!(
             app.prompt.as_ref().unwrap().kind,
@@ -9177,7 +9152,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_n_sem_nada_mudado_nao_cria_checkpoint() {
+    fn time_n_sem_nada_mudado_nao_cria_checkpoint() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
 
@@ -9186,7 +9161,7 @@ mod tests {
 
         // o único buffer é "[sem nome]" (sem caminho) — não entra em
         // nenhum checkpoint.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -9199,7 +9174,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_l_mostra_overlay_com_checkpoints_e_qualquer_tecla_fecha() {
+    fn time_at_mostra_overlay_com_checkpoints_e_qualquer_tecla_fecha() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -9211,13 +9186,13 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "primeiro");
         app.handle_key(key(KeyCode::Enter));
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('l')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
+        app.handle_key(key(KeyCode::Char('@')));
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
         assert!(overlay.lines.iter().any(|l| l.contains("primeiro")));
 
@@ -9226,7 +9201,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_e_mostra_diff_entre_os_dois_ultimos_checkpoints() {
+    fn time_equals_mostra_diff_entre_os_dois_ultimos_checkpoints() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -9238,25 +9213,25 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "versao um");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp1");
         app.handle_key(key(KeyCode::Enter));
 
         type_text(&mut app, " e dois");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp2");
         app.handle_key(key(KeyCode::Enter));
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('e')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
+        app.handle_key(key(KeyCode::Char('=')));
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
         assert!(overlay.lines.iter().any(|l| l.contains("dois")));
     }
 
     #[test]
-    fn ctrl_t_a_mostra_autoria_do_arquivo_atual() {
+    fn time_b_mostra_autoria_do_arquivo_atual() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -9269,15 +9244,15 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('a')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
+        app.handle_key(key(KeyCode::Char('b')));
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
         assert!(overlay.lines.iter().any(|l| l.contains("you")));
         assert!(overlay.lines.iter().any(|l| l.contains("insert")));
     }
 
     #[test]
-    fn ctrl_t_r_com_alteracoes_nao_salvas_pede_confirmacao_e_repetir_restaura() {
+    fn time_r_com_alteracoes_nao_salvas_pede_confirmacao_e_repetir_restaura() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -9289,7 +9264,7 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "versao um");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "estavel");
         app.handle_key(key(KeyCode::Enter));
@@ -9302,7 +9277,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('a'))); // confirma
         type_text(&mut app, "quebrado"); // buffer agora tem alterações não salvas
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "estavel");
         app.handle_key(key(KeyCode::Enter));
@@ -9311,9 +9286,9 @@ mod tests {
             "quebrado",
             "a primeira tentativa deveria só avisar, sem restaurar ainda"
         );
-        assert!(app.status_message.as_ref().unwrap().contains("Ctrl+t r"));
+        assert!(app.status_message.as_ref().unwrap().contains("@ r again"));
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "estavel");
         app.handle_key(key(KeyCode::Enter)); // repete com o mesmo nome: confirma
@@ -9348,7 +9323,7 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "conteudo original");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -9361,7 +9336,7 @@ mod tests {
         assert_eq!(app.buffers.len(), 1);
         fs::write(&file_path, "mudou por fora").unwrap();
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -9395,7 +9370,7 @@ mod tests {
         type_str(&mut app, path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "versao 1");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter));
@@ -9415,7 +9390,7 @@ mod tests {
         // restaura o checkpoint "a" — deveria substituir o conteúdo
         // deste buffer já aberto (ainda que por outro caminho), não
         // ler/escrever só o disco por fora.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter));
@@ -9446,7 +9421,7 @@ mod tests {
     /// `nas --mcp` usa por dentro (ADR 0006 §3), sem subir o processo
     /// de verdade — edita e salva dois arquivos e cria um terceiro,
     /// enquanto o usuário edita um quarto no `nas-term`. A sessão
-    /// ganha exatamente um checkpoint automático; `Ctrl+t a` no
+    /// ganha exatamente um checkpoint automático; `@ b` no
     /// arquivo da sessão não duplica a autoria (issue #28); e
     /// restaurar o checkpoint da sessão desfaz tudo que ela mudou,
     /// deixando a edição do usuário recuperável só pelo checkpoint
@@ -9544,13 +9519,13 @@ mod tests {
         // como `Author::External`.
         app.check_external_changes();
 
-        // 3. Ctrl+t a em a.txt mostra a edição da sessão uma vez só,
+        // 3. @ b em a.txt mostra a edição da sessão uma vez só,
         //    com autor Ai — nunca duplicada como External.
         app.handle_key(ctrl_key(KeyCode::Char('o')));
         type_str(&mut app, path_a.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
-        app.handle_key(key(KeyCode::Char('a')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
+        app.handle_key(key(KeyCode::Char('b')));
         let overlay = app.overlay.as_ref().expect("overlay de autoria");
         let ai_lines: Vec<&String> = overlay
             .lines
@@ -9592,13 +9567,13 @@ mod tests {
             std::env::set_var("XDG_DATA_HOME", trash_home.path());
         }
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, &session_checkpoint.id);
         app.handle_key(key(KeyCode::Enter));
         // c.txt/d.txt não estão no checkpoint de sessão — pede
         // confirmação; repete com o mesmo id pra confirmar.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, &session_checkpoint.id);
         app.handle_key(key(KeyCode::Enter));
@@ -9855,7 +9830,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
@@ -9899,7 +9874,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         move_cursor_to_hunk(&mut app, 0);
 
@@ -9967,7 +9942,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         let buffer_count_before = app.buffers.len();
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         move_cursor_to_hunk(&mut app, 0);
 
@@ -10028,7 +10003,7 @@ mod tests {
         // jeito mais direto de simular o mesmo estado final).
         fs::remove_file(&path).expect("remover arquivo");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
@@ -10092,7 +10067,7 @@ mod tests {
         // deveria entrar na revisão deste checkpoint.
         nas_history::ensure_tracked(&history_dir, "legado.rs", None).unwrap();
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
@@ -10210,7 +10185,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('s')));
         app.flush_history();
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
@@ -10249,7 +10224,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         move_cursor_to_hunk(&mut app, 0);
         app.handle_key(key(KeyCode::Enter)); // aceita
@@ -10259,7 +10234,7 @@ mod tests {
 
         // Reabrir a mesma revisão (mesmo checkpoint padrão) mostra o
         // trecho já revisado.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let session = app.review.as_ref().expect("revisão reaberta");
         assert_eq!(
@@ -10289,7 +10264,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 2);
         move_cursor_to_hunk(&mut app, 0);
@@ -10365,8 +10340,8 @@ mod tests {
                 .expect("salvar");
         }
 
-        // 2. Ctrl+t v abre a revisão.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        // 2. @ v abre a revisão.
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         assert!(app.review.is_some(), "a revisão deveria ter aberto");
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 2);
@@ -10426,7 +10401,7 @@ mod tests {
         // Reabre a revisão pra continuar o fluxo (6 e 7): a.txt
         // continua aceito; o trecho de b.txt existe de novo, já que a
         // rejeição foi desfeita.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let hunk_b_idx = app
             .review
@@ -10452,7 +10427,7 @@ mod tests {
 
         // 7. Reabrir a revisão mostra o que já foi revisado — a.txt
         //    (aceito antes) continua marcado.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let hunk_a_idx = app
             .review
@@ -10496,7 +10471,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 1);
         let hash_a = app.review.as_ref().unwrap().hunks[0].hash.clone();
@@ -10561,7 +10536,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_z_exige_a_confirmacao_exata_antes_de_apagar() {
+    fn time_z_exige_a_confirmacao_exata_antes_de_apagar() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
         let file_path = project_dir.path().join("arquivo.txt");
@@ -10573,7 +10548,7 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -10582,7 +10557,7 @@ mod tests {
             1
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('z')));
         assert_eq!(
             app.prompt.as_ref().unwrap().kind,
@@ -10600,7 +10575,7 @@ mod tests {
         // "delete", not "apagar" — the default test catalog is
         // English (`App::with_layout`); see the pt-BR/English-specific
         // tests below for the per-language confirmation word.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('z')));
         type_str(&mut app, "delete");
         app.handle_key(key(KeyCode::Enter));
@@ -10623,7 +10598,7 @@ mod tests {
     /// "delete" — "apagar" is refused, so an English-interface user
     /// is never asked to type a word from another language.
     #[test]
-    fn ctrl_t_z_refuses_apagar_under_english_catalog() {
+    fn time_z_refuses_apagar_under_english_catalog() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
 
@@ -10631,7 +10606,7 @@ mod tests {
         let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
         fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('z')));
         type_str(&mut app, "apagar");
         app.handle_key(key(KeyCode::Enter));
@@ -10645,7 +10620,7 @@ mod tests {
     /// Under the pt-BR catalog, both the catalog's own word
     /// ("apagar") and the always-accepted "delete" confirm.
     #[test]
-    fn ctrl_t_z_accepts_apagar_and_delete_under_pt_br_catalog() {
+    fn time_z_accepts_apagar_and_delete_under_pt_br_catalog() {
         for word in ["apagar", "delete"] {
             let project_dir = tempfile::tempdir().expect("diretório temporário");
             let state_home = tempfile::tempdir().expect("diretório temporário");
@@ -10658,7 +10633,7 @@ mod tests {
             app.attach_catalog(catalog);
             fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
 
-            app.handle_key(ctrl_key(KeyCode::Char('t')));
+            app.handle_key(alt_key(KeyCode::Char('@')));
             app.handle_key(key(KeyCode::Char('z')));
             type_str(&mut app, word);
             app.handle_key(key(KeyCode::Enter));
@@ -10671,7 +10646,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_z_refuses_an_unrelated_word_under_pt_br_catalog() {
+    fn time_z_refuses_an_unrelated_word_under_pt_br_catalog() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
         let state_home = tempfile::tempdir().expect("diretório temporário");
 
@@ -10682,7 +10657,7 @@ mod tests {
         app.attach_catalog(catalog);
         fs::write(history_dir.join("marker.txt"), "").expect("criar marcador");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('z')));
         type_str(&mut app, "something else");
         app.handle_key(key(KeyCode::Enter));
@@ -10709,7 +10684,7 @@ mod tests {
         type_str(&mut app, x_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "x conteudo");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter));
@@ -10722,7 +10697,7 @@ mod tests {
         type_text(&mut app, " mudou");
 
         // checkpoint B: agora y.txt também está rastreado.
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "checkpoint-b");
         app.handle_key(key(KeyCode::Enter));
@@ -10733,7 +10708,7 @@ mod tests {
         // disco não provaria nada aqui — ele já é "y original" desde
         // o início; o que importa é que o buffer em memória, ainda
         // modificado, não tenha sido tocado).
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter));
@@ -10744,12 +10719,12 @@ mod tests {
         );
         assert!(app.document().is_modified());
         assert!(
-            app.status_message.as_ref().unwrap().contains("Ctrl+t r"),
+            app.status_message.as_ref().unwrap().contains("@ r again"),
             "{:?}",
             app.status_message
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter)); // confirma
@@ -10787,7 +10762,7 @@ mod tests {
             "deveria ter fechado direto, sem pedir confirmação"
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -10822,7 +10797,7 @@ mod tests {
         type_str(&mut app, file_path.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "conteudo original");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('n')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -10834,7 +10809,7 @@ mod tests {
         // permissão de escrita na pasta, isso falha.
         fs::set_permissions(&readonly_subdir, fs::Permissions::from_mode(0o555)).unwrap();
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
         type_str(&mut app, "cp");
         app.handle_key(key(KeyCode::Enter));
@@ -12256,7 +12231,7 @@ mod tests {
     // docs/decisions/0015-windows.md §5 (PR 2) — review in its own split.
 
     /// Minimal fixture for the tests below: one AI edit to `a.txt`,
-    /// review already open via `Ctrl+t v` — so it's in its own
+    /// review already open via `@ v` — so it's in its own
     /// window, focused, split off from `code_window` (the window that
     /// was active beforehand). Keeps the temp dirs alive for as long
     /// as the caller holds onto the returned tuple.
@@ -12281,13 +12256,13 @@ mod tests {
             "sessao-1",
             1,
         );
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         (app, code_window, path, project_dir, state_home)
     }
 
     #[test]
-    fn ctrl_t_v_opens_review_beside_the_code_and_focuses_it() {
+    fn time_v_opens_review_beside_the_code_and_focuses_it() {
         let (app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
@@ -12306,7 +12281,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_t_v_with_review_already_open_focuses_it_instead_of_splitting_again() {
+    fn time_v_with_review_already_open_focuses_it_instead_of_splitting_again() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
         assert_eq!(app.windows.len(), 2);
@@ -12315,7 +12290,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the code window
         assert_eq!(app.active_window, code_window);
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
 
         assert_eq!(app.windows.len(), 2, "reopening review doesn't split again");
@@ -12663,7 +12638,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let review_window = app.active_window;
         assert_ne!(review_window, code_window);
@@ -13148,7 +13123,7 @@ mod tests {
 
     /// An AI session checkpoint of `before` at ts 100, `after` on disk,
     /// and the journal entries `record` writes for the change between
-    /// them (also at ts 100) — then `Ctrl+t v`.
+    /// them (also at ts 100) — then `@ v`.
     fn review_with_journal(
         before: &str,
         after: &str,
@@ -13173,7 +13148,7 @@ mod tests {
             record(journal, &path.to_string_lossy());
             journal.flush(100).unwrap();
         }
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         (app, path, project_dir, state_home)
     }
@@ -13430,7 +13405,7 @@ mod tests {
         drop(ctx);
         drop(workspace);
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 3);
@@ -13485,7 +13460,7 @@ mod tests {
         app.flush_history();
         assert_eq!(text(&app), "foo a\nm\nfoo b\n");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 2);
@@ -13949,7 +13924,7 @@ mod tests {
         app.flush_history();
         assert_eq!(text(&app), "y 1\nm\ny 2\nm\ny 3\n");
 
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('v')));
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 3);
@@ -14603,7 +14578,7 @@ mod tests {
     fn special_buffers_are_named_with_stars() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_status_message("hello");
-        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('m')));
         assert!(app.overlay.is_none(), "message history is a buffer now");
         assert_eq!(active_name(&app), "*messages*");
@@ -14641,6 +14616,143 @@ mod tests {
             };
             assert_eq!(keys("previous-buffer"), (vec![Key::alt_char('b')], false));
             assert_eq!(keys("switch-buffer"), (vec![Key::alt_char('B')], false));
+        }
+    }
+
+    /// The time prefix's nine keys with the system command each runs.
+    const TIME_KEYS: [(char, SystemAction, &str); 9] = [
+        ('n', SystemAction::CheckpointNew, "checkpoint-new"),
+        ('@', SystemAction::CheckpointList, "checkpoint-list"),
+        ('=', SystemAction::CheckpointDiff, "checkpoint-diff"),
+        ('r', SystemAction::CheckpointRestore, "checkpoint-restore"),
+        ('b', SystemAction::CheckpointBlame, "checkpoint-blame"),
+        ('m', SystemAction::MessageHistory, "message-history"),
+        ('v', SystemAction::ReviewOpen, "review-open"),
+        ('V', SystemAction::ReviewOpenPicker, "review-open-picker"),
+        ('z', SystemAction::HistoryDelete, "history-delete"),
+    ];
+
+    /// What a history command visibly changes: the prompt, the overlay,
+    /// the review picker, the echo area, the buffer shown, the review,
+    /// the modal state.
+    fn time_effect(app: &App) -> String {
+        format!(
+            "prompt={:?} overlay={} picker={} status={:?} buffer={} review={} state={:?}",
+            app.prompt.as_ref().map(|prompt| prompt.kind),
+            app.overlay.is_some(),
+            app.review_picker.is_some(),
+            app.status_message,
+            active_name(app),
+            app.review.is_some(),
+            app.modal.state(),
+        )
+    }
+
+    /// An app on a project with history and one saved checkpoint, so
+    /// every history command has something to show.
+    fn app_with_history(layout: Layout, project: &Path, state_home: &Path) -> App {
+        let mut app = App::with_layout(Document::empty(), layout);
+        attached_full_history(&mut app, project, state_home);
+        app.handle_key(ctrl_key(KeyCode::Char('o')));
+        type_str(&mut app, project.join("notes.txt").to_str().unwrap());
+        app.handle_key(key(KeyCode::Enter));
+        type_text(&mut app, "hello");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        app.dispatch_system_action(SystemAction::CheckpointNew);
+        type_str(&mut app, "first");
+        app.handle_key(key(KeyCode::Enter));
+        app.status_message = None;
+        app
+    }
+
+    /// Each "@" key runs its command, from Visual, on both layouts:
+    /// pressing "@ <key>" leaves the app exactly as running the system
+    /// command directly does, and visibly different from before.
+    #[test]
+    fn each_time_key_runs_its_command_in_both_layouts() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            for (time_key, action, _) in TIME_KEYS {
+                let project = tempfile::tempdir().unwrap();
+                let state_home = tempfile::tempdir().unwrap();
+
+                let mut by_key = app_with_history(layout, project.path(), state_home.path());
+                assert_eq!(by_key.modal.state(), ModalState::Visual);
+                let before = time_effect(&by_key);
+                by_key.handle_key(key(KeyCode::Char('@')));
+                by_key.handle_key(key(KeyCode::Char(time_key)));
+
+                let twin_project = tempfile::tempdir().unwrap();
+                let twin_state_home = tempfile::tempdir().unwrap();
+                let mut direct =
+                    app_with_history(layout, twin_project.path(), twin_state_home.path());
+                direct.dispatch_system_action(action);
+
+                let after = time_effect(&by_key);
+                assert_eq!(after, time_effect(&direct), "{layout:?}: @ {time_key}");
+                assert_ne!(after, before, "{layout:?}: @ {time_key} did nothing");
+                assert_eq!(text(&by_key), text(&direct), "{layout:?}: @ {time_key}");
+            }
+        }
+    }
+
+    #[test]
+    fn alt_at_opens_the_time_prefix_from_insert() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let project = tempfile::tempdir().unwrap();
+            let state_home = tempfile::tempdir().unwrap();
+            let mut app = app_with_history(layout, project.path(), state_home.path());
+            app.handle_key(key(KeyCode::Enter));
+            assert_eq!(app.modal.state(), ModalState::Insert);
+
+            // A bare "@" in Insert is text.
+            app.handle_key(key(KeyCode::Char('@')));
+            assert!(text(&app).contains('@'), "{layout:?}");
+            assert!(app.prompt.is_none());
+
+            app.handle_key(alt_key(KeyCode::Char('@')));
+            assert!(app.modal.pending_hint(app.catalog()).is_some());
+            app.handle_key(key(KeyCode::Char('n')));
+            assert_eq!(
+                app.prompt.as_ref().map(|prompt| prompt.kind),
+                Some(PromptKind::CheckpointName),
+                "{layout:?}"
+            );
+            assert_eq!(app.modal.state(), ModalState::Insert, "{layout:?}");
+        }
+    }
+
+    #[test]
+    fn ctrl_t_does_nothing_now() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = app_with_history(Layout::Qwerty, project.path(), state_home.path());
+        let before = time_effect(&app);
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        assert_eq!(time_effect(&app), before);
+        assert!(app.modal.pending_hint(app.catalog()).is_none());
+    }
+
+    #[test]
+    fn the_palette_shows_the_time_keys() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let app = App::with_layout(Document::empty(), layout);
+            let catalog = app.modal.command_catalog(app.catalog());
+            for (time_key, action, name) in TIME_KEYS {
+                let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
+                assert_eq!(
+                    entry.keys,
+                    vec![Key::char('@'), Key::char(time_key)],
+                    "{layout:?}: {}",
+                    entry.name
+                );
+                assert!(!entry.ctrl, "{}", entry.name);
+                assert_eq!(
+                    entry.destructive,
+                    action == SystemAction::HistoryDelete,
+                    "{}",
+                    entry.name
+                );
+            }
         }
     }
 }
