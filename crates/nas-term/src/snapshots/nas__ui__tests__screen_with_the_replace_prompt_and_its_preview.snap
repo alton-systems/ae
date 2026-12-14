@@ -6,6 +6,6 @@ expression: "render_to_string(&mut app, 60, 7)"
 2 baz fooqux                                                
                                                             
                                                             
-[V] [sem nome] [+]                                       1:1
+[V] [no name] [+]                                        1:1
 replace  foo  →  qux                                  1 of 3
 M-x regex  ·  M-c case: smart  ·  M-w word  ·  RET all  ·  M

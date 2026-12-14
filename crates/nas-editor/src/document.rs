@@ -37,7 +37,7 @@ impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OpenError::Io(err) => write!(f, "{err}"),
-            OpenError::NotUtf8 => write!(f, "o arquivo não é UTF-8 válido"),
+            OpenError::NotUtf8 => write!(f, "the file is not valid UTF-8"),
         }
     }
 }

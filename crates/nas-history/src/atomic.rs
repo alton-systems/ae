@@ -18,12 +18,9 @@ use std::path::Path;
 /// vez, por projeto), então o PID já basta pra nunca colidir com
 /// outra chamada concorrente de verdade.
 pub fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-    let file_name = path.file_name().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "caminho sem nome de arquivo pra gravação atômica",
-        )
-    })?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| crate::HistoryError::NoFileNameToWrite.into_io())?;
     let tmp_name = format!(
         ".{}.tmp-{}",
         file_name.to_string_lossy(),

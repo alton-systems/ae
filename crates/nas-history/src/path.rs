@@ -102,14 +102,11 @@ pub fn canonicalize_lenient(path: &Path) -> io::Result<PathBuf> {
     loop {
         let file_name = ancestor
             .file_name()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "caminho inválido"))?
+            .ok_or_else(|| crate::HistoryError::UnresolvablePath.into_io())?
             .to_owned();
         remainder.push(file_name);
         let Some(parent) = ancestor.parent().map(Path::to_path_buf) else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "nenhum ancestral existente",
-            ));
+            return Err(crate::HistoryError::UnresolvablePath.into_io());
         };
         if let Ok(canonical_parent) = parent.canonicalize() {
             let mut result = canonical_parent;

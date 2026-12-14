@@ -1490,7 +1490,7 @@ fn draw_status(
     };
 
     let document = app.document_for_window(window_id);
-    let name = buffer_name(document);
+    let name = buffer_name(document, app.catalog());
     let modified = if document.is_modified() { " [+]" } else { "" };
     // A visible marker for the zoomed window (docs/decisions/
     // 0015-windows.md, i3 amendment) — same bracket convention as
@@ -1501,7 +1501,10 @@ fn draw_status(
         ""
     };
     let name = if is_active {
-        format!("[{}] {name}{modified}{zoomed}", app.modal.status_label())
+        format!(
+            "[{}] {name}{modified}{zoomed}",
+            app.modal.status_label(app.catalog())
+        )
     } else {
         format!("{name}{modified}{zoomed}")
     };
@@ -1888,7 +1891,7 @@ fn prompt_label(app: &App, kind: PromptKind) -> String {
             let names: Vec<String> = app
                 .buffers
                 .iter()
-                .map(|buffer| buffer_name(&buffer.document))
+                .map(|buffer| buffer_name(&buffer.document, app.catalog()))
                 .collect();
             tr!(app.catalog(), "prompt-switch-buffer", "buffers" => names.join(", "))
         }

@@ -1,6 +1,5 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 1293
 expression: rendered
 ---
 1                                       │ 1 Review — 2 files, 3 hunks, none alre
@@ -24,6 +23,6 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
-[sem nome]                           1:1│[Revisão] [sem nome] [+]            1:1
+[no name]                            1:1│[Review] [no name] [+]              1:1
   review  »  H file  ·  RET accept the hunk  ·  h hunk  ·  u reject the hunk    
 g h go there  ·  Esc exit the review

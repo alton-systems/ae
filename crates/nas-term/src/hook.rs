@@ -186,7 +186,7 @@ fn session_start(input: &str) -> Result<(), String> {
 
     let files = tracked_files_from_disk(&history_dir, project.root());
     let name = format!(
-        "antes da sessão de {AGENT} ({})",
+        "before the {AGENT} session ({})",
         nas_history::format_timestamp(nas_history::now_unix())
     );
     nas_history::create_checkpoint(

@@ -5,7 +5,7 @@ expression: screen
 2 y                           
 3 z                           
 4 xa long replacement         
-[V] [sem nome] [+]         4:1
+[V] [no name] [+]          4:1
 replace  x  →  a long replacem
   search and replace          
 RET replace this match        

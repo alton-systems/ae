@@ -1036,6 +1036,9 @@ fn checkpoint_restore(
         &checkpoint,
         author,
         nas_history::now_unix(),
+        // Stored, and later shown in the editor's checkpoint list; the
+        // AI tools have no interface catalog, so English.
+        &format!("before restoring {}", checkpoint.name),
         ctx,
     )?;
     Ok(report)
@@ -1506,7 +1509,7 @@ mod tests {
         assert!(
             checkpoints
                 .iter()
-                .any(|c| c.automatic && c.name.starts_with("antes de restaurar"))
+                .any(|c| c.automatic && c.name.starts_with("before restoring"))
         );
     }
 
@@ -2283,7 +2286,7 @@ mod tests {
         assert!(
             session_checkpoints[0]
                 .name
-                .starts_with("antes da sessão de claude-code"),
+                .starts_with("before the claude-code session"),
             "{}",
             session_checkpoints[0].name
         );
@@ -2459,6 +2462,7 @@ mod tests {
             &session_checkpoint,
             Author::User,
             nas_history::now_unix(),
+            "before restoring",
             &mut context,
         )
         .expect("restaurar");

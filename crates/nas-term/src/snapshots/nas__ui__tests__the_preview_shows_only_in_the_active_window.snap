@@ -5,9 +5,9 @@ expression: "render_to_string(&mut app, 40, 9)"
 1 foo                                   
                                         
                                         
-[sem nome] [+]                       1:1
+[no name] [+]                        1:1
 1 foobar                                
                                         
-[V] [sem nome] [+]                   1:1
+[V] [no name] [+]                    1:1
 replace  foo  →  bar              1 of 1
 M-x regex  ·  M-c case: smart  ·  M-w wo

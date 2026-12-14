@@ -34,12 +34,9 @@ pub fn move_to_trash_in(path: &Path, trash_home: &Path) -> io::Result<()> {
     fs::create_dir_all(&files_dir)?;
     fs::create_dir_all(&info_dir)?;
 
-    let file_name = path.file_name().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "caminho sem nome de arquivo, não pode ir pra lixeira",
-        )
-    })?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| crate::HistoryError::NoFileNameToTrash.into_io())?;
 
     let (trash_name, dest) = unique_destination(&files_dir, file_name)?;
     let original = path
@@ -77,12 +74,7 @@ fn data_home() -> io::Result<PathBuf> {
     {
         return Ok(PathBuf::from(dir));
     }
-    let home = std::env::var_os("HOME").ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "variável de ambiente HOME não definida",
-        )
-    })?;
+    let home = std::env::var_os("HOME").ok_or_else(|| crate::HistoryError::HomeNotSet.into_io())?;
     Ok(PathBuf::from(home).join(".local/share"))
 }
 

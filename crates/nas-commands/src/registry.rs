@@ -313,7 +313,7 @@ fn prepare_session_checkpoint(
         })
         .collect();
     let name = format!(
-        "antes da sessão de {agent} ({})",
+        "before the {agent} session ({})",
         nas_history::format_timestamp(nas_history::now_unix())
     );
     Some((history_dir, name, ctx.author.clone(), files))

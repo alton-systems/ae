@@ -99,17 +99,21 @@ pub fn load(history_dir: &Path) -> Result<PermissionsPolicy, PermissionsError> {
     })
 }
 
+/// The commented file `ensure_template` writes. English, like the
+/// comments of the other files nas writes for people to edit
+/// (`default.toml`, the theme); it has no language of its own to
+/// follow, since nas-history has no interface catalog.
 const TEMPLATE: &str = "\
-# Política de permissões do nas para este projeto.
+# nas permissions policy for this project.
 #
-# Um agente de IA (nunca o usuário, editando direto) pede aprovação
-# antes de rodar um comando com um destes três efeitos: write-file
-# (grava de verdade no disco do projeto), shell, network. Qualquer
-# efeito ausente ou marcado \"false\" continua pedindo aprovação — e,
-# nesta etapa, sem ninguém pra perguntar, é negado direto, com um erro
-# claro pro agente dizendo o que falta.
+# An AI agent (never the user, editing directly) asks for approval
+# before it runs a command with one of these three effects:
+# write-file (actually writes to the project's disk), shell, network.
+# An effect that is missing or set to \"false\" keeps asking for
+# approval — and for now, with no one to ask, it is denied outright,
+# with a clear error telling the agent what is missing.
 #
-# Marque \"true\" pra liberar o efeito sem perguntar.
+# Set it to \"true\" to allow the effect without asking.
 
 write-file = false
 shell = false

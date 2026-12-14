@@ -14,7 +14,7 @@ pub fn config_home() -> io::Result<PathBuf> {
     let home = std::env::var_os("HOME").ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            "variável de ambiente HOME não definida",
+            "the HOME environment variable is not set",
         )
     })?;
     Ok(PathBuf::from(home).join(".config"))

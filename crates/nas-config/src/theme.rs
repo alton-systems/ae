@@ -237,27 +237,22 @@ fn parse_theme_toml(
         let mut style = base.get(scope).copied().unwrap_or_default();
         for (field, field_value) in fields {
             match field.as_str() {
-                "fg" => {
+                "fg" | "bg" => {
                     let text = field_value.as_str().ok_or_else(|| {
                         ConfigError::new(
                             file,
                             ConfigErrorKind::ExpectedColorText {
                                 scope: scope.clone(),
+                                field: field.clone(),
                             },
                         )
                     })?;
-                    style.fg = Some(parse_hex_color(file, scope, text)?);
-                }
-                "bg" => {
-                    let text = field_value.as_str().ok_or_else(|| {
-                        ConfigError::new(
-                            file,
-                            ConfigErrorKind::ExpectedColorText {
-                                scope: scope.clone(),
-                            },
-                        )
-                    })?;
-                    style.bg = Some(parse_hex_color(file, scope, text)?);
+                    let color = Some(parse_hex_color(file, scope, field, text)?);
+                    if field == "fg" {
+                        style.fg = color;
+                    } else {
+                        style.bg = color;
+                    }
                 }
                 "bold" => style.bold = as_bool(file, scope, "bold", field_value)?,
                 "italic" => style.italic = as_bool(file, scope, "italic", field_value)?,
@@ -296,12 +291,18 @@ fn as_bool(
     })
 }
 
-fn parse_hex_color(file: &Path, scope: &str, text: &str) -> Result<(u8, u8, u8), ConfigError> {
+fn parse_hex_color(
+    file: &Path,
+    scope: &str,
+    field: &str,
+    text: &str,
+) -> Result<(u8, u8, u8), ConfigError> {
     let invalid = || {
         ConfigError::new(
             file,
             ConfigErrorKind::InvalidHexColor {
                 scope: scope.to_string(),
+                field: field.to_string(),
                 value: text.to_string(),
             },
         )

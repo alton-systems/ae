@@ -7,7 +7,7 @@ expression: rendered
                                                                                 
                                                                                 
                                                                                 
-[V] [sem nome] [+]                                                          1:10
+[V] [no name] [+]                                                           1:10
 Ctrl+t  time (checkpoints and history)                                          
 n new checkpoint                     l list checkpoints                         
 e diff between checkpoints           r restore checkpoint                       
