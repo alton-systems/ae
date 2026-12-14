@@ -140,6 +140,21 @@ pode remapear as duas tabelas inteiras:
 "M-z" = "zoom-window"    # "Alt+z" dá, no lugar
 ```
 
+`[replace]` and `[replace_step]` are the keys of the search-and-replace
+prompt (`Space r`, docs/decisions/0017-search-and-replace.md §1): the
+first for its two fields (Tab, Enter, Alt+Enter, the Alt toggles,
+Up/Down history), the second for the step-through confirm step (the
+same radicals as `[review]`). Their values are the `replace-*` action
+names from `default.toml`; an action put in the wrong one of the two
+tables is a validation error. `Esc` and `Backspace` are fixed and
+can't be remapped there, so the prompt always has a way out:
+
+```toml
+[replace]
+"M-x" = false                    # Alt+x no longer toggles regex
+"M-r" = "replace-toggle-regex"   # Alt+r does
+```
+
 ### Sobrescrever um atalho
 
 Redeclare a tecla com o valor novo — mesmo formato de
@@ -267,10 +282,18 @@ pra aquele escopo.
 | `heading` | `bold` | Título (Markdown) |
 | `code` | `fg = "#C9BFAE"` | Bloco/span de código (Markdown) |
 | `link` | `underline` | Link (Markdown) |
+| `"ui.replace.new"` | `fg = "#A3C9A0"`, `bold` | The replacement text the replace preview shows (docs/decisions/0017-search-and-replace.md §4) |
+| `"ui.replace.current"` | `reverse` | The match the replace prompt is on |
+
+The `ui.*` scopes style interface marks drawn over the text, not
+syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare
+dotted key would be a nested TOML table.
 
 Cada campo de um estilo é um destes quatro: `fg` (texto no formato
 `"#RRGGBB"`), `bold`, `italic`, `underline` (os três últimos,
-booleanos). Um escopo ou campo fora dessa lista é um **erro de
+booleanos). A fifth, `reverse` (boolean, swaps foreground and
+background), was added for `ui.replace.current`; it works in any
+scope. Um escopo ou campo fora dessa lista é um **erro de
 validação** (o arquivo inteiro falha a carregar), não um valor
 ignorado em silêncio.
 

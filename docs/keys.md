@@ -249,7 +249,7 @@ dois lugares.
 |---|---|
 | `Espaço f` | buscar |
 | `Espaço p` | paleta de comandos (ver §5.9) |
-| `Espaço r` | substituir (reservado, não implementado — ver §7) |
+| `Espaço r` | search and replace, with a live preview (§5.11) |
 | `Espaço h` | ajuda (reservado, não implementado — ver §7) |
 | `Espaço Espaço` | entrar no Sequential |
 
@@ -492,6 +492,8 @@ direto. Só os comandos que já tinham um prompt próprio antes disto
 existir pedem argumento assim: `goto-line` (ir para uma linha),
 `checkpoint-new` (criar um checkpoint, pelo nome), `checkpoint-restore`
 (restaurar, pelo nome ou trecho dele) e `search` (buscar um texto).
+Since docs/decisions/0017-search-and-replace.md, `replace` takes one
+too: a sed-style expression (§5.11).
 Os comandos do registro de IA (`nas-commands` — `edit`, `open_file`,
 `search` da ferramenta, não o `search` daqui...) nunca aparecem na
 linha de comando: os argumentos deles são pensados pra um agente, não
@@ -672,6 +674,70 @@ lista fixa em Rust, não há resolução de conflito) — isso fica pra
 quando a issue #9 chegar, trocando esta camada única por N camadas
 declaradas como dados.
 
+### 5.11 Search and replace (`Space r`)
+
+`Space r` (and the palette's `replace`, and `>replace`) opens a
+two-field prompt in the echo area — search, then replacement — with a
+live preview over the active window: each match's old text struck
+through and dim, the new text right after it, the current match
+highlighted, and "3 of 12" on the prompt's first line. Nothing touches
+the buffer until you confirm, and `Esc` at any point leaves it
+untouched. With a selection, only the selection is searched ("in
+selection"). The read-only review buffer refuses it. A replace is
+**one** change: one undo step, one journal group, whether every match
+or only the accepted ones. The full design is
+docs/decisions/0017-search-and-replace.md.
+
+Like a prompt, it swallows every key: nothing reaches the modal
+machine while it's open, so its Alt keys can't collide with
+`[universal]`/`[visual]` (`Alt+w` is "whole word" here, not the wrap
+toggle). Every key below except `Esc` and `Backspace` lives in a keymap
+table — `[replace]` for the fields, `[replace_step]` for the confirm
+step — and can be remapped in `keymap.toml` (docs/config.md).
+
+**The fields (`[replace]`):**
+
+| Key | Effect |
+|---|---|
+| characters / `Backspace` | edit the focused field; the preview follows |
+| `Tab` / `Shift+Tab` | switch field |
+| `Enter` in search | move to the replacement |
+| `Enter` in replacement | replace every match |
+| `Alt+Enter` | step through the matches one by one (below) |
+| `Alt+x` | toggle regex (`$1`, `${name}`, `$$`, `\n` in the replacement) |
+| `Alt+c` | case: smart → exact → ignore |
+| `Alt+w` | toggle whole word — `w` is already nas's "word" unit |
+| `Up` / `Down` | past queries, per project |
+| `Esc` | cancel |
+
+Before the replacement field is reached, matches are only
+highlighted. No matches, or an invalid regex, show on the first line
+in the warning/error color, and `Enter` stays in the prompt.
+
+**The confirm step (`[replace_step]`)** — bare keys, like `[review]`,
+on purpose with the same radicals, starting at the first match at or
+after the cursor:
+
+| Key | Effect |
+|---|---|
+| `Enter` | accept this match, go to the next undecided one |
+| `u` | skip this match, go to the next undecided one |
+| `k` / `l` | next / previous match without deciding |
+| `a` | accept every undecided match and apply (`a` = "whole") |
+| `U` | skip every undecided match and apply what was accepted (Shift intensifies `u`) |
+| `Tab` | back to the fields; the decisions are kept if the query doesn't change |
+| `Esc` | cancel everything |
+
+When no undecided match is left, the accepted ones are applied
+together. Accepted matches show only the new text, skipped ones only
+the old.
+
+**`>replace /pattern/replacement/flags`** — the same thing from the
+command line (§5.9), sed-style: any delimiter, `\` escapes it; flags
+`r` regex, `c` exact case, `i` ignore case, `w` whole word. The
+preview follows what's typed; `Enter` replaces every match. With no
+argument, `Enter` opens the `Space r` prompt.
+
 ## 6. Teclas reservadas (não implementadas)
 
 | Teclas | Reservadas para |
@@ -683,16 +749,11 @@ declaradas como dados.
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |
 | `g c` | ir para uma posição em caracteres |
 | `g f` | ir para a definição de uma função (LSP) |
-| `Espaço r` | substituir (query-replace) |
 | `Espaço h` | ajuda |
 | `Espaço t` | falar com a IA (a "tia") |
 
 ## 7. O que não está implementado, e por quê
 
-- **`Espaço r` (substituir):** precisa de um fluxo interativo de
-  confirmação por ocorrência (como `query-replace` do Emacs) — maior
-  que uma linha de entrada simples. Fica pra quando esse fluxo
-  existir.
 - **`Espaço h` (ajuda):** a paleta de comandos (§5.9) e as dicas de
   verbo/prefixo/unidade (regra 8) já cobrem boa parte da descoberta
   por busca — o que falta é uma ajuda mais rica (docstring completa,

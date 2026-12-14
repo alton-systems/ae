@@ -5,8 +5,11 @@
 Proposed. The plan was approved by Gabriel (2026-12-13), with the
 decisions recorded below; this ADR stays "Proposed" until the
 interactive part (PR 2) has been tried by hand. Implementation in
-three PRs — see "Plan of PRs". PR 1 (this one) delivers the engine,
-the history support and the `replace` tool, with no new UI.
+three PRs — see "Plan of PRs". PR 1 delivered the engine, the history
+support and the `replace` tool, with no new UI. PR 2 delivers the
+`Space r` prompt, the live preview, the confirm step and `>replace`;
+where it settled something the plan left open, or differs from it,
+the section below says so under "PR 2:".
 
 ## Context
 
@@ -93,6 +96,22 @@ fields, `[replace_step]` for the confirm step, in `default.toml`),
 never hardcoded: the review/history keys may be redesigned after this
 feature, and the confirm step should follow whatever review uses.
 
+PR 2: the exceptions are `Esc` (cancel) and `Backspace`/typed
+characters, fixed in `nas-term` — the same reasoning as `[resize]`'s
+and `[review]`'s own `Esc`: no remap may leave the prompt with no way
+out or no way to type. The tables hold `nas_keys::ReplaceAction` names
+(`replace-next-field`, `replace-accept`, ...), not modal `Action`s:
+the prompt isn't a modal state, so they never enter the palette, and
+an action put in the wrong table is a keymap error. `Shift+Tab` needed
+a new key code, `<backtab>`. In the fields, a key `[replace]` doesn't
+claim is typed into the focused field; in the step, a key
+`[replace_step]` doesn't claim does nothing. The option line shows each
+option with the key the keymap binds to it now (so a remap shows), the
+case label reads `smart`/`exact`/`ignore`, and `Enter`'s label follows
+the focused field ("replacement" in search, "all" in replacement).
+`Space r` is `Action::PromptReplace`, named `replace` — the palette
+entry presses the same key.
+
 **Alt collisions.** `[universal]` binds `j ; k l f Q s i e r /`, and
 `[insert]`/`[visual]` bind `M-SPC` and `M-w` (toggle wrap). `x` and
 `c` are free. `Alt+w` is reused deliberately: `w` is already nas's
@@ -145,6 +164,12 @@ never matches mid-line at the start of a selection. Matches are tied to
 `Document::revision()`: if the buffer changes under an open prompt
 (external reload), they are recomputed before anything is applied.
 
+PR 2: the selection is cleared while the prompt is open (the cursor
+moves from match to match, and a live anchor would stretch the
+selection with it); `Esc` restores the cursor, selection included.
+Recomputing under an open confirm step drops its decisions — the
+matches they were about no longer exist as such.
+
 **Project-wide replace is out of scope** — a later ADR or amendment.
 Undo is per document, so a cross-file "one undo" needs an automatic
 checkpoint before the replace (a history decision of its own); files
@@ -166,6 +191,22 @@ the prompt is open the cursor lives in the echo area, so line wrap can
 run on the composed display line without mapping display columns back
 to document columns; scrolling only keeps the current match's line
 visible. Only the active window shows the preview.
+
+PR 2: two things settled differently. **Wrap is not recomputed** on
+the composed line: the preview is drawn over the rows the window
+already has, so a row the new text makes longer is clipped at the
+window's edge (and a replacement containing a line break shows it as
+`⏎`, staying on its row). Composing and re-wrapping would also have
+to re-place the gutter and every row below; the cost isn't worth it
+for a preview whose every change is also listed one by one in the
+confirm step. **Scrolling** moves the window's cursor to the current
+match (restored by `Esc`), so the existing "keep the cursor visible"
+logic does it, with no second scroll path. Styling: a non-current
+match being only highlighted is underlined; the current one, and a
+current match whose replacement is empty (a deletion), get
+`ui.replace.current` on the old text. The `ui.*` scopes are written
+as quoted keys in `theme.toml` (`["ui.replace.new"]`), and theme styles
+gained a `reverse` field, which `ui.replace.current` uses by default.
 
 The prompt shows "3 of 12" (the match nearest at or after the
 cursor), "3 of 10000+" past the cap (§9). Zero matches: "no matches"
@@ -214,7 +255,9 @@ across `nas-term` and `nas --mcp` writing the same journal):
 - no-op changes are dropped; nothing left means no group.
 
 A replace is journaled with command `replace` and the author of whoever
-ran it (`User` from the editor, `Ai { .. }` from the tool). Undoing it
+ran it (`User` from the editor, `Ai { .. }` from the tool). PR 2: a
+replace from the editor is a group even when it changes one region —
+one match is still one replace, and must not merge with typing. Undoing it
 produces a new group with command `undo` (ADR 0005 §1: undo is
 journaled too). A single-region undo keeps the old, ungrouped path.
 
@@ -265,6 +308,15 @@ on their own. `h k`/`h l` move between groups.
   word. It shows the same preview while typing; `Enter` replaces all.
   With an empty argument it opens the `Space r` prompt. The palette
   entry and the `Space r` key are the same `replace` action.
+  PR 2: the closing delimiter and the flags are optional
+  (`/foo/bar` works; until the second delimiter is typed, `/foo` only
+  highlights, like the prompt's search field). A letter, digit, space
+  or backslash can't be the delimiter, and an unknown flag is an
+  error; both show on the command line's signature line, next to
+  where the count goes, and `Enter` doesn't close it — the same for
+  an invalid pattern or no matches. Typing `replace ` in the palette
+  enters the same argument mode (the palette hides the buffer, so the
+  preview isn't visible there, but `Enter` behaves the same).
 
 ### 9. Engine and performance
 
@@ -278,16 +330,22 @@ on their own. `h k`/`h l` move between groups.
   is an invalid regex. Licenses: `helix-stdx` is MPL-2.0,
   `regex-cursor`/`regex-automata` MIT or Apache-2.0 — all already in
   the lockfile, `cargo deny check licenses` passes.
-- **Incremental** (PR 2): matches are recomputed only when the search
-  field or an option changes — editing the replacement only re-renders.
-  Only ranges are kept; visible matches are found by binary search, and
-  replacements are expanded only for those.
+- **Incremental** (PR 2): matches are recomputed whenever the query
+  changes — the search, an option, **or the replacement** (PR 2: the
+  engine expands each match's replacement while it finds it, and
+  splitting "find" from "expand" wasn't worth it, given the numbers
+  below). An unchanged query costs nothing; the visible matches are
+  found by binary search over the kept list.
 - **Cap**: 10,000 matches kept for the preview ("10000+"); replace-all
   recomputes without the cap at confirm time, and the final message
   gives the real count.
 - **Debounce**: synchronous under ~1 MB; above it, ~50 ms after the
-  last keystroke via the event loop's poll timeout. Threshold to be
-  measured in PR 2.
+  last keystroke via the event loop's poll timeout. PR 2 measured the
+  search (release build, a Rust-like file): 250 KB — 2.9 ms for 7,812
+  matches; 1 MB and 4 MB — about 3–4 ms, capped at 10,000 matches;
+  a pattern with no match scans 4 MB in 0.65 ms. The cap bounds the
+  cost, so the threshold stays at 1 MB as decided, as a safety margin
+  for slower machines and debug builds rather than a measured need.
 
 ## Plan of PRs
 
@@ -296,9 +354,10 @@ on their own. `h k`/`h l` move between groups.
    `apply_replacements`, `describe_transaction`/`undo` returning a list,
    journal groups, `nas-term` journaling a batch undo as a group, the
    `replace` tool. No UI; `Space r` stays reserved in docs/keys.md.
-2. **`Space r` prompt, live preview, confirm step, `>replace`**: the
-   keymap tables, the sed-form parser, rendering, theme scopes,
-   catalogs, docs/keys.md (`Space r` from reserved to §5.6).
+2. **`Space r` prompt, live preview, confirm step, `>replace`**
+   (`etapa-replace-2`): the keymap tables, the sed-form parser,
+   rendering, theme scopes, catalogs, docs/keys.md (`Space r` from
+   reserved to §5.6, its keys in §5.11).
 3. **Review grouping** (§7).
 
 ## Out of scope
