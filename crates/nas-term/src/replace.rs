@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use nas_editor::{CaseMode, Cursor, Document, ReplaceError, ReplaceQuery, Replacement};
+use nas_editor::{CaseMode, Cursors, Document, ReplaceError, ReplaceQuery, Replacement};
 use serde::{Deserialize, Serialize};
 
 use crate::window::WindowId;
@@ -33,13 +33,17 @@ pub struct ReplacePreview {
     /// `false` while only the search is being typed: matches are just
     /// highlighted, nothing is shown as removed or inserted yet (§4).
     pub show_replacement: bool,
-    /// The selection when the preview opened, in characters — `None`
+    /// The selections when the preview opened, in characters, sorted
+    /// and disjoint — one search per range, so a match never crosses
+    /// an edge (docs/decisions/0018-multiple-selections.md §6). `None`
     /// means the whole buffer (§3).
-    pub scope: Option<(usize, usize)>,
+    pub scopes: Option<Vec<(usize, usize)>>,
     /// The window the preview was opened in; only that window draws it.
     pub window: WindowId,
-    /// The cursor as it was before the preview, restored by `Esc`.
-    pub origin: Cursor,
+    /// The cursors as they were before the preview — every selection —
+    /// restored by `Esc`, and what a pattern prompt (`| f`, `| Enter`,
+    /// `| u`) works from.
+    pub origin: Cursors,
     pub matches: Vec<Replacement>,
     pub truncated: bool,
     pub error: Option<ReplaceError>,
@@ -54,11 +58,11 @@ pub struct ReplacePreview {
 }
 
 impl ReplacePreview {
-    pub fn new(scope: Option<(usize, usize)>, window: WindowId, origin: Cursor) -> Self {
+    pub fn new(scopes: Option<Vec<(usize, usize)>>, window: WindowId, origin: Cursors) -> Self {
         ReplacePreview {
             query: ReplaceQuery::default(),
             show_replacement: false,
-            scope,
+            scopes,
             window,
             origin,
             matches: Vec::new(),
@@ -129,10 +133,11 @@ impl ReplacePreview {
         }
         match self.query.compile() {
             Ok(compiled) => {
-                let found = document.find_replacements(&compiled, self.scope, self.limit);
+                let found =
+                    document.find_replacements_in(&compiled, self.scopes.as_deref(), self.limit);
                 self.matches = found.items;
                 self.truncated = found.truncated;
-                self.current = self.first_at_or_after(self.origin.position);
+                self.current = self.first_at_or_after(self.origin.primary_ref().position);
             }
             Err(err) => self.error = Some(err),
         }
@@ -143,7 +148,7 @@ impl ReplacePreview {
     pub fn all_matches(&self, document: &Document) -> Result<Vec<Replacement>, ReplaceError> {
         let compiled = self.query.compile()?;
         Ok(document
-            .find_replacements(&compiled, self.scope, usize::MAX)
+            .find_replacements_in(&compiled, self.scopes.as_deref(), usize::MAX)
             .items)
     }
 
@@ -181,7 +186,8 @@ impl ReplacePreview {
             Some(kept) if kept.len() == self.matches.len() => kept,
             _ => fresh,
         });
-        self.current = self.first_undecided_from(self.first_at_or_after(self.origin.position));
+        self.current =
+            self.first_undecided_from(self.first_at_or_after(self.origin.primary_ref().position));
     }
 
     /// Leaves the confirm step, handing back its decisions so that
@@ -336,9 +342,26 @@ pub enum ReplaceField {
     Replacement,
 }
 
+/// What the prompt is for. `Space r` replaces; the three pattern
+/// prompts of the selections prefix (docs/decisions/
+/// 0018-multiple-selections.md §2) show only the search field, with the
+/// same options, history and live highlight, and turn the matches into
+/// selections or filter the selections by them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptPurpose {
+    Replace,
+    /// `| f`: every match becomes a selection.
+    SelectMatches,
+    /// `| Enter`: keep the selections containing a match.
+    KeepMatching,
+    /// `| u`: remove the selections containing a match.
+    RemoveMatching,
+}
+
 /// The `Space r` prompt: two fields and three options (§1/§2). The
 /// preview it drives is [`ReplacePreview`], held next to it in `App`.
 pub struct ReplacePrompt {
+    pub purpose: PromptPurpose,
     pub search: String,
     pub replacement: String,
     pub field: ReplaceField,
@@ -355,7 +378,12 @@ pub struct ReplacePrompt {
 
 impl ReplacePrompt {
     pub fn new() -> Self {
+        Self::for_purpose(PromptPurpose::Replace)
+    }
+
+    pub fn for_purpose(purpose: PromptPurpose) -> Self {
         ReplacePrompt {
+            purpose,
             search: String::new(),
             replacement: String::new(),
             field: ReplaceField::Search,
@@ -380,7 +408,13 @@ impl ReplacePrompt {
     /// Before the replacement field has been reached or typed into,
     /// the preview only highlights (§4).
     pub fn shows_replacement(&self) -> bool {
-        self.field == ReplaceField::Replacement || !self.replacement.is_empty()
+        self.purpose == PromptPurpose::Replace
+            && (self.field == ReplaceField::Replacement || !self.replacement.is_empty())
+    }
+
+    /// Whether this prompt has the replacement field at all.
+    pub fn replaces(&self) -> bool {
+        self.purpose == PromptPurpose::Replace
     }
 
     pub fn focused_mut(&mut self) -> &mut String {
@@ -390,7 +424,11 @@ impl ReplacePrompt {
         }
     }
 
+    /// A pattern prompt has only the search field: nothing to switch.
     pub fn switch_field(&mut self) {
+        if !self.replaces() {
+            return;
+        }
         self.field = match self.field {
             ReplaceField::Search => ReplaceField::Replacement,
             ReplaceField::Replacement => ReplaceField::Search,
@@ -569,6 +607,7 @@ pub fn parse_sed(input: &str) -> Result<Option<SedExpression>, SedError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nas_editor::Cursor;
 
     fn doc(text: &str) -> Document {
         let mut document = Document::empty();
@@ -580,7 +619,7 @@ mod tests {
     }
 
     fn preview_for(document: &Document, pattern: &str, replacement: &str) -> ReplacePreview {
-        let mut preview = ReplacePreview::new(None, WindowId(0), Cursor::at_start());
+        let mut preview = ReplacePreview::new(None, WindowId(0), Cursors::default());
         preview.show_replacement = true;
         preview.set_query(
             ReplaceQuery::literal(pattern, replacement),
@@ -653,10 +692,10 @@ mod tests {
         let mut preview = ReplacePreview::new(
             None,
             WindowId(0),
-            Cursor {
+            Cursors::single(Cursor {
                 position: 5,
                 selection_anchor: None,
-            },
+            }),
         );
         preview.set_query(ReplaceQuery::literal("foo", "x"), &document, Instant::now());
         assert_eq!(preview.matches.len(), 3);
@@ -675,7 +714,7 @@ mod tests {
     #[test]
     fn invalid_regex_is_an_error_never_a_panic() {
         let document = doc("foo");
-        let mut preview = ReplacePreview::new(None, WindowId(0), Cursor::at_start());
+        let mut preview = ReplacePreview::new(None, WindowId(0), Cursors::default());
         let query = ReplaceQuery {
             pattern: "(".to_string(),
             regex: true,
@@ -703,7 +742,7 @@ mod tests {
     fn large_documents_wait_for_the_keys_to_stop() {
         let text = "x".repeat(DEBOUNCE_BYTES + 1);
         let document = doc(&text);
-        let mut preview = ReplacePreview::new(None, WindowId(0), Cursor::at_start());
+        let mut preview = ReplacePreview::new(None, WindowId(0), Cursors::default());
         let start = Instant::now();
         preview.set_query(ReplaceQuery::literal("x", "y"), &document, start);
         assert!(preview.is_pending());
@@ -736,10 +775,10 @@ mod tests {
         let mut preview = ReplacePreview::new(
             None,
             WindowId(0),
-            Cursor {
+            Cursors::single(Cursor {
                 position: 3,
                 selection_anchor: None,
-            },
+            }),
         );
         preview.show_replacement = true;
         preview.set_query(ReplaceQuery::literal("a", "b"), &document, Instant::now());

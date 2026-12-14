@@ -177,6 +177,15 @@ n = "select-next-occurrence"
 j = "rotate-primary-backward"
 ";" = "rotate-primary-forward"
 d = "remove-primary-selection"
+# From the text (PR 2): Shift intensifies n into every occurrence; f
+# searches, as in "Space f"; "/" divides, as in the split prefix; RET
+# and u accept/reject, as in review and the replace step. f, RET and u
+# open a pattern prompt that reads [replace]'s option keys.
+N = "select-all-occurrences"
+f = "select-matches"
+"/" = "split-selections-into-lines"
+RET = "keep-matching-selections"
+u = "remove-matching-selections"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
 # 0015-windows.md, split-key amendment) — the same direction

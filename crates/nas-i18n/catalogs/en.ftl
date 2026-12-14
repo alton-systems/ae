@@ -155,6 +155,11 @@ command-desc-rotate-primary-forward = next selection becomes primary
 command-desc-rotate-primary-backward = previous selection becomes primary
 command-desc-remove-primary-selection = remove the primary selection
 command-desc-keep-primary-selection = keep only the primary selection
+command-desc-select-matches = select the matches of a pattern
+command-desc-keep-matching-selections = keep the selections matching a pattern
+command-desc-remove-matching-selections = remove the selections matching a pattern
+command-desc-select-all-occurrences = select every occurrence
+command-desc-split-selections-into-lines = split the selections into lines
 command-desc-focus-window-left = go to the window on the left
 command-desc-focus-window-right = go to the window on the right
 command-desc-focus-window-down = go to the window below
@@ -270,6 +275,19 @@ selections-no-line-above = No line above to add a cursor on.
 selections-no-word = No word under the cursor.
 selections-all-occurrences = Every occurrence is already selected.
 status-selections = { $count } sel
+selections-too-many = More than { $limit } selections — narrow the selection first.
+selections-no-match = No match — the selections are unchanged.
+selections-none-left = No selection would be left.
+selections-none = There are no selections to work on.
+selections-prompt-select = select
+selections-prompt-keep = keep
+selections-prompt-remove = remove
+selections-prompt-select-count = { $count ->
+    [one] 1 selection
+   *[other] { $count } selections
+}
+selections-prompt-keep-count = keeps { $kept } of { $total }
+selections-prompt-remove-count = removes { $removed } of { $total }
 
 # Checkpoints & history (Ctrl+t n/l/e/a/r/z) — PR 4b.
 history-not-available = History isn't available.
@@ -557,6 +575,7 @@ replace-case-sensitive = exact
 replace-case-insensitive = ignore
 replace-option-word = word
 replace-option-in-selection = in selection
+replace-option-in-selections = in { $count } selections
 replace-option-next-field = replacement
 replace-option-all = all
 replace-option-step = one by one

@@ -1293,11 +1293,25 @@ fn replace_fields_prefix(app: &App, up_to_focus: bool) -> String {
     let Some(prompt) = &app.replace_prompt else {
         return String::new();
     };
-    let label = tr!(app.catalog(), "replace-prompt-label");
-    if up_to_focus && prompt.field == ReplaceField::Search {
+    let label = replace_prompt_label(app.catalog(), prompt.purpose);
+    if !prompt.replaces() || (up_to_focus && prompt.field == ReplaceField::Search) {
         return format!("{label}  {}", prompt.search);
     }
     format!("{label}  {}  →  {}", prompt.search, prompt.replacement)
+}
+
+/// The prompt's first word: what it does.
+fn replace_prompt_label(
+    catalog: &nas_i18n::Catalog,
+    purpose: crate::replace::PromptPurpose,
+) -> String {
+    use crate::replace::PromptPurpose as P;
+    match purpose {
+        P::Replace => tr!(catalog, "replace-prompt-label"),
+        P::SelectMatches => tr!(catalog, "selections-prompt-select"),
+        P::KeepMatching => tr!(catalog, "selections-prompt-keep"),
+        P::RemoveMatching => tr!(catalog, "selections-prompt-remove"),
+    }
 }
 
 /// The replace prompt in the echo area (docs/decisions/
@@ -1323,17 +1337,19 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         }
     };
 
-    let label = tr!(catalog, "replace-prompt-label");
+    let label = replace_prompt_label(catalog, prompt.purpose);
     let mut first = vec![
         Span::styled(label, Style::default().add_modifier(Modifier::DIM)),
         Span::raw("  "),
         Span::styled(prompt.search.clone(), field_style(ReplaceField::Search)),
-        Span::raw("  →  "),
-        Span::styled(
+    ];
+    if prompt.replaces() {
+        first.push(Span::raw("  →  "));
+        first.push(Span::styled(
             prompt.replacement.clone(),
             field_style(ReplaceField::Replacement),
-        ),
-    ];
+        ));
+    }
     if let Some((status, tone)) = app.replace_status() {
         let used = replace_fields_prefix(app, false).width();
         let gap = width.saturating_sub(used + status.width()).max(3);
@@ -1352,9 +1368,24 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         nas_editor::CaseMode::Sensitive => tr!(catalog, "replace-case-sensitive"),
         nas_editor::CaseMode::Insensitive => tr!(catalog, "replace-case-insensitive"),
     };
-    let confirm_label = match prompt.field {
-        ReplaceField::Search => tr!(catalog, "replace-option-next-field"),
-        ReplaceField::Replacement => tr!(catalog, "replace-option-all"),
+    let confirm_label = match (prompt.purpose, prompt.field) {
+        (crate::replace::PromptPurpose::Replace, ReplaceField::Search) => {
+            tr!(catalog, "replace-option-next-field")
+        }
+        (crate::replace::PromptPurpose::Replace, ReplaceField::Replacement) => {
+            tr!(catalog, "replace-option-all")
+        }
+        (purpose, _) => replace_prompt_label(catalog, purpose),
+    };
+    let scope_count = app
+        .replace_preview
+        .as_ref()
+        .and_then(|preview| preview.scopes.as_ref())
+        .map_or(0, Vec::len);
+    let scope_label = if scope_count > 1 {
+        tr!(catalog, "replace-option-in-selections", "count" => scope_count)
+    } else {
+        tr!(catalog, "replace-option-in-selection")
     };
     let options = [
         (
@@ -1372,15 +1403,13 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             tr!(catalog, "replace-option-word"),
             prompt.whole_word,
         ),
-        (
-            None,
-            tr!(catalog, "replace-option-in-selection"),
-            app.replace_preview
-                .as_ref()
-                .is_some_and(|preview| preview.scope.is_some()),
-        ),
+        (None, scope_label, scope_count > 0),
         (Some(A::Confirm), confirm_label, false),
-        (Some(A::Step), tr!(catalog, "replace-option-step"), false),
+        (
+            prompt.replaces().then_some(A::Step),
+            tr!(catalog, "replace-option-step"),
+            false,
+        ),
     ];
     let mut second: Vec<Span<'static>> = Vec::new();
     for (action, text, on) in options {
@@ -3394,6 +3423,50 @@ mod tests {
         for c in text.chars() {
             press(app, ratatui::crossterm::event::KeyCode::Char(c));
         }
+    }
+
+    /// docs/decisions/0018-multiple-selections.md §2: `| f` shows only
+    /// the search field, its own label and count, and no step option.
+    #[test]
+    fn screen_with_the_select_matches_prompt() {
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        for ch in "foo bar foo\nbaz foo".chars() {
+            document.insert_char(&mut scratch_cursor, ch);
+        }
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        type_in(&mut app, "|f");
+        type_in(&mut app, "foo");
+        insta::assert_snapshot!(render_to_string(&mut app, 60, 7));
+    }
+
+    /// ADR 0018 §6: `Space r` over several selections says how many.
+    #[test]
+    fn screen_with_the_replace_prompt_over_several_selections() {
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        for ch in "foo bar foo\nbaz foo".chars() {
+            document.insert_char(&mut scratch_cursor, ch);
+        }
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        *app.document_and_cursors_mut().1 = nas_editor::Cursors::from_ranges(
+            vec![
+                nas_editor::Cursor {
+                    position: 7,
+                    selection_anchor: Some(0),
+                },
+                nas_editor::Cursor {
+                    position: 19,
+                    selection_anchor: Some(12),
+                },
+            ],
+            0,
+        );
+        type_in(&mut app, " r");
+        type_in(&mut app, "foo");
+        let screen = render_to_string(&mut app, 80, 7);
+        assert!(screen.contains("in 2 selections"), "{screen}");
+        insta::assert_snapshot!(screen);
     }
 
     #[test]
