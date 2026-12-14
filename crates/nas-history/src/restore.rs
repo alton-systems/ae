@@ -53,13 +53,40 @@ pub struct RestoreReport {
     pub restored: Vec<String>,
     pub trashed: Vec<String>,
     pub skipped: Vec<String>,
-    pub failed: Vec<(String, String)>,
+    pub failed: Vec<(String, RestoreFailure)>,
+}
+
+/// Why one file of a restore failed. Serializes as its English
+/// message alone (what the AI tools' JSON always carried); a caller
+/// showing it to a person renders `error` through the catalog when
+/// it's one of the history's own ([`crate::HistoryError`]), and the
+/// OS's message otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreFailure {
+    pub message: String,
+    pub error: Option<crate::HistoryError>,
+}
+
+impl From<io::Error> for RestoreFailure {
+    fn from(err: io::Error) -> Self {
+        RestoreFailure {
+            message: err.to_string(),
+            error: crate::HistoryError::of(&err).cloned(),
+        }
+    }
+}
+
+impl Serialize for RestoreFailure {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.message)
+    }
 }
 
 /// Restaura o **projeto inteiro** pro estado de `checkpoint`, não só
 /// os arquivos que ele lista (docs/decisions/0005 §4, correção):
 ///
-/// 1. Cria primeiro um checkpoint automático "antes de restaurar" com
+/// 1. Cria primeiro um checkpoint automático, named `pre_restore_name`
+///    by the caller (the catalog's "before restoring …" in the editor), com
 ///    o conteúdo atual de **todo** arquivo rastreado — o que torna a
 ///    própria restauração desfazível por completo (restaurar esse
 ///    automático desfaz tudo, inclusive os arquivos revertidos ou
@@ -88,6 +115,7 @@ pub fn restore(
     checkpoint: &CheckpointManifest,
     author: Author,
     now: u64,
+    pre_restore_name: &str,
     target: &mut impl RestoreTarget,
 ) -> io::Result<RestoreReport> {
     let tracked: Vec<_> = originals::list(history_dir)?
@@ -103,8 +131,14 @@ pub fn restore(
         })
         .collect();
     if !pre_restore_files.is_empty() {
-        let name = format!("antes de restaurar {}", checkpoint.name);
-        checkpoint::create(history_dir, &name, author, now, true, &pre_restore_files)?;
+        checkpoint::create(
+            history_dir,
+            pre_restore_name,
+            author,
+            now,
+            true,
+            &pre_restore_files,
+        )?;
     }
 
     let mut report = RestoreReport::default();
@@ -117,7 +151,7 @@ pub fn restore(
         if !entry.existed {
             match target.trash(&entry.path) {
                 Ok(()) => report.trashed.push(entry.path.clone()),
-                Err(err) => report.failed.push((entry.path.clone(), err.to_string())),
+                Err(err) => report.failed.push((entry.path.clone(), err.into())),
             }
             continue;
         }
@@ -128,7 +162,7 @@ pub fn restore(
         match read_object_as_text(history_dir, hash) {
             Some(content) => match target.write(&entry.path, &content) {
                 Ok(()) => report.restored.push(entry.path.clone()),
-                Err(err) => report.failed.push((entry.path.clone(), err.to_string())),
+                Err(err) => report.failed.push((entry.path.clone(), err.into())),
             },
             None => report.skipped.push(entry.path.clone()),
         }
@@ -146,7 +180,7 @@ pub fn restore(
         match read_object_as_text(history_dir, hash) {
             Some(content) => match target.write(&file.path, &content) {
                 Ok(()) => report.restored.push(file.path.clone()),
-                Err(err) => report.failed.push((file.path.clone(), err.to_string())),
+                Err(err) => report.failed.push((file.path.clone(), err.into())),
             },
             None => report.skipped.push(file.path.clone()),
         }
@@ -253,6 +287,7 @@ mod tests {
             &checkpoint,
             Author::User,
             200,
+            "before restoring cp1",
             &mut target,
         )
         .unwrap();
@@ -289,6 +324,7 @@ mod tests {
             &checkpoint,
             Author::User,
             200,
+            "before restoring cp1",
             &mut target,
         )
         .unwrap();
@@ -296,7 +332,7 @@ mod tests {
         let manifests = checkpoint::list(dir.path()).unwrap();
         let automatic = manifests
             .iter()
-            .find(|m| m.automatic && m.name == "antes de restaurar cp1")
+            .find(|m| m.automatic && m.name == "before restoring cp1")
             .expect("deveria ter criado o checkpoint automático");
         let hash = automatic.files[0].content_hash.as_ref().unwrap();
         assert_eq!(
@@ -334,6 +370,7 @@ mod tests {
             &checkpoint,
             Author::User,
             200,
+            "before restoring cp1",
             &mut target,
         )
         .unwrap();
@@ -386,6 +423,7 @@ mod tests {
             &checkpoint,
             Author::User,
             200,
+            "before restoring cp1",
             &mut target,
         )
         .unwrap();

@@ -186,11 +186,11 @@ config-error-commands-table-leftover = [commands] is no longer read from here �
 config-error-renamed-action = old name { $old }, use { $new }
 config-error-expected-table-at-root = expected a table at the root
 config-error-unknown-theme-scope = unknown theme scope: { $scope } (see docs/decisions/0010-destaque-de-sintaxe.md)
-config-error-expected-style-table = { $scope }: expected a style table (fg/bold/italic/underline/reverse)
-config-error-unknown-style-field = { $scope }.{ $field }: unknown style field (use fg, bold, italic, underline or reverse)
-config-error-expected-color-text = { $scope }.fg: expected a string
+config-error-expected-style-table = { $scope }: expected a style table (fg/bg/bold/italic/underline/reverse)
+config-error-unknown-style-field = { $scope }.{ $field }: unknown style field (use fg, bg, bold, italic, underline or reverse)
+config-error-expected-color-text = { $scope }.{ $field }: expected a string
 config-error-expected-style-bool = { $scope }.{ $field }: expected a boolean
-config-error-invalid-hex-color = { $scope }.fg: expected a color in "#RRGGBB" format, got { $value }
+config-error-invalid-hex-color = { $scope }.{ $field }: expected a color in "#RRGGBB" format, got { $value }
 config-error-reserved-color = theme scope { $scope } uses a color reserved for state (#{ $hex }) — see docs/decisions/0010-destaque-de-sintaxe.md §4
 config-error-suggestion = (did you mean { $name }?)
 
@@ -254,6 +254,15 @@ buffer-external-change-pending = { $file } changed on disk — Ctrl+R reloads
 buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
+buffer-confirm-delete-whole = Delete the whole file? Repeat to confirm.
+buffer-confirm-cut-whole = Cut the whole file? Repeat to confirm.
+config-saved-and-reloaded = Saved, and the configuration was reloaded.
+config-saved-and-reloaded-with-warnings = Saved, and the configuration was reloaded. Warnings — { $warnings }
+config-saved-not-reloaded = Saved, but the configuration was not reloaded — { $errors }
+# The worded state labels in the status line ("[V]", "[I]" stay symbols).
+state-label-review = Review
+state-label-resize = Resize
+buffer-unnamed = [no name]
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2).
 selections-only-one = Only one selection — nothing to remove.
 selections-no-line-below = No line below to add a cursor on.
@@ -264,6 +273,12 @@ status-selections = { $count } sel
 
 # Checkpoints & history (Ctrl+t n/l/e/a/r/z) — PR 4b.
 history-not-available = History isn't available.
+checkpoint-pre-restore-name = before restoring { $name }
+history-error-no-file-name-to-write = The path has no file name to write to.
+history-error-no-file-name-to-trash = The path has no file name, so it can't go to the trash.
+history-error-checkpoint-not-found = No checkpoint { $id }.
+history-error-home-not-set = The HOME environment variable is not set.
+history-error-unresolvable-path = The path can't be resolved.
 checkpoint-no-name-given = No name given.
 checkpoint-no-tracked-files = No tracked files yet.
 checkpoint-create-error = Error creating checkpoint: { $error }

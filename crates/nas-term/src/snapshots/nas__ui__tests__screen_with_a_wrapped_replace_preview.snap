@@ -7,6 +7,6 @@ expression: "render_to_string(&mut app, 30, 8)"
 2 next line                   
                               
                               
-[V] [sem nome] [+]         1:5
+[V] [no name] [+]          1:5
 replace  hi  →  hello there, w
 M-x regex  ·  M-c case: smart

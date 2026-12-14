@@ -191,7 +191,7 @@ mudança como já journalada antes de gravar uma segunda entrada.
 
 Na primeira chamada que de fato muda algo (`edit`, `create_file`,
 `save_file` ou `checkpoint_restore`), cada sessão ganha, automática e
-sozinha, um checkpoint chamado `antes da sessão de <agent>
+sozinha, um checkpoint chamado `before the <agent> session
 (<data e hora>)` — sem precisar chamar `checkpoint_create` à mão. Um
 só por sessão, nunca repetido. `Ctrl+t l`, no `nas-term`, já identifica
 o autor de cada checkpoint na própria linha, então esse checkpoint
@@ -208,7 +208,8 @@ inteiro** àquele momento — não só os arquivos que a sessão tocou
 você editou alguma coisa durante a sessão, em paralelo, essa edição
 também é revertida ou jogada na lixeira junto. Ela não se perde: o
 próprio `Ctrl+t r` cria, antes de tocar em qualquer arquivo, o
-checkpoint automático "antes de restaurar" — é lá que a sua edição
+checkpoint automático "before restoring …" ("antes de restaurar …"
+com a interface em português) — é lá que a sua edição
 fica recuperável (`Ctrl+t r` de novo, nesse checkpoint). Desfazer só
 a parte da IA, preservando o resto sem precisar recuperar nada à mão,
 é trabalho da futura etapa de revisão — ainda não existe.

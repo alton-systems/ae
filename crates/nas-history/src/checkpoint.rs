@@ -322,12 +322,7 @@ pub fn diff(history_dir: &Path, from_id: &str, to_id: &str) -> io::Result<Vec<Fi
             .iter()
             .find(|m| m.id == id)
             .cloned()
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("checkpoint não encontrado: {id}"),
-                )
-            })
+            .ok_or_else(|| crate::HistoryError::CheckpointNotFound(id.to_string()).into_io())
     };
     let from = find(from_id)?;
     let to = find(to_id)?;
@@ -397,10 +392,7 @@ pub fn diff_against_current(
         .find(|m| m.id == checkpoint_id)
         .cloned()
         .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("checkpoint não encontrado: {checkpoint_id}"),
-            )
+            crate::HistoryError::CheckpointNotFound(checkpoint_id.to_string()).into_io()
         })?;
 
     let mut paths = Vec::new();
@@ -516,10 +508,7 @@ pub fn file_text_at_checkpoint(
         .iter()
         .find(|m| m.id == checkpoint_id)
         .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("checkpoint não encontrado: {checkpoint_id}"),
-            )
+            crate::HistoryError::CheckpointNotFound(checkpoint_id.to_string()).into_io()
         })?;
     match manifest.files.iter().find(|f| f.path == path) {
         Some(file) => Ok(Some(read_file_text(history_dir, file)?)),

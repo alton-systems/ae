@@ -143,12 +143,16 @@ pub enum ConfigErrorKind {
     /// `italic`/`underline`.
     UnknownStyleField { scope: String, field: String },
     /// `theme.toml`: `<scope>.fg` não é um texto.
-    ExpectedColorText { scope: String },
+    ExpectedColorText { scope: String, field: String },
     /// `theme.toml`: `<scope>.<field>` (`bold`/`italic`/`underline`)
     /// não é um booleano.
     ExpectedStyleBool { scope: String, field: String },
-    /// `theme.toml`: `<scope>.fg` não está no formato `"#RRGGBB"`.
-    InvalidHexColor { scope: String, value: String },
+    /// `theme.toml`: `<scope>.<field>` (`fg`/`bg`) isn't `"#RRGGBB"`.
+    InvalidHexColor {
+        scope: String,
+        field: String,
+        value: String,
+    },
     /// `theme.toml`: um escopo usa uma das três cores reservadas pra
     /// estado (ADR 0010 §4) — aviso, nunca erro
     /// (`crate::theme::load_theme`).
@@ -204,13 +208,21 @@ impl ConfigErrorKind {
                 ("scope", scope.clone().into()),
                 ("field", field.clone().into()),
             ],
-            ConfigErrorKind::ExpectedColorText { scope } => vec![("scope", scope.clone().into())],
+            ConfigErrorKind::ExpectedColorText { scope, field } => vec![
+                ("scope", scope.clone().into()),
+                ("field", field.clone().into()),
+            ],
             ConfigErrorKind::ExpectedStyleBool { scope, field } => vec![
                 ("scope", scope.clone().into()),
                 ("field", field.clone().into()),
             ],
-            ConfigErrorKind::InvalidHexColor { scope, value } => vec![
+            ConfigErrorKind::InvalidHexColor {
+                scope,
+                field,
+                value,
+            } => vec![
                 ("scope", scope.clone().into()),
+                ("field", field.clone().into()),
                 ("value", value.clone().into()),
             ],
             ConfigErrorKind::ReservedColor { scope, hex } => {
@@ -256,17 +268,21 @@ impl fmt::Display for ConfigErrorKind {
             }
             ConfigErrorKind::UnknownStyleField { scope, field } => write!(
                 f,
-                "{scope}.{field}: unknown style field (use fg, bold, italic, underline or reverse)"
+                "{scope}.{field}: unknown style field (use fg, bg, bold, italic, underline or reverse)"
             ),
-            ConfigErrorKind::ExpectedColorText { scope } => {
-                write!(f, "{scope}.fg: expected a string")
+            ConfigErrorKind::ExpectedColorText { scope, field } => {
+                write!(f, "{scope}.{field}: expected a string")
             }
             ConfigErrorKind::ExpectedStyleBool { scope, field } => {
                 write!(f, "{scope}.{field}: expected a boolean")
             }
-            ConfigErrorKind::InvalidHexColor { scope, value } => write!(
+            ConfigErrorKind::InvalidHexColor {
+                scope,
+                field,
+                value,
+            } => write!(
                 f,
-                "{scope}.fg: expected a color in \"#RRGGBB\" format, got {value:?}"
+                "{scope}.{field}: expected a color in \"#RRGGBB\" format, got {value:?}"
             ),
             ConfigErrorKind::ReservedColor { scope, hex } => write!(
                 f,
@@ -457,6 +473,7 @@ mod tests {
             },
             ConfigErrorKind::ExpectedColorText {
                 scope: "x".to_string(),
+                field: "fg".to_string(),
             },
             ConfigErrorKind::ExpectedStyleBool {
                 scope: "x".to_string(),
@@ -464,6 +481,7 @@ mod tests {
             },
             ConfigErrorKind::InvalidHexColor {
                 scope: "x".to_string(),
+                field: "fg".to_string(),
                 value: "y".to_string(),
             },
             ConfigErrorKind::ReservedColor {

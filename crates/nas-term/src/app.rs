@@ -829,18 +829,23 @@ impl App {
                 // vencendo, ADR 0007, Parte 2).
                 self.modal
                     .set_layout(crate::keyboard_layout(self.config.keyboard_layout));
-                let mut message = "Salvo e configuração recarregada.".to_string();
-                if !loaded.warnings.is_empty() {
-                    message.push_str(&format!(
-                        " Aviso(s) — {}",
-                        crate::config_render::render_config_errors(&self.catalog, &loaded.warnings)
-                    ));
+                if loaded.warnings.is_empty() {
+                    Some(tr!(self.catalog, "config-saved-and-reloaded"))
+                } else {
+                    Some(tr!(
+                        self.catalog,
+                        "config-saved-and-reloaded-with-warnings",
+                        "warnings" => crate::config_render::render_config_errors(
+                            &self.catalog,
+                            &loaded.warnings
+                        )
+                    ))
                 }
-                Some(message)
             }
-            Err(errors) => Some(format!(
-                "Salvo, mas a configuração não foi recarregada — {}",
-                crate::config_render::render_config_errors(&self.catalog, &errors)
+            Err(errors) => Some(tr!(
+                self.catalog,
+                "config-saved-not-reloaded",
+                "errors" => crate::config_render::render_config_errors(&self.catalog, &errors)
             )),
         }
     }
@@ -2770,10 +2775,11 @@ impl App {
                 self.whole_buffer_confirm_pending = None;
             } else {
                 self.whole_buffer_confirm_pending = Some(verb);
-                self.set_status_message(format!(
-                    "{} o arquivo inteiro? repita pra confirmar.",
-                    verb_label(verb)
-                ));
+                let key = match verb {
+                    Verb::Cut => "buffer-confirm-cut-whole",
+                    _ => "buffer-confirm-delete-whole",
+                };
+                self.set_status_message(self.catalog.get(key));
                 return;
             }
         }
@@ -2844,7 +2850,7 @@ impl App {
             .get_or_insert_with(nas_history::new_group_id)
             .clone();
         let file = history_key(self.document());
-        if file != UNNAMED_BUFFER
+        if file != UNNAMED_HISTORY_KEY
             && let Some(history_dir) = self.history_dir()
         {
             let disk_content = std::fs::read(&file).ok();
@@ -2887,7 +2893,7 @@ impl App {
                 } else {
                     "selections-no-line-above"
                 };
-                self.set_status_message(tr!(self.catalog, key));
+                self.set_status_message(self.catalog.get(key));
             }
         }
     }
@@ -3008,7 +3014,7 @@ impl App {
         if from == to && removed.is_empty() && inserted.is_empty() {
             return;
         }
-        if file != UNNAMED_BUFFER
+        if file != UNNAMED_HISTORY_KEY
             && let Some(history_dir) = self.history_dir()
         {
             let disk_content = std::fs::read(&file).ok();
@@ -3875,15 +3881,7 @@ impl App {
                 self.bump_recent_file(&resolved);
                 Ok(index)
             }
-            Err(OpenError::NotUtf8) => {
-                Err(tr!(self.catalog, "buffer-open-not-utf8", "path" => path.to_string()))
-            }
-            Err(err) => Err(tr!(
-                self.catalog,
-                "buffer-open-error",
-                "path" => path.to_string(),
-                "error" => err.to_string()
-            )),
+            Err(err) => Err(open_error_text(&self.catalog, path, &err)),
         }
     }
 
@@ -4038,7 +4036,7 @@ impl App {
         match self
             .buffers
             .iter()
-            .position(|b| buffer_name(&b.document).contains(query))
+            .position(|b| buffer_name(&b.document, &self.catalog).contains(query))
         {
             Some(index) => {
                 self.set_active_buffer_index(index);
@@ -4074,7 +4072,7 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-close-unsaved-confirm",
-                "name" => buffer_name(self.document())
+                "name" => buffer_name(self.document(), &self.catalog)
             ));
             return;
         }
@@ -4215,7 +4213,7 @@ impl App {
             .buffers
             .iter()
             .filter(|b| b.document.is_modified())
-            .map(|b| buffer_name(&b.document))
+            .map(|b| buffer_name(&b.document, &self.catalog))
             .collect();
 
         if modified.is_empty() || self.quit_confirm_pending {
@@ -4252,19 +4250,21 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-save-overwrite-confirm",
-                "name" => buffer_name(self.document())
+                "name" => buffer_name(self.document(), &self.catalog)
             ));
             return;
         }
         self.external_overwrite_confirm_pending = false;
 
-        let file = buffer_name(self.document());
+        let file = buffer_name(self.document(), &self.catalog);
         let message = match self.document_mut().save() {
             Ok(true) => self
                 .reload_config_if_relevant(&file)
                 .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok")),
             Ok(false) => tr!(self.catalog, "buffer-save-no-name"),
-            Err(err) => tr!(self.catalog, "buffer-save-error", "error" => err.to_string()),
+            Err(err) => {
+                tr!(self.catalog, "buffer-save-error", "error" => error_text(&self.catalog, &err))
+            }
         };
         self.set_status_message(message);
         self.flush_history();
@@ -4289,7 +4289,7 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-reload-confirm",
-                "name" => buffer_name(self.document())
+                "name" => buffer_name(self.document(), &self.catalog)
             ));
             return;
         }
@@ -4313,7 +4313,7 @@ impl App {
             }
             Ok(None) => self.set_status_message(tr!(self.catalog, "buffer-reload-already-synced")),
             Err(err) => self.set_status_message(
-                tr!(self.catalog, "buffer-reload-error", "error" => err.to_string()),
+                tr!(self.catalog, "buffer-reload-error", "error" => error_text(&self.catalog, &err)),
             ),
         }
     }
@@ -4357,7 +4357,7 @@ impl App {
     /// avisar. Falha de E/S ao conferir (ex.: pasta removida) não trava
     /// a interface — só não detecta nada desta vez.
     fn check_external_change_at(&mut self, index: usize) -> Option<String> {
-        let file = buffer_name(&self.buffers[index].document);
+        let file = buffer_name(&self.buffers[index].document, &self.catalog);
         let key = history_key(&self.buffers[index].document);
         let change = self.buffers[index]
             .document
@@ -4392,7 +4392,7 @@ impl App {
                 self.catalog,
                 "buffer-external-change-reload-failed",
                 "file" => file,
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             )),
         }
     }
@@ -4514,7 +4514,7 @@ impl App {
         if changes.is_empty() {
             return;
         }
-        if file != UNNAMED_BUFFER
+        if file != UNNAMED_HISTORY_KEY
             && let Some(history_dir) = self.history_dir()
         {
             let disk_content = std::fs::read(&file).ok();
@@ -4594,7 +4594,7 @@ impl App {
             Err(err) => self.set_status_message(tr!(
                 self.catalog,
                 "checkpoint-create-error",
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             )),
         }
     }
@@ -4628,7 +4628,7 @@ impl App {
             Err(err) => self.set_status_message(tr!(
                 self.catalog,
                 "checkpoint-list-error",
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             )),
         }
     }
@@ -4675,7 +4675,7 @@ impl App {
             Err(err) => self.set_status_message(tr!(
                 self.catalog,
                 "checkpoint-diff-error",
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             )),
         }
     }
@@ -4687,7 +4687,7 @@ impl App {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
-        let file = buffer_name(self.document());
+        let file = buffer_name(self.document(), &self.catalog);
         let key = history_key(self.document());
         self.flush_history();
         match nas_history::file_history(&history_dir, &key) {
@@ -4723,7 +4723,7 @@ impl App {
             Err(err) => self.set_status_message(tr!(
                 self.catalog,
                 "checkpoint-blame-error",
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             )),
         }
     }
@@ -5385,12 +5385,7 @@ impl App {
                     self.buffers.len() - 1
                 }
                 Err(err) => {
-                    self.set_status_message(tr!(
-                        self.catalog,
-                        "buffer-open-error",
-                        "path" => hunk.file.clone(),
-                        "error" => err.to_string()
-                    ));
+                    self.set_status_message(open_error_text(&self.catalog, &hunk.file, &err));
                     return;
                 }
             },
@@ -5413,7 +5408,7 @@ impl App {
                 self.catalog,
                 "review-save-error",
                 "file" => hunk.file.clone(),
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             ));
             return;
         }
@@ -5508,7 +5503,7 @@ impl App {
                 self.catalog,
                 "review-save-error",
                 "file" => file.clone(),
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             ));
             return;
         }
@@ -5564,12 +5559,7 @@ impl App {
                     self.buffers.len() - 1
                 }
                 Err(err) => {
-                    self.set_status_message(tr!(
-                        self.catalog,
-                        "buffer-open-error",
-                        "path" => hunk.file.clone(),
-                        "error" => err.to_string()
-                    ));
+                    self.set_status_message(open_error_text(&self.catalog, &hunk.file, &err));
                     return;
                 }
             },
@@ -5589,7 +5579,7 @@ impl App {
                 self.catalog,
                 "review-save-error",
                 "file" => hunk.file.clone(),
-                "error" => err.to_string()
+                "error" => error_text(&self.catalog, &err)
             ));
             return;
         }
@@ -5907,10 +5897,10 @@ impl App {
             .buffers
             .iter()
             .filter(|b| {
-                let name = buffer_name(&b.document);
+                let name = buffer_name(&b.document, &self.catalog);
                 b.document.is_modified() && checkpoint.files.iter().any(|f| f.path == name)
             })
-            .map(|b| buffer_name(&b.document))
+            .map(|b| buffer_name(&b.document, &self.catalog))
             .collect();
         let extra = files_not_in_checkpoint(&history_dir, &checkpoint);
 
@@ -5957,12 +5947,18 @@ impl App {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
+        let pre_restore_name = tr!(
+            self.catalog,
+            "checkpoint-pre-restore-name",
+            "name" => checkpoint.name.clone()
+        );
         let report = nas_history::restore(
             history_dir,
             &project_root,
             checkpoint,
             Author::User,
             nas_history::now_unix(),
+            &pre_restore_name,
             self,
         )
         .unwrap_or_default();
@@ -6154,7 +6150,7 @@ fn restore_summary_message(
     restored: &[String],
     trashed: &[String],
     skipped: &[String],
-    failed: &[(String, String)],
+    failed: &[(String, nas_history::RestoreFailure)],
 ) -> String {
     let mut message = tr!(
         catalog,
@@ -6181,7 +6177,13 @@ fn restore_summary_message(
     if !failed.is_empty() {
         let details: Vec<String> = failed
             .iter()
-            .map(|(path, err)| format!("{path} ({err})"))
+            .map(|(path, failure)| {
+                let reason = match &failure.error {
+                    Some(error) => history_error_text(catalog, error),
+                    None => failure.message.clone(),
+                };
+                format!("{path} ({reason})")
+            })
             .collect();
         message.push(' ');
         message.push_str(&tr!(
@@ -6191,6 +6193,36 @@ fn restore_summary_message(
         ));
     }
     message
+}
+
+/// Why `path` didn't open, through the catalog.
+fn open_error_text(catalog: &nas_i18n::Catalog, path: &str, err: &OpenError) -> String {
+    match err {
+        OpenError::NotUtf8 => tr!(catalog, "buffer-open-not-utf8", "path" => path.to_string()),
+        OpenError::Io(err) => tr!(
+            catalog,
+            "buffer-open-error",
+            "path" => path.to_string(),
+            "error" => error_text(catalog, err)
+        ),
+    }
+}
+
+/// An io error as a person reads it: one of the history's own
+/// ([`nas_history::HistoryError`]) through the catalog, anything else
+/// as the OS worded it (docs/decisions/0016-i18n.md §2).
+pub(crate) fn error_text(catalog: &nas_i18n::Catalog, err: &io::Error) -> String {
+    match nas_history::HistoryError::of(err) {
+        Some(error) => history_error_text(catalog, error),
+        None => err.to_string(),
+    }
+}
+
+fn history_error_text(catalog: &nas_i18n::Catalog, error: &nas_history::HistoryError) -> String {
+    catalog.get_args(
+        error.catalog_key(),
+        Some(&nas_i18n::args_from(error.catalog_args())),
+    )
 }
 
 /// The word `Ctrl+t z` asks for before it deletes a project's entire
@@ -6622,14 +6654,6 @@ fn review_group_text(text: &str) -> String {
     cut
 }
 
-fn verb_label(verb: Verb) -> &'static str {
-    match verb {
-        Verb::Delete => "Apagar",
-        Verb::Copy => "Copiar",
-        Verb::Cut => "Recortar",
-    }
-}
-
 fn to_region_object(object: Object) -> RegionObject {
     match object {
         Object::CharLeft => RegionObject::CharLeft,
@@ -6656,19 +6680,21 @@ fn to_region_object(object: Object) -> RegionObject {
     }
 }
 
-/// O nome de exibição de um buffer sem arquivo associado — nunca um
-/// caminho real, então nunca rastreado por checkpoint (ver
-/// `journal_record_for`).
-const UNNAMED_BUFFER: &str = "[sem nome]";
+/// The history key of a buffer with no file: an identifier stored in
+/// the journal, never shown — so it stays the value it always had
+/// (changing it would split old and new entries). Never a real path,
+/// so never tracked by a checkpoint (see `journal_record_for`). What a
+/// person sees is `buffer_name`'s catalog string.
+const UNNAMED_HISTORY_KEY: &str = "[sem nome]";
 
-/// Nome de exibição de um buffer: o caminho do arquivo, ou
-/// `[sem nome]` se ainda não tiver um — usado na barra de status, no
-/// prompt de trocar de buffer e nas mensagens de confirmação.
-pub fn buffer_name(document: &Document) -> String {
+/// A buffer's display name: its file's path, or the catalog's
+/// `buffer-unnamed` ("[no name]") when it has none — the status line,
+/// the switch-buffer prompt and the confirmation messages.
+pub fn buffer_name(document: &Document, catalog: &nas_i18n::Catalog) -> String {
     document
         .path()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|| UNNAMED_BUFFER.to_string())
+        .unwrap_or_else(|| tr!(catalog, "buffer-unnamed"))
 }
 
 /// A chave de histórico de um documento: o caminho **canônico**
@@ -6689,7 +6715,7 @@ pub fn history_key(document: &Document) -> String {
             .unwrap_or_else(|_| path.to_path_buf())
             .display()
             .to_string(),
-        None => UNNAMED_BUFFER.to_string(),
+        None => UNNAMED_HISTORY_KEY.to_string(),
     }
 }
 
@@ -7853,7 +7879,7 @@ mod tests {
 
         app.handle_key(ctrl_key(KeyCode::Char('b')));
         assert_eq!(app.prompt.as_ref().unwrap().kind, PromptKind::SwitchBuffer);
-        for c in "sem nome".chars() {
+        for c in "no name".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         app.handle_key(key(KeyCode::Enter));
@@ -7908,7 +7934,7 @@ mod tests {
 
         assert!(!app.should_quit);
         let message = app.status_message.as_ref().unwrap();
-        assert!(message.contains("[sem nome]"));
+        assert!(message.contains("[no name]"));
         assert!(message.contains(path.to_str().unwrap()));
 
         app.handle_key(ctrl_key(KeyCode::Char('q'))); // confirma
@@ -8685,7 +8711,7 @@ mod tests {
         assert!(
             checkpoints
                 .iter()
-                .any(|c| c.automatic && c.name.contains("antes de restaurar")),
+                .any(|c| c.automatic && c.name.contains("before restoring")),
             "deveria ter criado um checkpoint automático antes de restaurar: {checkpoints:?}"
         );
         assert_eq!(
@@ -8941,7 +8967,7 @@ mod tests {
         assert!(
             session_checkpoint
                 .name
-                .contains("antes da sessão de claude-code"),
+                .contains("before the claude-code session"),
             "{}",
             session_checkpoint.name
         );
@@ -8974,7 +9000,7 @@ mod tests {
             nas_history::list_checkpoints(&history_dir).expect("listar checkpoints");
         let antes_de_restaurar = checkpoints_depois
             .iter()
-            .find(|c| c.automatic && c.name.starts_with("antes de restaurar"))
+            .find(|c| c.automatic && c.name.starts_with("before restoring"))
             .expect("deveria ter criado o checkpoint \"antes de restaurar\"");
         assert!(
             antes_de_restaurar
@@ -9101,7 +9127,7 @@ mod tests {
         type_str(&mut app, path_via_link.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(
-            buffer_name(app.document()),
+            buffer_name(app.document(), &app.catalog),
             path_via_link.display().to_string(),
             "o buffer deveria guardar o caminho exatamente como foi digitado, com o link"
         );
@@ -9771,7 +9797,7 @@ mod tests {
         type_str(&mut app, path_b.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(
-            buffer_name(app.document()),
+            buffer_name(app.document(), &app.catalog),
             path_b.to_string_lossy(),
             "deveria ter trocado pro buffer de b.txt"
         );
@@ -9805,7 +9831,7 @@ mod tests {
         assert!(app.review.is_some(), "g h não deveria encerrar a revisão");
         let origin_window = app.review.as_ref().unwrap().origin_window;
         assert_eq!(
-            buffer_name(app.document_for_window(origin_window)),
+            buffer_name(app.document_for_window(origin_window), &app.catalog),
             path_b.to_string_lossy(),
             "a janela irmã deveria ter aberto b.txt"
         );
@@ -10709,7 +10735,7 @@ mod tests {
         assert_eq!(app.config().tab_width, 8);
         assert_eq!(
             app.status_message(),
-            Some("Salvo e configuração recarregada.")
+            Some("Saved, and the configuration was reloaded.")
         );
     }
 
@@ -10748,7 +10774,7 @@ mod tests {
         assert_eq!(app.config().tab_width, 8);
         assert_eq!(
             app.status_message(),
-            Some("Salvo e configuração recarregada.")
+            Some("Saved, and the configuration was reloaded.")
         );
     }
 
@@ -10869,7 +10895,7 @@ mod tests {
         assert!(
             app.status_message()
                 .unwrap_or_default()
-                .contains("não foi recarregada")
+                .contains("was not reloaded")
         );
     }
 
@@ -11757,7 +11783,7 @@ mod tests {
             "the review window is untouched"
         );
         assert_eq!(
-            buffer_name(app.document_for_window(code_window)),
+            buffer_name(app.document_for_window(code_window), &app.catalog),
             other_path.to_string_lossy(),
             "the code window switched to the new file"
         );
@@ -11779,7 +11805,7 @@ mod tests {
             "Ctrl+o from the review window itself ends the session"
         );
         assert_eq!(
-            buffer_name(app.document_for_window(review_window)),
+            buffer_name(app.document_for_window(review_window), &app.catalog),
             other_path.to_string_lossy(),
             "that same window now shows the newly opened file"
         );
@@ -11936,7 +11962,7 @@ mod tests {
             "focus stays on the review window"
         );
         assert_eq!(
-            buffer_name(app.document_for_window(code_window)),
+            buffer_name(app.document_for_window(code_window), &app.catalog),
             path.to_string_lossy(),
             "the origin window now shows the hunk's file"
         );
@@ -11969,7 +11995,7 @@ mod tests {
         assert!(app.review.is_some());
         assert_eq!(app.review.as_ref().unwrap().window_id, review_window);
         assert_eq!(
-            buffer_name(app.document_for_window(other_code_window)),
+            buffer_name(app.document_for_window(other_code_window), &app.catalog),
             path.to_string_lossy(),
             "falls back to the tree sibling of the review window"
         );
@@ -11996,7 +12022,7 @@ mod tests {
             .sibling(review_window)
             .expect("a sibling now exists");
         assert_eq!(
-            buffer_name(app.document_for_window(new_window)),
+            buffer_name(app.document_for_window(new_window), &app.catalog),
             path.to_string_lossy()
         );
     }
@@ -13311,5 +13337,27 @@ mod tests {
         assert_eq!(app.active_window, code_window);
         assert!(app.review.is_none(), "the review session ended");
         assert_eq!(app.modal.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn a_restore_failure_from_the_history_renders_through_the_catalog() {
+        let (portuguese, _) = nas_i18n::Catalog::load("pt-BR", None);
+        let failure = nas_history::RestoreFailure::from(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            nas_history::HistoryError::NoFileNameToTrash,
+        ));
+        let message = restore_summary_message(
+            &portuguese,
+            "cp1",
+            &[],
+            &[],
+            &[],
+            &[("/p/x".to_string(), failure)],
+        );
+        assert!(message.contains("lixeira"), "{message}");
+        assert!(!message.contains("trash"), "{message}");
+        // Any other io error keeps the OS's words.
+        let other = io::Error::other("disk full");
+        assert_eq!(error_text(&portuguese, &other), "disk full");
     }
 }

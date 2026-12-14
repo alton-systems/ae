@@ -8,7 +8,7 @@ expression: rendered
                                                             
                                                             
                                                             
-[V] [sem nome] [+]                                      1:10
+[V] [no name] [+]                                       1:10
 d  delete                                                   
 : to the end of the line      ; up to here                  
 J to the start of the line    K to the end of the file      

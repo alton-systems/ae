@@ -1,9 +1,8 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 1475
 expression: rendered
 ---
 1 ola mundo                             
                                         
-[V] [sem nome] [+]                  1:10
+[V] [no name] [+]                   1:10
 No buffer found for "xxxxxxxxxxxxxxxxxx…

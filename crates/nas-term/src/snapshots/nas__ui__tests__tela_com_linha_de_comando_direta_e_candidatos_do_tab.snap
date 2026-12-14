@@ -1,12 +1,11 @@
 ---
 source: crates/nas-term/src/ui.rs
-assertion_line: 2248
 expression: rendered
 ---
 1                                                 
                                                   
                                                   
-[V] [sem nome]                                 1:1
+[V] [no name]                                  1:1
 checkpoint-blame                                  
 checkpoint-diff                                   
 checkpoint-list                                   

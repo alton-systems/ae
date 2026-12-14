@@ -1247,12 +1247,14 @@ impl Machine {
 
     /// Equivalente a `nas--lighter`: um rótulo curto para a barra de
     /// status, mostrando as teclas acumuladas quando em Sequential.
-    pub fn status_label(&self) -> String {
+    /// The one-letter states (I, V, S) are symbols, the same in every
+    /// language; the two worded ones come from `catalog`.
+    pub fn status_label(&self, catalog: &nas_i18n::Catalog) -> String {
         match self.state {
             ModalState::Insert => "I".to_string(),
             ModalState::Visual => "V".to_string(),
-            ModalState::Review => "Revisão".to_string(),
-            ModalState::Resize => "Resize".to_string(),
+            ModalState::Review => catalog.get("state-label-review"),
+            ModalState::Resize => catalog.get("state-label-resize"),
             ModalState::Sequential => {
                 if self.sequence.is_empty() {
                     "S".to_string()
@@ -1974,18 +1976,18 @@ mod tests {
     fn status_label_por_estado() {
         let mut machine = Machine::new();
         machine.handle_key(Key::enter(), false);
-        assert_eq!(machine.status_label(), "I");
+        assert_eq!(machine.status_label(&english_catalog()), "I");
 
         machine.handle_key(Key::alt_char(' '), false);
-        assert_eq!(machine.status_label(), "V");
+        assert_eq!(machine.status_label(&english_catalog()), "V");
 
         run(&mut machine, " "); // entra no leader
         machine.handle_key(Key::char(' '), false); // resolve o leader -> sequential
-        assert_eq!(machine.status_label(), "S");
+        assert_eq!(machine.status_label(&english_catalog()), "S");
 
         machine.handle_key(Key::char('j'), false);
         machine.handle_key(Key::char('k'), false);
-        assert_eq!(machine.status_label(), "S: j k");
+        assert_eq!(machine.status_label(&english_catalog()), "S: j k");
     }
 
     #[test]
@@ -3268,7 +3270,7 @@ mod tests {
         assert!(machine.review_hint(&english_catalog()).is_none());
         machine.enter_review();
         assert_eq!(machine.state(), ModalState::Review);
-        assert_eq!(machine.status_label(), "Revisão");
+        assert_eq!(machine.status_label(&english_catalog()), "Review");
         let hint = machine
             .review_hint(&english_catalog())
             .expect("deveria ter dica em Review");

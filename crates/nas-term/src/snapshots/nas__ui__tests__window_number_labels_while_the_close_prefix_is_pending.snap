@@ -9,14 +9,14 @@ expression: labelled
                               │           ██                
                 ██            │           ██████            
                 ██            │                             
-                ██            │[sem nome]                1:1
+                ██            │[no name]                 1:1
                 ██            │1                            
                 ██            │           ██████            
                               │               ██            
                               │           ██████            
                               │               ██            
                               │           ██████            
-[sem nome]                 1:1│[V] [sem n                1:1
+[no name]                  1:1│[V] [no na                1:1
 M-q  close a window                                         
 ; close the window to the right                             
 j close the window to the left                              

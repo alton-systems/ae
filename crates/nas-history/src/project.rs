@@ -110,12 +110,7 @@ pub fn state_home() -> io::Result<PathBuf> {
     {
         return Ok(PathBuf::from(dir));
     }
-    let home = std::env::var_os("HOME").ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "variável de ambiente HOME não definida",
-        )
-    })?;
+    let home = std::env::var_os("HOME").ok_or_else(|| crate::HistoryError::HomeNotSet.into_io())?;
     Ok(PathBuf::from(home).join(".local/state"))
 }
 

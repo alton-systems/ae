@@ -27,6 +27,7 @@
 mod atomic;
 mod author;
 mod checkpoint;
+mod error;
 mod evidence;
 mod hook_pending;
 mod journal;
@@ -50,6 +51,7 @@ pub use checkpoint::{
     file_text_at_checkpoint, hash_content, list as list_checkpoints, prune, prune_with_limits,
     read_object, text_hunks,
 };
+pub use error::HistoryError;
 pub use evidence::Evidence;
 pub use hook_pending::{
     PendingEdit, count_pending, purge_stale_pending, record_pending, take_pending,
@@ -75,7 +77,7 @@ pub use permissions::{
     record_decision as record_permission_decision,
 };
 pub use project::{ProjectId, delete_project_history, state_home};
-pub use restore::{RestoreReport, RestoreTarget, restore};
+pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{
     HunkOrigin, JournalGroupSummary, ReviewDecision, ReviewLogEntry, ReviewMark, attribute_hunk,
     hunk_hash, hunk_origin, journal_group_summary, marks_for_checkpoint, read_log_entries,

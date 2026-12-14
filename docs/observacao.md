@@ -131,8 +131,8 @@ desta etapa.
 
 ## O que cada evento faz
 
-- **`SessionStart`**: cria o checkpoint "antes da sessão de
-  claude-code" — o mesmo que `Ctrl+t v` usa como "antes" padrão na
+- **`SessionStart`**: cria o checkpoint "before the claude-code
+  session" — o mesmo que `Ctrl+t v` usa como "antes" padrão na
   revisão (ADR 0008 §1). Idempotente por sessão: retomar a mesma
   sessão não duplica o checkpoint. Também apaga, em `hook_pending/`,
   todo registro pendente com mais de 24h (pela `mtime`) — o "antes" de
@@ -224,7 +224,7 @@ aberta.
    exemplo, com `echo texto >> arquivo` no terminal). A edição do meio
    deve aparecer em `Ctrl+t a` como `externo`, com o nível
    `[desconhecida]` — nunca como `IA`.
-6. `Ctrl+t r` com o id do checkpoint "antes da sessão de claude-code"
+6. `Ctrl+t r` com o id do checkpoint "before the claude-code session"
    (visível em `Ctrl+t l`) deve desfazer o que o agente fez na
    sessão.
 7. Com a revisão ainda aberta (`Ctrl+t v`), peça para o agente editar

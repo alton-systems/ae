@@ -670,6 +670,7 @@ fn restaurar_o_checkpoint_de_sessao_desfaz_o_que_o_agente_fez() {
         &session_checkpoint,
         Author::User,
         nas_history::now_unix(),
+        "before restoring",
         &mut target,
     )
     .expect("restaurar");
