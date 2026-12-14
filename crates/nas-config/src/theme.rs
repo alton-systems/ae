@@ -32,7 +32,10 @@ pub const RESERVED_STATE_COLORS: [(u8, u8, u8); 3] = [
 /// `ui.*` scopes style interface elements drawn over the text, not
 /// syntax: `ui.replace.new` is the replacement text the replace
 /// preview inserts, `ui.replace.current` the match the prompt is on
-/// (docs/decisions/0017-search-and-replace.md §4). In `theme.toml`
+/// (docs/decisions/0017-search-and-replace.md §4); `ui.selection` is
+/// the primary selection, `ui.selection.secondary` every other
+/// selection and `ui.cursor.secondary` every other cursor
+/// (docs/decisions/0018-multiple-selections.md §5). In `theme.toml`
 /// they're written as quoted keys (`["ui.replace.new"]`), since a bare
 /// dotted key would be a nested TOML table.
 const SCOPE_KEYS: &[&str] = &[
@@ -48,6 +51,9 @@ const SCOPE_KEYS: &[&str] = &[
     "link",
     "ui.replace.new",
     "ui.replace.current",
+    "ui.selection",
+    "ui.selection.secondary",
+    "ui.cursor.secondary",
 ];
 
 /// O tema embutido "console" (item 3 do roadmap da etapa) — único
@@ -92,6 +98,18 @@ bold = true
 
 ["ui.replace.current"]
 reverse = true
+
+["ui.selection"]
+reverse = true
+
+# The selection's own colour (the reversed text, #C9CDD2) blended about
+# 30% toward the editor background (#1E232A): muted, so the primary
+# stands out. Not underline: that means a link, and diagnostics later.
+["ui.selection.secondary"]
+bg = "#51565C"
+
+["ui.cursor.secondary"]
+reverse = true
 "##;
 
 /// O estilo de um escopo — qualquer campo ausente de um
@@ -100,6 +118,9 @@ reverse = true
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     pub fg: Option<(u8, u8, u8)>,
+    /// Background — so far only `ui.selection.secondary` sets one
+    /// (docs/decisions/0018-multiple-selections.md §5).
+    pub bg: Option<(u8, u8, u8)>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -155,14 +176,15 @@ pub(crate) fn load_theme(
 
     let mut warnings = Vec::new();
     for (key, style) in &styles {
-        if let Some(fg) = style.fg
-            && RESERVED_STATE_COLORS.contains(&fg)
-        {
+        for color in [style.fg, style.bg].into_iter().flatten() {
+            if !RESERVED_STATE_COLORS.contains(&color) {
+                continue;
+            }
             warnings.push(ConfigError::new(
                 file,
                 ConfigErrorKind::ReservedColor {
                     scope: key.clone(),
-                    hex: format!("{:02X}{:02X}{:02X}", fg.0, fg.1, fg.2),
+                    hex: format!("{:02X}{:02X}{:02X}", color.0, color.1, color.2),
                 },
             ));
         }
@@ -226,6 +248,17 @@ fn parse_theme_toml(
                     })?;
                     style.fg = Some(parse_hex_color(file, scope, text)?);
                 }
+                "bg" => {
+                    let text = field_value.as_str().ok_or_else(|| {
+                        ConfigError::new(
+                            file,
+                            ConfigErrorKind::ExpectedColorText {
+                                scope: scope.clone(),
+                            },
+                        )
+                    })?;
+                    style.bg = Some(parse_hex_color(file, scope, text)?);
+                }
                 "bold" => style.bold = as_bool(file, scope, "bold", field_value)?,
                 "italic" => style.italic = as_bool(file, scope, "italic", field_value)?,
                 "underline" => style.underline = as_bool(file, scope, "underline", field_value)?,
@@ -284,6 +317,32 @@ fn parse_hex_color(file: &Path, scope: &str, text: &str) -> Result<(u8, u8, u8),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_scopes_default_to_reverse_and_a_muted_background() {
+        let theme = Theme::default();
+        assert!(theme.style("ui.selection").reverse);
+        assert_eq!(
+            theme.style("ui.selection.secondary").bg,
+            Some((0x51, 0x56, 0x5C))
+        );
+        assert!(!theme.style("ui.selection.secondary").underline);
+        assert!(theme.style("ui.cursor.secondary").reverse);
+    }
+
+    #[test]
+    fn a_user_theme_can_set_a_background() {
+        let (theme, warnings) = load_theme(
+            Path::new("theme.toml"),
+            Some("[\"ui.selection.secondary\"]\nbg = \"#333333\"\n"),
+        )
+        .unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(
+            theme.style("ui.selection.secondary").bg,
+            Some((0x33, 0x33, 0x33))
+        );
+    }
 
     fn file() -> &'static Path {
         Path::new("theme.toml")
