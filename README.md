@@ -1,11 +1,10 @@
 # nas
 
-A terminal text editor where AI is a first-class user: it understands,
-uses and rewrites the editor itself, with every change typed, permitted
-and reversible. In other editors the AI edits files; in nas it works
-through the editor, with a contract, a permission and an undo. The keys
-follow a system of radicals and compounds of their own, specified in
-[`docs/keys.md`](docs/keys.md).
+nas is the editor where you can trust the AI's work, because you see,
+understand and undo everything it does. In other editors the AI edits
+files; in nas it works through the editor, with a contract, a
+permission and an undo. The keys follow a system of radicals and
+compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
 
 ## The four pillars
 
