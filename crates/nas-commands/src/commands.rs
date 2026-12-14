@@ -22,28 +22,28 @@ use crate::registry::{Registry, typed_command};
 pub fn register_all(registry: &mut Registry) {
     registry.register(typed_command(
         "open_file",
-        "Abre um arquivo do projeto para leitura e edição.",
+        "Opens a project file for reading and editing.",
         Effect::ReadFile,
         true,
         open_file,
     ));
     registry.register(typed_command(
         "read",
-        "Lê um arquivo com números de linha; opcionalmente só um intervalo.",
+        "Reads a file with line numbers, optionally only a range of lines.",
         Effect::Pure,
         true,
         read,
     ));
     registry.register(typed_command(
         "search",
-        "Busca um texto literal num arquivo, devolvendo a linha de cada ocorrência.",
+        "Finds a literal text in a file and returns the line of each occurrence.",
         Effect::Pure,
         true,
         search,
     ));
     registry.register(typed_command(
         "list_files",
-        "Lista os arquivos do projeto, respeitando .gitignore.",
+        "Lists the project's files, honouring .gitignore.",
         Effect::ReadFile,
         true,
         list_files,
@@ -51,7 +51,7 @@ pub fn register_all(registry: &mut Registry) {
     registry.register(
         typed_command(
             "edit",
-            "Substitui um texto exato por outro num arquivo; recusa se o texto não existir ou repetir. Por padrão grava no disco na mesma chamada (save: false para só editar o buffer).",
+            "Replaces an exact text in a file; refuses if it is missing or occurs more than once. Saves to disk by default (save: false: buffer only).",
             Effect::WriteFile,
             true,
             edit,
@@ -70,49 +70,49 @@ pub fn register_all(registry: &mut Registry) {
     );
     registry.register(typed_command(
         "list_symbols",
-        "Lista os símbolos de um arquivo (funções, structs, etc. em Rust; títulos em Markdown), com tipo e linhas.",
+        "Lists a file's symbols (Rust functions, structs, etc.; Markdown headings) with kind and lines.",
         Effect::ReadFile,
         true,
         list_symbols,
     ));
     registry.register(typed_command(
         "read_symbol",
-        "Devolve o texto completo de um símbolo pelo nome; recusa listando candidatos se o nome for ambíguo.",
+        "Returns a symbol's full text by name; if the name is ambiguous, refuses and lists the candidates.",
         Effect::ReadFile,
         true,
         read_symbol,
     ));
     registry.register(typed_command(
         "show_diff",
-        "Mostra o diff de texto entre dois checkpoints do projeto.",
+        "Shows the text diff between two project checkpoints.",
         Effect::ReadFile,
         true,
         show_diff,
     ));
     registry.register(typed_command(
         "create_file",
-        "Cria um arquivo novo no projeto (recusa se já existir).",
+        "Creates a new project file; refuses if it exists.",
         Effect::WriteFile,
         true,
         create_file,
     ));
     registry.register(typed_command(
         "checkpoint_create",
-        "Cria um checkpoint nomeado com o estado atual dos arquivos rastreados.",
+        "Creates a named checkpoint of the tracked files as they are now.",
         Effect::WriteHistory,
         true,
         checkpoint_create,
     ));
     registry.register(typed_command(
         "checkpoint_restore",
-        "Restaura o projeto inteiro para o estado de um checkpoint.",
+        "Restores the whole project to a checkpoint.",
         Effect::WriteFile,
         true,
         checkpoint_restore,
     ));
     registry.register(typed_command(
         "save_file",
-        "Grava no disco as alterações feitas num arquivo; recusa se o arquivo mudou no disco.",
+        "Saves a file's changes to disk; refuses if the file changed on disk.",
         Effect::WriteFile,
         true,
         save_file,
@@ -235,7 +235,7 @@ pub struct OpenFileArgs {
     // deste registro aceita os dois (`Workspace::resolve`); descrito
     // só aqui pra não repetir a mesma frase em cada ferramenta e
     // inflar `tools/list` (ADR 0006 §8, revisão).
-    #[schemars(description = "caminho do arquivo (absoluto ou relativo à raiz do projeto)")]
+    #[schemars(description = "absolute or relative to the project root")]
     pub path: String,
 }
 
@@ -260,17 +260,14 @@ fn open_file(ctx: &mut CommandContext, args: OpenFileArgs) -> Result<OpenFileRes
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ReadArgs {
-    #[schemars(description = "caminho do arquivo")]
     pub path: String,
     // Fora dos limites do arquivo é tolerado, nunca um erro — só
     // resulta num intervalo vazio (ADR 0006 §8, etapa 3f-prep).
     #[serde(default)]
-    #[schemars(
-        description = "primeira linha (1-based), opcional — lê o arquivo inteiro se omitida junto de end_line"
-    )]
+    #[schemars(description = "1-based; omit both lines to read the whole file")]
     pub start_line: Option<usize>,
     #[serde(default)]
-    #[schemars(description = "última linha (1-based, inclusive), opcional")]
+    #[schemars(description = "1-based, inclusive")]
     pub end_line: Option<usize>,
 }
 
@@ -321,7 +318,7 @@ fn read(ctx: &mut CommandContext, args: ReadArgs) -> Result<ReadResult, CommandE
 pub struct SearchArgs {
     pub path: String,
     // Sem regex, por simplicidade.
-    #[schemars(description = "texto literal a buscar (sem regex)")]
+    #[schemars(description = "literal text, no regex")]
     pub query: String,
 }
 
@@ -362,7 +359,7 @@ fn search(ctx: &mut CommandContext, args: SearchArgs) -> Result<SearchResult, Co
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListFilesArgs {
     #[serde(default)]
-    #[schemars(description = "subpasta a listar, opcional (padrão: a raiz do projeto)")]
+    #[schemars(description = "default: the project root")]
     pub dir: Option<String>,
 }
 
@@ -423,13 +420,11 @@ pub struct EditArgs {
     pub path: String,
     // Precisa aparecer exatamente uma vez (dentro de `line_range`,
     // se dado) — `CommandError::NoMatch`/`Ambiguous` senão.
-    #[schemars(description = "texto exato a substituir (deve ocorrer uma única vez)")]
+    #[schemars(description = "must occur exactly once")]
     pub old_text: String,
     pub new_text: String,
     #[serde(default)]
-    #[schemars(
-        description = "[linha inicial, linha final] (1-based) para desambiguar quando old_text se repete"
-    )]
+    #[schemars(description = "[first, last] lines, 1-based, where old_text is unique")]
     pub line_range: Option<[usize; 2]>,
     // Padrão `true` (revisão pós-benchmark, ADR 0006 §3/§5): sem o
     // núcleo em segundo plano (§2, etapa 3b), o buffer do processo
@@ -441,9 +436,7 @@ pub struct EditArgs {
     // disco mudou). `save: false` continua existindo pra quem quer só
     // editar o buffer sem gravar.
     #[serde(default = "default_save")]
-    #[schemars(
-        description = "grava no disco após editar (padrão true); pede permissão de escrita — use false para só editar o buffer"
-    )]
+    #[schemars(description = "default true; needs write permission")]
     pub save: bool,
 }
 
@@ -738,7 +731,7 @@ pub struct ReadSymbolArgs {
     pub path: String,
     // Aceita qualificado (`Tipo::metodo`) pra desambiguar entre
     // tipos diferentes com um método do mesmo nome.
-    #[schemars(description = "nome do símbolo; use Tipo::metodo para desambiguar")]
+    #[schemars(description = "Type::method to disambiguate")]
     pub name: String,
 }
 
@@ -789,9 +782,9 @@ fn read_symbol(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ShowDiffArgs {
-    #[schemars(description = "id do checkpoint inicial")]
+    #[schemars(description = "checkpoint id")]
     pub from_checkpoint: String,
-    #[schemars(description = "id do checkpoint final")]
+    #[schemars(description = "checkpoint id")]
     pub to_checkpoint: String,
 }
 
@@ -829,7 +822,7 @@ fn show_diff(ctx: &mut CommandContext, args: ShowDiffArgs) -> Result<ShowDiffRes
 pub struct CreateFileArgs {
     pub path: String,
     #[serde(default)]
-    #[schemars(description = "conteúdo inicial, opcional (padrão: vazio)")]
+    #[schemars(description = "default: empty")]
     pub content: Option<String>,
 }
 
@@ -917,7 +910,6 @@ fn save_to_disk(ctx: &mut CommandContext, path: &Path) -> Result<(), CommandErro
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CheckpointCreateArgs {
-    #[schemars(description = "nome do checkpoint")]
     pub name: String,
 }
 
@@ -962,7 +954,7 @@ fn checkpoint_create(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CheckpointRestoreArgs {
-    #[schemars(description = "id do checkpoint a restaurar")]
+    #[schemars(description = "checkpoint id")]
     pub id: String,
 }
 

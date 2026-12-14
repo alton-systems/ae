@@ -511,6 +511,10 @@ mod tests {
     /// the schema, descriptions only where the field name says too
     /// little), which still measured ~5650 with thirteen tools; 6300
     /// keeps the same ~12% margin the old limit had over ~4850.
+    ///
+    /// Lowered to 5750 when the tool and schema descriptions moved to
+    /// English, shorter, and dropped the ones that only repeated the
+    /// field name: ~5130 measured, the same ~12% margin.
     #[test]
     fn tools_list_cabe_no_orcamento_de_tamanho() {
         let mut registry = Registry::new();
@@ -524,7 +528,7 @@ mod tests {
         let result = ListToolsResult::with_all_items(tools);
         let json = serde_json::to_string(&result).expect("serializar tools/list");
 
-        const LIMIT: usize = 6300;
+        const LIMIT: usize = 5750;
         assert!(
             json.len() < LIMIT,
             "tools/list tem {} caracteres, passou do orçamento de {LIMIT}",
