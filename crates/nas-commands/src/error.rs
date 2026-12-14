@@ -74,51 +74,51 @@ pub enum CommandError {
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CommandError::InvalidArgs(err) => write!(f, "argumentos inválidos: {err}"),
-            CommandError::Serialize(err) => write!(f, "erro ao serializar o resultado: {err}"),
-            CommandError::UnknownCommand(name) => write!(f, "comando desconhecido: {name:?}"),
+            CommandError::InvalidArgs(err) => write!(f, "invalid arguments: {err}"),
+            CommandError::Serialize(err) => write!(f, "could not serialize the result: {err}"),
+            CommandError::UnknownCommand(name) => write!(f, "unknown command: {name:?}"),
             CommandError::NotOpen(path) => {
-                write!(f, "{path:?} não está aberto — chame open_file primeiro")
+                write!(f, "{path:?} is not open — call open_file first")
             }
             CommandError::Io(err) => write!(f, "{err}"),
             CommandError::NoMatch(candidates) if candidates.is_empty() => {
-                write!(f, "texto antigo não encontrado")
+                write!(f, "old_text not found — nothing was changed")
             }
             CommandError::NoMatch(candidates) => {
                 write!(
                     f,
-                    "texto antigo não encontrado — linhas parecidas na região pesquisada:\n{}",
+                    "old_text not found — nothing was changed; similar lines in the searched region:\n{}",
                     candidates.join("\n")
                 )
             }
             CommandError::Ambiguous(count) => {
                 write!(
                     f,
-                    "texto antigo apareceu {count} vezes — desambigue com line_range"
+                    "old_text occurs {count} times — nothing was changed; narrow it with line_range"
                 )
             }
-            CommandError::HistoryUnavailable => write!(f, "histórico não disponível"),
+            CommandError::HistoryUnavailable => write!(f, "history unavailable"),
             CommandError::OutsideRoot(path) => {
-                write!(f, "{path:?} está fora da raiz do projeto")
+                write!(f, "{path:?} is outside the project root")
             }
             CommandError::DiskChanged(path) => {
                 write!(
                     f,
-                    "{path:?} mudou no disco desde a última leitura — reabra com open_file antes de salvar"
+                    "{path:?} changed on disk since it was read — reopen it with open_file before saving"
                 )
             }
             CommandError::NeedsApproval { command, effect } => write!(
                 f,
-                "{command:?} tem efeito {effect:?}, que pede aprovação e não foi liberado — rode nas --permissions neste projeto pra ver ou liberar o que falta"
+                "{command:?} has effect {effect:?}, which needs approval and is not allowed — run nas --permissions in this project to see or allow it"
             ),
             CommandError::UnsupportedLanguage(ext) => {
-                write!(f, "linguagem ainda não suportada: {ext:?}")
+                write!(f, "language not supported yet: {ext:?}")
             }
             CommandError::SymbolNotFound(name) => {
-                write!(f, "nenhum símbolo chamado {name:?} encontrado")
+                write!(f, "no symbol named {name:?}")
             }
             CommandError::AmbiguousSymbol(candidates) => {
-                write!(f, "nome ambíguo — candidatos: {}", candidates.join(", "))
+                write!(f, "ambiguous name — candidates: {}", candidates.join(", "))
             }
             CommandError::InvalidPattern(err) => write!(f, "{err}"),
             CommandError::PatternNotFound => {

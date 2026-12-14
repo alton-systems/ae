@@ -302,10 +302,10 @@ fn read(ctx: &mut CommandContext, args: ReadArgs) -> Result<ReadResult, CommandE
         let start = args.start_line.unwrap_or(1).max(1);
         let end = args.end_line.unwrap_or(total).min(total);
         if start > end || start > total {
-            format!("linhas 0–0 de {total}\n")
+            format!("lines 0–0 of {total}\n")
         } else {
             format!(
-                "linhas {start}–{end} de {total}\n{}",
+                "lines {start}–{end} of {total}\n{}",
                 numbered_lines(&full, start, end, total)
             )
         }
@@ -765,7 +765,7 @@ fn read_symbol(
             return Err(CommandError::AmbiguousSymbol(
                 matches
                     .iter()
-                    .map(|s| format!("{} (linha {})", s.name, s.start_line))
+                    .map(|s| format!("{} (line {})", s.name, s.start_line))
                     .collect(),
             ));
         }
@@ -1016,7 +1016,7 @@ fn checkpoint_restore(
         .ok_or_else(|| {
             CommandError::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("checkpoint {:?} não encontrado", args.id),
+                format!("checkpoint {:?} not found", args.id),
             ))
         })?;
 
@@ -1829,7 +1829,7 @@ mod tests {
         )
         .expect("ler intervalo");
 
-        assert_eq!(result.text, "linhas 2–4 de 5\n2 dois\n3 tres\n4 quatro");
+        assert_eq!(result.text, "lines 2–4 of 5\n2 dois\n3 tres\n4 quatro");
     }
 
     #[test]
@@ -1850,7 +1850,7 @@ mod tests {
             },
         )
         .expect("ler intervalo além do fim");
-        assert_eq!(result.text, "linhas 2–3 de 3\n2 dois\n3 tres");
+        assert_eq!(result.text, "lines 2–3 of 3\n2 dois\n3 tres");
 
         // start_line além do fim do arquivo: intervalo vazio, sem erro.
         let result = read(
@@ -1862,7 +1862,7 @@ mod tests {
             },
         )
         .expect("ler com start_line fora dos limites");
-        assert_eq!(result.text, "linhas 0–0 de 3\n");
+        assert_eq!(result.text, "lines 0–0 of 3\n");
     }
 
     /// ADR 0006 §8 (etapa 3f-prep): `edit` abre o arquivo sozinho —
@@ -2164,8 +2164,8 @@ mod tests {
         match err {
             CommandError::AmbiguousSymbol(candidates) => {
                 assert_eq!(candidates.len(), 2);
-                assert!(candidates[0].contains("linha 1"));
-                assert!(candidates[1].contains("linha 3"));
+                assert!(candidates[0].contains("line 1"));
+                assert!(candidates[1].contains("line 3"));
             }
             other => panic!("esperava AmbiguousSymbol, veio {other:?}"),
         }
@@ -2503,7 +2503,7 @@ mod tests {
         assert!(
             result["warning"]
                 .as_str()
-                .is_some_and(|w| w.to_lowercase().contains("histórico")),
+                .is_some_and(|w| w.to_lowercase().contains("history")),
             "deveria avisar que não conseguiu guardar o original: {result}"
         );
     }
