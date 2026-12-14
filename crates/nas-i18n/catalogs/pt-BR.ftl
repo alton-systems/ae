@@ -93,6 +93,7 @@ command-desc-message-history = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
 command-desc-review-open-picker = revisar — escolher o checkpoint
 command-desc-sponsor = como apoiar o nas
+command-desc-intro = mostrar a tela inicial
 command-desc-review = revisão
 command-desc-review-accept = aceitar o trecho
 command-desc-review-reject = rejeitar o trecho
@@ -576,6 +577,7 @@ replace-done-step = { $count ->
        *[other] { $count } de { $total } ocorrências substituídas.
     }
 replace-read-only = Este buffer é somente leitura — nada pra substituir aqui.
+buffer-read-only = Este buffer é somente leitura.
 replace-sed-bad-delimiter = comece com um delimitador, como /padrão/substituição/flags
 replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúsculas exatas, i ignorar maiúsculas, w palavra inteira
 arg-name-expression = expressão

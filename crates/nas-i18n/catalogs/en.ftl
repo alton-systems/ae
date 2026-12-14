@@ -102,6 +102,7 @@ command-desc-message-history = message history
 command-desc-review-open = review the most recent AI session
 command-desc-review-open-picker = review — choose the checkpoint
 command-desc-sponsor = how to support nas
+command-desc-intro = show the start screen
 command-desc-review = review
 command-desc-review-accept = accept the hunk
 command-desc-review-reject = reject the hunk
@@ -601,6 +602,7 @@ replace-done-step = { $count ->
        *[other] Replaced { $count } of { $total } matches.
     }
 replace-read-only = This buffer is read-only — nothing to replace here.
+buffer-read-only = This buffer is read-only.
 replace-sed-bad-delimiter = start with a delimiter, like /pattern/replacement/flags
 replace-sed-unknown-flag = unknown flag "{ $flag }" — r regex, c exact case, i ignore case, w whole word
 arg-name-expression = expression
