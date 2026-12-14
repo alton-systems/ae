@@ -67,7 +67,7 @@ de qualquer valor ser aplicado:
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
-| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Sem esta opção, o nas tenta `$LANG`/`$LC_MESSAGES`; sem nenhum dos dois, ou com um valor que não reconhece, usa inglês. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
+| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, nas reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
 | `start_screen` | boolean | `true` | no | Whether nas opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, nas opens straight on the empty buffer. |
 
@@ -333,9 +333,9 @@ underline = true   # título de Markdown também sublinhado
 
 As mensagens da interface (echo area, paleta, `--check-config`...)
 vêm de um catálogo Fluent embutido no binário — inglês (referência) e
-pt-BR, hoje (docs/decisions/0016-i18n.md). Qual dos dois usar é a
-opção `language`, acima, com o mesmo locale do sistema
-(`$LANG`/`$LC_MESSAGES`) como respaldo.
+pt-BR, hoje (docs/decisions/0016-i18n.md). Which one is used: the
+`language` option above; otherwise the system locale from `LC_ALL`,
+then `LC_MESSAGES`, then `LANG`; otherwise English.
 
 Pra sobrescrever uma mensagem individual sem esperar um PR no nas,
 `~/.config/nas/i18n/<idioma>.ftl` (mesma pasta de `config.toml`) some
