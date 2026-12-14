@@ -21,6 +21,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
 use crate::palette::{Palette, PaletteMode};
+use crate::replace::{HistoryEntry, ReplaceField, ReplacePreview, ReplacePrompt};
 
 /// Quantos comandos `App::recent_commands` guarda, mais recente
 /// primeiro — além disso, o mais antigo é descartado. A paleta só usa
@@ -428,6 +429,21 @@ pub struct App {
     /// versão cortada; limitado a `MESSAGE_HISTORY_LIMIT` entradas.
     message_history: Vec<String>,
     pub prompt: Option<Prompt>,
+    /// The `Space r` prompt (docs/decisions/0017-search-and-replace.md
+    /// §1), if open — like `prompt`, no key reaches the modal machine
+    /// while it is. Always comes with `replace_preview`.
+    pub replace_prompt: Option<ReplacePrompt>,
+    /// The live preview of a replace (§4) — drawn over the active
+    /// window, never written to the buffer. Open with `replace_prompt`,
+    /// or alone while `>replace` has its argument typed.
+    pub replace_preview: Option<ReplacePreview>,
+    /// Past replace queries, most recent first — persisted per project
+    /// in `replace_history.json`, browsed with `Up`/`Down` (§1).
+    replace_history: Vec<HistoryEntry>,
+    /// Why the `>replace` argument being typed can't be read, if it
+    /// can't (a bad delimiter, an unknown flag) — shown on the command
+    /// line's signature line instead of a count.
+    replace_sed_error: Option<crate::replace::SedError>,
     /// Registro interno da área de transferência — sempre atualizado em
     /// copiar/recortar. É o que `y` cola quando a área de transferência
     /// do sistema não está acessível (ex.: SSH sem terminal compatível,
@@ -601,6 +617,10 @@ impl App {
             status_message_set_at: None,
             message_history: Vec::new(),
             prompt: None,
+            replace_prompt: None,
+            replace_preview: None,
+            replace_history: Vec::new(),
+            replace_sed_error: None,
             clipboard: String::new(),
             pending_clipboard_write: None,
             pending_paste: false,
@@ -769,6 +789,7 @@ impl App {
         self.project = Some((project, state_home));
         self.recent_files = self.load_recent_files();
         self.command_line_history = self.load_command_line_history();
+        self.replace_history = self.load_replace_history();
     }
 
     /// A pasta de histórico deste projeto, criando-a se preciso
@@ -1543,6 +1564,11 @@ impl App {
             return;
         }
 
+        if self.replace_prompt.is_some() {
+            self.handle_replace_key(key);
+            return;
+        }
+
         if self.file_selector.is_some() {
             self.handle_file_selector_key(key);
             return;
@@ -1882,8 +1908,7 @@ impl App {
                 });
             }
             Action::PromptGotoLine => self.open_prompt(PromptKind::GotoLine),
-            // The replace prompt itself arrives with the next commit.
-            Action::PromptReplace => {}
+            Action::PromptReplace => self.open_replace_prompt(),
             Action::OpenCommandPalette => self.open_command_palette(),
             Action::OpenCommandLine => self.open_command_line(),
             Action::StartSelection => {
@@ -2188,6 +2213,7 @@ impl App {
             _ => {}
         }
         self.sync_command_line_search_origin();
+        self.sync_command_line_replace_preview();
     }
 
     /// Mesmo papel de `handle_palette_key`, pra linha de comando
@@ -2227,6 +2253,7 @@ impl App {
             _ => {}
         }
         self.sync_command_line_search_origin();
+        self.sync_command_line_replace_preview();
     }
 
     /// Digita um caractere na linha de comando direta e, se ele
@@ -2525,6 +2552,10 @@ impl App {
         }
         if let Some(message) = args.validation_error(&self.catalog) {
             self.set_status_message(message);
+            return;
+        }
+        if args.command_name() == "replace" {
+            self.execute_replace_line(&args);
             return;
         }
 
@@ -2900,6 +2931,20 @@ impl App {
     /// uma seleção ativa (como `y`) e insere direto no documento,
     /// independente do estado modal.
     pub fn handle_paste(&mut self, text: String) {
+        if let Some(prompt) = &mut self.replace_prompt {
+            // The confirm step has no text to paste into.
+            if self
+                .replace_preview
+                .as_ref()
+                .is_some_and(|preview| preview.decisions.is_some())
+            {
+                return;
+            }
+            prompt.focused_mut().push_str(&text);
+            prompt.history_cursor = None;
+            self.refresh_replace_preview();
+            return;
+        }
         if self.prompt.is_some() {
             if let Some(prompt) = &mut self.prompt {
                 prompt.input.push_str(&text);
@@ -2990,6 +3035,600 @@ impl App {
             let (doc, cursor) = self.document_and_cursor_mut();
             doc.set_cursor(cursor, origin);
         }
+    }
+
+    // --- Search and replace (docs/decisions/0017-search-and-replace.md) ---
+
+    fn replace_history_path(&self) -> Option<PathBuf> {
+        Some(self.history_dir()?.join("replace_history.json"))
+    }
+
+    /// Reads `replace_history.json` — the same per-project pattern as
+    /// `load_command_line_history`; a missing or unreadable file is an
+    /// empty history.
+    fn load_replace_history(&self) -> Vec<HistoryEntry> {
+        let Some(path) = self.replace_history_path() else {
+            return Vec::new();
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Vec::new();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    fn save_replace_history(&self) {
+        let Some(path) = self.replace_history_path() else {
+            return;
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&self.replace_history) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
+    /// Most recent first, without repeats — called when a replace is
+    /// applied, whichever way it was started.
+    fn remember_replace(&mut self, query: &nas_editor::ReplaceQuery) {
+        let entry = HistoryEntry::from(query);
+        self.replace_history.retain(|existing| existing != &entry);
+        self.replace_history.insert(0, entry);
+        self.replace_history.truncate(crate::replace::HISTORY_LIMIT);
+        self.save_replace_history();
+    }
+
+    /// `Space r` (and the palette's `replace`, which presses the same
+    /// key): the prompt in the echo area, with the live preview over
+    /// the active window (§1). Refused in a read-only buffer — the
+    /// review — like any other edit there.
+    fn open_replace_prompt(&mut self) {
+        if self.buffers[self.active_buffer_index()].read_only {
+            self.set_status_message(tr!(self.catalog, "replace-read-only"));
+            return;
+        }
+        self.start_replace_preview();
+        self.replace_prompt = Some(ReplacePrompt::new());
+    }
+
+    /// Opens an empty preview over the active window. The selection,
+    /// if any, becomes the scope (§3) and is cleared while the preview
+    /// is open: the cursor jumps from match to match to keep the
+    /// current one in view, and a live anchor would stretch the
+    /// selection along with it. `Esc` puts the cursor — selection
+    /// included — back as it was.
+    fn start_replace_preview(&mut self) {
+        let origin = *self.cursor();
+        let scope = self.document().selection_range(&origin);
+        let window = self.active_window;
+        {
+            let (doc, cursor) = self.document_and_cursor_mut();
+            doc.clear_selection(cursor);
+        }
+        self.replace_preview = Some(ReplacePreview::new(scope, window, origin));
+    }
+
+    /// `Esc` from the prompt, or the command line leaving `>replace`:
+    /// drops the preview and puts the cursor back. The buffer was never
+    /// touched, so its revision is unchanged (§1).
+    fn cancel_replace(&mut self) {
+        self.replace_prompt = None;
+        self.replace_sed_error = None;
+        if let Some(preview) = self.replace_preview.take() {
+            self.place_window_cursor(preview.window, preview.origin);
+        }
+    }
+
+    /// Puts `cursor` on `window`, clamped to its buffer — the document
+    /// may have changed under the preview (an external reload).
+    fn place_window_cursor(&mut self, window: crate::window::WindowId, cursor: nas_editor::Cursor) {
+        let Some(buffer) = self.windows.get(window).map(|w| w.buffer) else {
+            return;
+        };
+        let len = self.buffers[buffer].document.len_chars();
+        if let Some(target) = self.windows.get_mut(window) {
+            target.cursor = nas_editor::Cursor {
+                position: cursor.position.min(len),
+                selection_anchor: cursor.selection_anchor.map(|anchor| anchor.min(len)),
+            };
+        }
+    }
+
+    /// Keeps the cursor on the current match while a preview is open,
+    /// so the window scrolls to it (§4); on the origin when there's no
+    /// match.
+    fn follow_current_match(&mut self) {
+        let Some(preview) = &self.replace_preview else {
+            return;
+        };
+        let position = preview
+            .current_position()
+            .unwrap_or(preview.origin.position);
+        let window = preview.window;
+        self.place_window_cursor(
+            window,
+            nas_editor::Cursor {
+                position,
+                selection_anchor: None,
+            },
+        );
+    }
+
+    /// The preview's query from the prompt's fields and options.
+    fn refresh_replace_preview(&mut self) {
+        let Some(prompt) = &self.replace_prompt else {
+            return;
+        };
+        let query = prompt.query();
+        let show = prompt.shows_replacement();
+        self.update_replace_preview(query, show);
+    }
+
+    fn update_replace_preview(&mut self, query: nas_editor::ReplaceQuery, show_replacement: bool) {
+        let Some(preview) = &mut self.replace_preview else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        preview.show_replacement = show_replacement;
+        preview.set_query(query, &self.buffers[buffer].document, Instant::now());
+        self.follow_current_match();
+    }
+
+    /// Whether a debounced preview is waiting — `main.rs` polls more
+    /// often meanwhile, so it shows up shortly after the keys stop.
+    pub fn replace_preview_pending(&self) -> bool {
+        self.replace_preview
+            .as_ref()
+            .is_some_and(ReplacePreview::is_pending)
+    }
+
+    /// Recomputes a debounced preview once the keys have stopped, or
+    /// one whose buffer changed underneath it (§3) — called from the
+    /// event loop when no key arrives.
+    pub fn poll_replace_preview(&mut self) {
+        let Some(preview) = &mut self.replace_preview else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        if preview.poll(&self.buffers[buffer].document, Instant::now()) {
+            self.follow_current_match();
+        }
+    }
+
+    /// The preview marks between characters `from` and `to` of the
+    /// buffer `window_id` shows — empty unless that window is the
+    /// active one and holds an up-to-date preview (§4: only the
+    /// active window shows it).
+    pub(crate) fn replace_marks_for_window(
+        &self,
+        window_id: crate::window::WindowId,
+        from: usize,
+        to: usize,
+    ) -> Vec<crate::replace::PreviewMark> {
+        let Some(preview) = &self.replace_preview else {
+            return Vec::new();
+        };
+        if preview.window != window_id
+            || window_id != self.active_window
+            || preview.is_stale(self.document_for_window(window_id))
+        {
+            return Vec::new();
+        }
+        preview.marks_in(from, to)
+    }
+
+    /// The count, or why there is none, for the prompt's first line
+    /// and `>replace`'s signature line (§4) — `None` while nothing is
+    /// typed, or while a debounced search is still waiting.
+    pub(crate) fn replace_status(&self) -> Option<(String, crate::replace::ReplaceTone)> {
+        use crate::replace::ReplaceTone;
+        if let Some(err) = &self.replace_sed_error {
+            let text = self.catalog.get_args(
+                err.catalog_key(),
+                Some(&nas_i18n::args_from(err.catalog_args())),
+            );
+            return Some((text, ReplaceTone::Error));
+        }
+        let preview = self.replace_preview.as_ref()?;
+        if preview.is_pending() || preview.query.pattern.is_empty() {
+            return None;
+        }
+        if let Some(err) = &preview.error {
+            let text = self.catalog.get_args(
+                err.catalog_key(),
+                Some(&nas_i18n::args_from(err.catalog_args())),
+            );
+            return Some((text, ReplaceTone::Error));
+        }
+        let Some(current) = preview.current else {
+            return Some((
+                tr!(self.catalog, "replace-no-matches"),
+                ReplaceTone::Warning,
+            ));
+        };
+        let (current, total) = (current + 1, preview.matches.len());
+        let mut text = if preview.truncated {
+            tr!(self.catalog, "replace-count-capped", "current" => current, "total" => total)
+        } else {
+            tr!(self.catalog, "replace-count", "current" => current, "total" => total)
+        };
+        if preview.decisions.is_some() {
+            let (accepted, skipped) = preview.tally();
+            text.push_str("  ·  ");
+            text.push_str(&tr!(
+                self.catalog,
+                "replace-step-progress",
+                "accepted" => accepted,
+                "skipped" => skipped
+            ));
+        }
+        Some((text, ReplaceTone::Count))
+    }
+
+    /// Whether the replace prompt is in its confirm step.
+    pub(crate) fn replace_stepping(&self) -> bool {
+        self.replace_prompt.is_some()
+            && self
+                .replace_preview
+                .as_ref()
+                .is_some_and(|preview| preview.decisions.is_some())
+    }
+
+    /// Keys while the `Space r` prompt is open: `Esc` always cancels;
+    /// otherwise `[replace]` (fields) or `[replace_step]` (confirm
+    /// step) first, through the keymap — and in the fields, anything
+    /// those don't claim edits the focused field (§1). Ctrl keys do
+    /// nothing here.
+    fn handle_replace_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc {
+            self.cancel_replace();
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            return;
+        }
+        let stepping = self.replace_stepping();
+        if let Some(nas_key) = translate_key(key)
+            && let Some(action) = self.modal.replace_action(nas_key, stepping)
+        {
+            self.run_replace_action(action);
+            return;
+        }
+        if stepping {
+            return;
+        }
+        let Some(prompt) = &mut self.replace_prompt else {
+            return;
+        };
+        match key.code {
+            KeyCode::Backspace => {
+                prompt.focused_mut().pop();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::ALT) => {
+                prompt.focused_mut().push(c);
+            }
+            _ => return,
+        }
+        prompt.history_cursor = None;
+        self.refresh_replace_preview();
+    }
+
+    fn run_replace_action(&mut self, action: nas_keys::ReplaceAction) {
+        use nas_keys::ReplaceAction as A;
+        match action {
+            A::Confirm
+                if self
+                    .replace_prompt
+                    .as_ref()
+                    .is_some_and(|prompt| prompt.field == ReplaceField::Replacement) =>
+            {
+                self.replace_all();
+            }
+            A::Step => self.enter_replace_step(),
+            A::HistoryOlder => self.recall_replace_history(1),
+            A::HistoryNewer => self.recall_replace_history(-1),
+            A::Accept => self.decide_replace(true),
+            A::Skip => self.decide_replace(false),
+            A::NextMatch | A::PreviousMatch => {
+                if let Some(preview) = &mut self.replace_preview {
+                    preview.move_current(action == A::NextMatch);
+                }
+                self.follow_current_match();
+            }
+            A::AcceptRest | A::SkipRest => {
+                if let Some(preview) = &mut self.replace_preview {
+                    preview.decide_rest(action == A::AcceptRest);
+                }
+                self.finish_replace_step();
+            }
+            A::BackToFields => self.leave_replace_step(),
+            A::Confirm
+            | A::NextField
+            | A::PreviousField
+            | A::ToggleRegex
+            | A::CycleCase
+            | A::ToggleWholeWord => {
+                let Some(prompt) = &mut self.replace_prompt else {
+                    return;
+                };
+                match action {
+                    A::ToggleRegex => prompt.regex = !prompt.regex,
+                    A::CycleCase => prompt.case = crate::replace::next_case(prompt.case),
+                    A::ToggleWholeWord => prompt.whole_word = !prompt.whole_word,
+                    _ => prompt.switch_field(),
+                }
+                self.refresh_replace_preview();
+            }
+        }
+    }
+
+    /// `Up`/`Down` in the fields: the same walk as the command line's
+    /// history (`recall_command_line_history`), over past replace
+    /// queries — fields and options together.
+    fn recall_replace_history(&mut self, delta: isize) {
+        let len = self.replace_history.len();
+        let Some(prompt) = &mut self.replace_prompt else {
+            return;
+        };
+        if len == 0 {
+            return;
+        }
+        let next = match prompt.history_cursor {
+            None if delta > 0 => 0,
+            None => return,
+            Some(current) => {
+                let candidate = current as isize + delta;
+                if candidate < 0 || candidate as usize >= len {
+                    return;
+                }
+                candidate as usize
+            }
+        };
+        prompt.load(&self.replace_history[next]);
+        prompt.history_cursor = Some(next);
+        self.refresh_replace_preview();
+    }
+
+    /// `Enter` in the replacement field: every match, with no cap, as
+    /// one transaction (§1/§5). With nothing to replace — an empty or
+    /// invalid search, no matches — the prompt stays open; the reason
+    /// is already on its first line.
+    fn replace_all(&mut self) {
+        let Some(preview) = &self.replace_preview else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        let Ok(matches) = preview.all_matches(&self.buffers[buffer].document) else {
+            return;
+        };
+        if matches.is_empty() {
+            return;
+        }
+        let query = preview.query.clone();
+        self.apply_replace(query, matches, None);
+    }
+
+    /// `Alt+Enter`: the confirm step over every match, starting at the
+    /// first one at or after the cursor (§1). Resumes the decisions
+    /// `Tab` kept, if the query and the buffer are still the same.
+    fn enter_replace_step(&mut self) {
+        let (Some(prompt), Some(preview)) = (&mut self.replace_prompt, &mut self.replace_preview)
+        else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        let document = &self.buffers[buffer].document;
+        let query = prompt.query();
+        preview.show_replacement = true;
+        preview.set_query(query.clone(), document, Instant::now());
+        if query.pattern.is_empty() {
+            return;
+        }
+        let kept = prompt
+            .kept_step
+            .take()
+            .filter(|(kept_query, revision, _)| {
+                *kept_query == query && *revision == document.revision()
+            })
+            .map(|(_, _, decisions)| decisions);
+        preview.enter_step(document, kept);
+        if preview.matches.is_empty() {
+            preview.leave_step();
+            return;
+        }
+        prompt.field = ReplaceField::Replacement;
+        self.follow_current_match();
+    }
+
+    /// `Tab` in the confirm step: back to the fields, keeping the
+    /// decisions for a return with the same query (§1).
+    fn leave_replace_step(&mut self) {
+        let (Some(prompt), Some(preview)) = (&mut self.replace_prompt, &mut self.replace_preview)
+        else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        let revision = self.buffers[buffer].document.revision();
+        if let Some(decisions) = preview.leave_step() {
+            prompt.kept_step = Some((preview.query.clone(), revision, decisions));
+        }
+        self.follow_current_match();
+    }
+
+    fn decide_replace(&mut self, accept: bool) {
+        let done = self
+            .replace_preview
+            .as_mut()
+            .is_some_and(|preview| preview.decide(accept));
+        if done {
+            self.finish_replace_step();
+        } else {
+            self.follow_current_match();
+        }
+    }
+
+    /// No undecided match left: the accepted ones are applied together,
+    /// as one transaction (§5).
+    fn finish_replace_step(&mut self) {
+        let Some(preview) = &self.replace_preview else {
+            return;
+        };
+        let accepted = preview.accepted();
+        let total = preview.matches.len();
+        let query = preview.query.clone();
+        self.apply_replace(query, accepted, Some(total));
+    }
+
+    /// Closes the prompt/preview and applies `replacements` to the
+    /// active buffer as **one** transaction — one undo step, one
+    /// journal group with command `replace` (§5/§6). The cursor goes
+    /// back to where it was before the preview, mapped through the
+    /// edit. `stepped_total` is the number of matches the confirm step
+    /// walked, for its message; `None` for replace-all.
+    fn apply_replace(
+        &mut self,
+        query: nas_editor::ReplaceQuery,
+        replacements: Vec<nas_editor::Replacement>,
+        stepped_total: Option<usize>,
+    ) {
+        self.replace_prompt = None;
+        self.replace_sed_error = None;
+        if let Some(preview) = self.replace_preview.take() {
+            self.place_window_cursor(
+                preview.window,
+                nas_editor::Cursor {
+                    selection_anchor: None,
+                    ..preview.origin
+                },
+            );
+        }
+        self.remember_replace(&query);
+        let count = replacements.len();
+        if count > 0 {
+            let (doc, cursor) = self.document_and_cursor_mut();
+            let changes = doc.apply_replacements(cursor, &replacements);
+            for change in &changes {
+                self.propagate_active_edit(change);
+            }
+            self.journal_group("replace", changes);
+        }
+        let message = match stepped_total {
+            Some(total) => {
+                tr!(self.catalog, "replace-done-step", "count" => count, "total" => total)
+            }
+            None => tr!(self.catalog, "replace-done", "count" => count),
+        };
+        self.set_status_message(message);
+    }
+
+    /// While `>replace` (or the palette's `replace `) has its argument
+    /// typed, keeps a preview of it open over the active window (§8:
+    /// the same preview as the prompt); drops it, cursor restored, as
+    /// soon as the command line leaves that state.
+    fn sync_command_line_replace_preview(&mut self) {
+        let argument = self
+            .active_arguments()
+            .filter(|args| args.command_name() == "replace")
+            .map(|args| args.arg_input().to_string());
+        let Some(argument) = argument else {
+            if self.replace_prompt.is_none() && self.replace_preview.is_some() {
+                self.cancel_replace();
+            }
+            self.replace_sed_error = None;
+            return;
+        };
+        if self.buffers[self.active_buffer_index()].read_only {
+            return;
+        }
+        if self.replace_preview.is_none() {
+            self.start_replace_preview();
+        }
+        let (query, show) = match crate::replace::parse_sed(&argument) {
+            Ok(Some(expression)) => {
+                self.replace_sed_error = None;
+                (expression.query, expression.has_replacement)
+            }
+            Ok(None) => {
+                self.replace_sed_error = None;
+                (nas_editor::ReplaceQuery::default(), false)
+            }
+            Err(err) => {
+                self.replace_sed_error = Some(err);
+                (nas_editor::ReplaceQuery::default(), false)
+            }
+        };
+        self.update_replace_preview(query, show);
+    }
+
+    /// `Enter` on `>replace <argument>` (§8): an empty argument opens
+    /// the `Space r` prompt; anything that can't be replaced (a bad
+    /// expression, an invalid pattern, no matches) says why on the
+    /// command line without closing it; otherwise every match is
+    /// replaced, like `Enter` in the prompt's replacement field.
+    fn execute_replace_line(&mut self, args: &CommandArgs) {
+        let expression = match crate::replace::parse_sed(args.arg_input()) {
+            Ok(Some(expression)) => expression,
+            Ok(None) => {
+                self.palette = None;
+                self.command_line = None;
+                self.cancel_replace();
+                self.open_replace_prompt();
+                return;
+            }
+            Err(err) => {
+                let text = self.catalog.get_args(
+                    err.catalog_key(),
+                    Some(&nas_i18n::args_from(err.catalog_args())),
+                );
+                self.set_status_message(text);
+                return;
+            }
+        };
+        if self.buffers[self.active_buffer_index()].read_only {
+            self.palette = None;
+            self.command_line = None;
+            self.cancel_replace();
+            self.set_status_message(tr!(self.catalog, "replace-read-only"));
+            return;
+        }
+        let matches = match expression.query.compile() {
+            Ok(compiled) => {
+                let scope = self
+                    .replace_preview
+                    .as_ref()
+                    .and_then(|preview| preview.scope);
+                self.document()
+                    .find_replacements(&compiled, scope, usize::MAX)
+                    .items
+            }
+            Err(err) => {
+                let text = self.catalog.get_args(
+                    err.catalog_key(),
+                    Some(&nas_i18n::args_from(err.catalog_args())),
+                );
+                self.set_status_message(text);
+                return;
+            }
+        };
+        if matches.is_empty() {
+            self.set_status_message(tr!(self.catalog, "replace-no-matches"));
+            return;
+        }
+        self.palette = None;
+        self.command_line = None;
+        self.remember_recent_command(args.command_name().to_string());
+        self.remember_command_line(args.history_line());
+        if self.replace_preview.is_none() {
+            self.start_replace_preview();
+        }
+        self.apply_replace(expression.query, matches, None);
     }
 
     /// Abre `path` num buffer novo — ou troca pro buffer já aberto com
@@ -3650,6 +4289,17 @@ impl App {
                     change.inserted,
                 );
             }
+            return;
+        }
+        self.journal_group(command, changes);
+    }
+
+    /// Journals every region of one edit of the active buffer as one
+    /// group (docs/decisions/0017-search-and-replace.md §6) — never
+    /// merged with typing around it, even with a single region (a
+    /// replace with one match is still one replace).
+    fn journal_group(&mut self, command: &str, changes: Vec<nas_editor::TextChange>) {
+        if changes.is_empty() {
             return;
         }
         let file = history_key(self.document());
@@ -10823,5 +11473,410 @@ mod tests {
             nas_editor::Cursor::at_start(),
             "the code window's own cursor was never touched by the rebuild"
         );
+    }
+
+    // --- Search and replace (docs/decisions/0017-search-and-replace.md) ---
+
+    /// `text` typed into a fresh app, cursor back at the start, in Visual.
+    fn replace_app(content: &str) -> App {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, content);
+        app.handle_key(key(KeyCode::Char('g')));
+        app.handle_key(key(KeyCode::Char('g')));
+        app
+    }
+
+    fn open_replace(app: &mut App) {
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('r')));
+        assert!(app.replace_prompt.is_some(), "Space r opens the prompt");
+    }
+
+    fn preview_count(app: &App) -> usize {
+        app.replace_preview
+            .as_ref()
+            .map_or(0, |preview| preview.matches.len())
+    }
+
+    #[test]
+    fn the_preview_never_touches_the_buffer() {
+        let mut app = replace_app("foo bar foo");
+        let revision = app.document().revision();
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        assert_eq!(preview_count(&app), 2);
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "baz");
+        assert_eq!(text(&app), "foo bar foo");
+        assert_eq!(app.document().revision(), revision);
+    }
+
+    #[test]
+    fn enter_in_search_moves_to_replacement_and_enter_there_replaces_all_as_one_undo() {
+        let mut app = replace_app("foo bar foo");
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(key(KeyCode::Enter));
+        let prompt = app.replace_prompt.as_ref().expect("still open");
+        assert_eq!(prompt.field, ReplaceField::Replacement);
+        type_str(&mut app, "baz");
+        app.handle_key(key(KeyCode::Enter));
+
+        assert!(app.replace_prompt.is_none());
+        assert!(app.replace_preview.is_none());
+        assert_eq!(text(&app), "baz bar baz");
+        assert_eq!(app.status_message(), Some("Replaced 2 matches."));
+
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "foo bar foo", "one u undoes the whole replace");
+    }
+
+    #[test]
+    fn esc_leaves_the_buffer_and_cursor_as_they_were() {
+        let mut app = replace_app("foo bar foo");
+        app.handle_key(key(KeyCode::Char(';')));
+        app.handle_key(key(KeyCode::Char(';')));
+        let cursor = *app.cursor();
+        let revision = app.document().revision();
+
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "x");
+        assert_ne!(
+            app.cursor().position,
+            cursor.position,
+            "follows the current match"
+        );
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.replace_prompt.is_none());
+        assert_eq!(*app.cursor(), cursor);
+        assert_eq!(app.document().revision(), revision);
+
+        // Also from the middle of the confirm step.
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(alt_key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Enter)); // accept one
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(text(&app), "foo bar foo");
+        assert_eq!(app.document().revision(), revision);
+        assert_eq!(*app.cursor(), cursor);
+    }
+
+    #[test]
+    fn option_keys_toggle_regex_case_and_whole_word() {
+        let mut app = replace_app("Foo foo food x1 y22");
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        assert_eq!(preview_count(&app), 3, "smart case: lowercase ignores case");
+        app.handle_key(alt_key(KeyCode::Char('c')));
+        assert_eq!(preview_count(&app), 2, "sensitive");
+        app.handle_key(alt_key(KeyCode::Char('c')));
+        assert_eq!(preview_count(&app), 3, "insensitive");
+        app.handle_key(alt_key(KeyCode::Char('w')));
+        assert_eq!(preview_count(&app), 2, "whole word drops food");
+        app.handle_key(alt_key(KeyCode::Char('c')));
+        app.handle_key(alt_key(KeyCode::Char('w')));
+
+        for _ in 0..3 {
+            app.handle_key(key(KeyCode::Backspace));
+        }
+        type_str(&mut app, r"([a-z])(\d+)");
+        assert_eq!(preview_count(&app), 0, "literal until Alt+x");
+        app.handle_key(alt_key(KeyCode::Char('x')));
+        assert_eq!(preview_count(&app), 2);
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "$2$1");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(text(&app), "Foo foo food 1x 22y");
+    }
+
+    #[test]
+    fn the_confirm_step_applies_only_what_was_accepted_as_one_undo() {
+        let mut app = replace_app("a a a a");
+        open_replace(&mut app);
+        type_str(&mut app, "a");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "b");
+        app.handle_key(alt_key(KeyCode::Enter));
+        assert!(app.replace_stepping());
+
+        app.handle_key(key(KeyCode::Enter)); // accept the 1st
+        app.handle_key(key(KeyCode::Char('u'))); // skip the 2nd
+        app.handle_key(key(KeyCode::Char('a'))); // accept the rest
+        assert!(app.replace_prompt.is_none());
+        assert_eq!(text(&app), "b a b b");
+        assert_eq!(app.status_message(), Some("Replaced 3 of 4 matches."));
+
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "a a a a");
+    }
+
+    #[test]
+    fn skip_the_rest_and_tab_back_keeps_decisions_for_the_same_query() {
+        let mut app = replace_app("a a a");
+        open_replace(&mut app);
+        type_str(&mut app, "a");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "b");
+        app.handle_key(alt_key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Enter)); // accept the 1st
+        app.handle_key(key(KeyCode::Tab)); // back to the fields
+        assert!(!app.replace_stepping());
+        app.handle_key(alt_key(KeyCode::Enter)); // same query: resumed
+        assert_eq!(app.replace_preview.as_ref().unwrap().tally(), (1, 0));
+        app.handle_key(shift_key(KeyCode::Char('U'))); // skip the rest
+        assert_eq!(text(&app), "b a a");
+
+        // A changed query starts the step over.
+        let mut app = replace_app("a a a");
+        open_replace(&mut app);
+        type_str(&mut app, "a");
+        app.handle_key(alt_key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Tab)); // to the replacement field
+        type_str(&mut app, "c");
+        app.handle_key(alt_key(KeyCode::Enter));
+        assert_eq!(app.replace_preview.as_ref().unwrap().tally(), (0, 0));
+    }
+
+    #[test]
+    fn step_keys_move_without_deciding() {
+        let mut app = replace_app("a a a");
+        open_replace(&mut app);
+        type_str(&mut app, "a");
+        app.handle_key(alt_key(KeyCode::Enter));
+        assert_eq!(app.replace_preview.as_ref().unwrap().current, Some(0));
+        app.handle_key(key(KeyCode::Char('k')));
+        assert_eq!(app.replace_preview.as_ref().unwrap().current, Some(1));
+        assert_eq!(app.cursor().position, 2, "the cursor follows the match");
+        app.handle_key(key(KeyCode::Char('l')));
+        app.handle_key(key(KeyCode::Char('l')));
+        assert_eq!(
+            app.replace_preview.as_ref().unwrap().current,
+            Some(2),
+            "wraps"
+        );
+        // A key [replace_step] doesn't bind does nothing.
+        app.handle_key(key(KeyCode::Char('z')));
+        assert!(app.replace_stepping());
+        assert_eq!(app.replace_preview.as_ref().unwrap().tally(), (0, 0));
+    }
+
+    #[test]
+    fn no_matches_and_invalid_regex_keep_the_prompt_open() {
+        let mut app = replace_app("foo");
+        open_replace(&mut app);
+        type_str(&mut app, "zzz");
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(
+            app.replace_prompt.is_some(),
+            "nothing to replace: stays open"
+        );
+        let (status, tone) = app.replace_status().expect("a status");
+        assert_eq!(status, "no matches");
+        assert_eq!(tone, crate::replace::ReplaceTone::Warning);
+
+        app.handle_key(key(KeyCode::Tab));
+        for _ in 0..3 {
+            app.handle_key(key(KeyCode::Backspace));
+        }
+        app.handle_key(alt_key(KeyCode::Char('x')));
+        type_str(&mut app, "(");
+        let (status, tone) = app.replace_status().expect("a status");
+        assert!(status.starts_with("invalid regex:"), "{status}");
+        assert_eq!(tone, crate::replace::ReplaceTone::Error);
+        app.handle_key(alt_key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.replace_prompt.is_some());
+        assert_eq!(text(&app), "foo");
+    }
+
+    #[test]
+    fn a_selection_is_the_scope() {
+        let mut app = replace_app("foo foo foo");
+        app.handle_key(key(KeyCode::Char('s')));
+        for _ in 0..5 {
+            app.handle_key(key(KeyCode::Char(';')));
+        }
+        open_replace(&mut app);
+        assert!(app.replace_preview.as_ref().unwrap().scope.is_some());
+        assert!(
+            app.document().selection_range(app.cursor()).is_none(),
+            "the selection is cleared while the preview moves the cursor"
+        );
+        type_str(&mut app, "foo");
+        assert_eq!(preview_count(&app), 1);
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "x");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(text(&app), "x foo foo");
+    }
+
+    #[test]
+    fn the_read_only_review_buffer_refuses_replace() {
+        let mut app = replace_app("foo");
+        app.buffers.push(Buffer::new_read_only(Document::empty()));
+        let window = app.active_window;
+        app.set_window_buffer(window, 1);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('r')));
+        assert!(app.replace_prompt.is_none());
+        assert_eq!(
+            app.status_message(),
+            Some("This buffer is read-only — nothing to replace here.")
+        );
+    }
+
+    #[test]
+    fn a_replace_is_journaled_as_one_group_even_with_one_match() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        attached_history(&mut app, dir.path());
+        type_text(&mut app, "foo and foo, foo");
+        app.flush_history();
+        open_replace(&mut app);
+        type_str(&mut app, "and");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "or");
+        app.handle_key(key(KeyCode::Enter));
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "bar");
+        app.handle_key(key(KeyCode::Enter));
+        app.flush_history();
+
+        let replaces: Vec<_> = journal_entries(dir.path())
+            .into_iter()
+            .filter(|e| e.command == "replace")
+            .collect();
+        assert_eq!(replaces.len(), 4);
+        assert!(replaces[0].group.is_some(), "one match is still a group");
+        assert_ne!(replaces[0].group, replaces[1].group);
+        assert!(replaces[1..].iter().all(|e| e.group == replaces[1].group));
+        assert!(replaces.iter().all(|e| e.author == Author::User));
+    }
+
+    #[test]
+    fn up_and_down_recall_past_queries_per_project() {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        attached_full_history(&mut app, project_dir.path(), state_home.path());
+        type_text(&mut app, "foo bar");
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(alt_key(KeyCode::Char('w')));
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "qux");
+        app.handle_key(key(KeyCode::Enter));
+
+        let mut reopened = App::with_layout(Document::empty(), Layout::Qwerty);
+        attached_full_history(&mut reopened, project_dir.path(), state_home.path());
+        open_replace(&mut reopened);
+        reopened.handle_key(key(KeyCode::Up));
+        let prompt = reopened.replace_prompt.as_ref().unwrap();
+        assert_eq!(prompt.search, "foo");
+        assert_eq!(prompt.replacement, "qux");
+        assert!(prompt.whole_word);
+        reopened.handle_key(key(KeyCode::Down));
+        assert_eq!(reopened.replace_prompt.as_ref().unwrap().search, "foo");
+    }
+
+    #[test]
+    fn replace_keys_come_from_the_keymap() {
+        let mut app = replace_app("foo foo");
+        let source = format!(
+            "{}\n",
+            nas_keys::DEFAULT_TOML
+                .replace(
+                    "\"M-x\" = \"replace-toggle-regex\"",
+                    "\"M-r\" = \"replace-toggle-regex\""
+                )
+                .replace("a = \"replace-accept-rest\"", "y = \"replace-accept-rest\"")
+        );
+        app.modal
+            .set_keymap(nas_keys::Keymap::from_toml_str(&source).expect("valid keymap"));
+        open_replace(&mut app);
+        app.handle_key(alt_key(KeyCode::Char('r')));
+        assert!(app.replace_prompt.as_ref().unwrap().regex);
+        app.handle_key(alt_key(KeyCode::Char('x')));
+        assert!(
+            app.replace_prompt.as_ref().unwrap().regex,
+            "M-x is unbound now"
+        );
+        type_str(&mut app, "foo");
+        app.handle_key(alt_key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('y')));
+        assert_eq!(text(&app), " ", "accept-rest on its new key");
+    }
+
+    #[test]
+    fn the_command_line_previews_while_typing_and_enter_replaces_all() {
+        let mut app = replace_app("foo bar foo");
+        let revision = app.document().revision();
+        app.handle_key(key(KeyCode::Char('>')));
+        type_str(&mut app, "replace /foo/qux/");
+        assert_eq!(preview_count(&app), 2);
+        assert!(app.replace_preview.as_ref().unwrap().show_replacement);
+        assert_eq!(app.document().revision(), revision);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.command_line.is_none());
+        assert!(app.replace_preview.is_none());
+        assert_eq!(text(&app), "qux bar qux");
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "foo bar foo");
+    }
+
+    #[test]
+    fn the_command_line_reports_bad_expressions_without_closing() {
+        let mut app = replace_app("foo");
+        app.handle_key(key(KeyCode::Char('>')));
+        type_str(&mut app, "replace /foo/x/z");
+        let (status, tone) = app.replace_status().expect("a status");
+        assert!(status.contains("\"z\""), "{status}");
+        assert_eq!(tone, crate::replace::ReplaceTone::Error);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.command_line.is_some());
+        assert_eq!(text(&app), "foo");
+
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.command_line.is_none());
+        assert!(app.replace_preview.is_none(), "Esc drops the preview");
+        assert_eq!(app.cursor().position, 0);
+    }
+
+    #[test]
+    fn an_empty_command_line_replace_opens_the_prompt() {
+        let mut app = replace_app("foo");
+        app.handle_key(key(KeyCode::Char('>')));
+        type_str(&mut app, "replace");
+        app.handle_key(key(KeyCode::Enter)); // into arguments, empty
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.command_line.is_none());
+        assert!(app.replace_prompt.is_some());
+        assert!(app.replace_preview.is_some());
+    }
+
+    #[test]
+    fn the_palette_entry_opens_the_prompt() {
+        let mut app = replace_app("foo");
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('p')));
+        type_str(&mut app, "replace");
+        let selected = app
+            .palette
+            .as_ref()
+            .and_then(Palette::selected_entry)
+            .map(|entry| entry.name.clone());
+        assert_eq!(selected.as_deref(), Some("replace"));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.palette.is_none());
+        assert!(app.replace_prompt.is_some());
     }
 }

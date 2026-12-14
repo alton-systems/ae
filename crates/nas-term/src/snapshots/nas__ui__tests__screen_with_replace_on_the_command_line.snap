@@ -1,0 +1,9 @@
+---
+source: crates/nas-term/src/ui.rs
+expression: "render_to_string(&mut app, 60, 5)"
+---
+1 fooqux bar fooqux                                         
+                                                            
+[V] [sem nome] [+]                                       1:1
+expression: text  ·  1 of 2                                 
+>replace /foo/qux/

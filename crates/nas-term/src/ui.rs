@@ -15,6 +15,7 @@ use crate::app::{App, Overlay, PromptKind, ReviewPicker, buffer_name, checkpoint
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::file_selector::FileSelector;
 use crate::palette::Palette;
+use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 
 /// Cor das letras das opções numa dica which-key — provisória, até
 /// existir um sistema de temas de verdade (issue #10, "Temas por
@@ -159,6 +160,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     if app.command_line.is_some() {
         place_command_line_cursor(frame, echo_area, app);
+    } else if app.replace_prompt.is_some() && !app.replace_stepping() {
+        place_replace_cursor(frame, echo_area, app);
     } else if app.prompt.is_some() {
         place_prompt_cursor(frame, echo_area, app);
     } else if let Some((content_area, visual_rows)) = active_content {
@@ -608,6 +611,19 @@ fn draw_content(
         Vec::new()
     };
 
+    // The replace preview (docs/decisions/0017-search-and-replace.md
+    // §4) — only the matches touching what's on screen, and only in
+    // the active window (`replace_marks_for_window` decides).
+    let marks = if !is_review && !rows.is_empty() {
+        let first_line = rows[0].logical_line;
+        let last_line = rows[rows.len() - 1].logical_line;
+        let from = document.line_start_offset(first_line);
+        let to = document.line_start_offset(last_line) + document.line(last_line).chars().count();
+        app.replace_marks_for_window(window_id, from, to)
+    } else {
+        Vec::new()
+    };
+
     let lines: Vec<Line> = rows
         .iter()
         .map(|row| {
@@ -615,7 +631,7 @@ fn draw_content(
                 let decision = app.review_decision_at_line(row.logical_line);
                 review_line(document.line(row.logical_line).into_owned(), decision, dim)
             } else {
-                render_visual_row(app, window_id, row, &highlights, selection, dim)
+                render_visual_row(app, window_id, row, &highlights, selection, &marks, dim)
             }
         })
         .collect();
@@ -638,10 +654,12 @@ fn render_visual_row(
     row: &crate::wrap::VisualRow,
     highlights: &[nas_syntax::HighlightSpan],
     selection: Option<(usize, usize)>,
+    marks: &[PreviewMark],
     dim: bool,
 ) -> Line<'static> {
     let document = app.document_for_window(window_id);
     let line_text = document.line(row.logical_line);
+    let line_len_chars = line_text.chars().count();
     let seg = row.segment;
     let seg_text: String = line_text
         .chars()
@@ -664,6 +682,16 @@ fn render_visual_row(
         selection,
         dim,
     );
+    if !marks.is_empty() {
+        line = apply_preview_marks(
+            line,
+            seg_start_char,
+            line_start_char + seg.end_char,
+            seg.end_char == line_len_chars,
+            marks,
+            app.theme(),
+        );
+    }
     if !seg.is_first && seg.indent_cols > 0 {
         line.spans.insert(0, Span::raw(" ".repeat(seg.indent_cols)));
     }
@@ -696,6 +724,9 @@ fn resolved_style(theme: &nas_config::Theme, scope_key: Option<&str>, dim: bool)
     }
     if text.underline || scope.underline {
         style = style.add_modifier(Modifier::UNDERLINED);
+    }
+    if text.reverse || scope.reverse {
+        style = style.add_modifier(Modifier::REVERSED);
     }
     if dim {
         style = dim_style(style);
@@ -791,6 +822,271 @@ fn styled_line(
         spans.push(Span::styled(chunk.to_string(), style));
     }
     Line::from(spans)
+}
+
+/// A `ui.*` theme scope as a ratatui style to lay **over** the text's
+/// own (syntax) style — only what the scope declares, nothing
+/// inherited from `"text"`, unlike [`resolved_style`].
+fn ui_scope_style(theme: &nas_config::Theme, key: &str) -> Style {
+    let scope = theme.style(key);
+    let mut style = Style::default();
+    if let Some((r, g, b)) = scope.fg {
+        style = style.fg(Color::Rgb(r, g, b));
+    }
+    if scope.bold {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    if scope.italic {
+        style = style.add_modifier(Modifier::ITALIC);
+    }
+    if scope.underline {
+        style = style.add_modifier(Modifier::UNDERLINED);
+    }
+    if scope.reverse {
+        style = style.add_modifier(Modifier::REVERSED);
+    }
+    style
+}
+
+/// How replacement text is shown inline: a line break as `⏎`, so a
+/// replacement with `\n` stays on its row instead of breaking the
+/// layout (the preview never recomputes wrapping, §4).
+fn preview_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c == '\n' { '⏎' } else { c })
+        .collect()
+}
+
+/// Draws the replace preview over one visual row (docs/decisions/
+/// 0017-search-and-replace.md §4), on top of the row's syntax and
+/// selection styles: a pending match's old text struck through and
+/// dim with the new text right after it (`ui.replace.new`), the
+/// current match in `ui.replace.current`; in the confirm step an
+/// accepted match shows only the new text, a skipped one only the
+/// old. `seg_start..seg_end` are the row's characters in the
+/// document; new text is inserted where its match ends, and at
+/// `seg_end` only on the line's last row (`at_line_end`) — otherwise
+/// the next row starts there and draws it. Display only: the row may
+/// grow past the window's edge, which then clips it.
+fn apply_preview_marks(
+    line: Line<'static>,
+    seg_start: usize,
+    seg_end: usize,
+    at_line_end: bool,
+    marks: &[PreviewMark],
+    theme: &nas_config::Theme,
+) -> Line<'static> {
+    let touches = |m: &PreviewMark| m.from < seg_end.max(seg_start + 1) && m.to >= seg_start;
+    if !marks.iter().any(touches) {
+        return line;
+    }
+    let new_style = ui_scope_style(theme, "ui.replace.new");
+    let current_style = ui_scope_style(theme, "ui.replace.current");
+    let cells: Vec<(char, Style)> = line
+        .spans
+        .iter()
+        .flat_map(|span| span.content.chars().map(move |c| (c, span.style)))
+        .collect();
+
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut push = |text: &str, style: Style| {
+        if text.is_empty() {
+            return;
+        }
+        match spans.last_mut() {
+            Some(last) if last.style == style => last.content.to_mut().push_str(text),
+            _ => spans.push(Span::styled(text.to_string(), style)),
+        }
+    };
+
+    for i in 0..=cells.len() {
+        let pos = seg_start + i;
+        if pos < seg_end || at_line_end {
+            for mark in marks
+                .iter()
+                .filter(|m| m.to == pos && matches!(m.kind, MarkKind::Pending | MarkKind::Accepted))
+            {
+                let style = if mark.current {
+                    new_style.patch(current_style)
+                } else {
+                    new_style
+                };
+                push(&preview_text(&mark.text), style);
+            }
+        }
+        let Some(&(c, base)) = cells.get(i) else {
+            break;
+        };
+        let style = match marks.iter().find(|m| m.from <= pos && pos < m.to) {
+            None => Some(base),
+            Some(mark) => match mark.kind {
+                MarkKind::Highlight if mark.current => Some(base.patch(current_style)),
+                MarkKind::Highlight => Some(base.add_modifier(Modifier::UNDERLINED)),
+                MarkKind::Pending => {
+                    let struck = base.add_modifier(Modifier::CROSSED_OUT | Modifier::DIM);
+                    // A deletion has no new text to carry the "current"
+                    // style, so the old text does.
+                    Some(if mark.current && mark.text.is_empty() {
+                        struck.patch(current_style)
+                    } else {
+                        struck
+                    })
+                }
+                MarkKind::Accepted => None,
+                MarkKind::Skipped if mark.current => Some(base.patch(current_style)),
+                MarkKind::Skipped => Some(base),
+            },
+        };
+        if let Some(style) = style {
+            push(c.encode_utf8(&mut [0; 4]), style);
+        }
+    }
+    Line::from(spans)
+}
+
+fn replace_tone_style(tone: ReplaceTone) -> Style {
+    match tone {
+        ReplaceTone::Count => Style::default(),
+        ReplaceTone::Warning => Style::default().fg(HINT_KEY_COLOR),
+        ReplaceTone::Error => Style::default().fg(HINT_DESTRUCTIVE_COLOR),
+    }
+}
+
+/// The first line of the replace prompt, as plain text up to the end
+/// of the focused field — what `place_replace_cursor` measures.
+fn replace_fields_prefix(app: &App, up_to_focus: bool) -> String {
+    let Some(prompt) = &app.replace_prompt else {
+        return String::new();
+    };
+    let label = tr!(app.catalog(), "replace-prompt-label");
+    if up_to_focus && prompt.field == ReplaceField::Search {
+        return format!("{label}  {}", prompt.search);
+    }
+    format!("{label}  {}  →  {}", prompt.search, prompt.replacement)
+}
+
+/// The replace prompt in the echo area (docs/decisions/
+/// 0017-search-and-replace.md §1/§4): the two fields and the count on
+/// the first line; the options under it — each with the key that
+/// toggles it, as the keymap has it now, and highlighted when on — or,
+/// in the confirm step, the `[replace_step]` which-key hint.
+fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+    use nas_keys::ReplaceAction as A;
+    use unicode_width::UnicodeWidthStr;
+
+    let Some(prompt) = &app.replace_prompt else {
+        return Vec::new();
+    };
+    let catalog = app.catalog();
+    let stepping = app.replace_stepping();
+    let focused = Style::default().add_modifier(Modifier::BOLD);
+    let field_style = |field: ReplaceField| {
+        if !stepping && prompt.field == field {
+            focused
+        } else {
+            Style::default()
+        }
+    };
+
+    let label = tr!(catalog, "replace-prompt-label");
+    let mut first = vec![
+        Span::styled(label, Style::default().add_modifier(Modifier::DIM)),
+        Span::raw("  "),
+        Span::styled(prompt.search.clone(), field_style(ReplaceField::Search)),
+        Span::raw("  →  "),
+        Span::styled(
+            prompt.replacement.clone(),
+            field_style(ReplaceField::Replacement),
+        ),
+    ];
+    if let Some((status, tone)) = app.replace_status() {
+        let used = replace_fields_prefix(app, false).width();
+        let gap = width.saturating_sub(used + status.width()).max(3);
+        first.push(Span::raw(" ".repeat(gap)));
+        first.push(Span::styled(status, replace_tone_style(tone)));
+    }
+    let mut lines = vec![Line::from(first)];
+
+    if stepping {
+        lines.extend(which_key_lines(app.modal.replace_step_hint(catalog), width));
+        return lines;
+    }
+
+    let case_mode = match prompt.case {
+        nas_editor::CaseMode::Smart => tr!(catalog, "replace-case-smart"),
+        nas_editor::CaseMode::Sensitive => tr!(catalog, "replace-case-sensitive"),
+        nas_editor::CaseMode::Insensitive => tr!(catalog, "replace-case-insensitive"),
+    };
+    let confirm_label = match prompt.field {
+        ReplaceField::Search => tr!(catalog, "replace-option-next-field"),
+        ReplaceField::Replacement => tr!(catalog, "replace-option-all"),
+    };
+    let options = [
+        (
+            Some(A::ToggleRegex),
+            tr!(catalog, "replace-option-regex"),
+            prompt.regex,
+        ),
+        (
+            Some(A::CycleCase),
+            tr!(catalog, "replace-option-case", "mode" => case_mode),
+            prompt.case != nas_editor::CaseMode::Smart,
+        ),
+        (
+            Some(A::ToggleWholeWord),
+            tr!(catalog, "replace-option-word"),
+            prompt.whole_word,
+        ),
+        (
+            None,
+            tr!(catalog, "replace-option-in-selection"),
+            app.replace_preview
+                .as_ref()
+                .is_some_and(|preview| preview.scope.is_some()),
+        ),
+        (Some(A::Confirm), confirm_label, false),
+        (Some(A::Step), tr!(catalog, "replace-option-step"), false),
+    ];
+    let mut second: Vec<Span<'static>> = Vec::new();
+    for (action, text, on) in options {
+        // "in selection" has no key: it's shown only when it applies.
+        let key = match action {
+            Some(action) => match app.modal.replace_key(action) {
+                Some(key) => Some(key),
+                None => continue,
+            },
+            None if on => None,
+            None => continue,
+        };
+        if !second.is_empty() {
+            second.push(Span::raw("  ·  "));
+        }
+        if let Some(key) = key {
+            second.push(Span::styled(
+                key.to_string(),
+                Style::default().fg(HINT_KEY_COLOR),
+            ));
+            second.push(Span::raw(" "));
+        }
+        let style = if on {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        };
+        second.push(Span::styled(text, style));
+    }
+    lines.push(Line::from(second));
+    lines
+}
+
+/// The terminal cursor at the end of the focused field, on the
+/// prompt's first line.
+fn place_replace_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
+    use unicode_width::UnicodeWidthStr;
+    let text_width = replace_fields_prefix(app, true).width();
+    let x = echo_area.x + (text_width as u16).min(echo_area.width.saturating_sub(1));
+    frame.set_cursor_position((x, echo_area.y));
 }
 
 /// Uma linha do buffer sintético da revisão (docs/decisions/0008-modo-de-revisao.md
@@ -902,6 +1198,10 @@ fn draw_status(
 fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     if let Some(command_line) = &app.command_line {
         return command_line_lines(app, command_line);
+    }
+
+    if app.replace_prompt.is_some() {
+        return replace_prompt_lines(app, width);
     }
 
     if let Some(prompt) = &app.prompt {
@@ -1152,10 +1452,19 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
         }
         CommandLineMode::Arguments(args) => {
             if let Some(signature) = args.signature(app.catalog()) {
-                lines.push(Line::from(Span::styled(
+                let mut spans = vec![Span::styled(
                     signature,
                     Style::default().add_modifier(Modifier::DIM),
-                )));
+                )];
+                // `>replace` shows the same count/error as the prompt
+                // (docs/decisions/0017-search-and-replace.md §4/§8).
+                if args.command_name() == "replace"
+                    && let Some((status, tone)) = app.replace_status()
+                {
+                    spans.push(Span::raw("  ·  "));
+                    spans.push(Span::styled(status, replace_tone_style(tone)));
+                }
+                lines.push(Line::from(spans));
             }
         }
         CommandLineMode::Steel(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
@@ -2639,5 +2948,148 @@ mod tests {
             left_status.bg, INACTIVE_BG,
             "the dark bar stays even with dim_inactive_windows = false"
         );
+    }
+
+    // --- docs/decisions/0017-search-and-replace.md ---
+
+    fn replace_screen_app(content: &str) -> App {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        for ch in content.chars() {
+            document.insert_char(&mut scratch_cursor, ch);
+        }
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
+        app
+    }
+
+    fn press(app: &mut App, code: ratatui::crossterm::event::KeyCode) {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    fn press_alt(app: &mut App, code: ratatui::crossterm::event::KeyCode) {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        app.handle_key(KeyEvent::new(code, KeyModifiers::ALT));
+    }
+
+    fn type_in(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, ratatui::crossterm::event::KeyCode::Char(c));
+        }
+    }
+
+    #[test]
+    fn screen_with_the_replace_prompt_and_its_preview() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = replace_screen_app("foo bar foo\nbaz foo");
+        type_in(&mut app, "foo");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "qux");
+        insta::assert_snapshot!(render_to_string(&mut app, 60, 7));
+    }
+
+    #[test]
+    fn screen_with_the_replace_prompt_before_the_replacement_only_highlights() {
+        let mut app = replace_screen_app("foo bar foo");
+        type_in(&mut app, "foo");
+        insta::assert_snapshot!(render_to_string(&mut app, 60, 5));
+    }
+
+    #[test]
+    fn screen_with_the_replace_confirm_step() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = replace_screen_app("foo bar foo\nbaz foo");
+        type_in(&mut app, "foo");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "qux");
+        press_alt(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Enter); // accept the first
+        press(&mut app, KeyCode::Char('u')); // skip the second
+        insta::assert_snapshot!(render_to_string(&mut app, 70, 8));
+    }
+
+    #[test]
+    fn screen_with_an_invalid_replace_regex() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = replace_screen_app("foo");
+        press_alt(&mut app, KeyCode::Char('x'));
+        type_in(&mut app, "(");
+        insta::assert_snapshot!(render_to_string(&mut app, 70, 5));
+    }
+
+    #[test]
+    fn screen_with_replace_on_the_command_line() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        for ch in "foo bar foo".chars() {
+            document.insert_char(&mut scratch_cursor, ch);
+        }
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.handle_key(KeyEvent::new(KeyCode::Char('>'), KeyModifiers::NONE));
+        type_in(&mut app, "replace /foo/qux/");
+        insta::assert_snapshot!(render_to_string(&mut app, 60, 5));
+    }
+
+    /// Snapshots only show symbols; this checks the styles §4 asks for:
+    /// old text struck through and dim, new text in `ui.replace.new`,
+    /// the current match in `ui.replace.current`.
+    #[test]
+    fn the_preview_strikes_the_old_text_and_styles_the_new() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = replace_screen_app("ab ab");
+        type_in(&mut app, "ab");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "X");
+
+        let backend = TestBackend::new(30, 4);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+        terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
+        let buffer = terminal.backend().buffer();
+        let gutter = 2; // "1 "
+        let row: String = (0..10)
+            .map(|x| buffer[(gutter + x, 0)].symbol().to_string())
+            .collect();
+        assert!(row.starts_with("abX abX"), "{row:?}");
+
+        let old = buffer[(gutter, 0)].style();
+        assert!(old.add_modifier.contains(Modifier::CROSSED_OUT));
+        assert!(old.add_modifier.contains(Modifier::DIM));
+        let current_new = buffer[(gutter + 2, 0)].style();
+        assert!(
+            current_new.add_modifier.contains(Modifier::REVERSED),
+            "current match"
+        );
+        let other_new = buffer[(gutter + 6, 0)].style();
+        assert!(!other_new.add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(other_new.fg, Some(Color::Rgb(0xA3, 0xC9, 0xA0)));
+        assert!(
+            !buffer[(gutter + 3, 0)]
+                .style()
+                .add_modifier
+                .contains(Modifier::CROSSED_OUT)
+        );
+    }
+
+    #[test]
+    fn the_preview_shows_only_in_the_active_window() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut document = Document::empty();
+        let mut scratch_cursor = nas_editor::Cursor::at_start();
+        for ch in "foo".chars() {
+            document.insert_char(&mut scratch_cursor, ch);
+        }
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+        app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
+        type_in(&mut app, "foo");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "bar");
+        insta::assert_snapshot!(render_to_string(&mut app, 40, 9));
     }
 }
