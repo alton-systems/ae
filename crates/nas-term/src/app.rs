@@ -1993,6 +1993,13 @@ impl App {
             Action::ResizeGrowWidth => self.resize_border(crate::window::Axis::Horizontal, true),
             Action::ResizeGrowHeight => self.resize_border(crate::window::Axis::Vertical, true),
             Action::ResizeShrinkHeight => self.resize_border(crate::window::Axis::Vertical, false),
+            Action::AddCursorBelow
+            | Action::AddCursorAbove
+            | Action::SelectNextOccurrence
+            | Action::RotatePrimaryForward
+            | Action::RotatePrimaryBackward
+            | Action::RemovePrimarySelection
+            | Action::KeepPrimarySelection => {}
         }
     }
 

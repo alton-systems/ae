@@ -311,6 +311,10 @@ pub struct Keymap {
     /// pra dica which-key (docs/keys.md regra 8) — ela não é
     /// alfabetizada como as dicas da máquina modal.
     system_prefixes: HashMap<String, Vec<SystemPrefixEntry>>,
+    /// The prefixes some binding opens with `repeat = true`
+    /// (docs/decisions/0018-multiple-selections.md §2) — a property of
+    /// the prefix, wherever it is opened from.
+    repeating_prefixes: HashSet<String>,
 }
 
 /// Uma tecla dentro de um prefixo de sistema (`[system_prefixes.*]`),
@@ -373,13 +377,38 @@ impl Keymap {
         }
         match self.visual.get(key) {
             None => KeyResolution::None,
-            Some(Binding::Verb(_)) => KeyResolution::Blocked,
-            Some(Binding::Repeat) => KeyResolution::Blocked,
-            Some(Binding::Action(Action::StartSelection | Action::SelectAll | Action::Paste)) => {
-                KeyResolution::Blocked
-            }
+            Some(binding) if self.blocked_in_review(binding) => KeyResolution::Blocked,
             Some(binding) => KeyResolution::Found(binding.clone()),
         }
+    }
+
+    /// What `[review]` refuses to fall through to: every verb,
+    /// `repeat`, the selection actions — `start-selection`,
+    /// `select-all`, and the multi-cursor ones
+    /// (docs/decisions/0018-multiple-selections.md §2) — `paste`, and a
+    /// prefix whose every binding is one of these (the `v` prefix).
+    fn blocked_in_review(&self, binding: &Binding) -> bool {
+        match binding {
+            Binding::Verb(_) | Binding::Repeat => true,
+            Binding::Action(action) => {
+                matches!(
+                    action,
+                    Action::StartSelection | Action::SelectAll | Action::Paste
+                ) || action.is_multi_cursor()
+            }
+            Binding::Prefix(name) => self.prefixes.get(name).is_some_and(|bindings| {
+                !bindings.is_empty()
+                    && bindings
+                        .values()
+                        .all(|binding| self.blocked_in_review(binding))
+            }),
+            _ => false,
+        }
+    }
+
+    /// Whether prefix `name` was declared with `repeat = true`.
+    pub(crate) fn is_repeating_prefix(&self, name: &str) -> bool {
+        self.repeating_prefixes.contains(name)
     }
 
     /// As teclas e descrições de `[review]` — a dica which-key
@@ -889,9 +918,20 @@ fn command_target(name: &str) -> Option<CommandTarget> {
 #[serde(untagged, deny_unknown_fields)]
 enum RawBinding {
     Named(String),
-    Prefix { prefix: String },
-    Verb { verb: String },
-    Unit { unit: String },
+    Prefix {
+        prefix: String,
+        /// `repeat = true` (docs/decisions/0018-multiple-selections.md
+        /// §2): after one of the prefix's keys runs, the prefix stays
+        /// armed; a key it doesn't claim disarms it and runs normally.
+        #[serde(default)]
+        repeat: bool,
+    },
+    Verb {
+        verb: String,
+    },
+    Unit {
+        unit: String,
+    },
 }
 
 /// Uma entrada de `[system]`: ou resolve direto pra um comando
@@ -976,6 +1016,24 @@ struct RawObjects {
 
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
+        let repeating_prefixes = [
+            &self.insert,
+            &self.visual,
+            &self.review,
+            &self.universal,
+            &self.resize,
+        ]
+        .into_iter()
+        .chain(self.prefixes.values())
+        .flat_map(HashMap::values)
+        .filter_map(|binding| match binding {
+            RawBinding::Prefix {
+                prefix,
+                repeat: true,
+            } => Some(prefix.clone()),
+            _ => None,
+        })
+        .collect();
         let visual = resolve_bindings(self.visual)?;
         let (objects_horizontal, objects_vertical) = derive_movement_objects(&visual);
         let (system, system_prefix_keys) = resolve_system(self.system)?;
@@ -1004,6 +1062,7 @@ impl RawKeymap {
             system,
             system_prefix_keys,
             system_prefixes: resolve_system_prefixes(self.system_prefixes)?,
+            repeating_prefixes,
         })
     }
 }
@@ -1061,7 +1120,7 @@ fn resolve_bindings(
         .map(|(key_spec, raw_binding)| {
             let key = parse_key(&key_spec)?;
             let binding = match raw_binding {
-                RawBinding::Prefix { prefix } => Binding::Prefix(prefix),
+                RawBinding::Prefix { prefix, .. } => Binding::Prefix(prefix),
                 RawBinding::Verb { verb } => Binding::Verb(parse_verb(&verb)?),
                 RawBinding::Unit { unit } => Binding::Unit(parse_unit(&unit)?),
                 RawBinding::Named(name) => match name.as_str() {
@@ -1274,6 +1333,13 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "resize-grow-width" => Action::ResizeGrowWidth,
         "resize-grow-height" => Action::ResizeGrowHeight,
         "resize-shrink-height" => Action::ResizeShrinkHeight,
+        "add-cursor-below" => Action::AddCursorBelow,
+        "add-cursor-above" => Action::AddCursorAbove,
+        "select-next-occurrence" => Action::SelectNextOccurrence,
+        "rotate-primary-forward" => Action::RotatePrimaryForward,
+        "rotate-primary-backward" => Action::RotatePrimaryBackward,
+        "remove-primary-selection" => Action::RemovePrimarySelection,
+        "keep-primary-selection" => Action::KeepPrimarySelection,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
