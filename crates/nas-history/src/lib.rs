@@ -55,7 +55,8 @@ pub use hook_pending::{
     PendingEdit, count_pending, purge_stale_pending, record_pending, take_pending,
 };
 pub use journal::{
-    GroupedChange, Journal, JournalEntry, file_history, journal_path, now_unix, read_entries,
+    GroupedChange, Journal, JournalEntry, file_history, journal_path, new_group_id, now_unix,
+    read_entries,
 };
 pub use last_save::{
     LastSave, get_last_save, list as list_last_saves, record_last_save, remove as remove_last_save,

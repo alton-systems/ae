@@ -332,6 +332,11 @@ review-group-other = { $command } · { $count ->
         [one] 1 mudança
        *[other] { $count } mudanças
     } · { $authors }
+review-group-mixed = vários cursores · { $count ->
+        [0] nenhuma mudança
+        [one] 1 mudança
+       *[other] { $count } mudanças
+    } · { $authors }
 review-group-hunk-at = · linha { $line }
 review-group-accepted = { $count ->
         [one] 1 trecho aceito.

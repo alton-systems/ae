@@ -113,8 +113,9 @@ impl<'de> Deserialize<'de> for JournalEntry {
 /// A group id unique across processes writing the same journal
 /// (`nas-term` and `nas --mcp` both can): wall-clock nanoseconds, the
 /// process id, and a per-process counter for two groups in the same
-/// nanosecond.
-fn new_group_id() -> String {
+/// nanosecond. Public so a caller can name a group before recording
+/// into it — a multi-cursor session (`Journal::record_in_group`).
+pub fn new_group_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -145,6 +146,11 @@ pub struct Journal {
     history_dir: PathBuf,
     writer: BufWriter<File>,
     open: Option<JournalEntry>,
+    /// The entries of a group still being extended, one per region —
+    /// a multi-cursor session's typing (`Journal::record_in_group`).
+    /// Empty when there is none. Closed (moved to `queue`, all of them
+    /// at once) together with `open`.
+    open_group: Vec<JournalEntry>,
     queue: Vec<JournalEntry>,
     last_flush_at: u64,
 }
@@ -161,6 +167,7 @@ impl Journal {
             history_dir: history_dir.to_path_buf(),
             writer: BufWriter::new(file),
             open: None,
+            open_group: Vec::new(),
             queue: Vec::new(),
             last_flush_at: 0,
         })
@@ -284,10 +291,136 @@ impl Journal {
         Ok(Some(group))
     }
 
+    /// Records one edit of a multi-cursor session into group `group`,
+    /// an id from [`new_group_id`] that the caller keeps for the whole
+    /// session (docs/decisions/0018-multiple-selections.md §4).
+    /// `changes` are in document order and sequential coordinates;
+    /// no-op changes are dropped.
+    ///
+    /// When the edit continues the open group region by region — same
+    /// group, author, command and file, within the grouping window, as
+    /// many regions, and each region continuing where its entry ended
+    /// (forward, like typing, or backward, like `Backspace`) once the
+    /// regions before it are accounted for — every entry is extended
+    /// in place, the rule of [`Journal::record`] applied per region.
+    /// Otherwise the open group is closed and this edit opens a new
+    /// one, under the same id. Like the open entry, the open group is
+    /// written when something closes it — a flush, or any other
+    /// record — and always whole.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_in_group(
+        &mut self,
+        now: u64,
+        author: Author,
+        command: impl Into<String>,
+        file: impl Into<String>,
+        group: &str,
+        changes: &[GroupedChange],
+    ) -> io::Result<()> {
+        let changes: Vec<&GroupedChange> = changes
+            .iter()
+            .filter(|c| !(c.from == c.to && c.removed.is_empty() && c.inserted.is_empty()))
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let command = command.into();
+        let file = file.into();
+
+        if self.extend_open_group(now, &author, &command, &file, group, &changes) {
+            return self.maybe_flush(now);
+        }
+
+        self.close_open();
+        let evidence = Evidence::for_author(&author);
+        self.open_group = changes
+            .into_iter()
+            .map(|change| JournalEntry {
+                ts_start: now,
+                ts_end: now,
+                author: author.clone(),
+                command: command.clone(),
+                file: file.clone(),
+                from: change.from,
+                to: change.to,
+                removed: change.removed.clone(),
+                inserted: change.inserted.clone(),
+                evidence,
+                group: Some(group.to_string()),
+            })
+            .collect();
+        self.maybe_flush(now)
+    }
+
+    /// The merge step of [`Journal::record_in_group`]: extends every
+    /// open group entry with its region and returns `true`, or changes
+    /// nothing and returns `false` if any region doesn't continue its
+    /// entry.
+    fn extend_open_group(
+        &mut self,
+        now: u64,
+        author: &Author,
+        command: &str,
+        file: &str,
+        group: &str,
+        changes: &[&GroupedChange],
+    ) -> bool {
+        let Some(first) = self.open_group.first() else {
+            return false;
+        };
+        let same_origin = first.group.as_deref() == Some(group)
+            && &first.author == author
+            && first.command == command
+            && first.file == file
+            && now.saturating_sub(first.ts_end) < GROUPING_WINDOW_SECONDS
+            && self.open_group.len() == changes.len();
+        if !same_origin {
+            return false;
+        }
+
+        let mut merged = Vec::with_capacity(changes.len());
+        // How much the regions before the current one grew in this edit
+        // — what moves an entry's start into this edit's coordinates.
+        let mut delta = 0isize;
+        for (entry, change) in self.open_group.iter().zip(changes) {
+            let Some(start) = entry.from.checked_add_signed(delta) else {
+                return false;
+            };
+            let (from, removed, inserted) = if change.from == start + entry.inserted.chars().count()
+            {
+                (
+                    start,
+                    format!("{}{}", entry.removed, change.removed),
+                    format!("{}{}", entry.inserted, change.inserted),
+                )
+            } else if change.to == start {
+                (
+                    change.from,
+                    format!("{}{}", change.removed, entry.removed),
+                    format!("{}{}", change.inserted, entry.inserted),
+                )
+            } else {
+                return false;
+            };
+            merged.push((from, removed, inserted));
+            delta +=
+                change.inserted.chars().count() as isize - change.removed.chars().count() as isize;
+        }
+        for (entry, (from, removed, inserted)) in self.open_group.iter_mut().zip(merged) {
+            entry.to = from + removed.chars().count();
+            entry.from = from;
+            entry.removed = removed;
+            entry.inserted = inserted;
+            entry.ts_end = now;
+        }
+        true
+    }
+
     fn close_open(&mut self) {
         if let Some(entry) = self.open.take() {
             self.queue.push(entry);
         }
+        self.queue.append(&mut self.open_group);
     }
 
     fn maybe_flush(&mut self, now: u64) -> io::Result<()> {
@@ -876,6 +1009,161 @@ mod tests {
             removed: removed.to_string(),
             inserted: inserted.to_string(),
         }
+    }
+
+    // ---- Multi-cursor sessions (docs/decisions/0018-multiple-selections.md §4) ----
+
+    fn session(
+        journal: &mut Journal,
+        now: u64,
+        command: &str,
+        group: &str,
+        changes: &[GroupedChange],
+    ) {
+        journal
+            .record_in_group(now, Author::User, command, "file.txt", group, changes)
+            .unwrap();
+    }
+
+    #[test]
+    fn typing_at_two_cursors_extends_one_entry_per_region() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        // "a" at 1 and at 5 (6 once the first "a" is in), then "b" after each.
+        session(
+            &mut journal,
+            100,
+            "insert",
+            "g1",
+            &[grouped(1, 1, "", "a"), grouped(6, 6, "", "a")],
+        );
+        session(
+            &mut journal,
+            100,
+            "insert",
+            "g1",
+            &[grouped(2, 2, "", "b"), grouped(8, 8, "", "b")],
+        );
+        journal.flush(101).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].from, entries[0].inserted.as_str()), (1, "ab"));
+        assert_eq!((entries[1].from, entries[1].inserted.as_str()), (7, "ab"));
+        assert!(entries.iter().all(|e| e.group.as_deref() == Some("g1")));
+    }
+
+    #[test]
+    fn backspace_at_two_cursors_extends_backward() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        session(
+            &mut journal,
+            100,
+            "delete-backward",
+            "g",
+            &[grouped(3, 4, "c", ""), grouped(7, 8, "g", "")],
+        );
+        session(
+            &mut journal,
+            100,
+            "delete-backward",
+            "g",
+            &[grouped(2, 3, "b", ""), grouped(5, 6, "f", "")],
+        );
+        journal.flush(101).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            (entries[0].from, entries[0].to, entries[0].removed.as_str()),
+            (2, 4, "bc")
+        );
+        assert_eq!(
+            (entries[1].from, entries[1].to, entries[1].removed.as_str()),
+            (5, 7, "fg")
+        );
+    }
+
+    #[test]
+    fn another_command_starts_new_entries_in_the_same_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        session(
+            &mut journal,
+            100,
+            "insert",
+            "g",
+            &[grouped(1, 1, "", "a"), grouped(6, 6, "", "a")],
+        );
+        session(
+            &mut journal,
+            100,
+            "paste",
+            "g",
+            &[grouped(2, 2, "", "zz"), grouped(9, 9, "", "zz")],
+        );
+        journal.flush(101).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 4);
+        assert!(entries.iter().all(|e| e.group.as_deref() == Some("g")));
+        let summary = crate::review::journal_group_summary(dir.path(), "g")
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary.command, None);
+        assert_eq!(summary.entries, 4);
+    }
+
+    #[test]
+    fn an_open_session_group_is_closed_whole_by_any_other_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        session(
+            &mut journal,
+            100,
+            "insert",
+            "g",
+            &[grouped(1, 1, "", "a"), grouped(6, 6, "", "a")],
+        );
+        journal
+            .record_group(
+                100,
+                Author::User,
+                "undo",
+                "file.txt",
+                &[grouped(1, 2, "a", ""), grouped(5, 6, "a", "")],
+            )
+            .unwrap();
+        // A group is written right away, after the session's entries.
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].group.as_deref(), Some("g"));
+        assert_eq!(entries[1].group.as_deref(), Some("g"));
+        assert_eq!(entries[2].command, "undo");
+        assert_ne!(entries[2].group.as_deref(), Some("g"));
+    }
+
+    #[test]
+    fn a_pause_longer_than_the_window_starts_new_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        session(
+            &mut journal,
+            100,
+            "insert",
+            "g",
+            &[grouped(1, 1, "", "a"), grouped(6, 6, "", "a")],
+        );
+        session(
+            &mut journal,
+            110,
+            "insert",
+            "g",
+            &[grouped(2, 2, "", "b"), grouped(8, 8, "", "b")],
+        );
+        journal.flush(111).unwrap();
+        assert_eq!(read_entries(&journal_path(dir.path())).unwrap().len(), 4);
     }
 
     #[test]

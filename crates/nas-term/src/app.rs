@@ -6391,17 +6391,29 @@ fn group_hunks_together(hunks: Vec<ReviewHunk>) -> Vec<ReviewHunk> {
 /// (docs/decisions/0017-search-and-replace.md §7): "replace 'foo' →
 /// 'bar' · 12 matches · author" for a literal replace; without the
 /// texts when they vary between matches (a regex); "<command> · N
-/// changes · author" for any other group, an undo included.
+/// changes · author" for any other group, an undo included;
+/// "multi-cursor · N changes · author" when the entries' commands
+/// differ.
 fn review_group_header(
     catalog: &nas_i18n::Catalog,
     summary: &nas_history::JournalGroupSummary,
 ) -> String {
     let authors = format_hunk_authors(catalog, std::slice::from_ref(&summary.author));
-    if summary.command != "replace" {
+    let Some(command) = &summary.command else {
+        // A multi-cursor session whose edits had different commands
+        // (docs/decisions/0018-multiple-selections.md §4).
+        return tr!(
+            catalog,
+            "review-group-mixed",
+            "count" => summary.entries,
+            "authors" => authors
+        );
+    };
+    if command != "replace" {
         return tr!(
             catalog,
             "review-group-other",
-            "command" => summary.command.clone(),
+            "command" => command.clone(),
             "count" => summary.entries,
             "authors" => authors
         );
@@ -12540,7 +12552,7 @@ mod tests {
         );
         let group = session.hunks[0].group.as_ref().unwrap();
         assert_eq!(group.summary.author, claude("s1"));
-        assert_eq!(group.summary.command, "replace");
+        assert_eq!(group.summary.command.as_deref(), Some("replace"));
         let text = review_text(&app, project_dir.path());
         let header = text.lines().nth(group.header_line).unwrap().to_string();
         assert!(
@@ -12588,7 +12600,7 @@ mod tests {
         assert_eq!(session.hunks.len(), 2);
         assert!(session.hunks[0].same_group(&session.hunks[1]));
         let group = session.hunks[0].group.as_ref().unwrap();
-        assert_eq!(group.summary.command, "undo");
+        assert_eq!(group.summary.command.as_deref(), Some("undo"));
         assert_eq!(group.summary.author, Author::User);
         let text = review_text(&app, project_dir.path());
         let header = text.lines().nth(group.header_line).unwrap().to_string();
