@@ -386,7 +386,7 @@ impl Keymap {
     /// `repeat`, the selection actions — `start-selection`,
     /// `select-all`, and the multi-cursor ones
     /// (docs/decisions/0018-multiple-selections.md §2) — `paste`, and a
-    /// prefix whose every binding is one of these (the `v` prefix).
+    /// prefix whose every binding is one of these (the `|` prefix).
     fn blocked_in_review(&self, binding: &Binding) -> bool {
         match binding {
             Binding::Verb(_) | Binding::Repeat => true,

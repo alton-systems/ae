@@ -2820,7 +2820,7 @@ impl App {
         );
     }
 
-    /// `v k`/`v l` (docs/decisions/0018-multiple-selections.md §2): a
+    /// `| k`/`| l` (docs/decisions/0018-multiple-selections.md §2): a
     /// copy of the primary one line down/up becomes the new primary.
     fn add_cursor_on_adjacent_line(&mut self, down: bool) {
         let primary = *self.cursor();
@@ -2837,7 +2837,7 @@ impl App {
         }
     }
 
-    /// `v n` (docs/decisions/0018-multiple-selections.md §2): without
+    /// `| n` (docs/decisions/0018-multiple-selections.md §2): without
     /// selections, every cursor selects the word under it; with them,
     /// the next occurrence of the primary's text — a whole word when
     /// the primary is exactly one — is added as the new primary,
@@ -2886,7 +2886,7 @@ impl App {
         }
     }
 
-    /// The first `v n`: each cursor selects the word it touches. A
+    /// The first `| n`: each cursor selects the word it touches. A
     /// cursor touching no word gets an empty selection where it is, so
     /// every range still has an anchor (ADR 0018 §1's invariant).
     fn select_words_under_cursors(&mut self) {
@@ -12831,9 +12831,9 @@ mod tests {
     fn three_cursors_type_together_and_one_undo_puts_all_three_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "ab\ncd\nef");
-        press(&mut app, ";vkk");
+        press(&mut app, ";|kk");
         assert_eq!(heads(&app), vec![1, 4, 7]);
-        // Enter isn't in the v prefix: it disarms it and enters Insert.
+        // Enter isn't in the | prefix: it disarms it and enters Insert.
         type_text(&mut app, "X");
         assert_eq!(text(&app), "aXb\ncXd\neXf");
         assert_eq!(heads(&app), vec![2, 6, 10]);
@@ -12851,10 +12851,23 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_prefix_adds_cursors_under_qwerty_abnt_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "ab\ncd\nef").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::QwertyAbnt);
+        // `ç` is qwerty `;` (move right); `|` reaches the keymap as is.
+        press(&mut app, "ç|kk");
+        assert_eq!(heads(&app), vec![1, 4, 7]);
+        press(&mut app, "ç");
+        assert_eq!(app.cursor().position, 1, "`| ç` rotates forward, wrapping");
+    }
+
+    #[test]
     fn moves_and_backspace_act_on_every_cursor() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "abc\nabc");
-        press(&mut app, "vk");
+        press(&mut app, "|k");
         app.handle_key(key(KeyCode::Esc)); // disarms the prefix only
         assert_eq!(app.cursors().len(), 2);
         press(&mut app, ":"); // line end, both
@@ -12865,10 +12878,10 @@ mod tests {
     }
 
     #[test]
-    fn v_n_selects_the_word_then_adds_occurrences_and_esc_steps_back() {
+    fn bar_n_selects_the_word_then_adds_occurrences_and_esc_steps_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar foo food");
-        press(&mut app, "vnn");
+        press(&mut app, "|nn");
         let selections: Vec<_> = app
             .cursors()
             .ranges()
@@ -12892,7 +12905,7 @@ mod tests {
     fn deleting_several_selections_and_undoing_brings_them_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar foo");
-        press(&mut app, "vnn");
+        press(&mut app, "|nn");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "d");
         assert_eq!(text(&app), " bar ");
@@ -12906,7 +12919,7 @@ mod tests {
     fn rotate_and_remove_the_primary() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "a\nb\nc");
-        press(&mut app, "vkk");
+        press(&mut app, "|kk");
         assert_eq!(app.cursor().position, 4);
         press(&mut app, ";");
         assert_eq!(app.cursor().position, 0, "wraps to the first");
@@ -12923,7 +12936,7 @@ mod tests {
     fn a_cursor_below_the_last_line_is_refused_with_a_message() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "a\nb");
-        press(&mut app, "vkk");
+        press(&mut app, "|kk");
         assert_eq!(app.cursors().len(), 2);
         assert!(app.status_message().is_some());
     }
@@ -12932,7 +12945,7 @@ mod tests {
     fn copy_keeps_one_part_per_selection_and_paste_spreads_them() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "one\ntwo\nsix");
-        press(&mut app, "s:vkk");
+        press(&mut app, "s:|kk");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "c");
         assert_eq!(app.clipboard, "one\ntwo\nsix");
@@ -12964,7 +12977,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "ab\ncd\nef");
         attached_history(&mut app, dir.path());
-        press(&mut app, ";vkk");
+        press(&mut app, ";|kk");
         type_text(&mut app, "XY");
         app.flush_history();
         let entries = journal_entries(dir.path());
@@ -12997,7 +13010,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "ab\ncd\nef");
         let first = app.active_window;
-        press(&mut app, ";vkk");
+        press(&mut app, ";|kk");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "/;");
         let second = app.active_window;
@@ -13032,7 +13045,7 @@ mod tests {
         )
         .expect("checkpoint");
 
-        press(&mut app, "vnnn");
+        press(&mut app, "|nnn");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "d");
         type_text(&mut app, "y");

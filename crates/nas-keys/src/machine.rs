@@ -460,19 +460,19 @@ pub enum Action {
     /// `l` inside resize mode — shrinks the active window's height,
     /// moving the nearest `Vertical` border.
     ResizeShrinkHeight,
-    /// `v k` (docs/decisions/0018-multiple-selections.md §2): a copy
+    /// `| k` (docs/decisions/0018-multiple-selections.md §2): a copy
     /// of the primary one line down, made the new primary.
     AddCursorBelow,
-    /// `v l`: the same one line up.
+    /// `| l`: the same one line up.
     AddCursorAbove,
-    /// `v n`: select the word under every cursor; with selections, add
+    /// `| n`: select the word under every cursor; with selections, add
     /// the next occurrence of the primary's text.
     SelectNextOccurrence,
-    /// `v ;`: the next selection, in document order, becomes primary.
+    /// `| ;`: the next selection, in document order, becomes primary.
     RotatePrimaryForward,
-    /// `v j`: the previous selection becomes primary.
+    /// `| j`: the previous selection becomes primary.
     RotatePrimaryBackward,
-    /// `v d`: remove the primary selection (the text stays).
+    /// `| d`: remove the primary selection (the text stays).
     RemovePrimarySelection,
     /// Collapse to the primary — `Esc` with several cursors and nothing
     /// pending, or the palette.
@@ -1490,7 +1490,7 @@ impl Machine {
                 // não pede mudar pra prefixos. A re-armed repeating
                 // prefix instead hands such a key on, as if nothing
                 // were pending (docs/decisions/0018-multiple-selections.md
-                // §2): `v k k d w ;` deletes a word at every cursor.
+                // §2): `| k k d w ;` deletes a word at every cursor.
                 let binding = self
                     .keymap
                     .prefixes
@@ -2578,7 +2578,7 @@ mod tests {
     // ---- Multiple selections (docs/decisions/0018-multiple-selections.md §2) ----
 
     #[test]
-    fn v_prefix_keys_resolve_to_the_multi_cursor_actions() {
+    fn bar_prefix_keys_resolve_to_the_multi_cursor_actions() {
         for (key, expected) in [
             (Key::char('k'), Action::AddCursorBelow),
             (Key::char('l'), Action::AddCursorAbove),
@@ -2588,15 +2588,46 @@ mod tests {
             (Key::char('d'), Action::RemovePrimarySelection),
         ] {
             let mut machine = Machine::new();
-            assert_eq!(machine.handle_key(Key::char('v'), false), Vec::new());
+            assert_eq!(machine.handle_key(Key::char('|'), false), Vec::new());
             assert_eq!(machine.handle_key(key, false), vec![expected]);
         }
     }
 
     #[test]
-    fn the_v_prefix_stays_armed_until_a_key_it_does_not_claim_which_then_runs() {
+    fn bar_prefix_keys_resolve_the_same_in_qwerty_and_qwerty_abnt() {
+        // `|` is in neither layout diagram, so it passes the ABNT2
+        // translation unchanged; the prefix's own keys translate like
+        // any other (`ç` is qwerty `;`).
+        for (physical, expected) in [
+            (Key::char('k'), Action::AddCursorBelow),
+            (Key::char('l'), Action::AddCursorAbove),
+            (Key::char('n'), Action::SelectNextOccurrence),
+            (Key::char('j'), Action::RotatePrimaryBackward),
+            (Key::char('ç'), Action::RotatePrimaryForward),
+            (Key::char('d'), Action::RemovePrimarySelection),
+        ] {
+            let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+            assert_eq!(abnt.handle_key(Key::char('|'), false), Vec::new());
+            assert_eq!(abnt.handle_key(physical, false), vec![expected]);
+        }
+    }
+
+    #[test]
+    fn v_is_free_again() {
         let mut machine = Machine::new();
-        machine.handle_key(Key::char('v'), false);
+        assert_eq!(machine.handle_key(Key::char('v'), false), Vec::new());
+        assert!(
+            machine
+                .pending_hint(&nas_i18n::Catalog::load("en", None).0)
+                .is_none(),
+            "v arms nothing"
+        );
+    }
+
+    #[test]
+    fn the_bar_prefix_stays_armed_until_a_key_it_does_not_claim_which_then_runs() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('|'), false);
         for _ in 0..3 {
             assert_eq!(
                 machine.handle_key(Key::char('k'), false),
@@ -2618,9 +2649,9 @@ mod tests {
     }
 
     #[test]
-    fn a_verb_after_a_rearmed_v_prefix_runs_with_its_object() {
+    fn a_verb_after_a_rearmed_bar_prefix_runs_with_its_object() {
         let mut machine = Machine::new();
-        machine.handle_key(Key::char('v'), false);
+        machine.handle_key(Key::char('|'), false);
         machine.handle_key(Key::char('k'), false);
         assert_eq!(
             machine.handle_key(Key::char('d'), false),
@@ -2635,9 +2666,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_key_right_after_v_cancels_like_any_prefix() {
+    fn an_unknown_key_right_after_bar_cancels_like_any_prefix() {
         let mut machine = Machine::new();
-        machine.handle_key(Key::char('v'), false);
+        machine.handle_key(Key::char('|'), false);
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
         assert_eq!(
             machine.handle_key(Key::char('j'), false),
@@ -2646,10 +2677,10 @@ mod tests {
     }
 
     #[test]
-    fn esc_disarms_the_v_prefix_then_collapses_then_clears_the_selection() {
+    fn esc_disarms_the_bar_prefix_then_collapses_then_clears_the_selection() {
         let mut machine = Machine::new();
         machine.set_multiple_cursors(true);
-        machine.handle_key(Key::char('v'), true);
+        machine.handle_key(Key::char('|'), true);
         machine.handle_key(Key::char('k'), true);
         assert_eq!(machine.handle_key(Key::escape(), true), Vec::new());
         assert_eq!(
@@ -2664,11 +2695,11 @@ mod tests {
     }
 
     #[test]
-    fn the_v_prefix_is_blocked_in_review() {
+    fn the_bar_prefix_is_blocked_in_review() {
         let mut machine = Machine::new();
         machine.enter_review();
         assert_eq!(
-            machine.handle_key(Key::char('v'), false),
+            machine.handle_key(Key::char('|'), false),
             vec![Action::ReviewActionBlocked]
         );
     }

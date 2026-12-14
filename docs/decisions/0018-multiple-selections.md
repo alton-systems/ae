@@ -5,7 +5,7 @@
 Proposed. The plan was approved by Gabriel (2026-12-14), with the
 decisions recorded below; it is implemented in two PRs — see "Plan of
 PRs". PR 1 delivers the model, editing with many cursors, rendering
-and the `v k`/`v l`/`v n`/`v j`/`v ;`/`v d` keys. PR 2 delivers the
+and the `| k`/`| l`/`| n`/`| j`/`| ;`/`| d` keys. PR 2 delivers the
 pattern-based commands.
 
 ## Context
@@ -82,30 +82,31 @@ checks it against the per-change path.
 
 ### 2. Keys
 
-One bare letter, `v` ("vários", several), opens a prefix,
-`[prefixes.selections]`, declared `v = { prefix = "selections",
-repeat = true }`. No Alt keys, so nothing can collide with
-`[universal]` or the `/` split prefix. Inside the prefix the radicals
+One bare key, `|`, opens a prefix, `[prefixes.selections]`, declared
+`"|" = { prefix = "selections", repeat = true }`. It looks like a
+text cursor, the way `/` looks like a cut (see the prefix amendment
+below; PR 1 shipped it on `v`). No Alt keys, so nothing can collide
+with `[universal]` or the `/` split prefix. Inside the prefix the radicals
 keep their meaning:
 
 | Keys | Action | Why | PR |
 |---|---|---|---|
-| `v k` / `v l` | add a cursor on the line below / above | direction radicals | 1 |
-| `v n` | select the word under each cursor; with a selection, add the next occurrence of the primary's text | **n**ext; VS Code's Ctrl+d | 1 |
-| `v j` / `v ;` | make the previous / next selection primary | left/right = earlier/later in the document | 1 |
-| `v d` | remove the primary selection | `d` = delete, applied to the selection, not the text | 1 |
-| `v N` | select every occurrence of the primary's word or text | Shift intensifies (rule 3) | 2 |
-| `v f` | select every match of a pattern inside the selections | `f` = search, as in `Space f` | 2 |
-| `v /` | split each selection into its lines | `/` = divide, as in the split prefix | 2 |
-| `v RET` / `v u` | keep / remove the selections matching a pattern | accept/reject radicals of review and the replace step | 2 |
+| `\| k` / `\| l` | add a cursor on the line below / above | direction radicals | 1 |
+| `\| n` | select the word under each cursor; with a selection, add the next occurrence of the primary's text | **n**ext; VS Code's Ctrl+d | 1 |
+| `\| j` / `\| ;` | make the previous / next selection primary | left/right = earlier/later in the document | 1 |
+| `\| d` | remove the primary selection | `d` = delete, applied to the selection, not the text | 1 |
+| `\| N` | select every occurrence of the primary's word or text | Shift intensifies (rule 3) | 2 |
+| `\| f` | select every match of a pattern inside the selections | `f` = search, as in `Space f` | 2 |
+| `\| /` | split each selection into its lines | `/` = divide, as in the split prefix | 2 |
+| `\| RET` / `\| u` | keep / remove the selections matching a pattern | accept/reject radicals of review and the replace step | 2 |
 
 **`repeat = true`** is a generic keymap flag: after one of the
 prefix's keys runs, the prefix stays armed (its which-key hint stays
-up), so `v k k k` adds three cursors. Once re-armed, any key outside
-the table disarms it **and runs normally** — `v k k d w ;` deletes a
+up), so `| k k k` adds three cursors. Once re-armed, any key outside
+the table disarms it **and runs normally** — `| k k d w ;` deletes a
 word at three cursors. This deliberately differs from `[resize]`,
 where an outside key does nothing: here the next key is almost always
-an edit. The first key after `v` follows the usual prefix rule (an
+an edit. The first key after `|` follows the usual prefix rule (an
 unknown key cancels). `Esc` disarms.
 
 **`Esc` cascade**, one cancellation at a time (docs/keys.md §5.3):
@@ -113,15 +114,15 @@ pending key → several cursors collapse to the primary, which keeps its
 selection → the selection clears.
 
 **Review.** A prefix whose every binding is blocked in `[review]` is
-blocked too, so `v` warns there, like the verbs.
+blocked too, so `|` warns there, like the verbs.
 
-**`v k`/`v l`** move the primary's shape one logical line down/up — the
+**`| k`/`| l`** move the primary's shape one logical line down/up — the
 anchor and the head each keep their visual column, clamped to the
 line's end like `move-down` — and the copy becomes the primary, so the
 next `k` continues from it. At the edge of the buffer nothing is
 added, and the echo area says so.
 
-**`v n`**: with no selection, every cursor selects the word under it
+**`| n`**: with no selection, every cursor selects the word under it
 (no word under any: a message). With a selection, the next occurrence
 of the primary's text after the last selection, wrapping around the
 buffer, is added and becomes primary — whole word when the selection
@@ -265,8 +266,8 @@ Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
 - The undo history stores the ranges with every revision: about 16
   bytes per range per keystroke, 160 KB per keystroke at the cap.
 - PR 2: anything that would create more than 10,000 selections
-  (`v f`, `v N`, `v /`) is refused, changing nothing, with a message
-  asking to narrow the selection — never silently truncated. `v k`
+  (`| f`, `| N`, `| /`) is refused, changing nothing, with a message
+  asking to narrow the selection — never silently truncated. `| k`
   stops at the cap the same way.
 
 ## Plan of PRs
@@ -274,18 +275,18 @@ Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
 1. **Model and editing** (`etapa-multiselect-1`): `Cursors`, the
    multi-range edit and undo methods, mapping other windows, registers
    and paste, session journal groups, rendering and the status count,
-   the generic `repeat` prefix flag, `v k`/`v l`/`v n`/`v j`/`v ;`/
-   `v d`, the `Esc` cascade, docs/keys.md §5.12.
-2. **Pattern-based selection** (`etapa-multiselect-2`): `v f`,
-   `v RET`/`v u` (the replace prompt with only the search field,
-   reading `[replace]`, with live highlight), `v N`, `v /`, `Space r`
+   the generic `repeat` prefix flag, `| k`/`| l`/`| n`/`| j`/`| ;`/
+   `| d`, the `Esc` cascade, docs/keys.md §5.12.
+2. **Pattern-based selection** (`etapa-multiselect-2`): `| f`,
+   `| RET`/`| u` (the replace prompt with only the search field,
+   reading `[replace]`, with live highlight), `| N`, `| /`, `Space r`
    over several scopes, the 10,000 cap and its timing numbers.
 
 ## Out of scope
 
 Column (box) selection; one selection set spanning several buffers;
 selections in the AI tools; `.` repeating a selection command; a count
-before `v k` (numbers stay reserved, docs/keys.md §6).
+before `| k` (numbers stay reserved, docs/keys.md §6).
 
 ## Definition of done
 
@@ -309,3 +310,15 @@ before `v k` (numbers stay reserved, docs/keys.md §6).
   that assumed "one group = one transaction" (the review's group
   reject) still work, because a reject restores by position, not by
   replaying transactions.
+
+## Amendment: the prefix moves from `v` to `|` (2026-12-14)
+
+After a day of use, the prefix moves from `v` to `|`, which looks
+like a text cursor the way `/` looks like a cut. `v` is free again.
+On ABNT2 `|` is Shift + the key left of `Z`. It is in neither layout
+diagram (`nas-keys/src/layout.rs`), so the qwerty-abnt translation
+passes it through unchanged both ways. It arrives as plain text both
+in the legacy encoding (byte 0x7C) and under the Kitty protocol with
+only `DISAMBIGUATE_ESCAPE_CODES`, which keeps sending Shift+key as
+text — the same path `:` and the capitals already take. Every key
+inside the prefix is unchanged; markdown tables write it `\|`.

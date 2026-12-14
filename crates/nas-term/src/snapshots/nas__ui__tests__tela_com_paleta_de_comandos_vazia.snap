@@ -3,8 +3,8 @@ source: crates/nas-term/src/ui.rs
 expression: rendered
 ---
 Command palette  »                                
-v l       add a cursor above                      
-v k       add a cursor below                      
+| l       add a cursor above                      
+| k       add a cursor below                      
 K         to the end of the file                  
 L         to the start of the file                
 j         up to here, backward                    

@@ -754,24 +754,29 @@ command line (§5.9), sed-style: any delimiter, `\` escapes it; flags
 preview follows what's typed; `Enter` replaces every match. With no
 argument, `Enter` opens the `Space r` prompt.
 
-### 5.12 Multiple selections (prefix `v`)
+### 5.12 Multiple selections (prefix `|`)
 
-`v` is the selections prefix (docs/decisions/0018-multiple-selections.md).
+`|` is the selections prefix (docs/decisions/0018-multiple-selections.md):
+it looks like a text cursor, the way `/` looks like a cut (§5.8). On
+ABNT2 it is Shift + the key left of `Z`; it is in neither layout
+diagram, so the qwerty-abnt translation leaves it alone, and it
+arrives as plain text under both the Kitty protocol and the legacy
+encoding.
 It is the only prefix declared with `repeat = true`
-(`v = { prefix = "selections", repeat = true }`): after one of its
-keys acts, the prefix stays armed, so `v k k k` adds three cursors.
+(`"|" = { prefix = "selections", repeat = true }`): after one of its
+keys acts, the prefix stays armed, so `| k k k` adds three cursors.
 Once re-armed, a key outside the table disarms it **and runs as
-usual** (`v k k` then `Enter` enters Insert at three cursors); `Esc`
-only disarms it. An unknown key right after `v` cancels, like any
+usual** (`| k k` then `Enter` enters Insert at three cursors); `Esc`
+only disarms it. An unknown key right after `|` cancels, like any
 prefix.
 
 | Keys | Action |
 |---|---|
-| `v k` | a new cursor one line below the primary, in the same column; it becomes the primary |
-| `v l` | the same, one line above |
-| `v n` | with no selection: every cursor selects the word under it. With one: the next occurrence of the primary's text (whole word when the selection is exactly a word, case-sensitive, wrapping around) is added as the new primary |
-| `v ;` / `v j` | the primary moves to the next / previous selection, wrapping around |
-| `v d` | drops the primary selection; the next one becomes the primary |
+| `\| k` | a new cursor one line below the primary, in the same column; it becomes the primary |
+| `\| l` | the same, one line above |
+| `\| n` | with no selection: every cursor selects the word under it. With one: the next occurrence of the primary's text (whole word when the selection is exactly a word, case-sensitive, wrapping around) is added as the new primary |
+| `\| ;` / `\| j` | the primary moves to the next / previous selection, wrapping around |
+| `\| d` | drops the primary selection; the next one becomes the primary |
 
 `k`/`l` keep their meaning (down/up), `;`/`j` theirs (forward/back),
 and `d` stays "remove". The primary is the one the view follows and
@@ -793,7 +798,7 @@ one group per session (until the cursors collapse or an undo), so
 the review shows it as one block. `S`, `d a`/`c a`/`x a` and
 `Space r` work on the primary alone (the pattern commands that turn
 search matches into selections are the next step, ADR 0018 §9). In
-the review, `v` is blocked, like every key that edits the text.
+the review, `|` is blocked, like every key that edits the text.
 
 ## 6. Teclas reservadas (não implementadas)
 
@@ -804,7 +809,7 @@ the review, `v` is blocked, like every key that edits the text.
 | `h k` / `h l` | em buffers comuns (fora da revisão): um futuro "próxima/anterior mudança" — `h` já significa "trecho alterado" (§5.10), contra o checkpoint mais recente, presumivelmente; não decidido, só reservado |
 | números `0`–`9` | contagem antes de um comando (ex.: `3 w ;`) |
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |
-| `v N` / `v f` / `v /` / `v Enter` / `v u` | multiple selections from the text: every occurrence, every match of a pattern inside the selections, split into lines, keep / remove the selections matching a pattern (ADR 0018, PR 2) |
+| `\| N` / `\| f` / `\| /` / `\| Enter` / `\| u` | multiple selections from the text: every occurrence, every match of a pattern inside the selections, split into lines, keep / remove the selections matching a pattern (ADR 0018, PR 2) |
 | `g c` | ir para uma posição em caracteres |
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço h` | ajuda |

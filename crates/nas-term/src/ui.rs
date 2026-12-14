@@ -3504,7 +3504,7 @@ mod tests {
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "foo x\nfoo y\n").unwrap();
         let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
-        for c in "vnn".chars() {
+        for c in "|nn".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
         app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
