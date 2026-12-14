@@ -64,6 +64,10 @@ pub struct Config {
     /// inactive status line's own dark bar does not depend on this
     /// option.
     pub dim_inactive_windows: bool,
+    /// Whether nas shows the start screen when it opens with no file
+    /// (docs/keys.md, "Start screen") — read once, in `nas-term`'s
+    /// `main`.
+    pub start_screen: bool,
 }
 
 impl Default for Config {
@@ -104,6 +108,7 @@ impl Config {
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let dim_inactive_windows = get("dim_inactive_windows").as_bool().unwrap_or(true);
+        let start_screen = get("start_screen").as_bool().unwrap_or(true);
 
         Config {
             keyboard_layout,
@@ -114,6 +119,7 @@ impl Config {
             wrap,
             language,
             dim_inactive_windows,
+            start_screen,
         }
     }
 }
