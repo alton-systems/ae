@@ -892,12 +892,22 @@ plain text in the middle — no backgrounds, boxes or headings:
   `Ctrl+o` still opens a file (which then replaces the empty buffer).
 - Never shown when a file is given on the command line, nor with the
   `start_screen` option off (docs/config.md).
+- **Back to it:** `intro` (palette or `>intro`, no key), like Vim's
+  `:intro`, shows it again over an empty unnamed buffer — the active
+  one if it already is, otherwise an existing one, otherwise a new
+  one; the open files stay behind it. It also comes back by itself
+  when closing the last real buffer (`Ctrl+k`) leaves only the empty
+  unnamed buffer, the state nas starts in (unless `start_screen` is
+  off).
 - In a terminal too small for the block, only "nas" and the version
   show.
 
 `sponsor` (palette or `>sponsor`, no key) opens a read-only page,
 "How to support nas": star the repository, report problems and
-suggest ideas, contribute code, and "sponsorship is coming soon". Its
+suggest ideas, contribute code, and "sponsorship is coming soon". Like
+every read-only buffer nas generates, it refuses edits ("This buffer
+is read-only"), never shows `[+]`, and is drawn as plain text — only
+the review buffer is drawn as a diff. Its
 URL lives in one constant (`SUPPORT_URL`, `crates/nas-term/src/
 sponsor.rs`), so it can later point to GitHub Sponsors.
 
