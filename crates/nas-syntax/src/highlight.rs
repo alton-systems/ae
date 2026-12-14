@@ -218,6 +218,25 @@ impl TreeSitterState {
     }
 
     fn apply_edit(&mut self, edit: &Edit, new_source: &str) {
+        self.apply_edits(std::slice::from_ref(edit), new_source);
+    }
+
+    /// Every edit applied to the tree, in order, then **one**
+    /// incremental reparse — for the many regions of one multi-cursor
+    /// edit (docs/decisions/0018-multiple-selections.md §7).
+    fn apply_edits(&mut self, edits: &[Edit], new_source: &str) {
+        for edit in edits {
+            self.edit_tree(edit);
+        }
+        if let Some(new_tree) = self
+            .parser
+            .parse(StrInput { text: new_source }, Some(&self.tree))
+        {
+            self.tree = new_tree;
+        }
+    }
+
+    fn edit_tree(&mut self, edit: &Edit) {
         let start_point = Point {
             row: edit.start_point.0,
             col: edit.start_point.1,
@@ -231,12 +250,6 @@ impl TreeSitterState {
             new_end_point: advance_point(start_point, edit.inserted),
         };
         self.tree.edit(&input_edit);
-        if let Some(new_tree) = self
-            .parser
-            .parse(StrInput { text: new_source }, Some(&self.tree))
-        {
-            self.tree = new_tree;
-        }
     }
 
     fn highlights(&self, source: &str, byte_range: Range<u32>) -> Vec<HighlightSpan> {
@@ -332,6 +345,17 @@ impl Highlighter {
         }
     }
 
+    /// Several edits made one after another — each in the text the
+    /// earlier ones left — then one reparse of `new_source`, the text
+    /// after all of them (docs/decisions/0018-multiple-selections.md
+    /// §7). Same effect as [`Highlighter::apply_edit`] edit by edit,
+    /// without a parse per edit.
+    pub fn apply_edits(&mut self, edits: &[Edit], new_source: &str) {
+        if let Backend::TreeSitter(state) = &mut self.backend {
+            state.apply_edits(edits, new_source);
+        }
+    }
+
     /// Os trechos destacados que tocam `byte_range` — nunca o arquivo
     /// inteiro (item 2 do roadmap). `source` é o texto atual completo;
     /// quem chama já o tem à mão (`Document::full_text`), e este
@@ -356,6 +380,46 @@ mod tests {
             .iter()
             .find(|s| s.start_byte == start)
             .unwrap_or_else(|| panic!("nenhum destaque começando em {text:?}: {spans:?}"))
+    }
+
+    #[test]
+    fn several_edits_with_one_reparse_match_a_fresh_parse() {
+        let before = "fn a() { 1 }\nfn b() { 2 }\n";
+        let after = "fn a() { \"x\"1 }\nfn b() { \"x\"2 }\n";
+        let path = PathBuf::from("a.rs");
+        let mut highlighter = Highlighter::new(Some(&path), true, before);
+        // Sequential coordinates: the second start is in the text the
+        // first edit left.
+        let edits = [
+            Edit {
+                start_byte: 9,
+                start_point: (0, 9),
+                removed: "",
+                inserted: "\"x\"",
+            },
+            Edit {
+                start_byte: 25,
+                start_point: (1, 9),
+                removed: "",
+                inserted: "\"x\"",
+            },
+        ];
+        highlighter.apply_edits(&edits, after);
+        let fresh = Highlighter::new(Some(&path), true, after);
+        let range = 0..after.len() as u32;
+        assert_eq!(
+            highlighter.highlights(after, range.clone()),
+            fresh.highlights(after, range)
+        );
+        assert_eq!(
+            span(
+                &highlighter.highlights(after, 0..after.len() as u32),
+                "\"x\"2",
+                after
+            )
+            .scope,
+            Scope::String
+        );
     }
 
     #[test]
