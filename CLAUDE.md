@@ -86,6 +86,21 @@ spikes/          # protótipos descartáveis, fora do workspace principal
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —
 a ADR 0006 adiou o Lisp embutido, não cancelou.
 
+## Platform of pieces (`docs/decisions/0019-platform-of-pieces.md`)
+
+nas is a minimal core (text and buffers, authored history, permission
+by effect, command registry, key machine) plus pieces; everything
+beyond the core is meant to become a package. From now on:
+
+1. Every new feature goes through the command registry, with a
+   contract (name, typed arguments, description) and a declared
+   effect.
+2. Features talk through commands and events, not by calling each
+   other's code.
+3. Keys, themes and strings stay data (keymap TOML, `theme.toml`, the
+   Fluent catalogs).
+4. Nothing touches the network without the `network` effect.
+
 ## Regras de trabalho
 
 - **Uma etapa do roadmap por vez.** Ao fim de cada etapa: `cargo fmt`,
