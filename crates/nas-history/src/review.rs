@@ -202,12 +202,37 @@ pub fn attribute_hunk(
     since_ts: u64,
     range: (usize, usize),
 ) -> io::Result<Vec<Author>> {
+    Ok(hunk_origin(history_dir, file, since_ts, range)?.authors)
+}
+
+/// Where a hunk came from: its authors, as [`attribute_hunk`] gives
+/// them, and the journal group it belongs to, if any
+/// (docs/decisions/0017-search-and-replace.md §7).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HunkOrigin {
+    pub authors: Vec<Author>,
+    /// `Some(G)` only when **every** journal entry still touching the
+    /// hunk (after the same remapping) belongs to group `G` — a hunk
+    /// with mixed origins, or touched by an ungrouped entry, is `None`.
+    pub group: Option<String>,
+}
+
+/// [`attribute_hunk`], also telling which journal group the hunk
+/// belongs to — the same walk over the journal, with each span also
+/// remembering the group of the entry that wrote it.
+pub fn hunk_origin(
+    history_dir: &Path,
+    file: &str,
+    since_ts: u64,
+    range: (usize, usize),
+) -> io::Result<HunkOrigin> {
     let entries = crate::journal::file_history(history_dir, file)?;
 
-    // Intervalos (início, fim, autor), em coordenadas que avançam
-    // junto com cada entrada aplicada — começa vazio: nada é "de um
-    // autor" até a primeira entrada depois do checkpoint tocar ali.
-    let mut spans: Vec<(usize, usize, Author)> = Vec::new();
+    // Intervalos (início, fim, autor, grupo), em coordenadas que
+    // avançam junto com cada entrada aplicada — começa vazio: nada é
+    // "de um autor" até a primeira entrada depois do checkpoint tocar
+    // ali.
+    let mut spans: Vec<(usize, usize, Author, Option<String>)> = Vec::new();
 
     // `>=`, não `>`: o timestamp tem resolução de segundo
     // (`now_unix`), e o checkpoint da sessão e a primeira entrada
@@ -228,39 +253,96 @@ pub fn attribute_hunk(
         let delta = inserted_len as isize - (to - from) as isize;
 
         let mut next = Vec::with_capacity(spans.len() + 1);
-        for (start, end, author) in spans {
+        for (start, end, author, group) in spans {
             if end <= from {
                 // Inteiramente antes da edição: não muda.
-                next.push((start, end, author));
+                next.push((start, end, author, group));
             } else if start >= to {
                 // Inteiramente depois: desloca pela diferença de
                 // tamanho que a edição introduziu.
-                next.push((shift(start, delta), shift(end, delta), author));
+                next.push((shift(start, delta), shift(end, delta), author, group));
             } else {
                 // Sobrepõe a região editada — mantém só a parte fora
                 // de [from, to); a parte dentro foi substituída pelo
                 // texto desta entrada (vira autoria desta entrada,
                 // tratada abaixo).
                 if start < from {
-                    next.push((start, from, author.clone()));
+                    next.push((start, from, author.clone(), group.clone()));
                 }
                 if end > to {
-                    next.push((shift(to, delta), shift(end, delta), author));
+                    next.push((shift(to, delta), shift(end, delta), author, group));
                 }
             }
         }
-        next.push((from, from + inserted_len, entry.author));
+        next.push((from, from + inserted_len, entry.author, entry.group));
         spans = next;
     }
 
     let (range_start, range_end) = range;
     let mut authors = Vec::new();
-    for (start, end, author) in spans {
-        if ranges_intersect(start, end, range_start, range_end) && !authors.contains(&author) {
-            authors.push(author);
+    let mut groups: Vec<Option<String>> = Vec::new();
+    for (start, end, author, group) in spans {
+        if ranges_intersect(start, end, range_start, range_end) {
+            if !authors.contains(&author) {
+                authors.push(author);
+            }
+            if !groups.contains(&group) {
+                groups.push(group);
+            }
         }
     }
-    Ok(authors)
+    let group = match groups.as_slice() {
+        [Some(group)] => Some(group.clone()),
+        _ => None,
+    };
+    Ok(HunkOrigin { authors, group })
+}
+
+/// What review needs to label a journal group with one header
+/// (docs/decisions/0017-search-and-replace.md §7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalGroupSummary {
+    pub command: String,
+    pub author: Author,
+    /// How many regions the group changed — a replace's match count.
+    pub entries: usize,
+    /// The text every entry removed, when it is the same in all of
+    /// them (a literal replace); `None` when it varies (a regex).
+    pub removed: Option<String>,
+    /// The text every entry inserted, likewise.
+    pub inserted: Option<String>,
+}
+
+/// The summary of journal group `group`, or `None` if no entry in the
+/// journal carries it (pruned history).
+pub fn journal_group_summary(
+    history_dir: &Path,
+    group: &str,
+) -> io::Result<Option<JournalGroupSummary>> {
+    let entries = crate::journal::read_entries(&crate::journal::journal_path(history_dir))?;
+    let mut members = entries
+        .into_iter()
+        .filter(|entry| entry.group.as_deref() == Some(group));
+    let Some(first) = members.next() else {
+        return Ok(None);
+    };
+    let mut summary = JournalGroupSummary {
+        command: first.command,
+        author: first.author,
+        entries: 1,
+        removed: Some(first.removed),
+        inserted: Some(first.inserted),
+    };
+    for entry in members {
+        summary.entries += 1;
+        if summary.removed.as_ref() != Some(&entry.removed) {
+            summary.removed = None;
+        }
+        if summary.inserted.as_ref() != Some(&entry.inserted) {
+            summary.inserted = None;
+        }
+    }
+    Ok(Some(summary))
 }
 
 fn shift(pos: usize, delta: isize) -> usize {
@@ -574,5 +656,104 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn grouped(from: usize, to: usize, removed: &str, inserted: &str) -> crate::GroupedChange {
+        crate::GroupedChange {
+            from,
+            to,
+            removed: removed.to_string(),
+            inserted: inserted.to_string(),
+        }
+    }
+
+    /// docs/decisions/0017-search-and-replace.md §7: a hunk only a
+    /// group touched belongs to it; one with another entry in it too
+    /// stays on its own.
+    #[test]
+    fn a_hunk_touched_only_by_one_group_belongs_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        // "foo x\nfoo y\n" -> replace foo with bar in both lines.
+        let group = journal
+            .record_group(
+                100,
+                Author::User,
+                "replace",
+                "f.txt",
+                &[grouped(0, 3, "foo", "bar"), grouped(6, 9, "foo", "bar")],
+            )
+            .unwrap()
+            .expect("a group id");
+        // Then typing at the end of the second line, ungrouped.
+        journal
+            .record(101, Author::User, "insert", "f.txt", 11, 11, "", "!")
+            .unwrap();
+        journal.flush(101).unwrap();
+
+        let first_line = hunk_origin(dir.path(), "f.txt", 0, (0, 6)).unwrap();
+        assert_eq!(first_line.group.as_deref(), Some(group.as_str()));
+        assert_eq!(first_line.authors, vec![Author::User]);
+
+        let second_line = hunk_origin(dir.path(), "f.txt", 0, (6, 13)).unwrap();
+        assert_eq!(second_line.group, None, "mixed origins stay on their own");
+
+        let untouched = hunk_origin(dir.path(), "f.txt", 0, (20, 25)).unwrap();
+        assert_eq!(untouched, HunkOrigin::default());
+    }
+
+    #[test]
+    fn an_ungrouped_entry_never_makes_a_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        journal
+            .record(100, ai("s1"), "edit", "f.txt", 0, 0, "", "hello")
+            .unwrap();
+        journal.flush(100).unwrap();
+        let origin = hunk_origin(dir.path(), "f.txt", 0, (0, 5)).unwrap();
+        assert_eq!(origin.authors, vec![ai("s1")]);
+        assert_eq!(origin.group, None);
+    }
+
+    #[test]
+    fn a_group_summary_counts_entries_and_keeps_uniform_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let literal = journal
+            .record_group(
+                100,
+                ai("s1"),
+                "replace",
+                "f.txt",
+                &[grouped(0, 3, "foo", "bar"), grouped(6, 9, "foo", "bar")],
+            )
+            .unwrap()
+            .unwrap();
+        let varied = journal
+            .record_group(
+                101,
+                Author::User,
+                "replace",
+                "f.txt",
+                &[grouped(0, 2, "a1", "1a"), grouped(4, 6, "b2", "2b")],
+            )
+            .unwrap()
+            .unwrap();
+
+        let summary = journal_group_summary(dir.path(), &literal)
+            .unwrap()
+            .expect("found");
+        assert_eq!(summary.command, "replace");
+        assert_eq!(summary.author, ai("s1"));
+        assert_eq!(summary.entries, 2);
+        assert_eq!(summary.removed.as_deref(), Some("foo"));
+        assert_eq!(summary.inserted.as_deref(), Some("bar"));
+
+        let summary = journal_group_summary(dir.path(), &varied)
+            .unwrap()
+            .expect("found");
+        assert_eq!((summary.removed, summary.inserted), (None, None));
+
+        assert_eq!(journal_group_summary(dir.path(), "nope").unwrap(), None);
     }
 }
