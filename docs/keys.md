@@ -902,7 +902,8 @@ in the middle — no backgrounds, boxes or headings:
   remap shows on the screen, and under `qwerty-abnt` the ABNT2 key
   shows (`ç`, not `;`). A key that the layout types as itself shows
   as itself: ABNT2's dedicated `/` key opens the split prefix (§5.8),
-  so the screen reads `/ ç` rather than `; ç`. A command left without
+  so the screen reads `/ ç` rather than `; ç` — and so do the command
+  palette and the which-key hints (`Machine::display_key`). A command left without
   a key drops its line.
 - **The live line** — "● agent · N hunks to review", in the "needs
   you" colour — shows only while there are AI hunks with no

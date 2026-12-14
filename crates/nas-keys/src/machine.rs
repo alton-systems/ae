@@ -1040,6 +1040,14 @@ impl Machine {
     /// (docs/decisions/0016-i18n.md §2) — a máquina nunca guarda um
     /// catálogo, só o recebe por fora a cada chamada.
     pub fn pending_hint(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
+        let mut hint = self.pending_hint_qwerty(catalog)?;
+        hint.entries = self.shown_entries(hint.entries);
+        Some(hint)
+    }
+
+    /// `pending_hint` with its entries still in qwerty, as the keymap
+    /// declares them.
+    fn pending_hint_qwerty(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
             Pending::Prefix(name) | Pending::RepeatPrefix(name) => Some(PendingHint {
                 keys: self.key_text_for_prefix(name),
@@ -1127,7 +1135,7 @@ impl Machine {
             .into_iter()
             .map(|mut entry| {
                 for key in &mut entry.keys {
-                    *key = layout::to_physical(&self.layout_table, *key);
+                    *key = self.shown_key(*key);
                 }
                 entry
             })
@@ -1140,14 +1148,31 @@ impl Machine {
     /// diagram, so the split prefix reads `/` there rather than the
     /// `;` in qwerty's `/` position (docs/keys.md, split prefix). Any
     /// key whose qwerty character is itself translated (`;` → `ç`)
-    /// keeps its physical form. Display only — the start screen uses
-    /// it.
+    /// keeps its physical form. Display only — the palette, the
+    /// which-key hints and the start screen all show keys through it
+    /// (`shown_key`), so a key reads the same everywhere.
     pub fn display_key(&self, physical: Key) -> Key {
         let qwerty = layout::to_qwerty(&self.layout_table, physical);
         match qwerty.code {
             KeyCode::Char(c) if !self.layout_table.contains_key(&c) => qwerty,
             _ => physical,
         }
+    }
+
+    /// How a keymap key (qwerty, as the keymap declares it) is shown to
+    /// the user: in their physical layout (`layout::to_physical`), then
+    /// `display_key`. Always a key that types itself on that layout, so
+    /// the palette can replay it as if pressed.
+    fn shown_key(&self, qwerty: Key) -> Key {
+        self.display_key(layout::to_physical(&self.layout_table, qwerty))
+    }
+
+    /// `shown_key` over a hint's entries.
+    fn shown_entries(&self, entries: Vec<(Key, String, bool)>) -> Vec<(Key, String, bool)> {
+        entries
+            .into_iter()
+            .map(|(key, desc, destructive)| (self.shown_key(key), desc, destructive))
+            .collect()
     }
 
     /// A dica which-key **persistente** de `[review]` — ao contrário
@@ -1165,7 +1190,7 @@ impl Machine {
         Some(PendingHint {
             keys: String::new(),
             label: self.keymap.describe("review", catalog),
-            entries: without_destructive(self.keymap.hint_for_review(catalog)),
+            entries: self.shown_entries(without_destructive(self.keymap.hint_for_review(catalog))),
             ordered: false,
         })
     }
@@ -1181,7 +1206,7 @@ impl Machine {
         Some(PendingHint {
             keys: String::new(),
             label: self.keymap.describe("resize", catalog),
-            entries: without_destructive(self.keymap.hint_for_resize(catalog)),
+            entries: self.shown_entries(without_destructive(self.keymap.hint_for_resize(catalog))),
             ordered: false,
         })
     }
@@ -1216,7 +1241,7 @@ impl Machine {
         table
             .iter()
             .filter(|(_, bound)| **bound == action)
-            .map(|(key, _)| layout::to_physical(&self.layout_table, *key))
+            .map(|(key, _)| self.shown_key(*key))
             .min_by_key(Key::to_string)
     }
 
@@ -1230,7 +1255,7 @@ impl Machine {
                 self.keymap
                     .hint_for_replace_step(catalog)
                     .into_iter()
-                    .map(|(key, desc)| (layout::to_physical(&self.layout_table, key), desc))
+                    .map(|(key, desc)| (self.shown_key(key), desc))
                     .collect(),
             ),
             ordered: false,
@@ -1253,21 +1278,21 @@ impl Machine {
     fn key_text_for_prefix(&self, name: &str) -> String {
         self.keymap
             .key_for_prefix(name)
-            .map(|k| k.to_string())
+            .map(|k| self.shown_key(k).to_string())
             .unwrap_or_default()
     }
 
     fn key_text_for_verb(&self, verb: Verb) -> String {
         self.keymap
             .key_for_verb(verb)
-            .map(|k| k.to_string())
+            .map(|k| self.shown_key(k).to_string())
             .unwrap_or_default()
     }
 
     fn key_text_for_unit(&self, unit: Unit) -> String {
         self.keymap
             .key_for_unit(unit)
-            .map(|k| k.to_string())
+            .map(|k| self.shown_key(k).to_string())
             .unwrap_or_default()
     }
 
@@ -3362,16 +3387,40 @@ mod tests {
         // Same thing for a "split" prefix entry (docs/decisions/
         // 0015-windows.md, split-key amendment): split-right is "/"
         // then ";" in qwerty terms — each key of the sequence
-        // translates on its own, so the ABNT2 user sees the physical
-        // keys that produce canonical "/" then canonical ";" for
-        // them, `;` then `ç` (table[';']='/'` and `table['ç']=';'`).
+        // translates on its own. ABNT2's own "/" key (outside the
+        // diagram) types "/" unchanged, so `display_key` shows "/"
+        // rather than the ";" in qwerty's "/" position: `/` then `ç`,
+        // the same as the start screen.
         let qwerty_split_right = find(&qwerty.command_catalog(&english_catalog()), "split-right");
         assert_eq!(
             qwerty_split_right.keys,
             vec![Key::char('/'), Key::char(';')]
         );
         let abnt_split_right = find(&abnt.command_catalog(&english_catalog()), "split-right");
-        assert_eq!(abnt_split_right.keys, vec![Key::char(';'), Key::char('ç')]);
+        assert_eq!(abnt_split_right.keys, vec![Key::char('/'), Key::char('ç')]);
+    }
+
+    /// The which-key hints show keys like the palette: on ABNT2 the
+    /// split prefix reads "/" and its "split right" entry "ç".
+    #[test]
+    fn which_key_hints_show_keys_in_the_physical_layout() {
+        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        abnt.handle_key(Key::char('/'), false);
+        let hint = abnt
+            .pending_hint(&english_catalog())
+            .expect("split prefix pending");
+        assert_eq!(hint.keys, "/");
+        let keys: Vec<Key> = hint.entries.iter().map(|(key, _, _)| *key).collect();
+        assert!(keys.contains(&Key::char('ç')), "{keys:?}");
+        assert!(!keys.contains(&Key::char(';')), "{keys:?}");
+
+        let mut qwerty = Machine::with_layout(Layout::Qwerty);
+        qwerty.handle_key(Key::char('/'), false);
+        let hint = qwerty
+            .pending_hint(&english_catalog())
+            .expect("split prefix pending");
+        let keys: Vec<Key> = hint.entries.iter().map(|(key, _, _)| *key).collect();
+        assert!(keys.contains(&Key::char(';')), "{keys:?}");
     }
 
     /// Dynamic-key CI check (docs/decisions/0016-i18n.md §5): every
