@@ -10,6 +10,8 @@ mod hooks_install;
 mod logging;
 mod palette;
 mod replace;
+mod sponsor;
+mod start_screen;
 mod ui;
 mod window;
 mod wrap;
@@ -179,6 +181,7 @@ async fn main() -> io::Result<()> {
     let startup_message = merge_catalog_warnings(&catalog, startup_message, &catalog_warnings);
 
     let layout = keyboard_layout(config.keyboard_layout);
+    let start_screen = wants_start_screen(file_argument().is_some(), &config);
     let mut app = App::with_layout(open_document_from_args()?, layout);
     app.attach_history(history);
     app.attach_theme(theme);
@@ -196,6 +199,11 @@ async fn main() -> io::Result<()> {
     }
     if let Some(message) = startup_message {
         app.show_startup_message(message);
+    }
+    // After the project is attached, so the start screen's live line
+    // can read the history (docs/keys.md, "Start screen").
+    if start_screen {
+        app.show_start_screen();
     }
 
     let mut terminal = setup_terminal()?;
@@ -447,8 +455,25 @@ fn show_permissions() -> io::Result<()> {
 /// que não é UTF-8 válido não é carregado: a aplicação abre com um
 /// buffer vazio e uma mensagem na barra de status, para nunca
 /// sobrescrever o original.
+/// The file named on the command line, if any — the first argument
+/// that isn't a `--flag`.
+fn file_argument() -> Option<String> {
+    first_file_argument(std::env::args().skip(1))
+}
+
+fn first_file_argument(mut args: impl Iterator<Item = String>) -> Option<String> {
+    args.find(|arg| !arg.starts_with("--"))
+}
+
+/// Whether nas opens on the start screen (docs/keys.md, "Start
+/// screen"): never when a file was given on the command line, and
+/// only while the `start_screen` option is on.
+fn wants_start_screen(file_given: bool, config: &nas_config::Config) -> bool {
+    !file_given && config.start_screen
+}
+
 fn open_document_from_args() -> io::Result<Document> {
-    let Some(path) = std::env::args().skip(1).find(|arg| !arg.starts_with("--")) else {
+    let Some(path) = file_argument() else {
         return Ok(Document::empty());
     };
     match Document::open(&path) {
@@ -541,6 +566,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.poll_file_selector();
             app.check_external_changes();
             app.check_review_live_update();
+            app.refresh_start_screen();
             app.poll_replace_preview();
         } else {
             match event::read()? {
@@ -696,6 +722,25 @@ fn try_flush_history(history: &SharedJournal) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_start_screen_shows_with_no_file_and_not_with_one() {
+        let config = nas_config::Config::default();
+        let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+
+        let no_file = super::first_file_argument(args(&["--no-config"]).into_iter());
+        assert!(super::wants_start_screen(no_file.is_some(), &config));
+
+        let file = super::first_file_argument(args(&["--no-config", "notes.md"]).into_iter());
+        assert_eq!(file.as_deref(), Some("notes.md"));
+        assert!(!super::wants_start_screen(file.is_some(), &config));
+
+        let off = nas_config::Config {
+            start_screen: false,
+            ..nas_config::Config::default()
+        };
+        assert!(!super::wants_start_screen(false, &off));
+    }
+
     use super::*;
 
     #[test]

@@ -231,12 +231,15 @@ pub enum SystemAction {
     /// `Ctrl+t V` (Shift) — abre a revisão com a lista de checkpoints
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
     ReviewOpenPicker,
+    /// Palette and command line only, no key: opens the read-only
+    /// "How to support nas" page, which the start screen points to.
+    Sponsor,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 15] = [
+    pub(crate) const ALL: [SystemAction; 16] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -252,6 +255,7 @@ impl SystemAction {
         SystemAction::MessageHistory,
         SystemAction::ReviewOpen,
         SystemAction::ReviewOpenPicker,
+        SystemAction::Sponsor,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -273,6 +277,7 @@ impl SystemAction {
             SystemAction::MessageHistory => "message-history",
             SystemAction::ReviewOpen => "review-open",
             SystemAction::ReviewOpenPicker => "review-open-picker",
+            SystemAction::Sponsor => "sponsor",
         }
     }
 }
@@ -1116,6 +1121,22 @@ impl Machine {
             .collect()
     }
 
+    /// The key to show for `physical` (a key as `command_catalog`
+    /// gives it) when the layout's own key for that qwerty character
+    /// types it unchanged: ABNT2 has a dedicated `/` key outside the
+    /// diagram, so the split prefix reads `/` there rather than the
+    /// `;` in qwerty's `/` position (docs/keys.md, split prefix). Any
+    /// key whose qwerty character is itself translated (`;` → `ç`)
+    /// keeps its physical form. Display only — the start screen uses
+    /// it.
+    pub fn display_key(&self, physical: Key) -> Key {
+        let qwerty = layout::to_qwerty(&self.layout_table, physical);
+        match qwerty.code {
+            KeyCode::Char(c) if !self.layout_table.contains_key(&c) => qwerty,
+            _ => physical,
+        }
+    }
+
     /// A dica which-key **persistente** de `[review]` — ao contrário
     /// de [`Machine::pending_hint`] (só enquanto algo está pendente),
     /// esta vale o tempo todo em que o estado for `Review`
@@ -1881,13 +1902,14 @@ mod tests {
                 | SystemAction::HistoryDelete
                 | SystemAction::MessageHistory
                 | SystemAction::ReviewOpen
-                | SystemAction::ReviewOpenPicker => {}
+                | SystemAction::ReviewOpenPicker
+                | SystemAction::Sponsor => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 15);
+        assert_eq!(SystemAction::ALL.len(), 16);
     }
 
     /// Guards against a new `Action` variant silently missing from

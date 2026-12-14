@@ -1,0 +1,30 @@
+---
+source: crates/nas-term/src/start_screen.rs
+assertion_line: 328
+expression: "render(&mut app, 80, 26)"
+---
+1                                                                               
+~                                                                               
+~                                                                               
+~                                      nas                                      
+~                                                                               
+~                                 version 0.1.0                                 
+~                                    by 2gab                                    
+~                         nas is free software, GPL-3.0                         
+~                                                                               
+~                            Sponsor nas development!                           
+~                  type  >sponsor<Enter>  to support nas                        
+~                                                                               
+~                  type  Ctrl+o           to open a file                        
+~                  type  Space p          for all commands                      
+~                  type  >                for the command line                  
+~                  type  / ç              to split the window                   
+~                  type  Ctrl+t v         to review AI changes                  
+~                  type  Ctrl+q           to quit                               
+~                                                                               
+~                       ● claude-code · 3 hunks to review                       
+~                                                                               
+~                                                                               
+~                                                                               
+~                                                                               
+[V] [no name]                                                                1:1

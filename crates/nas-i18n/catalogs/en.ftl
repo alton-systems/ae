@@ -101,6 +101,7 @@ command-desc-history-delete = delete project history
 command-desc-message-history = message history
 command-desc-review-open = review the most recent AI session
 command-desc-review-open-picker = review — choose the checkpoint
+command-desc-sponsor = how to support nas
 command-desc-review = review
 command-desc-review-accept = accept the hunk
 command-desc-review-reject = reject the hunk
@@ -603,3 +604,34 @@ replace-read-only = This buffer is read-only — nothing to replace here.
 replace-sed-bad-delimiter = start with a delimiter, like /pattern/replacement/flags
 replace-sed-unknown-flag = unknown flag "{ $flag }" — r regex, c exact case, i ignore case, w whole word
 arg-name-expression = expression
+
+# Start screen (docs/keys.md, "Start screen") — drawn over the empty
+# buffer when nas opens with no file. The "type" lines read their keys
+# from the keymap; only the words around them live here.
+start-screen-title = nas
+start-screen-version = version { $version }
+start-screen-author = by 2gab
+start-screen-license = nas is free software, GPL-3.0
+start-screen-sponsor-heading = Sponsor nas development!
+start-screen-type = type
+start-screen-enter = <Enter>
+start-screen-sponsor = to support nas
+start-screen-open-file = to open a file
+start-screen-palette = for all commands
+start-screen-command-line = for the command line
+start-screen-split = to split the window
+start-screen-review = to review AI changes
+start-screen-quit = to quit
+start-screen-pending = ● { $agent } · { $count ->
+        [0] no hunks to review
+        [one] 1 hunk to review
+       *[other] { $count } hunks to review
+    }
+
+# The `sponsor` command's read-only page.
+sponsor-title = How to support nas
+sponsor-intro = nas is free software, made in the open. Any of these helps:
+sponsor-star = Star the repository: { $url }
+sponsor-issues = Report problems and suggest ideas: { $url }/issues
+sponsor-contribute = Contribute code: read CONTRIBUTING.md in the repository and open a pull request.
+sponsor-coming-soon = Sponsorship is coming soon: { $url }

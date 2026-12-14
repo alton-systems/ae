@@ -1285,6 +1285,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "message-history" => SystemAction::MessageHistory,
         "review-open" => SystemAction::ReviewOpen,
         "review-open-picker" => SystemAction::ReviewOpenPicker,
+        "sponsor" => SystemAction::Sponsor,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
