@@ -234,3 +234,8 @@ desconhecida.
   `.nas/config.toml` isolado (como já era) quanto avisos de cor
   reservada (novo, mesmo campo).
 - `docs/config.md` ganha a seção de `theme.toml` e a opção `syntax`.
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0021-nmd-notebook-format.md — a new grammar to add, `nmd`.
+- docs/decisions/0023-authorship-beyond-the-commit.md — the layers drawn over the highlighting (§4 above) share one presentation.

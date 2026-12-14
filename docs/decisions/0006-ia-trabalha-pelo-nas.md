@@ -1053,3 +1053,8 @@ ACP (§4) fica de fora desta lista de propósito.
 - `~/.local/state/nas/history/<hash>/` ganha um arquivo novo
   (`permissions.toml`, §5) — mesma pasta por projeto que a ADR 0005 já
   criava, sem precisar de uma pasta nova pra configuração.
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0021-nmd-notebook-format.md — running a notebook's code blocks is a `shell`-effect command (§5).
+- docs/decisions/0022-working-modes-with-ai.md — the manual and pair modes refuse the editing effects to an agent (§2).
