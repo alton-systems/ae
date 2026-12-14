@@ -109,3 +109,7 @@ exists:
 - An event mechanism between features does not exist yet beyond the
   agent hooks (ADR 0009); the first feature that needs one defines it,
   in its own ADR.
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0020-reader.md — PDF rendering as a heavy piece: a separate helper process (§3), which also keeps MuPDF's AGPL out of the nas binary.

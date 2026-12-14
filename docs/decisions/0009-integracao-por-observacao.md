@@ -424,5 +424,5 @@ histórico, grava, e termina.
 
 ## Related decisions (added 2026-12-14)
 
-- docs/decisions/0022-working-modes-with-ai.md — in manual and pair, `nas hook` also denies file edits and adds context (§2).
+- docs/decisions/0022-working-modes-with-ai.md — in manual and pair, `nas hook` also denies file edits and adds context (§2); when it can't read the mode it still allows, keeping §5's fail-open promise.
 - docs/decisions/0023-authorship-beyond-the-commit.md — a `post-commit` hook writes this authorship, with its evidence level, into git notes.
