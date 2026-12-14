@@ -125,6 +125,113 @@ pub enum Binding {
     Repeat,
 }
 
+/// What a key does inside the search-and-replace prompt — the two
+/// fields (`[replace]`) or the step-through confirm step
+/// (`[replace_step]`), docs/decisions/0017-search-and-replace.md §1.
+/// Not an [`Action`]: the prompt isn't a modal state, and these names
+/// only mean something while it's open, so they never enter the
+/// palette's catalog. `Esc` (cancel), `Backspace` and typed characters
+/// are fixed in `nas-term`, never table entries — the same reasoning as
+/// `[review]`/`[resize]`'s own `Esc`: a remap must never leave the
+/// prompt with no way out or no way to type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReplaceAction {
+    /// `[replace]`: focus the other field.
+    NextField,
+    PreviousField,
+    /// `[replace]`: in the search field, move to the replacement; in
+    /// the replacement field, replace every match.
+    Confirm,
+    /// `[replace]`: enter the step-through confirm step.
+    Step,
+    ToggleRegex,
+    /// Smart → sensitive → insensitive.
+    CycleCase,
+    ToggleWholeWord,
+    /// `[replace]`: recall an older / newer query from the per-project
+    /// history.
+    HistoryOlder,
+    HistoryNewer,
+    /// `[replace_step]`: accept the current match, go to the next one.
+    Accept,
+    /// `[replace_step]`: skip the current match, go to the next one.
+    Skip,
+    /// `[replace_step]`: move without deciding.
+    NextMatch,
+    PreviousMatch,
+    /// `[replace_step]`: accept / skip every undecided match and apply.
+    AcceptRest,
+    SkipRest,
+    /// `[replace_step]`: back to the fields.
+    BackToFields,
+}
+
+impl ReplaceAction {
+    pub const ALL: [ReplaceAction; 16] = [
+        ReplaceAction::NextField,
+        ReplaceAction::PreviousField,
+        ReplaceAction::Confirm,
+        ReplaceAction::Step,
+        ReplaceAction::ToggleRegex,
+        ReplaceAction::CycleCase,
+        ReplaceAction::ToggleWholeWord,
+        ReplaceAction::HistoryOlder,
+        ReplaceAction::HistoryNewer,
+        ReplaceAction::Accept,
+        ReplaceAction::Skip,
+        ReplaceAction::NextMatch,
+        ReplaceAction::PreviousMatch,
+        ReplaceAction::AcceptRest,
+        ReplaceAction::SkipRest,
+        ReplaceAction::BackToFields,
+    ];
+
+    /// The name used in `[replace]`/`[replace_step]`, and the
+    /// `command-desc-<name>` catalog key of its which-key description.
+    pub fn command_name(&self) -> &'static str {
+        match self {
+            ReplaceAction::NextField => "replace-next-field",
+            ReplaceAction::PreviousField => "replace-previous-field",
+            ReplaceAction::Confirm => "replace-confirm",
+            ReplaceAction::Step => "replace-step",
+            ReplaceAction::ToggleRegex => "replace-toggle-regex",
+            ReplaceAction::CycleCase => "replace-cycle-case",
+            ReplaceAction::ToggleWholeWord => "replace-toggle-whole-word",
+            ReplaceAction::HistoryOlder => "replace-history-older",
+            ReplaceAction::HistoryNewer => "replace-history-newer",
+            ReplaceAction::Accept => "replace-accept",
+            ReplaceAction::Skip => "replace-skip",
+            ReplaceAction::NextMatch => "replace-next-match",
+            ReplaceAction::PreviousMatch => "replace-previous-match",
+            ReplaceAction::AcceptRest => "replace-accept-rest",
+            ReplaceAction::SkipRest => "replace-skip-rest",
+            ReplaceAction::BackToFields => "replace-back",
+        }
+    }
+
+    /// `true` for the actions that belong in `[replace_step]`; the
+    /// rest belong in `[replace]`. A name in the wrong table is a
+    /// keymap error, not silently ignored.
+    pub fn is_step(&self) -> bool {
+        matches!(
+            self,
+            ReplaceAction::Accept
+                | ReplaceAction::Skip
+                | ReplaceAction::NextMatch
+                | ReplaceAction::PreviousMatch
+                | ReplaceAction::AcceptRest
+                | ReplaceAction::SkipRest
+                | ReplaceAction::BackToFields
+        )
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        ReplaceAction::ALL
+            .into_iter()
+            .find(|action| action.command_name() == name)
+    }
+}
+
 /// O que [`Keymap::review_resolution`] decidiu sobre uma tecla dentro
 /// do estado `Review` — docs/decisions/0008-modo-de-revisao.md §4.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +271,12 @@ pub struct Keymap {
     /// (unidades "trecho"/"arquivo", aceitar, rejeitar); nunca uma
     /// cópia de `visual`.
     pub review: HashMap<Key, Binding>,
+    /// `[replace]` and `[replace_step]` (docs/decisions/
+    /// 0017-search-and-replace.md §1): the replace prompt's fields and
+    /// its confirm step. Read by `nas-term` through
+    /// `Machine::replace_action`, never by the modal state machine.
+    pub replace: HashMap<Key, ReplaceAction>,
+    pub replace_step: HashMap<Key, ReplaceAction>,
     pub prefixes: HashMap<String, HashMap<Key, Binding>>,
     /// Derivados do próprio `visual` (via
     /// `Action::as_horizontal_object`/`as_vertical_object`), não lidos
@@ -276,6 +389,16 @@ impl Keymap {
         self.review
             .iter()
             .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
+            .collect()
+    }
+
+    /// The keys and descriptions of `[replace_step]` — the persistent
+    /// which-key hint of the replace prompt's confirm step
+    /// (`Machine::replace_step_hint`).
+    pub(crate) fn hint_for_replace_step(&self, catalog: &nas_i18n::Catalog) -> Vec<(Key, String)> {
+        self.replace_step
+            .iter()
+            .map(|(key, action)| (*key, self.describe(action.command_name(), catalog)))
             .collect()
     }
 
@@ -813,6 +936,12 @@ struct RawKeymap {
     /// `[resize]` — docs/decisions/0015-windows.md, i3 amendment.
     #[serde(default)]
     resize: HashMap<String, RawBinding>,
+    /// `[replace]`/`[replace_step]` — docs/decisions/
+    /// 0017-search-and-replace.md §1.
+    #[serde(default)]
+    replace: HashMap<String, String>,
+    #[serde(default)]
+    replace_step: HashMap<String, String>,
     #[serde(default)]
     prefixes: HashMap<String, HashMap<String, RawBinding>>,
     #[serde(default)]
@@ -857,6 +986,8 @@ impl RawKeymap {
             review: resolve_bindings(self.review)?,
             universal: resolve_bindings(self.universal)?,
             resize: resolve_bindings(self.resize)?,
+            replace: resolve_replace_table(self.replace, false)?,
+            replace_step: resolve_replace_table(self.replace_step, true)?,
             prefixes: self
                 .prefixes
                 .into_iter()
@@ -943,6 +1074,24 @@ fn resolve_bindings(
                 },
             };
             Ok((key, binding))
+        })
+        .collect()
+}
+
+/// `[replace]` (`step == false`) or `[replace_step]` (`step == true`):
+/// each value must be a [`ReplaceAction`] name that belongs in that
+/// table ([`ReplaceAction::is_step`]).
+fn resolve_replace_table(
+    raw: HashMap<String, String>,
+    step: bool,
+) -> Result<HashMap<Key, ReplaceAction>, KeymapError> {
+    raw.into_iter()
+        .map(|(key_spec, name)| {
+            let key = parse_key(&key_spec)?;
+            let action = ReplaceAction::from_name(&name)
+                .filter(|action| action.is_step() == step)
+                .ok_or_else(|| KeymapError::UnknownAction(name.clone()))?;
+            Ok((key, action))
         })
         .collect()
 }
@@ -1089,6 +1238,7 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "undo" => Action::Undo,
         "search" => Action::PromptSearch,
         "goto-line" => Action::PromptGotoLine,
+        "replace" => Action::PromptReplace,
         // Nomes descontinuados (docs/decisions/0013-linha-de-
         // comando.md) — continuam resolvendo, pra não quebrar um
         // `keymap.toml` já escrito; `keymap_layer::load_keymap` avisa

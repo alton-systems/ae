@@ -1882,6 +1882,8 @@ impl App {
                 });
             }
             Action::PromptGotoLine => self.open_prompt(PromptKind::GotoLine),
+            // The replace prompt itself arrives with the next commit.
+            Action::PromptReplace => {}
             Action::OpenCommandPalette => self.open_command_palette(),
             Action::OpenCommandLine => self.open_command_line(),
             Action::StartSelection => {
@@ -5545,6 +5547,7 @@ fn translate_key(key: KeyEvent) -> Option<Key> {
         KeyCode::Backspace => NasKeyCode::Backspace,
         KeyCode::Delete => NasKeyCode::Delete,
         KeyCode::Tab => NasKeyCode::Tab,
+        KeyCode::BackTab => NasKeyCode::BackTab,
         KeyCode::Left => NasKeyCode::Left,
         KeyCode::Right => NasKeyCode::Right,
         KeyCode::Up => NasKeyCode::Up,
@@ -5570,6 +5573,7 @@ fn synthesize_key_event(key: Key, ctrl: bool) -> KeyEvent {
         NasKeyCode::Backspace => KeyCode::Backspace,
         NasKeyCode::Delete => KeyCode::Delete,
         NasKeyCode::Tab => KeyCode::Tab,
+        NasKeyCode::BackTab => KeyCode::BackTab,
         NasKeyCode::Left => KeyCode::Left,
         NasKeyCode::Right => KeyCode::Right,
         NasKeyCode::Up => KeyCode::Up,

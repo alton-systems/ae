@@ -304,6 +304,11 @@ pub enum Action {
     /// Pede a quem chama pra abrir uma linha de entrada pedindo um
     /// número de linha (prefixo `g`, `l`, goto-line).
     PromptGotoLine,
+    /// Asks the caller to open the search-and-replace prompt, with its
+    /// live preview (leader `r`, docs/decisions/0017-search-and-replace.md
+    /// §1). The prompt's own keys are the `[replace]`/`[replace_step]`
+    /// tables ([`crate::ReplaceAction`]), not modal state.
+    PromptReplace,
     /// Marca o início de uma seleção no cursor (`s`, set-mark-command).
     StartSelection,
     /// Seleciona o documento inteiro (`S`, mark-whole-buffer).
@@ -486,6 +491,7 @@ impl Action {
             // o que `Keymap::catalog` mostra/aceita por aqui.
             Action::PromptSearch => "search",
             Action::PromptGotoLine => "goto-line",
+            Action::PromptReplace => "replace",
             Action::StartSelection => "start-selection",
             Action::SelectAll => "select-all",
             Action::Paste => "paste",
@@ -586,6 +592,7 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::Undo,
     Action::PromptSearch,
     Action::PromptGotoLine,
+    Action::PromptReplace,
     Action::StartSelection,
     Action::SelectAll,
     Action::Paste,
@@ -961,6 +968,57 @@ impl Machine {
             entries: without_destructive(self.keymap.hint_for_resize(catalog)),
             ordered: false,
         })
+    }
+
+    /// What `key` does in the replace prompt (docs/decisions/
+    /// 0017-search-and-replace.md §1): looked up in `[replace_step]`
+    /// while the confirm step is active (`step`), in `[replace]`
+    /// otherwise, after translating the physical layout to qwerty like
+    /// every other table. `None` means the table doesn't claim it — the
+    /// caller then treats it as text (fields) or ignores it (step).
+    pub fn replace_action(&self, key: Key, step: bool) -> Option<crate::ReplaceAction> {
+        let key = layout::to_qwerty(&self.layout_table, key);
+        let table = if step {
+            &self.keymap.replace_step
+        } else {
+            &self.keymap.replace
+        };
+        table.get(&key).copied()
+    }
+
+    /// The key bound to `action` in its table, as the user's physical
+    /// layout shows it — for the prompt's own option line ("M-x regex
+    /// · M-c case ..."), so a remapped key is what gets displayed.
+    /// When several keys are bound to one action, the first in display
+    /// order wins, so the result is stable.
+    pub fn replace_key(&self, action: crate::ReplaceAction) -> Option<Key> {
+        let table = if action.is_step() {
+            &self.keymap.replace_step
+        } else {
+            &self.keymap.replace
+        };
+        table
+            .iter()
+            .filter(|(_, bound)| **bound == action)
+            .map(|(key, _)| layout::to_physical(&self.layout_table, *key))
+            .min_by_key(Key::to_string)
+    }
+
+    /// The persistent which-key hint of the replace prompt's confirm
+    /// step — `[replace_step]`'s entries, in the user's physical layout.
+    pub fn replace_step_hint(&self, catalog: &nas_i18n::Catalog) -> PendingHint {
+        PendingHint {
+            keys: String::new(),
+            label: self.keymap.describe("replace", catalog),
+            entries: without_destructive(
+                self.keymap
+                    .hint_for_replace_step(catalog)
+                    .into_iter()
+                    .map(|(key, desc)| (layout::to_physical(&self.layout_table, key), desc))
+                    .collect(),
+            ),
+            ordered: false,
+        }
     }
 
     /// Executa diretamente o que a tecla ligada a `binding` faria —
@@ -1641,6 +1699,7 @@ mod tests {
                 | Action::Undo
                 | Action::PromptSearch
                 | Action::PromptGotoLine
+                | Action::PromptReplace
                 | Action::StartSelection
                 | Action::SelectAll
                 | Action::Paste
@@ -1692,7 +1751,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 47);
+        assert_eq!(NAMED_ACTIONS.len(), 48);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -3003,5 +3062,132 @@ z = { verb = "delete" }
             .find(|entry| entry.name == "review-accept")
             .unwrap();
         assert_eq!(accept.keys, vec![Key::enter()]);
+    }
+
+    // --- ADR 0017 (search and replace) ---
+
+    #[test]
+    fn leader_r_opens_the_replace_prompt() {
+        let mut machine = Machine::new();
+        assert_eq!(run(&mut machine, " r"), vec![Action::PromptReplace]);
+        assert_eq!(machine.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn replace_is_a_palette_command_reached_by_leader_r() {
+        let machine = Machine::new();
+        let catalog = machine.command_catalog(&english_catalog());
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.name == "replace")
+            .expect("replace should be in the palette");
+        assert_eq!(entry.keys, vec![Key::char(' '), Key::char('r')]);
+    }
+
+    #[test]
+    fn default_replace_tables_bind_the_planned_keys() {
+        let machine = Machine::new();
+        let field = |key: Key| machine.replace_action(key, false);
+        let step = |key: Key| machine.replace_action(key, true);
+
+        assert_eq!(
+            field(Key::new(KeyCode::Tab)),
+            Some(crate::ReplaceAction::NextField)
+        );
+        assert_eq!(
+            field(Key::new(KeyCode::BackTab)),
+            Some(crate::ReplaceAction::PreviousField)
+        );
+        assert_eq!(field(Key::enter()), Some(crate::ReplaceAction::Confirm));
+        assert_eq!(
+            field(Key::with_alt(KeyCode::Enter)),
+            Some(crate::ReplaceAction::Step)
+        );
+        assert_eq!(
+            field(Key::alt_char('x')),
+            Some(crate::ReplaceAction::ToggleRegex)
+        );
+        assert_eq!(
+            field(Key::alt_char('c')),
+            Some(crate::ReplaceAction::CycleCase)
+        );
+        assert_eq!(
+            field(Key::alt_char('w')),
+            Some(crate::ReplaceAction::ToggleWholeWord)
+        );
+        assert_eq!(
+            field(Key::new(KeyCode::Up)),
+            Some(crate::ReplaceAction::HistoryOlder)
+        );
+        // A plain letter is text in the fields, never an action.
+        assert_eq!(field(Key::char('u')), None);
+
+        assert_eq!(step(Key::enter()), Some(crate::ReplaceAction::Accept));
+        assert_eq!(step(Key::char('u')), Some(crate::ReplaceAction::Skip));
+        assert_eq!(step(Key::char('k')), Some(crate::ReplaceAction::NextMatch));
+        assert_eq!(
+            step(Key::char('l')),
+            Some(crate::ReplaceAction::PreviousMatch)
+        );
+        assert_eq!(step(Key::char('a')), Some(crate::ReplaceAction::AcceptRest));
+        assert_eq!(step(Key::char('U')), Some(crate::ReplaceAction::SkipRest));
+        assert_eq!(
+            step(Key::new(KeyCode::Tab)),
+            Some(crate::ReplaceAction::BackToFields)
+        );
+    }
+
+    #[test]
+    fn replace_keys_follow_the_physical_layout_both_ways() {
+        let machine = Machine::with_layout(Layout::QwertyAbnt);
+        // ABNT2's "ç" sits where qwerty's ";" is; nothing in the replace
+        // tables is on that key, but the lookup still goes through the
+        // translation like every other table.
+        assert_eq!(
+            machine.replace_action(Key::alt_char('x'), false),
+            Some(crate::ReplaceAction::ToggleRegex)
+        );
+        assert_eq!(
+            machine.replace_key(crate::ReplaceAction::ToggleRegex),
+            Some(Key::alt_char('x'))
+        );
+    }
+
+    #[test]
+    fn a_replace_action_in_the_wrong_table_is_a_keymap_error() {
+        let source = format!("{}\n[replace_step.extra]\n", crate::DEFAULT_TOML);
+        assert!(Keymap::from_toml_str(&source).is_err());
+        let wrong = crate::DEFAULT_TOML.replace(
+            "a = \"replace-accept-rest\"",
+            "a = \"replace-toggle-regex\"",
+        );
+        assert!(matches!(
+            Keymap::from_toml_str(&wrong),
+            Err(crate::KeymapError::UnknownAction(name)) if name == "replace-toggle-regex"
+        ));
+    }
+
+    #[test]
+    fn replace_step_hint_lists_the_step_table() {
+        let machine = Machine::new();
+        let hint = machine.replace_step_hint(&english_catalog());
+        assert_eq!(hint.entries.len(), 7);
+        assert!(
+            hint.entries
+                .iter()
+                .any(|(key, desc, _)| *key == Key::char('u') && desc == "skip this match")
+        );
+    }
+
+    /// The `command-desc-<name>` keys of the replace tables are built at
+    /// runtime (`Keymap::describe`), so the static scanner in nas-i18n
+    /// can't see them — same check as for `all_command_names`.
+    #[test]
+    fn every_replace_action_has_a_command_desc_key_in_english() {
+        let catalog = english_catalog();
+        for action in crate::ReplaceAction::ALL {
+            let key = format!("command-desc-{}", action.command_name());
+            assert_ne!(catalog.get(&key), key, "missing english entry {key:?}");
+        }
     }
 }
