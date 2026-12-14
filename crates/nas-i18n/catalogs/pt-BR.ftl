@@ -314,6 +314,37 @@ review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
 review-footer-hint = g h ir até lá  ·  Esc sair da revisão
 review-action-blocked = Ação não disponível na revisão.
+
+# Review groups (docs/decisions/0017-search-and-replace.md §7): one
+# header for every hunk of one journal group — a replace, an undo of one.
+review-group-replace = substituir '{ $removed }' → '{ $inserted }' · { $count ->
+        [0] nenhuma ocorrência
+        [one] 1 ocorrência
+       *[other] { $count } ocorrências
+    } · { $authors }
+review-group-replace-varied = substituir · { $count ->
+        [0] nenhuma ocorrência
+        [one] 1 ocorrência
+       *[other] { $count } ocorrências
+    } · { $authors }
+review-group-other = { $command } · { $count ->
+        [0] nenhuma mudança
+        [one] 1 mudança
+       *[other] { $count } mudanças
+    } · { $authors }
+review-group-hunk-at = · linha { $line }
+review-group-accepted = { $count ->
+        [one] 1 trecho aceito.
+       *[other] { $count } trechos aceitos.
+    }
+review-group-reject-saved = { $count ->
+        [one] 1 trecho rejeitado e salvo.
+       *[other] { $count } trechos rejeitados e salvos, como uma mudança só.
+    }
+review-group-reject-unsaved = { $count ->
+        [one] 1 trecho rejeitado; arquivo com alterações não salvas.
+       *[other] { $count } trechos rejeitados como uma mudança só; arquivo com alterações não salvas.
+    }
 resize-footer-hint = Esc/Enter concluído
 
 # Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.
