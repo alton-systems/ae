@@ -141,6 +141,23 @@ buffer, is added and becomes primary — whole word when the selection
 is exactly a word. When every occurrence is already selected, the echo
 area says so.
 
+**From the text (PR 2).** `| N` selects every occurrence of the
+primary's text (its selection, or the word under it), matched like
+`| n`; the primary stays on its own occurrence. `| /` splits each
+selection into its lines, line endings left out; a line the selection
+only crosses with nothing on it gives no piece, and the primary is the
+piece holding the old primary's head. `| f`, `| RET` and `| u` open
+the replace prompt with only its search field (`PromptPurpose` in
+`nas-term`): the `[replace]` option keys, the shared history, and the
+live highlight over the selections. `| f` turns every non-empty match
+into a selection (with no selections, over the whole buffer); `| RET`
+/ `| u` keep / remove the selections containing a match. Filtering
+needs selections, and never leaves zero: the prompt's first line says
+"No selection would be left." and `Enter` keeps the prompt open.
+Opening a prompt disarms the prefix (`Machine::cancel_pending`). The
+pure functions live in `nas-editor` (`selection_commands.rs`) and
+return a new `Cursors` or a `SelectionRefusal`.
+
 ### 3. Editing
 
 Every edit builds **one** transaction over all ranges. Regions that
@@ -236,11 +253,12 @@ cursors and selections. The status line shows "3 sel" before
 ### 6. Interaction with what exists
 
 - **`Space r`** (PR 2): the scope is the selections themselves, one
-  search per range, never a match crossing a range's edge;
-  `find_replacements` takes a list of scopes and the prompt says "in 3
-  selections". `Esc` restores the whole set; a confirmed replace
-  collapses to one cursor, as today. In PR 1, `Space r` with several
-  cursors searches the primary's selection only, as before.
+  search per range, never a match crossing a range's edge
+  (`Document::find_replacements_in` takes a list of scopes; empty
+  selections are no scope), and the prompt says "in 3 selections".
+  `Esc` restores the whole set; a confirmed replace collapses to one
+  cursor, as before. In PR 1, `Space r` with several cursors searched
+  the primary's selection only.
 - **Palette and command line** dispatch the same `Action` as the key,
   so they behave alike. Per-selection actions — moves, verbs, insert,
   paste, repeat — act on every selection. Jumps collapse to the
@@ -279,15 +297,26 @@ Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
   bytes per range per keystroke, 160 KB per keystroke at the cap.
 - PR 2: anything that would create more than 10,000 selections
   (`| f`, `| N`, `| /`) is refused, changing nothing, with a message
-  asking to narrow the selection — never silently truncated. `| k`
-  stops at the cap the same way.
+  asking to narrow the selection — never silently truncated. `| k`,
+  `| l` and `| n` stop at the cap the same way. `| f` shows the
+  refusal on its prompt while the pattern is typed, and `Enter` then
+  keeps the prompt open.
+- Measured in PR 2 (release, a 10,000-line Rust file, i7-13620H, each
+  command making 10,000 selections; `selection_commands_at_the_cap_stay_fast`,
+  `#[ignore]`, asserts a 500 ms ceiling): `| N` about 5 ms; `| f`
+  about 7 ms, typing a three-letter pattern with its live highlight
+  and status included, then `Enter`; `| /` on one selection over the
+  whole file about 7 ms; `| Enter` over 10,000 selections about
+  31 ms, typing a five-letter pattern then `Enter` (the confirm runs
+  one bounded search per selection). All well under a frame, so no
+  command needed a faster path.
 
 ## Plan of PRs
 
 1. **Model and editing** (`etapa-multiselect-1`): `Cursors`, the
    multi-range edit and undo methods, mapping other windows, registers
    and paste, session journal groups, rendering and the status count,
-   the generic `repeat` prefix flag, `| k`/`| l`/`| n`/`| j`/`| ;`/
+   the generic `repeat` prefix flag (now `rearm`, §2), `| k`/`| l`/`| n`/`| j`/`| ;`/
    `| d`, the `Esc` cascade, docs/keys.md §5.12.
 2. **Pattern-based selection** (`etapa-multiselect-2`): `| f`,
    `| RET`/`| u` (the replace prompt with only the search field,

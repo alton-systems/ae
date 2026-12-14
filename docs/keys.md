@@ -807,6 +807,20 @@ the primary only right after `|`. `Esc` only disarms it.
 | `\| n` | with no selection: every cursor selects the word under it. With one: the next occurrence of the primary's text (whole word when the selection is exactly a word, case-sensitive, wrapping around) is added as the new primary |
 | `\| ;` / `\| j` | the primary moves to the next / previous selection, wrapping around |
 | `\| d` | drops the primary selection; the next one becomes the primary |
+| `\| N` | every occurrence of the primary's text — its selection, or the word under it — becomes a selection (whole word when the text is one, case-sensitive); the primary stays on its own |
+| `\| f` | a prompt for a pattern: every match inside the selections (with none, in the whole buffer) becomes a selection; empty matches are left out |
+| `\| /` | each selection becomes one selection per line it covers, line endings left out; lines it only crosses with nothing on them give none |
+| `\| Enter` / `\| u` | a prompt for a pattern: keep / remove the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
+
+The prompts of `| f`, `| Enter` and `| u` are the `Space r` prompt
+(§5.11) with only the search field: the same `Alt+x` / `Alt+c` /
+`Alt+w` options, the same history (`↑`/`↓`), and the matches
+highlighted as the pattern is typed. The first line says what
+`Enter` would do — `3 selections`, `keeps 2 of 3`, `removes 1 of 3`.
+`Enter` does it; `Esc` puts every selection back. No command makes
+more than **10,000** selections: past that it is refused, nothing
+changes, and the echo area asks to narrow the selection first;
+`| k`, `| l` and `| n` stop at the cap the same way.
 
 `k`/`l` keep their meaning (down/up), `;`/`j` theirs (forward/back),
 and `d` stays "remove". The primary is the one the view follows and
@@ -825,9 +839,10 @@ each cursor its own part when the counts match, and the whole text
 (joined with newlines) at every cursor otherwise. A paste is one undo
 step — with one cursor too. Typing with several cursors journals as
 one group per session (until the cursors collapse or an undo), so
-the review shows it as one block. `S`, `d a`/`c a`/`x a` and
-`Space r` work on the primary alone (the pattern commands that turn
-search matches into selections are the next step, ADR 0018 §9). In
+the review shows it as one block. `S` and `d a`/`c a`/`x a`
+work on the primary alone. `Space r` over several selections searches each one on its own —
+a match never crosses from one into the next — and its options line
+says `in N selections`; a confirmed replace leaves one cursor. In
 the review, `|` is blocked, like every key that edits the text.
 
 ## 6. Teclas reservadas (não implementadas)
@@ -839,7 +854,6 @@ the review, `|` is blocked, like every key that edits the text.
 | `h k` / `h l` | em buffers comuns (fora da revisão): um futuro "próxima/anterior mudança" — `h` já significa "trecho alterado" (§5.10), contra o checkpoint mais recente, presumivelmente; não decidido, só reservado |
 | números `0`–`9` | contagem antes de um comando (ex.: `3 w ;`) |
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |
-| `\| N` / `\| f` / `\| /` / `\| Enter` / `\| u` | multiple selections from the text: every occurrence, every match of a pattern inside the selections, split into lines, keep / remove the selections matching a pattern (ADR 0018, PR 2) |
 | `g c` | ir para uma posição em caracteres |
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço h` | ajuda |
