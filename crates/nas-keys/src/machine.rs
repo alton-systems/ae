@@ -460,9 +460,42 @@ pub enum Action {
     /// `l` inside resize mode — shrinks the active window's height,
     /// moving the nearest `Vertical` border.
     ResizeShrinkHeight,
+    /// `v k` (docs/decisions/0018-multiple-selections.md §2): a copy
+    /// of the primary one line down, made the new primary.
+    AddCursorBelow,
+    /// `v l`: the same one line up.
+    AddCursorAbove,
+    /// `v n`: select the word under every cursor; with selections, add
+    /// the next occurrence of the primary's text.
+    SelectNextOccurrence,
+    /// `v ;`: the next selection, in document order, becomes primary.
+    RotatePrimaryForward,
+    /// `v j`: the previous selection becomes primary.
+    RotatePrimaryBackward,
+    /// `v d`: remove the primary selection (the text stays).
+    RemovePrimarySelection,
+    /// Collapse to the primary — `Esc` with several cursors and nothing
+    /// pending, or the palette.
+    KeepPrimarySelection,
 }
 
 impl Action {
+    /// The actions that create, drop or rearrange selections
+    /// (docs/decisions/0018-multiple-selections.md) — refused in the
+    /// read-only review, like the other selection actions.
+    pub(crate) fn is_multi_cursor(&self) -> bool {
+        matches!(
+            self,
+            Action::AddCursorBelow
+                | Action::AddCursorAbove
+                | Action::SelectNextOccurrence
+                | Action::RotatePrimaryForward
+                | Action::RotatePrimaryBackward
+                | Action::RemovePrimarySelection
+                | Action::KeepPrimarySelection
+        )
+    }
+
     /// O nome usado como comando (também a chave `command-desc-<nome>`
     /// do catálogo de interface, docs/decisions/0016-i18n.md §2), para
     /// as ações que podem aparecer como alvo nomeado de uma tecla
@@ -524,6 +557,13 @@ impl Action {
             Action::ResizeGrowWidth => "resize-grow-width",
             Action::ResizeGrowHeight => "resize-grow-height",
             Action::ResizeShrinkHeight => "resize-shrink-height",
+            Action::AddCursorBelow => "add-cursor-below",
+            Action::AddCursorAbove => "add-cursor-above",
+            Action::SelectNextOccurrence => "select-next-occurrence",
+            Action::RotatePrimaryForward => "rotate-primary-forward",
+            Action::RotatePrimaryBackward => "rotate-primary-backward",
+            Action::RemovePrimarySelection => "remove-primary-selection",
+            Action::KeepPrimarySelection => "keep-primary-selection",
             Action::DeleteForward
             | Action::DeleteBackward
             | Action::InsertChar(_)
@@ -625,6 +665,13 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::ResizeGrowWidth,
     Action::ResizeGrowHeight,
     Action::ResizeShrinkHeight,
+    Action::AddCursorBelow,
+    Action::AddCursorAbove,
+    Action::SelectNextOccurrence,
+    Action::RotatePrimaryForward,
+    Action::RotatePrimaryBackward,
+    Action::RemovePrimarySelection,
+    Action::KeepPrimarySelection,
 ];
 
 /// Special bindings that aren't an `Action` (see [`Binding`] in
@@ -667,6 +714,11 @@ enum Pending {
     /// cancela (volta pro Visual sem ação) — igual a antes do
     /// redesenho; ver docs/keys.md §4.5/§4.6, que não pedem persistir.
     Prefix(String),
+    /// A prefix declared `repeat = true`, re-armed after one of its
+    /// keys ran (docs/decisions/0018-multiple-selections.md §2): a key
+    /// it claims runs and re-arms it again; any other key disarms it
+    /// and is handled as if nothing were pending.
+    RepeatPrefix(String),
     /// Um verbo esperando o primeiro objeto (docs/keys.md §4.3).
     /// Tecla inválida **persiste**: o verbo continua pendente.
     Verb(Verb),
@@ -792,6 +844,10 @@ pub struct Machine {
     /// back in whichever one it left, not always Visual. Only
     /// meaningful while `state == ModalState::Resize`.
     resize_return: ModalState,
+    /// The active window has more than one cursor — set by the caller
+    /// before each key, so `Esc` can collapse them before clearing a
+    /// selection (docs/decisions/0018-multiple-selections.md §2).
+    multiple_cursors: bool,
 }
 
 impl Default for Machine {
@@ -820,7 +876,16 @@ impl Machine {
             sequence: Vec::new(),
             last_altering_compound: None,
             resize_return: ModalState::Visual,
+            multiple_cursors: false,
         }
+    }
+
+    /// Tells the machine whether the active window has more than one
+    /// cursor — the `Esc` cascade needs it (pending key → several
+    /// cursors → selection), docs/decisions/0018-multiple-selections.md
+    /// §2.
+    pub fn set_multiple_cursors(&mut self, multiple: bool) {
+        self.multiple_cursors = multiple;
     }
 
     pub fn state(&self) -> ModalState {
@@ -859,7 +924,7 @@ impl Machine {
     /// catálogo, só o recebe por fora a cada chamada.
     pub fn pending_hint(&self, catalog: &nas_i18n::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
-            Pending::Prefix(name) => Some(PendingHint {
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) => Some(PendingHint {
                 keys: self.key_text_for_prefix(name),
                 label: self.keymap.describe(name, catalog),
                 entries: without_destructive(self.keymap.hint_for_prefix(name, catalog)),
@@ -1137,6 +1202,13 @@ impl Machine {
     /// canônico antes de qualquer outra coisa.
     pub fn handle_key(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
         let key = layout::to_qwerty(&self.layout_table, key);
+        self.dispatch_key(key, has_selection)
+    }
+
+    /// [`Machine::handle_key`] for a key already in qwerty positions —
+    /// also where a re-armed repeating prefix sends a key it doesn't
+    /// claim, to be handled as if nothing were pending.
+    fn dispatch_key(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
         match self.state {
             ModalState::Insert => self.handle_insert(key),
             ModalState::Visual => self.handle_visual(key, has_selection),
@@ -1207,7 +1279,7 @@ impl Machine {
     /// looks at `self.pending`, so it would never resolve otherwise.
     fn handle_insert(&mut self, key: Key) -> Vec<Action> {
         if let Some(pending) = self.pending.clone() {
-            return self.resolve_pending(pending, key);
+            return self.resolve_pending(pending, key, false);
         }
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
             return self.run_binding(binding);
@@ -1238,6 +1310,9 @@ impl Machine {
                 self.pending = None;
                 return Vec::new();
             }
+            if self.multiple_cursors {
+                return vec![Action::KeepPrimarySelection];
+            }
             if has_selection {
                 return vec![Action::ClearSelection];
             }
@@ -1245,7 +1320,7 @@ impl Machine {
         }
 
         if let Some(pending) = self.pending.clone() {
-            return self.resolve_pending(pending, key);
+            return self.resolve_pending(pending, key, has_selection);
         }
 
         if let Some(binding) = self.keymap.visual.get(&key).cloned() {
@@ -1272,6 +1347,9 @@ impl Machine {
                 self.pending = None;
                 return Vec::new();
             }
+            if self.multiple_cursors {
+                return vec![Action::KeepPrimarySelection];
+            }
             if has_selection {
                 return vec![Action::ClearSelection];
             }
@@ -1280,7 +1358,7 @@ impl Machine {
         }
 
         if let Some(pending) = self.pending.clone() {
-            return self.resolve_pending(pending, key);
+            return self.resolve_pending(pending, key, has_selection);
         }
 
         match self.keymap.review_resolution(&key) {
@@ -1403,12 +1481,16 @@ impl Machine {
         }
     }
 
-    fn resolve_pending(&mut self, pending: Pending, key: Key) -> Vec<Action> {
+    fn resolve_pending(&mut self, pending: Pending, key: Key, has_selection: bool) -> Vec<Action> {
+        let rearmed = matches!(pending, Pending::RepeatPrefix(_));
         match pending {
-            Pending::Prefix(name) => {
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
                 // Tecla inválida cancela (consome e não faz nada) —
                 // comportamento de antes do redesenho, que docs/keys.md
-                // não pede mudar pra prefixos.
+                // não pede mudar pra prefixos. A re-armed repeating
+                // prefix instead hands such a key on, as if nothing
+                // were pending (docs/decisions/0018-multiple-selections.md
+                // §2): `v k k d w ;` deletes a word at every cursor.
                 let binding = self
                     .keymap
                     .prefixes
@@ -1417,7 +1499,16 @@ impl Machine {
                     .cloned();
                 self.pending = None;
                 match binding {
-                    Some(binding) => self.run_binding(binding),
+                    Some(binding) => {
+                        let repeats = self.keymap.is_repeating_prefix(&name)
+                            && matches!(binding, Binding::Action(_));
+                        let actions = self.run_binding(binding);
+                        if repeats && self.pending.is_none() {
+                            self.pending = Some(Pending::RepeatPrefix(name));
+                        }
+                        actions
+                    }
+                    None if rearmed => self.dispatch_key(key, has_selection),
                     None => Vec::new(),
                 }
             }
@@ -1731,7 +1822,14 @@ mod tests {
                 | Action::ResizeShrinkWidth
                 | Action::ResizeGrowWidth
                 | Action::ResizeGrowHeight
-                | Action::ResizeShrinkHeight => true,
+                | Action::ResizeShrinkHeight
+                | Action::AddCursorBelow
+                | Action::AddCursorAbove
+                | Action::SelectNextOccurrence
+                | Action::RotatePrimaryForward
+                | Action::RotatePrimaryBackward
+                | Action::RemovePrimarySelection
+                | Action::KeepPrimarySelection => true,
                 Action::DeleteForward
                 | Action::DeleteBackward
                 | Action::InsertChar(_)
@@ -1751,7 +1849,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 48);
+        assert_eq!(NAMED_ACTIONS.len(), 55);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2475,6 +2573,114 @@ mod tests {
             machine.handle_key(Key::char('j'), false),
             vec![Action::MoveLeft]
         );
+    }
+
+    // ---- Multiple selections (docs/decisions/0018-multiple-selections.md §2) ----
+
+    #[test]
+    fn v_prefix_keys_resolve_to_the_multi_cursor_actions() {
+        for (key, expected) in [
+            (Key::char('k'), Action::AddCursorBelow),
+            (Key::char('l'), Action::AddCursorAbove),
+            (Key::char('n'), Action::SelectNextOccurrence),
+            (Key::char('j'), Action::RotatePrimaryBackward),
+            (Key::char(';'), Action::RotatePrimaryForward),
+            (Key::char('d'), Action::RemovePrimarySelection),
+        ] {
+            let mut machine = Machine::new();
+            assert_eq!(machine.handle_key(Key::char('v'), false), Vec::new());
+            assert_eq!(machine.handle_key(key, false), vec![expected]);
+        }
+    }
+
+    #[test]
+    fn the_v_prefix_stays_armed_until_a_key_it_does_not_claim_which_then_runs() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('v'), false);
+        for _ in 0..3 {
+            assert_eq!(
+                machine.handle_key(Key::char('k'), false),
+                vec![Action::AddCursorBelow]
+            );
+        }
+        assert!(
+            machine
+                .pending_hint(&nas_i18n::Catalog::load("en", None).0)
+                .is_some()
+        );
+        // `w` is not in the prefix: it disarms it and starts the word
+        // unit, as if nothing were pending.
+        assert_eq!(machine.handle_key(Key::char('w'), false), Vec::new());
+        assert_eq!(
+            machine.handle_key(Key::char(';'), false),
+            vec![Action::MoveWordForward]
+        );
+    }
+
+    #[test]
+    fn a_verb_after_a_rearmed_v_prefix_runs_with_its_object() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('v'), false);
+        machine.handle_key(Key::char('k'), false);
+        assert_eq!(
+            machine.handle_key(Key::char('d'), false),
+            vec![Action::RemovePrimarySelection]
+        );
+        // `x` is not in the prefix: the cut verb, waiting for an object.
+        assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
+        assert_eq!(
+            machine.handle_key(Key::char('x'), false),
+            vec![Action::VerbObject(Verb::Cut, Object::CurrentLine)]
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_right_after_v_cancels_like_any_prefix() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('v'), false);
+        assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
+        assert_eq!(
+            machine.handle_key(Key::char('j'), false),
+            vec![Action::MoveLeft]
+        );
+    }
+
+    #[test]
+    fn esc_disarms_the_v_prefix_then_collapses_then_clears_the_selection() {
+        let mut machine = Machine::new();
+        machine.set_multiple_cursors(true);
+        machine.handle_key(Key::char('v'), true);
+        machine.handle_key(Key::char('k'), true);
+        assert_eq!(machine.handle_key(Key::escape(), true), Vec::new());
+        assert_eq!(
+            machine.handle_key(Key::escape(), true),
+            vec![Action::KeepPrimarySelection]
+        );
+        machine.set_multiple_cursors(false);
+        assert_eq!(
+            machine.handle_key(Key::escape(), true),
+            vec![Action::ClearSelection]
+        );
+    }
+
+    #[test]
+    fn the_v_prefix_is_blocked_in_review() {
+        let mut machine = Machine::new();
+        machine.enter_review();
+        assert_eq!(
+            machine.handle_key(Key::char('v'), false),
+            vec![Action::ReviewActionBlocked]
+        );
+    }
+
+    #[test]
+    fn repeat_true_on_a_prefix_parses_and_only_marks_that_prefix() {
+        let keymap = Keymap::from_toml_str(
+            "[visual]\nv = { prefix = \"selections\", repeat = true }\ng = { prefix = \"go\" }\n",
+        )
+        .unwrap();
+        assert!(keymap.is_repeating_prefix("selections"));
+        assert!(!keymap.is_repeating_prefix("go"));
     }
 
     #[test]

@@ -111,6 +111,11 @@ SPC = { prefix = "leader" }
 # amendment) — the same prefix "M-/" opens in [universal], so it
 # also works from Insert.
 "/" = { prefix = "split" }
+# "v" ("vários", several): multiple selections (docs/decisions/
+# 0018-multiple-selections.md §2). `repeat = true` keeps the prefix
+# armed after each of its keys, so "v k k k" adds three cursors; a key
+# it doesn't claim then disarms it and runs normally.
+v = { prefix = "selections", repeat = true }
 
 [prefixes.go]
 g = "move-buffer-start"
@@ -155,6 +160,18 @@ p = "open-command-palette"
 # and [replace_step], below. "h" (help) stays unbound for now: there
 # is nothing for it to point at yet (docs/keys.md §7).
 r = "replace"
+
+# Multiple selections (docs/decisions/0018-multiple-selections.md §2):
+# the direction radicals add a cursor below/above (k/l) or rotate the
+# primary (j/;), "n" adds the next occurrence, "d" removes the
+# primary selection (never text).
+[prefixes.selections]
+k = "add-cursor-below"
+l = "add-cursor-above"
+n = "select-next-occurrence"
+j = "rotate-primary-backward"
+";" = "rotate-primary-forward"
+d = "remove-primary-selection"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
 # 0015-windows.md, split-key amendment) — the same direction
