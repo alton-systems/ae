@@ -101,6 +101,15 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_bool,
         },
+        // The start screen drawn over the empty buffer when nas opens
+        // with no file (docs/keys.md, "Start screen") — about whoever
+        // is using the editor, not the project.
+        OptionSpec {
+            name: "start_screen",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            parse: parse_bool,
+        },
     ]
 }
 
