@@ -89,7 +89,15 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         }
     };
 
-    let mut active_content: Option<(Rect, Vec<crate::wrap::VisualRow>)> = None;
+    // The active window's content area, its rows, and — when the
+    // replace preview composed its rows (`composed_preview_rows`) —
+    // where the cursor falls among those instead.
+    #[allow(clippy::type_complexity)]
+    let mut active_content: Option<(
+        Rect,
+        Vec<crate::wrap::VisualRow>,
+        Option<Option<(usize, usize)>>,
+    )> = None;
 
     for (window_id, window_area) in leaves {
         let is_active = window_id == app.active_window;
@@ -138,21 +146,29 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             content_area.height as usize,
         );
 
+        let composed = draw_content(frame, content_area, app, window_id, &visual_rows, dim);
         if app.config().line_numbers {
+            let gutter_rows: Vec<(usize, bool)> = match &composed {
+                Some(composed) => composed.gutter.clone(),
+                None => visual_rows
+                    .iter()
+                    .map(|row| (row.logical_line, row.segment.is_first))
+                    .collect(),
+            };
             draw_gutter(
                 frame,
                 gutter_area,
                 gutter_width,
-                &visual_rows,
+                &gutter_rows,
                 app.theme(),
                 dim,
             );
         }
-        draw_content(frame, content_area, app, window_id, &visual_rows, dim);
         draw_status(frame, status_area, app, window_id, is_active);
 
         if is_active {
-            active_content = Some((content_area, visual_rows));
+            let composed_cursor = composed.map(|composed| composed.cursor);
+            active_content = Some((content_area, visual_rows, composed_cursor));
         }
     }
 
@@ -164,10 +180,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         place_replace_cursor(frame, echo_area, app);
     } else if app.prompt.is_some() {
         place_prompt_cursor(frame, echo_area, app);
-    } else if let Some((content_area, visual_rows)) = active_content {
+    } else if let Some((content_area, visual_rows, composed_cursor)) = active_content {
         // O terminal só tem um cursor de verdade — fica sempre na
         // janela ativa (docs/decisions/0015-windows.md §4).
-        place_cursor(frame, content_area, app, &visual_rows);
+        match composed_cursor {
+            Some(Some((col, row))) if col < content_area.width as usize => {
+                frame.set_cursor_position((
+                    content_area.x + col as u16,
+                    content_area.y + row as u16,
+                ));
+            }
+            Some(_) => {}
+            None => place_cursor(frame, content_area, app, &visual_rows),
+        }
     }
 }
 
@@ -529,7 +554,7 @@ fn draw_gutter(
     frame: &mut Frame,
     area: Rect,
     gutter_width: usize,
-    rows: &[crate::wrap::VisualRow],
+    rows: &[(usize, bool)],
     theme: &nas_config::Theme,
     dim: bool,
 ) {
@@ -541,9 +566,9 @@ fn draw_gutter(
     };
     let lines: Vec<Line> = rows
         .iter()
-        .map(|row| {
-            if row.segment.is_first {
-                Line::from(format!("{:>number_width$} ", row.logical_line + 1))
+        .map(|&(logical_line, is_first)| {
+            if is_first {
+                Line::from(format!("{:>number_width$} ", logical_line + 1))
             } else {
                 Line::styled(
                     format!("{:>number_width$} ", "↪"),
@@ -574,7 +599,7 @@ fn draw_content(
     window_id: crate::window::WindowId,
     rows: &[crate::wrap::VisualRow],
     dim: bool,
-) {
+) -> Option<ComposedRows> {
     let document = app.document_for_window(window_id);
     // Cursor and selection only ever show in the active window
     // (docs/decisions/0015-windows.md, active-window-style
@@ -624,6 +649,22 @@ fn draw_content(
         Vec::new()
     };
 
+    if !marks.is_empty() && app.effective_wrap_for_window(window_id) {
+        let composed = composed_preview_rows(
+            app,
+            window_id,
+            rows,
+            &highlights,
+            selection,
+            &marks,
+            area.width as usize,
+            area.height as usize,
+            dim,
+        );
+        frame.render_widget(Paragraph::new(composed.lines.clone()), area);
+        return Some(composed);
+    }
+
     let lines: Vec<Line> = rows
         .iter()
         .map(|row| {
@@ -639,6 +680,7 @@ fn draw_content(
         Paragraph::new(lines).scroll((0, app.scroll_left_for_window(window_id) as u16)),
         area,
     );
+    None
 }
 
 /// Desenha uma linha visual — o trecho (`row.segment`) da linha
@@ -849,14 +891,19 @@ fn ui_scope_style(theme: &nas_config::Theme, key: &str) -> Style {
 }
 
 /// How replacement text is shown inline: a line break as `⏎`, so a
-/// replacement with `\n` stays on its row instead of breaking the
-/// layout (the preview never recomputes wrapping, §4).
+/// replacement with `\n` stays inside its logical line instead of
+/// inventing a line the document doesn't have yet (§4).
 fn preview_text(text: &str) -> String {
     text.chars()
         .filter(|c| *c != '\r')
         .map(|c| if c == '\n' { '⏎' } else { c })
         .collect()
 }
+
+/// One drawn character of a row under the replace preview: its style,
+/// and where it came from in the document — `None` for inserted
+/// (replacement) text, which has no position there.
+type PreviewCell = (char, Style, Option<usize>);
 
 /// Draws the replace preview over one visual row (docs/decisions/
 /// 0017-search-and-replace.md §4), on top of the row's syntax and
@@ -867,8 +914,10 @@ fn preview_text(text: &str) -> String {
 /// old. `seg_start..seg_end` are the row's characters in the
 /// document; new text is inserted where its match ends, and at
 /// `seg_end` only on the line's last row (`at_line_end`) — otherwise
-/// the next row starts there and draws it. Display only: the row may
-/// grow past the window's edge, which then clips it.
+/// the next row starts there and draws it. Display only. With wrap
+/// off the row may grow past the window's edge, like any long line;
+/// with wrap on, [`composed_preview_rows`] wraps the composed line
+/// instead of calling this per row.
 fn apply_preview_marks(
     line: Line<'static>,
     seg_start: usize,
@@ -877,10 +926,34 @@ fn apply_preview_marks(
     marks: &[PreviewMark],
     theme: &nas_config::Theme,
 ) -> Line<'static> {
-    let touches = |m: &PreviewMark| m.from < seg_end.max(seg_start + 1) && m.to >= seg_start;
-    if !marks.iter().any(touches) {
+    if !marks.iter().any(|m| mark_touches(m, seg_start, seg_end)) {
         return line;
     }
+    cells_to_line(&preview_cells(
+        &line,
+        seg_start,
+        seg_end,
+        at_line_end,
+        marks,
+        theme,
+    ))
+}
+
+/// Whether `mark` shows anything in the characters `start..end` (its
+/// new text included, drawn where it ends).
+fn mark_touches(mark: &PreviewMark, start: usize, end: usize) -> bool {
+    mark.from < end.max(start + 1) && mark.to >= start
+}
+
+/// The cells [`apply_preview_marks`] draws, before they become spans.
+fn preview_cells(
+    line: &Line<'static>,
+    seg_start: usize,
+    seg_end: usize,
+    at_line_end: bool,
+    marks: &[PreviewMark],
+    theme: &nas_config::Theme,
+) -> Vec<PreviewCell> {
     let new_style = ui_scope_style(theme, "ui.replace.new");
     let current_style = ui_scope_style(theme, "ui.replace.current");
     let cells: Vec<(char, Style)> = line
@@ -889,17 +962,7 @@ fn apply_preview_marks(
         .flat_map(|span| span.content.chars().map(move |c| (c, span.style)))
         .collect();
 
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut push = |text: &str, style: Style| {
-        if text.is_empty() {
-            return;
-        }
-        match spans.last_mut() {
-            Some(last) if last.style == style => last.content.to_mut().push_str(text),
-            _ => spans.push(Span::styled(text.to_string(), style)),
-        }
-    };
-
+    let mut out: Vec<PreviewCell> = Vec::with_capacity(cells.len());
     for i in 0..=cells.len() {
         let pos = seg_start + i;
         if pos < seg_end || at_line_end {
@@ -912,7 +975,7 @@ fn apply_preview_marks(
                 } else {
                     new_style
                 };
-                push(&preview_text(&mark.text), style);
+                out.extend(preview_text(&mark.text).chars().map(|c| (c, style, None)));
             }
         }
         let Some(&(c, base)) = cells.get(i) else {
@@ -939,10 +1002,165 @@ fn apply_preview_marks(
             },
         };
         if let Some(style) = style {
-            push(c.encode_utf8(&mut [0; 4]), style);
+            out.push((c, style, Some(pos)));
+        }
+    }
+    out
+}
+
+/// Cells back into spans, one per run of the same style.
+fn cells_to_line(cells: &[PreviewCell]) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for &(c, style, _) in cells {
+        match spans.last_mut() {
+            Some(last) if last.style == style => last.content.to_mut().push(c),
+            _ => spans.push(Span::styled(c.to_string(), style)),
         }
     }
     Line::from(spans)
+}
+
+/// The rows of a window drawn under the replace preview when wrap is
+/// on (docs/decisions/0017-search-and-replace.md §4): every logical
+/// line a mark touches is composed whole — old text struck through,
+/// new text after it — and the composed text is wrapped with the same
+/// `wrap_line` as any other line, so nothing the replacement adds is
+/// clipped at the window's edge. Lines no mark touches keep their own
+/// rows. Display only: the window's scroll and the cursor's movement
+/// still follow the real text; when the composed rows push the
+/// cursor (the confirm step's current match) past the bottom, the top
+/// rows are dropped so it stays in view.
+struct ComposedRows {
+    /// `(logical line, is the line's first row)` per row, for the gutter.
+    gutter: Vec<(usize, bool)>,
+    lines: Vec<Line<'static>>,
+    /// Where the document cursor falls, `(column, row)`, if on screen.
+    cursor: Option<(usize, usize)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn composed_preview_rows(
+    app: &App,
+    window_id: crate::window::WindowId,
+    rows: &[crate::wrap::VisualRow],
+    highlights: &[nas_syntax::HighlightSpan],
+    selection: Option<(usize, usize)>,
+    marks: &[PreviewMark],
+    width: usize,
+    height: usize,
+    dim: bool,
+) -> ComposedRows {
+    use unicode_width::UnicodeWidthStr;
+
+    let document = app.document_for_window(window_id);
+    let markdown = crate::wrap::is_markdown(document.path());
+    let cursor_position = app.cursor_for_window(window_id).position;
+    let mut gutter = Vec::new();
+    let mut lines = Vec::new();
+    let mut cursor = None;
+
+    let mut index = 0;
+    while index < rows.len() {
+        let logical_line = rows[index].logical_line;
+        let group_end = rows[index..]
+            .iter()
+            .position(|row| row.logical_line != logical_line)
+            .map_or(rows.len(), |n| index + n);
+        let group = &rows[index..group_end];
+        index = group_end;
+
+        let line_text = document.line(logical_line).into_owned();
+        let line_len = line_text.chars().count();
+        let line_start = document.line_start_offset(logical_line);
+        let line_end = line_start + line_len;
+        if !marks.iter().any(|m| mark_touches(m, line_start, line_end)) {
+            for row in group {
+                gutter.push((logical_line, row.segment.is_first));
+                lines.push(render_visual_row(
+                    app,
+                    window_id,
+                    row,
+                    highlights,
+                    selection,
+                    &[],
+                    dim,
+                ));
+            }
+            continue;
+        }
+
+        let base = styled_line(
+            line_text,
+            line_start,
+            document.line_to_byte(logical_line),
+            highlights,
+            app.theme(),
+            selection,
+            dim,
+        );
+        let cells = preview_cells(&base, line_start, line_end, true, marks, app.theme());
+        let composed: String = cells.iter().map(|&(c, ..)| c).collect();
+        let segments = crate::wrap::wrap_line(&composed, width, markdown);
+        // The top line may start scrolled past some of its own rows;
+        // skip as many composed ones (never all of them).
+        let skip = if gutter.is_empty() && !group[0].segment.is_first {
+            let real = crate::wrap::segments_for_line(document, true, width, logical_line);
+            real.iter()
+                .position(|s| s.start_char == group[0].segment.start_char)
+                .unwrap_or(0)
+                .min(segments.len() - 1)
+        } else {
+            0
+        };
+
+        let cursor_cell = (line_start..=line_end).contains(&cursor_position).then(|| {
+            cells
+                .iter()
+                .position(|&(.., src)| src == Some(cursor_position))
+                .unwrap_or(cells.len())
+        });
+        let cursor_segment =
+            cursor_cell.map(|cell| crate::wrap::segment_index_for_char(&segments, cell));
+
+        for (n, segment) in segments.iter().enumerate().skip(skip) {
+            if cursor_segment == Some(n) {
+                let cell = cursor_cell.expect("set with cursor_segment");
+                let before: String = composed
+                    .chars()
+                    .skip(segment.start_char)
+                    .take(cell.saturating_sub(segment.start_char))
+                    .collect();
+                cursor = Some((
+                    crate::wrap::screen_column(segment, before.width()),
+                    lines.len(),
+                ));
+            }
+            let mut line = cells_to_line(&cells[segment.start_char..segment.end_char]);
+            if !segment.is_first && segment.indent_cols > 0 {
+                line.spans
+                    .insert(0, Span::raw(" ".repeat(segment.indent_cols)));
+            }
+            gutter.push((logical_line, segment.is_first));
+            lines.push(line);
+        }
+    }
+
+    // Keep the cursor's row on screen, then fit the window.
+    if let Some((_, row)) = cursor.as_mut()
+        && *row >= height
+    {
+        let drop = *row + 1 - height;
+        gutter.drain(..drop);
+        lines.drain(..drop);
+        *row -= drop;
+    }
+    gutter.truncate(height);
+    lines.truncate(height);
+    ComposedRows {
+        gutter,
+        lines,
+        cursor,
+    }
 }
 
 fn replace_tone_style(tone: ReplaceTone) -> Style {
@@ -3091,5 +3309,63 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         type_in(&mut app, "bar");
         insta::assert_snapshot!(render_to_string(&mut app, 40, 9));
+    }
+
+    /// With wrap on, a replacement longer than the window wraps with
+    /// its line instead of being clipped (docs/decisions/
+    /// 0017-search-and-replace.md §4): the struck old text and the new
+    /// text are wrapped together, and the gutter follows.
+    #[test]
+    fn screen_with_a_wrapped_replace_preview() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = app_with_wrap_on("say hi to everyone\nnext line");
+        {
+            let (doc, cursor) = app.document_and_cursor_mut();
+            doc.move_to_buffer_start(cursor);
+        }
+        app.handle_key(ratatui::crossterm::event::KeyEvent::new(
+            KeyCode::Char(' '),
+            ratatui::crossterm::event::KeyModifiers::NONE,
+        ));
+        press(&mut app, KeyCode::Char('r'));
+        type_in(&mut app, "hi");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "hello there, wonderful");
+        insta::assert_snapshot!(render_to_string(&mut app, 30, 8));
+
+        // In the confirm step the cursor sits on the current match's
+        // old text, on its composed row.
+        press_alt(&mut app, KeyCode::Enter);
+        let backend = TestBackend::new(30, 8);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+        terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
+        let gutter = 2;
+        terminal
+            .backend_mut()
+            .assert_cursor_position((gutter + 4, 0));
+    }
+
+    /// A composed line that pushes the current match below the window
+    /// drops rows at the top so it stays in view.
+    #[test]
+    fn a_wrapped_preview_keeps_the_current_match_on_screen() {
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = app_with_wrap_on("x x x x x\ny\nz\nx");
+        {
+            let (doc, cursor) = app.document_and_cursor_mut();
+            doc.move_to_buffer_start(cursor);
+        }
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('r'));
+        type_in(&mut app, "x");
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "a long replacement");
+        press_alt(&mut app, KeyCode::Enter);
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Char('k')); // to the last x, line 4
+        }
+        let screen = render_to_string(&mut app, 30, 13);
+        assert!(screen.contains("4 xa long"), "{screen}");
+        insta::assert_snapshot!(screen);
     }
 }

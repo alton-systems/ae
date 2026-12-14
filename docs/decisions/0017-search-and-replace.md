@@ -192,15 +192,19 @@ run on the composed display line without mapping display columns back
 to document columns; scrolling only keeps the current match's line
 visible. Only the active window shows the preview.
 
-PR 2: two things settled differently. **Wrap is not recomputed** on
-the composed line: the preview is drawn over the rows the window
-already has, so a row the new text makes longer is clipped at the
-window's edge (and a replacement containing a line break shows it as
-`⏎`, staying on its row). Composing and re-wrapping would also have
-to re-place the gutter and every row below; the cost isn't worth it
-for a preview whose every change is also listed one by one in the
-confirm step. **Scrolling** moves the window's cursor to the current
-match (restored by `Esc`), so the existing "keep the cursor visible"
+PR 2: two things settled differently. **Wrap** (PR 3 revised what
+PR 2 shipped): with soft wrap on, a logical line a match touches is
+composed whole — old text struck through, new text after it — and the
+composed text is wrapped like any other line, so nothing the
+replacement adds is hidden; the gutter numbers the composed rows, and
+the confirm step's cursor sits on the current match's old text. Only
+the drawing changes: scrolling and cursor movement still follow the
+real text, and if the composed rows push the current match past the
+bottom, the top rows are dropped so it stays in view. With wrap off,
+a row the new text makes longer runs past the window's edge like any
+other long line. A replacement containing a line break shows it as
+`⏎`, staying inside its logical line. **Scrolling** moves the
+window's cursor to the current match (restored by `Esc`), so the existing "keep the cursor visible"
 logic does it, with no second scroll path. Styling: a non-current
 match being only highlighted is underlined; the current one, and a
 current match whose replacement is empty (a deletion), get

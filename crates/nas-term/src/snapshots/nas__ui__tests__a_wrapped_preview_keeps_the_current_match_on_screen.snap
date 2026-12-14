@@ -1,0 +1,17 @@
+---
+source: crates/nas-term/src/ui.rs
+expression: screen
+---
+2 y                           
+3 z                           
+4 xa long replacement         
+[V] [sem nome] [+]         4:1
+replace  x  →  a long replacem
+  search and replace          
+RET replace this match        
+TAB back to the fields        
+U skip all the rest           
+a replace all the rest        
+k next match                  
+l previous match              
+u skip this match
