@@ -83,7 +83,8 @@ checks it against the per-change path.
 ### 2. Keys
 
 One bare key, `|`, opens a prefix, `[prefixes.selections]`, declared
-`"|" = { prefix = "selections", repeat = true }`. It looks like a
+`"|" = { prefix = "selections", rearm = ["k", "l", "n", "j", ";"] }`
+(`repeat = true` until the re-arm amendment below). It looks like a
 text cursor, the way `/` looks like a cut (see the prefix amendment
 below; PR 1 shipped it on `v`). No Alt keys, so nothing can collide
 with `[universal]` or the `/` split prefix. Inside the prefix the radicals
@@ -100,14 +101,25 @@ keep their meaning:
 | `\| /` | split each selection into its lines | `/` = divide, as in the split prefix | 2 |
 | `\| RET` / `\| u` | keep / remove the selections matching a pattern | accept/reject radicals of review and the replace step | 2 |
 
-**`repeat = true`** is a generic keymap flag: after one of the
-prefix's keys runs, the prefix stays armed (its which-key hint stays
-up), so `| k k k` adds three cursors. Once re-armed, any key outside
-the table disarms it **and runs normally** — `| k k d w ;` deletes a
-word at three cursors. This deliberately differs from `[resize]`,
-where an outside key does nothing: here the next key is almost always
-an edit. The first key after `|` follows the usual prefix rule (an
-unknown key cancels). `Esc` disarms.
+**`rearm = [...]`** is a generic keymap property of a prefix: after
+one of the listed keys runs, the prefix stays armed (its which-key
+hint stays up, listing only those keys), so `| k k k` adds three
+cursors. The first key after `|` sees the whole table and follows the
+usual prefix rule (an unknown key cancels). Once re-armed, only the
+listed keys stay in the prefix; any other key disarms it **and runs
+normally** — `| k k d w ;` deletes a word at three cursors, `| k k u`
+undoes, `| k k Enter` enters Insert. This deliberately differs from
+`[resize]`, where an outside key does nothing: here the next key is
+almost always an edit. `Esc` disarms.
+
+*Re-arm amendment (PR 2).* PR 1 declared the prefix `repeat = true`:
+after **any** of its keys it re-armed, and the whole table stayed
+live. That already made `| k k d w ;` remove the primary instead of
+deleting a word, and PR 2's `| RET` / `| u` would have turned `| k k
+Enter` and `| k k u` into pattern prompts. So the flag became a list:
+only the keys that create or move cursors (`k l n j ;`) re-arm. `d`
+(remove the primary), and the PR 2 keys `f RET u N /`, work right
+after `|` and leave the prefix disarmed.
 
 **`Esc` cascade**, one cancellation at a time (docs/keys.md §5.3):
 pending key → several cursors collapse to the primary, which keeps its

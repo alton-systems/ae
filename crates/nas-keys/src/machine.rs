@@ -991,7 +991,8 @@ impl Machine {
                 keys: self.key_text_for_prefix(name),
                 label: self.keymap.describe(name, catalog),
                 // The window numbers are labelled on the windows
-                // themselves (`pending_window_labels`), not listed.
+                // themselves (`pending_window_labels`), not listed;
+                // re-armed, only the keys that stay in the prefix are.
                 entries: without_destructive(
                     self.keymap
                         .hint_for_prefix(name, catalog)
@@ -1001,6 +1002,10 @@ impl Machine {
                                 self.keymap.prefix_action(name, *key),
                                 Some(Action::CloseWindowNumber(_))
                             )
+                        })
+                        .filter(|(key, _)| {
+                            !matches!(self.pending, Some(Pending::RepeatPrefix(_)))
+                                || self.keymap.rearms(name, *key)
                         })
                         .collect(),
                 ),
@@ -1565,21 +1570,26 @@ impl Machine {
             Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
                 // Tecla inválida cancela (consome e não faz nada) —
                 // comportamento de antes do redesenho, que docs/keys.md
-                // não pede mudar pra prefixos. A re-armed repeating
-                // prefix instead hands such a key on, as if nothing
-                // were pending (docs/decisions/0018-multiple-selections.md
-                // §2): `| k k d w ;` deletes a word at every cursor.
-                let binding = self
-                    .keymap
-                    .prefixes
-                    .get(&name)
-                    .and_then(|bindings| bindings.get(&key))
-                    .cloned();
+                // não pede mudar pra prefixos. A re-armed prefix keeps
+                // only its rearm keys and hands any other key on, as
+                // if nothing were pending
+                // (docs/decisions/0018-multiple-selections.md §2,
+                // re-arm amendment): `| k k d w ;` deletes a word at
+                // every cursor, `| k k Enter` enters Insert.
+                let rearms = self.keymap.rearms(&name, key);
+                let binding = if rearmed && !rearms {
+                    None
+                } else {
+                    self.keymap
+                        .prefixes
+                        .get(&name)
+                        .and_then(|bindings| bindings.get(&key))
+                        .cloned()
+                };
                 self.pending = None;
                 match binding {
                     Some(binding) => {
-                        let repeats = self.keymap.is_repeating_prefix(&name)
-                            && matches!(binding, Binding::Action(_));
+                        let repeats = rearms && matches!(binding, Binding::Action(_));
                         let actions = self.run_binding(binding);
                         if repeats && self.pending.is_none() {
                             self.pending = Some(Pending::RepeatPrefix(name));
@@ -2821,15 +2831,50 @@ mod tests {
     }
 
     #[test]
-    fn a_verb_after_a_rearmed_bar_prefix_runs_with_its_object() {
+    fn d_right_after_bar_removes_the_primary() {
         let mut machine = Machine::new();
         machine.handle_key(Key::char('|'), false);
-        machine.handle_key(Key::char('k'), false);
         assert_eq!(
             machine.handle_key(Key::char('d'), false),
             vec![Action::RemovePrimarySelection]
         );
-        // `x` is not in the prefix: the cut verb, waiting for an object.
+        // `d` doesn't re-arm: the next `k` is a plain motion.
+        assert_eq!(machine.handle_key(Key::char('k'), false), vec![Action::MoveDown]);
+    }
+
+    #[test]
+    fn once_rearmed_only_the_rearm_keys_stay_in_the_bar_prefix() {
+        // `| k k d w ;`: d is the delete verb, w ; its object.
+        let mut machine = Machine::new();
+        for key in ['|', 'k', 'k'] {
+            machine.handle_key(Key::char(key), false);
+        }
+        assert_eq!(machine.handle_key(Key::char('d'), false), Vec::new());
+        assert_eq!(machine.handle_key(Key::char('w'), false), Vec::new());
+        assert_eq!(
+            machine.handle_key(Key::char(';'), false),
+            vec![Action::VerbObject(Verb::Delete, Object::WordForward)]
+        );
+
+        // `| k k u` undoes.
+        let mut machine = Machine::new();
+        for key in ['|', 'k', 'k'] {
+            machine.handle_key(Key::char(key), false);
+        }
+        assert_eq!(machine.handle_key(Key::char('u'), false), vec![Action::Undo]);
+
+        // `| k k Enter` enters Insert.
+        let mut machine = Machine::new();
+        for key in ['|', 'k', 'k'] {
+            machine.handle_key(Key::char(key), false);
+        }
+        machine.handle_key(Key::enter(), false);
+        assert_eq!(machine.state(), ModalState::Insert);
+
+        // `x` is not in the prefix either: the cut verb.
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('|'), false);
+        machine.handle_key(Key::char('k'), false);
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
         assert_eq!(
             machine.handle_key(Key::char('x'), false),
@@ -2877,9 +2922,9 @@ mod tests {
     }
 
     #[test]
-    fn repeat_true_on_a_prefix_parses_and_only_marks_that_prefix() {
+    fn rearm_on_a_prefix_parses_and_only_marks_that_prefix() {
         let keymap = Keymap::from_toml_str(
-            "[visual]\nv = { prefix = \"selections\", repeat = true }\ng = { prefix = \"go\" }\n",
+            "[visual]\nv = { prefix = \"selections\", rearm = [\"k\"] }\ng = { prefix = \"go\" }\n",
         )
         .unwrap();
         assert!(keymap.is_repeating_prefix("selections"));

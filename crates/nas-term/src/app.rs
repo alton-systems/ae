@@ -13006,9 +13006,11 @@ mod tests {
         assert_eq!(app.cursor().position, 0, "wraps to the first");
         press(&mut app, "j");
         assert_eq!(app.cursor().position, 4);
-        press(&mut app, "d");
+        // `d` doesn't re-arm the prefix (it would be the delete verb
+        // after `| k k`), so each removal is its own `| d`.
+        press(&mut app, "|d");
         assert_eq!(heads(&app), vec![0, 2]);
-        press(&mut app, "dd");
+        press(&mut app, "|d|d");
         assert_eq!(app.cursors().len(), 1);
         assert!(app.status_message().is_some(), "only one left");
     }

@@ -115,10 +115,12 @@ SPC = { prefix = "leader" }
 # selections (docs/decisions/0018-multiple-selections.md §2, prefix
 # amendment). On ABNT2 it is Shift + the key left of Z; neither layout
 # diagram (layout.rs) holds it, so it reaches the keymap unchanged.
-# `repeat = true` keeps the prefix armed after each of its keys, so
-# "| k k k" adds three cursors; a key it doesn't claim then disarms it
-# and runs normally.
-"|" = { prefix = "selections", repeat = true }
+# `rearm` lists the keys after which the prefix stays armed — the ones
+# that create or move cursors — so "| k k k" adds three cursors. The
+# first key after "|" sees the whole table; once re-armed, only these
+# keys stay in it, and any other key (d, Enter, u, ...) disarms it and
+# runs as usual: "| k k d w ;" deletes a word at every cursor.
+"|" = { prefix = "selections", rearm = ["k", "l", "n", "j", ";"] }
 
 [prefixes.go]
 g = "move-buffer-start"
