@@ -427,3 +427,34 @@ bottom, tmux's `display-panes`). The rules of `close-window` still
 hold: never the last window, closing the review window ends the
 session, closing unzooms, the buffer stays open. `Alt+Shift+Q` and
 `Alt+s` are unchanged. docs/keys.md §5.8 has the table.
+
+## Amendment (2026-12-14, buffers)
+
+Decided by Gabriel: switching buffers leaves the system class for the
+alternate class, which settles docs/keys.md §10 (left open in §3
+above). Switching only alternates what a window shows; open, save,
+reload and close stay Ctrl. `Ctrl+b` is also tmux's default prefix,
+so inside tmux it never reached nas.
+
+- `Alt+b` (`previous-buffer`, `[universal]`) goes to the active
+  window's previous buffer, and back on a second press, like Vim's
+  `Ctrl+^`. This extends §1: each window remembers its own previous
+  buffer (`Window::previous_buffer`), alongside its cursors and
+  scroll. It points at the buffer's stable `BufferUid`, not its index,
+  which shifts when an earlier buffer closes. Closing a buffer sends
+  each window that showed it back to that window's previous buffer
+  when there is one.
+- `Alt+Shift+B` (`switch-buffer`, Shift intensifies) opens the buffer
+  list, in the file selector's picker UI: every open buffer, most
+  recently used first, fuzzy-filtered, `Tab` completes, `Enter`
+  switches the active window, `Esc` cancels. It replaces the inline
+  "Switch buffer (a, b, …)" prompt.
+- Everything that isn't a file is a special buffer named `*name*`,
+  Emacs's convention: `*intro*` (the start screen, now a real
+  read-only buffer instead of a view over `[no name]`), `*review*`,
+  `*sponsor*`, `*messages*` (message history, which was an overlay).
+  They're listed and switched to like any buffer. Switching away from
+  the review's own window ends the session, as `Ctrl+o`/`Ctrl+k` from
+  it already did (§5).
+
+docs/keys.md §5.8 ("Buffers, Emacs-style") and §5.13 have the details.

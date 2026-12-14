@@ -102,7 +102,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    A barra de status mostra só o estado **persistente** (estado
    modal, nome do buffer, `[+]`, posição do cursor) e nunca é
    substituída por nada — mensagens, prompts (buscar, abrir arquivo,
-   trocar de buffer, ir para linha, nome do checkpoint, restaurar,
+   ir para linha, nome do checkpoint, restaurar,
    confirmações) e a dica de tecla pendente são todos **passageiros**,
    e vivem só na echo area, por baixo. A echo area fica vazia (uma
    linha em branco) quando não há nada a dizer; uma mensagem some por
@@ -266,14 +266,14 @@ unidade `w`/`W` (§5.1).
 | `Ctrl+s` | salvar |
 | `Ctrl+q` | sair do editor (pergunta se houver alterações não salvas, em qualquer buffer) |
 | `Ctrl+o` | seletor de arquivos: abre num buffer novo, ou troca pro já aberto |
-| `Ctrl+b` | trocar de buffer |
-| `Ctrl+k` | fechar o buffer atual (pergunta se tiver alterações não salvas; fechar o único buffer aberto deixa um vazio no lugar) |
+| `Ctrl+k` | close the current buffer (asks if it has unsaved changes). A window that showed it goes back to its previous buffer; closing the last real buffer brings back `*intro*` (§5.13), or an empty `[no name]` with `start_screen` off |
 | `Ctrl+r` | recarregar o buffer atual a partir do disco (pergunta se tiver alterações não salvas) |
 | `Ctrl+t` | prefixo "tempo" — histórico e checkpoints (tabela abaixo) |
 
-`o` e `b` não são mais comandos do Visual — viraram `Ctrl+o` e
-`Ctrl+b`, porque abrir arquivo e trocar de buffer são o editor agindo
-como *programa*, não uma edição de texto.
+`o` and `b` are no longer Visual commands. Opening a file is the
+editor acting as a *program*, so it's `Ctrl+o`; switching buffers only
+alternates what a window shows, so it's the alternate class, `Alt+b`
+and `Alt+Shift+b` (§5.8). Open, save, reload and close stay Ctrl.
 
 **`Ctrl+o` — seletor de arquivos.** Em vez de um prompt de caminho,
 abre uma sobreposição de tela inteira com a lista de arquivos do
@@ -320,8 +320,8 @@ seguinte, **sem** Ctrl, escolhe o comando — mesma ideia do líder
 | `Ctrl+t l` | listar checkpoints | `l`istar, livre |
 | `Ctrl+t e` | diff entre os dois checkpoints mais recentes | `d` já é apagar (verbo); `e`ntre as duas versões |
 | `Ctrl+t r` | restaurar um checkpoint | `r`estaurar, livre |
-| `Ctrl+t a` | autoria — histórico de edições do arquivo atual | `b` já é `Ctrl+b` (buffer); `a`utoria |
-| `Ctrl+t m` | histórico de mensagens (echo area) num overlay | `m`ensagens, livre |
+| `Ctrl+t a` | autoria — histórico de edições do arquivo atual | `a`utoria (`b` was `Ctrl+b`, switch buffer, when this was chosen) |
+| `Ctrl+t m` | message history (the echo area's), in the read-only `*messages*` buffer, newest first | `m`ensagens, livre |
 | `Ctrl+t v` | revisar — abre numa janela nova, ao lado da ativa, no checkpoint padrão (§5.10); já havendo uma, só dá foco a ela | `v`er/revisar, livre |
 | `Ctrl+t V` | revisar — abre a lista de checkpoints pra escolher | Shift leva a ação ao extremo (regra 3): em vez do caminho direto, mostra **todas** as opções antes de decidir |
 | `Ctrl+t z` | apagar o histórico do projeto (exige digitar "apagar") | sem uso melhor por perto; ação rara e destrutiva, letra "longe" das outras |
@@ -366,6 +366,8 @@ qualquer entrada desta tabela em `[universal]` (docs/config.md).
 | `Alt+i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
 | `Alt+e` | inverter o **e**ixo da divisão que contém diretamente a janela ativa (lado a lado ↔ empilhada) | `e` do i3's "**e**ixo"/`layout toggle split` |
 | `Alt+r` | entrar no modo **r**edimensionar (tabela abaixo) | `r` do i3's `mode "resize"` |
+| `Alt+b` | the window's previous **b**uffer — press again to go back (a toggle, like Vim's `Ctrl+^`) | **b**uffer; alternating between two buffers is this class's idea |
+| `Alt+Shift+B` | the buffer list (below) | Shift intensifies: from the one previous buffer to all of them |
 
 `Alt+Shift+j`/`;`/`k`/`l` ficam deliberadamente sem ação — reservadas
 pra um futuro "mover janela", como no i3 (docs/decisions/
@@ -476,8 +478,28 @@ atalho de verdade, e um `keymap.toml` pode remapear ou remover
 qualquer entrada, mesmo formato de `[visual]` (docs/config.md). Só
 `Backspace`/`Delete`/setas/`Tab` continuam fixos — não são comandos
 com nome, são o próprio editor de texto de base, sem o que uma tabela
-ou a paleta mostrariam. Ver também §10 (decisão em aberto sobre
-`Ctrl+b`).
+ou a paleta mostrariam.
+
+**Buffers, Emacs-style.** Switching buffers is the alternate class
+(it was `Ctrl+b` until §10's open decision was settled; `Ctrl+b` is
+also tmux's default prefix, so inside tmux it never reached nas):
+
+- `Alt+b` (`previous-buffer`) goes to the active window's previous
+  buffer; pressing it again comes back. Each window remembers its own
+  previous buffer; with none yet, a short message says so.
+- `Alt+Shift+B` (`switch-buffer`) opens the buffer list, in the file
+  selector's picker (`Ctrl+o`): every open buffer, most recently used
+  first (the active window's own buffer on top, the selection starting
+  on the one before it); typing filters, fuzzy, the file name weighing
+  more than its directory; `Tab` completes the query to the selected
+  name; `Enter` switches the active window to it; `Esc` cancels.
+  `[+]` marks unsaved changes; special buffers are dimmed.
+- **Special buffers.** Everything that isn't a file is a named special
+  buffer, read-only, shown as `*name*` in the status line and the
+  list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
+  `*messages*` (`Ctrl+t m`). They're listed and switched to like any
+  buffer. Switching away from the review's own window ends the review
+  session, as `Ctrl+o`/`Ctrl+k` from it do.
 
 ### 5.9 Paleta de comandos e linha de comando (Visual)
 
@@ -847,10 +869,11 @@ the review, `|` is blocked, like every key that edits the text.
 
 ### 5.13 Start screen
 
-When nas opens with no file, it draws a start screen over the empty
-buffer, in the spirit of Vim's intro screen: line 1 with the cursor,
-`~` on the empty lines, the status line as usual, and a block of
-plain text in the middle — no backgrounds, boxes or headings:
+When nas opens with no file, it opens on `*intro*`, a special
+read-only buffer (§5.8) with the start screen drawn over it, in the
+spirit of Vim's intro screen: line 1 with the cursor, `~` on the empty
+lines, the status line as usual (`*intro*`), and a block of plain text
+in the middle — no backgrounds, boxes or headings:
 
 ```
                        nas
@@ -887,23 +910,27 @@ plain text in the middle — no backgrounds, boxes or headings:
   and hunks `Ctrl+t v` opens on (§5.10). With nothing pending it isn't
   drawn at all. It refreshes on the idle tick when the journal
   changes.
-- It is a view, not buffer text: **any key or paste takes it away and
-  then does what it always does** — `Enter` still enters Insert,
-  `Ctrl+o` still opens a file (which then replaces the empty buffer).
+- The screen is drawn in any window that shows `*intro*`. Keys do
+  what they always do there: `Ctrl+o` opens a file in the window,
+  `Alt+b`/`Alt+Shift+B` switch away, and `*intro*` stays in the buffer
+  list.
+- **Start a new text:** entering Insert on `*intro*` (`Enter`,
+  `Alt+Space`) opens a new empty `[no name]` buffer in the window,
+  already in Insert; a paste does the same, with the pasted text. Its
+  history key is the unnamed buffer's, as before.
 - Never shown when a file is given on the command line, nor with the
-  `start_screen` option off (docs/config.md).
+  `start_screen` option off (docs/config.md) — nas then opens on the
+  file, or on an empty `[no name]`.
 - **Back to it:** `intro` (palette or `>intro`, no key), like Vim's
-  `:intro`, shows it again over an empty unnamed buffer — the active
-  one if it already is, otherwise an existing one, otherwise a new
-  one; the open files stay behind it. It also comes back by itself
-  when closing the last real buffer (`Ctrl+k`) leaves only the empty
-  unnamed buffer, the state nas starts in (unless `start_screen` is
-  off).
+  `:intro`, switches the window to `*intro*`, creating it if it was
+  closed. It also comes back by itself when closing the last real
+  buffer (`Ctrl+k`) leaves only special buffers, unless `start_screen`
+  is off or it was `*intro*` itself being closed.
 - In a terminal too small for the block, only "nas" and the version
   show.
 
-`sponsor` (palette or `>sponsor`, no key) opens a read-only page,
-"How to support nas": star the repository, report problems and
+`sponsor` (palette or `>sponsor`, no key) opens `*sponsor*`, a
+read-only page, "How to support nas": star the repository, report problems and
 suggest ideas, contribute code, and "sponsorship is coming soon". Like
 every read-only buffer nas generates, it refuses edits ("This buffer
 is read-only"), never shows `[+]`, and is drawn as plain text — only
@@ -992,12 +1019,9 @@ sponsor.rs`), so it can later point to GitHub Sponsors.
 
 ## 10. Decisões em aberto
 
-- **`Ctrl+b` (trocar de buffer) talvez pertença à classe alternar, não
-  à classe sistema.** Trocar de buffer é "alternar entre duas coisas"
-  — a mesma ideia central da classe Alt agora (§4). Hoje `b` vive em
-  `[system]` porque trocar de buffer é o editor "como programa"; mas
-  pela nova definição de Alt, a tecla poderia ser `Alt+b`, por
-  exemplo. Não decidido: mudar isso tiraria `b` de `[system]`, exigiria
-  escolher uma combinação Alt livre (as direções já são de janela) e
-  provavelmente quebraria o hábito de quem já usa `Ctrl+b`. Ver §9
-  antes de mexer nisso.
+- ~~**`Ctrl+b` (trocar de buffer) talvez pertença à classe
+  alternar.**~~ Decided (2026-12-14): it does. `Alt+b` goes to the
+  window's previous buffer, `Alt+Shift+B` opens the buffer list, and
+  `Ctrl+b` is gone — it is also tmux's default prefix, so inside tmux
+  it never reached nas. See §5.8, "Buffers, Emacs-style", and
+  docs/decisions/0015-windows.md, buffers amendment.
