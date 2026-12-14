@@ -1,0 +1,418 @@
+//! The start screen (docs/keys.md, "Start screen"): plain text drawn
+//! over the empty buffer when nas opens with no file, in the spirit of
+//! Vim's intro screen. It is a view, never buffer text — the first key
+//! or paste takes it away (`App::handle_key`/`App::handle_paste`).
+//!
+//! Every word comes from the catalog; every key comes from the keymap
+//! through `Machine::command_catalog`, so a remap (or the ABNT2 layout)
+//! shows on the screen. The one live line — unreviewed AI hunks —
+//! comes from the history and the review, computed by
+//! `App::pending_ai_review`.
+
+use std::time::SystemTime;
+
+use nas_i18n::tr;
+use nas_keys::{CatalogEntry, KeyCode};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
+
+use crate::app::App;
+
+/// The "needs you" colour — the reserved "still to review" state
+/// colour (docs/decisions/0010-destaque-de-sintaxe.md §4).
+const NEEDS_YOU_COLOR: Color = {
+    let (r, g, b) = nas_config::RESERVED_STATE_COLORS[1];
+    Color::Rgb(r, g, b)
+};
+
+/// The start screen while it's showing. Only the live line needs
+/// state; everything else is read from the catalog and the keymap at
+/// draw time.
+pub struct StartScreen {
+    pub(crate) pending: Option<PendingReview>,
+    /// `journal.jsonl`'s `mtime`/size when `pending` was computed —
+    /// `App::refresh_start_screen` recomputes only when it changed.
+    pub(crate) journal_stat: (Option<SystemTime>, Option<u64>),
+}
+
+/// Unreviewed AI hunks since the review checkpoint — what `Ctrl+t v`
+/// would open on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingReview {
+    pub agent: String,
+    pub hunks: usize,
+}
+
+/// One "type <key> <description>" row: the key as styled spans (bold,
+/// "<Enter>" dim) and its plain width.
+struct TypeRow {
+    key: Vec<Span<'static>>,
+    key_width: usize,
+    description: String,
+}
+
+/// How a key sequence reads on the start screen: like the palette's
+/// shortcut label (`Ctrl+` on the first key when it's a system key),
+/// but the space bar is "Space", not the keymap's "SPC", and a key the
+/// layout types as itself shows as itself (`Machine::display_key`).
+fn key_label(app: &App, entry: &CatalogEntry) -> String {
+    entry
+        .keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let key = app.modal.display_key(*key);
+            let name = if key.code == KeyCode::Char(' ') && !key.alt {
+                "Space".to_string()
+            } else {
+                key.to_string()
+            };
+            if i == 0 && entry.ctrl {
+                format!("Ctrl+{name}")
+            } else {
+                name
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn centered(spans: Vec<Span<'static>>, width: usize, area_width: usize) -> Line<'static> {
+    let pad = area_width.saturating_sub(width) / 2;
+    let mut all = vec![Span::raw(" ".repeat(pad))];
+    all.extend(spans);
+    Line::from(all)
+}
+
+fn plain_centered(text: String, style: Style, area_width: usize) -> (Line<'static>, usize) {
+    let width = text.width();
+    (
+        centered(vec![Span::styled(text, style)], width, area_width),
+        width,
+    )
+}
+
+/// The full screen's lines, each already padded to its centered
+/// column for `area_width`, and the widest line's width — so `draw`
+/// only has to decide whether it fits.
+fn full_lines(app: &App, screen: &StartScreen, area_width: usize) -> (Vec<Line<'static>>, usize) {
+    let catalog = app.catalog();
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let dim = Style::default().add_modifier(Modifier::DIM);
+
+    let entries = app.modal.command_catalog(catalog);
+    let key_of = |name: &str| {
+        entries
+            .iter()
+            .find(|entry| entry.name == name && !entry.keys.is_empty())
+            .map(|entry| key_label(app, entry))
+    };
+    let row = |name: &str, description_key: &str| {
+        key_of(name).map(|label| TypeRow {
+            key_width: label.width(),
+            key: vec![Span::styled(label, bold)],
+            description: catalog.get(description_key),
+        })
+    };
+
+    // ">sponsor<Enter>": the command line's own key, then the command.
+    let sponsor_row = key_of("open-command-line").map(|label| {
+        let typed = format!("{label}sponsor");
+        let enter = tr!(catalog, "start-screen-enter");
+        TypeRow {
+            key_width: typed.width() + enter.width(),
+            key: vec![Span::styled(typed, bold), Span::styled(enter, dim)],
+            description: tr!(catalog, "start-screen-sponsor"),
+        }
+    });
+    let command_rows: Vec<TypeRow> = [
+        ("open-file", "start-screen-open-file"),
+        ("open-command-palette", "start-screen-palette"),
+        ("open-command-line", "start-screen-command-line"),
+        ("split-right", "start-screen-split"),
+        ("review-open", "start-screen-review"),
+        ("quit", "start-screen-quit"),
+    ]
+    .into_iter()
+    .filter_map(|(name, description)| row(name, description))
+    .collect();
+
+    // One fixed width for every "type" row, so the three columns line
+    // up: "type" plus two spaces, the longest key plus two spaces, the
+    // description.
+    let type_word = tr!(catalog, "start-screen-type");
+    let type_column = type_word.width() + 2;
+    let key_column = sponsor_row
+        .iter()
+        .chain(&command_rows)
+        .map(|row| row.key_width)
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let block_width = type_column
+        + key_column
+        + sponsor_row
+            .iter()
+            .chain(&command_rows)
+            .map(|row| row.description.width())
+            .max()
+            .unwrap_or(0);
+    let block_pad = area_width.saturating_sub(block_width) / 2;
+    let type_line = |row: TypeRow| {
+        let mut spans = vec![
+            Span::raw(" ".repeat(block_pad)),
+            Span::raw(format!("{type_word:<width$}", width = type_column)),
+        ];
+        spans.extend(row.key);
+        spans.push(Span::raw(" ".repeat(key_column - row.key_width)));
+        spans.push(Span::raw(row.description));
+        Line::from(spans)
+    };
+
+    let mut widest = block_width;
+    let mut lines = Vec::new();
+    let mut push = |(line, width): (Line<'static>, usize), lines: &mut Vec<Line<'static>>| {
+        widest = widest.max(width);
+        lines.push(line);
+    };
+    push(
+        plain_centered(tr!(catalog, "start-screen-title"), bold, area_width),
+        &mut lines,
+    );
+    lines.push(Line::default());
+    push(
+        plain_centered(version_text(app), Style::default(), area_width),
+        &mut lines,
+    );
+    push(
+        plain_centered(
+            tr!(catalog, "start-screen-author"),
+            Style::default(),
+            area_width,
+        ),
+        &mut lines,
+    );
+    push(
+        plain_centered(
+            tr!(catalog, "start-screen-license"),
+            Style::default(),
+            area_width,
+        ),
+        &mut lines,
+    );
+    lines.push(Line::default());
+    push(
+        plain_centered(
+            tr!(catalog, "start-screen-sponsor-heading"),
+            Style::default(),
+            area_width,
+        ),
+        &mut lines,
+    );
+    if let Some(row) = sponsor_row {
+        lines.push(type_line(row));
+    }
+    lines.push(Line::default());
+    for row in command_rows {
+        lines.push(type_line(row));
+    }
+    if let Some(pending) = &screen.pending {
+        lines.push(Line::default());
+        let text = tr!(
+            catalog,
+            "start-screen-pending",
+            "agent" => pending.agent.clone(),
+            "count" => pending.hunks
+        );
+        push(
+            plain_centered(text, Style::default().fg(NEEDS_YOU_COLOR), area_width),
+            &mut lines,
+        );
+    }
+    (lines, widest)
+}
+
+fn version_text(app: &App) -> String {
+    tr!(
+        app.catalog(),
+        "start-screen-version",
+        "version" => env!("CARGO_PKG_VERSION")
+    )
+}
+
+/// Draws the start screen over `area`, the active window's content
+/// area. Row 0 stays free for line 1 and its cursor; the block is
+/// centered in the rest. When the terminal is too small for the whole
+/// block, only "nas" and the version show.
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, screen: &StartScreen) {
+    let width = area.width as usize;
+    let height = area.height as usize;
+    let (lines, widest) = full_lines(app, screen, width);
+    let lines = if widest <= width && lines.len() < height {
+        lines
+    } else {
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        vec![
+            plain_centered(tr!(app.catalog(), "start-screen-title"), bold, width).0,
+            plain_centered(version_text(app), Style::default(), width).0,
+        ]
+    };
+    let block_height = lines.len().min(height.saturating_sub(1));
+    if block_height == 0 {
+        return;
+    }
+    let top = ((height - block_height) / 2).max(1);
+    let block_area = Rect {
+        x: area.x,
+        y: area.y + top as u16,
+        width: area.width,
+        height: block_height as u16,
+    };
+    frame.render_widget(Paragraph::new(lines), block_area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nas_editor::Document;
+    use nas_keys::Layout;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{KeyCode as TermKeyCode, KeyEvent, KeyModifiers};
+
+    fn render(app: &mut App, width: u16, height: u16) -> String {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+        terminal
+            .draw(|frame| crate::ui::draw(frame, app))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        let mut rendered = String::new();
+        for y in 0..height {
+            for x in 0..width {
+                rendered.push_str(buffer[(x, y)].symbol());
+            }
+            rendered.push('\n');
+        }
+        rendered
+    }
+
+    fn app_with_start_screen(layout: Layout) -> App {
+        let mut app = App::with_layout(Document::empty(), layout);
+        app.show_start_screen();
+        app
+    }
+
+    fn with_pending(app: &mut App, hunks: usize) {
+        app.start_screen.as_mut().expect("start screen").pending = Some(PendingReview {
+            agent: "claude-code".to_string(),
+            hunks,
+        });
+    }
+
+    fn pt_br(app: &mut App) {
+        app.attach_catalog(nas_i18n::Catalog::load("pt-BR", None).0);
+    }
+
+    #[test]
+    fn screen_in_english() {
+        let mut app = app_with_start_screen(Layout::QwertyAbnt);
+        insta::assert_snapshot!(render(&mut app, 80, 26));
+    }
+
+    #[test]
+    fn screen_in_english_with_the_live_line() {
+        let mut app = app_with_start_screen(Layout::QwertyAbnt);
+        with_pending(&mut app, 3);
+        insta::assert_snapshot!(render(&mut app, 80, 26));
+    }
+
+    #[test]
+    fn screen_in_portuguese() {
+        let mut app = app_with_start_screen(Layout::QwertyAbnt);
+        pt_br(&mut app);
+        insta::assert_snapshot!(render(&mut app, 80, 26));
+    }
+
+    #[test]
+    fn screen_in_portuguese_with_the_live_line() {
+        let mut app = app_with_start_screen(Layout::QwertyAbnt);
+        pt_br(&mut app);
+        with_pending(&mut app, 1);
+        insta::assert_snapshot!(render(&mut app, 80, 26));
+    }
+
+    #[test]
+    fn a_small_terminal_shows_only_the_name_and_the_version() {
+        let mut app = app_with_start_screen(Layout::Qwerty);
+        insta::assert_snapshot!(render(&mut app, 30, 8));
+    }
+
+    #[test]
+    fn the_split_key_follows_the_layout() {
+        let mut qwerty = app_with_start_screen(Layout::Qwerty);
+        assert!(render(&mut qwerty, 80, 26).contains("/ ;"));
+        let mut abnt = app_with_start_screen(Layout::QwertyAbnt);
+        assert!(render(&mut abnt, 80, 26).contains("/ ç"));
+    }
+
+    #[test]
+    fn a_remapped_key_shows_its_new_binding() {
+        let mut app = app_with_start_screen(Layout::Qwerty);
+        let keymap = nas_keys::Keymap::from_toml_str(
+            &nas_keys::DEFAULT_TOML.replace("o = \"open-file\"\n", "e = \"open-file\"\n"),
+        )
+        .expect("valid keymap with open-file on e");
+        app.modal.set_keymap(keymap);
+        let rendered = render(&mut app, 80, 26);
+        assert!(rendered.contains("Ctrl+e "), "{rendered}");
+        assert!(!rendered.contains("Ctrl+o "), "{rendered}");
+    }
+
+    #[test]
+    fn keys_are_bold_enter_is_dim_and_the_live_line_is_amber() {
+        let mut app = app_with_start_screen(Layout::Qwerty);
+        with_pending(&mut app, 2);
+        let backend = TestBackend::new(80, 26);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+        terminal
+            .draw(|frame| crate::ui::draw(frame, &mut app))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        let find = |needle: &str| {
+            (0..26u16)
+                .find_map(|y| {
+                    let row: String = (0..80u16).map(|x| buffer[(x, y)].symbol()).collect();
+                    row.find(needle)
+                        .map(|byte| (row[..byte].chars().count() as u16, y))
+                })
+                .unwrap_or_else(|| panic!("{needle:?} not on screen"))
+        };
+        let (x, y) = find("Ctrl+o");
+        assert!(buffer[(x, y)].modifier.contains(Modifier::BOLD));
+        let (x, y) = find("<Enter>");
+        assert!(buffer[(x, y)].modifier.contains(Modifier::DIM));
+        let (x, y) = find("claude-code");
+        assert_eq!(buffer[(x, y)].fg, NEEDS_YOU_COLOR);
+    }
+
+    #[test]
+    fn the_hunk_count_reads_in_the_plural_forms() {
+        let catalog = nas_i18n::Catalog::load("en", None).0;
+        let line = |count: usize| tr!(catalog, "start-screen-pending", "agent" => "claude-code", "count" => count);
+        assert_eq!(line(1), "● claude-code · 1 hunk to review");
+        assert_eq!(line(3), "● claude-code · 3 hunks to review");
+    }
+
+    #[test]
+    fn a_key_hides_the_screen_and_still_runs() {
+        let mut app = app_with_start_screen(Layout::Qwerty);
+        app.handle_key(KeyEvent::new(TermKeyCode::Char('o'), KeyModifiers::CONTROL));
+        assert!(app.start_screen.is_none());
+        assert!(app.file_selector.is_some(), "Ctrl+o still opens a file");
+    }
+}

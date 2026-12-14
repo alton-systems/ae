@@ -167,6 +167,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         }
         draw_status(frame, status_area, app, window_id, is_active);
 
+        if is_active
+            && let Some(screen) = &app.start_screen
+            && app.document_for_window(window_id).len_chars() == 0
+        {
+            let tilde_area = if app.config().line_numbers {
+                gutter_area
+            } else {
+                content_area
+            };
+            draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1);
+            crate::start_screen::draw(frame, content_area, app, screen);
+        }
+
         if is_active {
             let composed_cursor = composed.map(|composed| composed.cursor);
             active_content = Some((content_area, visual_rows, composed_cursor));
@@ -595,6 +608,28 @@ fn draw_gutter(
         Style::default().add_modifier(Modifier::DIM)
     };
     frame.render_widget(Paragraph::new(lines).style(style), area);
+}
+
+/// The "~" on every row past the buffer's only line, while the start
+/// screen shows (docs/keys.md, "Start screen") — right-aligned in a
+/// column `width` wide, like the line numbers, and dimmed like them.
+fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize) {
+    if area.height <= 1 || area.width == 0 {
+        return;
+    }
+    let lines: Vec<Line> = (1..area.height)
+        .map(|_| Line::from(format!("{:>width$}", "~")))
+        .collect();
+    let rows = Rect {
+        y: area.y + 1,
+        height: area.height - 1,
+        width: area.width.min(width as u16),
+        ..area
+    };
+    frame.render_widget(
+        Paragraph::new(lines).style(Style::default().add_modifier(Modifier::DIM)),
+        rows,
+    );
 }
 
 fn draw_content(
@@ -1519,7 +1554,7 @@ fn draw_status(
     };
 
     let document = app.document_for_window(window_id);
-    let name = buffer_name(document, app.catalog());
+    let name = app.buffer_display_name_for_window(window_id);
     let modified = if document.is_modified() { " [+]" } else { "" };
     // A visible marker for the zoomed window (docs/decisions/
     // 0015-windows.md, i3 amendment) — same bracket convention as

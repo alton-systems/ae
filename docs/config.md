@@ -69,9 +69,10 @@ de qualquer valor ser aplicado:
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Sem esta opção, o nas tenta `$LANG`/`$LC_MESSAGES`; sem nenhum dos dois, ou com um valor que não reconhece, usa inglês. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
+| `start_screen` | boolean | `true` | no | Whether nas opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, nas opens straight on the empty buffer. |
 
-`keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language` e
-`dim_inactive_windows` não valem em
+`keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
+`dim_inactive_windows` e `start_screen` não valem em
 `.nas/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 

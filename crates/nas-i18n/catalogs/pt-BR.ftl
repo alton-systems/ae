@@ -92,6 +92,7 @@ command-desc-history-delete = apagar histórico do projeto
 command-desc-message-history = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
 command-desc-review-open-picker = revisar — escolher o checkpoint
+command-desc-sponsor = como apoiar o nas
 command-desc-review = revisão
 command-desc-review-accept = aceitar o trecho
 command-desc-review-reject = rejeitar o trecho
@@ -578,3 +579,32 @@ replace-read-only = Este buffer é somente leitura — nada pra substituir aqui.
 replace-sed-bad-delimiter = comece com um delimitador, como /padrão/substituição/flags
 replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúsculas exatas, i ignorar maiúsculas, w palavra inteira
 arg-name-expression = expressão
+
+# Start screen (docs/keys.md, "Start screen").
+start-screen-title = nas
+start-screen-version = versão { $version }
+start-screen-author = por 2gab
+start-screen-license = o nas é software livre, GPL-3.0
+start-screen-sponsor-heading = Patrocine o desenvolvimento do nas!
+start-screen-type = digite
+start-screen-enter = <Enter>
+start-screen-sponsor = para apoiar o nas
+start-screen-open-file = para abrir um arquivo
+start-screen-palette = para todos os comandos
+start-screen-command-line = para a linha de comando
+start-screen-split = para dividir a janela
+start-screen-review = para revisar as mudanças da IA
+start-screen-quit = para sair
+start-screen-pending = ● { $agent } · { $count ->
+        [0] nenhum trecho para revisar
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    }
+
+# The `sponsor` command's read-only page.
+sponsor-title = Como apoiar o nas
+sponsor-intro = O nas é software livre, feito em público. Qualquer uma destas ajuda:
+sponsor-star = Dê uma estrela no repositório: { $url }
+sponsor-issues = Relate problemas e sugira ideias: { $url }/issues
+sponsor-contribute = Contribua com código: leia o CONTRIBUTING.md do repositório e abra um pull request.
+sponsor-coming-soon = O patrocínio chega em breve: { $url }

@@ -1,0 +1,12 @@
+---
+source: crates/nas-term/src/start_screen.rs
+assertion_line: 349
+expression: "render(&mut app, 30, 8)"
+---
+1                             
+~                             
+~             nas             
+~        version 0.1.0        
+~                             
+~                             
+[V] [no name]              1:1

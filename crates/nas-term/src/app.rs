@@ -77,6 +77,10 @@ pub struct Buffer {
     /// não se beneficia de quebra visual, e simplifica a revisão não
     /// ter que lidar com as duas coisas juntas.
     pub read_only: bool,
+    /// A name to show instead of the path, for a buffer with no file
+    /// behind it — the `sponsor` page ("How to support nas"). `None`
+    /// for every other buffer.
+    pub title: Option<String>,
     /// Where a window's cursor/scroll should pick up from the next
     /// time any window switches to show this buffer — this is what
     /// used to be `Document`'s own `cursor`/`Buffer`'s own `scroll`
@@ -130,6 +134,7 @@ impl Buffer {
             last_scroll: crate::wrap::ScrollAnchor::default(),
             last_scroll_left: 0,
             read_only: false,
+            title: None,
             wrap_override: None,
             highlighter,
             highlighted_source,
@@ -145,6 +150,7 @@ impl Buffer {
             last_scroll: crate::wrap::ScrollAnchor::default(),
             last_scroll_left: 0,
             read_only: true,
+            title: None,
             wrap_override: None,
             highlighter,
             highlighted_source,
@@ -658,6 +664,10 @@ pub struct App {
     /// a direction; same reasoning as `last_viewport`, just for the
     /// whole tree instead of one window's content area.
     last_window_area: ratatui::layout::Rect,
+    /// The start screen, while it's showing (docs/keys.md, "Start
+    /// screen") — set by `show_start_screen` when nas opens with no
+    /// file; the first key or paste clears it.
+    pub start_screen: Option<crate::start_screen::StartScreen>,
 }
 
 /// Os caminhos efetivos de uma carga de configuração — guardados só
@@ -723,6 +733,7 @@ impl App {
             review_picker: None,
             last_viewport: (0, 0),
             last_window_area: ratatui::layout::Rect::default(),
+            start_screen: None,
         }
     }
 
@@ -1723,6 +1734,11 @@ impl App {
         self.status_message = None;
         self.status_message_set_at = None;
 
+        // The start screen is a view, not text: any key takes it away
+        // and then does what it always does (docs/keys.md, "Start
+        // screen").
+        self.start_screen = None;
+
         if self.overlay.is_some() {
             self.handle_overlay_key(key);
             return;
@@ -1950,6 +1966,7 @@ impl App {
             SystemAction::MessageHistory => self.show_message_history(),
             SystemAction::ReviewOpen => self.open_review(None),
             SystemAction::ReviewOpenPicker => self.open_review_picker(),
+            SystemAction::Sponsor => self.open_sponsor_page(),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -3251,6 +3268,7 @@ impl App {
     }
 
     pub fn handle_paste(&mut self, text: String) {
+        self.start_screen = None;
         if let Some(prompt) = &mut self.replace_prompt {
             // The confirm step has no text to paste into.
             if self
@@ -4287,11 +4305,12 @@ impl App {
             self.set_status_message(tr!(self.catalog, "buffer-no-buffer-given"));
             return;
         }
-        match self
-            .buffers
-            .iter()
-            .position(|b| buffer_name(&b.document, &self.catalog).contains(query))
-        {
+        match self.buffers.iter().position(|b| {
+            b.title
+                .clone()
+                .unwrap_or_else(|| buffer_name(&b.document, &self.catalog))
+                .contains(query)
+        }) {
             Some(index) => {
                 self.set_active_buffer_index(index);
                 self.check_external_change_active();
@@ -4321,7 +4340,10 @@ impl App {
     /// o último buffer aberto deixa um `[sem nome]` vazio no lugar: o
     /// nas sempre tem pelo menos um buffer.
     fn close_buffer(&mut self) {
-        if self.document().is_modified() && !self.close_confirm_pending {
+        if self.document().is_modified()
+            && !self.buffers[self.active_buffer_index()].read_only
+            && !self.close_confirm_pending
+        {
             self.close_confirm_pending = true;
             self.set_status_message(tr!(
                 self.catalog,
@@ -4466,7 +4488,9 @@ impl App {
         let modified: Vec<String> = self
             .buffers
             .iter()
-            .filter(|b| b.document.is_modified())
+            // A read-only buffer (review, the `sponsor` page) has no
+            // file to save, so nothing to ask about.
+            .filter(|b| !b.read_only && b.document.is_modified())
             .map(|b| buffer_name(&b.document, &self.catalog))
             .collect();
 
@@ -6105,6 +6129,108 @@ impl App {
 
     /// `Ctrl+t m`: histórico de mensagens da echo area, num `Overlay`
     /// — mais recente primeiro, como `checkpoint_list`.
+    /// Shows the start screen (docs/keys.md, "Start screen") — `main`
+    /// calls this when nas opens with no file and the `start_screen`
+    /// option is on, after the project and history are attached, so
+    /// the live line can read them.
+    pub fn show_start_screen(&mut self) {
+        let journal_stat = self
+            .history_dir()
+            .map_or((None, None), |dir| journal_stat(&dir));
+        self.start_screen = Some(crate::start_screen::StartScreen {
+            pending: self.pending_ai_review(),
+            journal_stat,
+        });
+    }
+
+    /// Recomputes the start screen's live line when the journal changed
+    /// since it was last computed — the same cheap `mtime`/size check
+    /// as `check_review_live_update`, run from the same idle tick.
+    pub fn refresh_start_screen(&mut self) {
+        let Some(screen) = &self.start_screen else {
+            return;
+        };
+        let Some(history_dir) = self.history_dir() else {
+            return;
+        };
+        let stat = journal_stat(&history_dir);
+        if stat == screen.journal_stat {
+            return;
+        }
+        let pending = self.pending_ai_review();
+        if let Some(screen) = &mut self.start_screen {
+            screen.pending = pending;
+            screen.journal_stat = stat;
+        }
+    }
+
+    /// The AI hunks still waiting for review since the review
+    /// checkpoint — the same checkpoint and hunks `Ctrl+t v` opens on
+    /// (`default_review_checkpoint`, `gather_review_hunks`), counting
+    /// those with no accept/reject mark that aren't the user's own
+    /// edits alone. The agent is the one whose session made the
+    /// checkpoint. `None` when there's nothing to review.
+    pub(crate) fn pending_ai_review(&self) -> Option<crate::start_screen::PendingReview> {
+        let history_dir = self.history_dir()?;
+        let checkpoints = nas_history::list_checkpoints(&history_dir).ok()?;
+        let id = Self::default_review_checkpoint(&checkpoints)?;
+        let checkpoint = checkpoints.iter().find(|c| c.id == id)?;
+        let Author::Ai { agent, .. } = &checkpoint.author else {
+            return None;
+        };
+        let hunks = self
+            .gather_review_hunks(checkpoint, &history_dir)
+            .into_iter()
+            .filter(|hunk| hunk.decision.is_none())
+            .filter(|hunk| {
+                hunk.authors.is_empty()
+                    || hunk
+                        .authors
+                        .iter()
+                        .any(|author| !matches!(author, Author::User))
+            })
+            .count();
+        (hunks > 0).then(|| crate::start_screen::PendingReview {
+            agent: agent.clone(),
+            hunks,
+        })
+    }
+
+    /// `sponsor` (palette and `>sponsor`): opens the read-only "How to
+    /// support nas" page in the active window — or goes back to it,
+    /// when it's already open.
+    fn open_sponsor_page(&mut self) {
+        let title = tr!(self.catalog, "sponsor-title");
+        if let Some(index) = self
+            .buffers
+            .iter()
+            .position(|b| b.read_only && b.title.as_deref() == Some(title.as_str()))
+        {
+            self.set_active_buffer_index(index);
+            return;
+        }
+        let mut document = Document::empty();
+        let mut scratch = nas_editor::Cursor::at_start();
+        document.replace_all(&mut scratch, &crate::sponsor::page_text(&self.catalog));
+        document.set_cursor(&mut scratch, 0);
+        let mut buffer = Buffer::new_read_only(document);
+        buffer.title = Some(title);
+        self.buffers.push(buffer);
+        let index = self.buffers.len() - 1;
+        self.set_active_buffer_index(index);
+    }
+
+    /// The name the status line shows for the buffer in `window_id`:
+    /// its title when it has one (the `sponsor` page), otherwise
+    /// `buffer_name`.
+    pub fn buffer_display_name_for_window(&self, window_id: crate::window::WindowId) -> String {
+        let buffer = &self.buffers[self.buffer_index_for(window_id)];
+        buffer
+            .title
+            .clone()
+            .unwrap_or_else(|| buffer_name(&buffer.document, &self.catalog))
+    }
+
     fn show_message_history(&mut self) {
         if self.message_history().is_empty() {
             self.set_status_message(tr!(self.catalog, "message-history-empty"));
@@ -13892,5 +14018,95 @@ mod tests {
         // Any other io error keeps the OS's words.
         let other = io::Error::other("disk full");
         assert_eq!(error_text(&portuguese, &other), "disk full");
+    }
+
+    // --- Start screen (docs/keys.md, "Start screen") ---
+
+    #[test]
+    fn typing_hides_the_start_screen_and_inserts_the_character() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.show_start_screen();
+        assert!(app.start_screen.is_some());
+
+        app.handle_key(key(KeyCode::Enter)); // Visual -> Insert
+        assert!(app.start_screen.is_none(), "the first key takes it away");
+        app.handle_key(key(KeyCode::Char('a')));
+        assert_eq!(text(&app), "a");
+    }
+
+    #[test]
+    fn a_paste_hides_the_start_screen_and_inserts_the_text() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.show_start_screen();
+        app.handle_paste("hello".to_string());
+        assert!(app.start_screen.is_none());
+        assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn the_live_line_counts_unreviewed_ai_hunks() {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+
+        app.show_start_screen();
+        assert_eq!(
+            app.start_screen.as_ref().unwrap().pending,
+            None,
+            "no AI session yet, no live line"
+        );
+
+        // Two separate changes in one file: two hunks.
+        ai_checkpoint_and_disk(
+            &history_dir,
+            project_dir.path(),
+            "a.txt",
+            "one\ntwo\nthree\nfour\nfive\n",
+            "one\nTWO\nthree\nfour\nFIVE\n",
+            "s1",
+            100,
+        );
+
+        app.show_start_screen();
+        assert_eq!(
+            app.start_screen.as_ref().unwrap().pending,
+            Some(crate::start_screen::PendingReview {
+                agent: "claude-code".to_string(),
+                hunks: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn sponsor_on_the_command_line_opens_the_support_page() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(key(KeyCode::Char('>')));
+        type_str(&mut app, "sponsor");
+        app.handle_key(key(KeyCode::Enter));
+
+        assert!(app.command_line.is_none());
+        let window = app.active_window;
+        assert_eq!(
+            app.buffer_display_name_for_window(window),
+            "How to support nas"
+        );
+        assert!(app.buffer_read_only_for_window(window));
+        let page = text(&app);
+        assert!(page.starts_with("How to support nas"), "{page}");
+        assert!(page.contains(crate::sponsor::REPOSITORY_URL), "{page}");
+        assert!(page.contains("Sponsorship is coming soon"), "{page}");
+
+        // Nothing to save on a read-only page: quitting doesn't ask.
+        app.handle_key(ctrl_key(KeyCode::Char('q')));
+        assert!(app.should_quit);
+        app.should_quit = false;
+
+        // Running it again goes back to the same page, not a second one.
+        let buffers = app.buffers.len();
+        app.handle_key(key(KeyCode::Char('>')));
+        type_str(&mut app, "sponsor");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.buffers.len(), buffers);
     }
 }
