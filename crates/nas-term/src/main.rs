@@ -1,6 +1,7 @@
 //! Binário do nas: interface ratatui/crossterm e loop de eventos.
 
 mod app;
+mod buffer_list;
 mod command_line;
 mod config_render;
 mod file_selector;
@@ -203,7 +204,7 @@ async fn main() -> io::Result<()> {
     // After the project is attached, so the start screen's live line
     // can read the history (docs/keys.md, "Start screen").
     if start_screen {
-        app.show_start_screen();
+        app.start_on_intro();
     }
 
     let mut terminal = setup_terminal()?;

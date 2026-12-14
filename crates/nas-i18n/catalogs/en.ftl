@@ -88,7 +88,8 @@ command-desc-whole-buffer = the whole file
 command-desc-save = save
 command-desc-quit = quit the editor
 command-desc-open-file = open file
-command-desc-switch-buffer = switch buffer
+command-desc-switch-buffer = buffer list
+command-desc-previous-buffer = previous buffer (this window)
 command-desc-close-buffer = close the current buffer
 command-desc-reload-buffer = reload the buffer from disk
 command-desc-tempo = time (checkpoints and history)
@@ -244,8 +245,9 @@ buffer-no-file-given = No file given.
 buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
 buffer-open-error = Error opening '{ $path }': { $error }
 buffer-selector-no-file-found = No file found.
-buffer-no-buffer-given = No buffer given.
-buffer-not-found-for-query = No buffer found for "{ $query }".
+buffer-no-previous = No previous buffer in this window.
+buffer-list-prompt = Buffer
+buffer-list-empty = no buffer matches
 buffer-close-unsaved-confirm = { $name } has unsaved changes — Ctrl+K again closes without saving.
 buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — Ctrl+Q again quits without saving, Ctrl+S saves the current buffer
 buffer-read-only = Read-only buffer.
@@ -453,7 +455,6 @@ prompt-delete-history-confirm = Delete this project's entire history — type "{
 history-delete-confirm-word = delete
 
 message-history-empty = No messages yet.
-message-history-title = Message history (newest first) — any key closes
 
 # Which-key hints, palette/command-line chrome and the file selector
 # (ui.rs — PR 5). The "  »  " separator stays in Rust, not here: a
@@ -470,7 +471,6 @@ file-selector-empty = no file found
 # went through the catalog in PR 4b, above.
 prompt-search = Search
 prompt-goto-line = Go to line
-prompt-switch-buffer = Switch buffer ({ $buffers })
 
 # `nas history <subcommand>` (history_cli.rs — PR 6). "originals"/
 # "last_saves" (the `source` placeable) are the on-disk folder names

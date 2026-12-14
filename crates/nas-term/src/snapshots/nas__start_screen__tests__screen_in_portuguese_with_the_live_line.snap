@@ -1,6 +1,6 @@
 ---
 source: crates/nas-term/src/start_screen.rs
-assertion_line: 343
+assertion_line: 350
 expression: "render(&mut app, 80, 26)"
 ---
 1                                                                               
@@ -27,4 +27,4 @@ expression: "render(&mut app, 80, 26)"
 ~                                                                               
 ~                                                                               
 ~                                                                               
-[V] [sem nome]                                                               1:1
+[V] *intro*                                                                  1:1

@@ -1273,7 +1273,6 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "save" => SystemAction::Save,
         "quit" => SystemAction::Quit,
         "open-file" => SystemAction::OpenFile,
-        "switch-buffer" => SystemAction::SwitchBuffer,
         "close-buffer" => SystemAction::CloseBuffer,
         "reload-buffer" => SystemAction::ReloadBuffer,
         "checkpoint-new" => SystemAction::CheckpointNew,
@@ -1354,6 +1353,8 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "review-reject" => Action::ReviewReject,
         "goto-hunk" => Action::GotoHunk,
         "toggle-wrap" => Action::ToggleWrap,
+        "previous-buffer" => Action::PreviousBuffer,
+        "switch-buffer" => Action::SwitchBuffer,
         "focus-window-left" => Action::FocusWindowLeft,
         "focus-window-right" => Action::FocusWindowRight,
         "focus-window-down" => Action::FocusWindowDown,
@@ -1653,10 +1654,8 @@ z = "move-right"
             keymap.system_action(&Key::char('o')),
             Some(SystemAction::OpenFile)
         );
-        assert_eq!(
-            keymap.system_action(&Key::char('b')),
-            Some(SystemAction::SwitchBuffer)
-        );
+        // Switching buffers is the alternate class now: Alt+b, Alt+B.
+        assert_eq!(keymap.system_action(&Key::char('b')), None);
         assert_eq!(
             keymap.system_action(&Key::char('k')),
             Some(SystemAction::CloseBuffer)

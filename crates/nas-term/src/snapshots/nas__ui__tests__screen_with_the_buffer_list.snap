@@ -1,0 +1,9 @@
+---
+source: crates/nas-term/src/ui.rs
+assertion_line: 3887
+expression: rendered
+---
+Buffer  »
+/project/main.rs [+]
+/project/notes.md
+*intro*

@@ -11,7 +11,7 @@ use ratatui::widgets::Paragraph;
 use nas_i18n::tr;
 use nas_keys::{CatalogEntry, Key, PendingHint};
 
-use crate::app::{App, Overlay, PromptKind, ReviewPicker, buffer_name, checkpoint_row};
+use crate::app::{App, Overlay, PromptKind, ReviewPicker, checkpoint_row};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::file_selector::FileSelector;
 use crate::palette::Palette;
@@ -49,6 +49,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     if let Some(selector) = &app.file_selector {
         draw_file_selector(frame, root, app.catalog(), selector);
+        return;
+    }
+
+    if let Some(list) = &app.buffer_list {
+        draw_buffer_list(frame, root, app.catalog(), list);
         return;
     }
 
@@ -167,17 +172,20 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         }
         draw_status(frame, status_area, app, window_id, is_active);
 
-        if is_active
-            && let Some(screen) = &app.start_screen
-            && app.document_for_window(window_id).len_chars() == 0
-        {
+        // *intro*: the start screen, drawn over its empty buffer in
+        // whichever window shows it (docs/keys.md §5.13).
+        if app.shows_intro(window_id) && app.document_for_window(window_id).len_chars() == 0 {
+            let pending = app
+                .start_screen
+                .as_ref()
+                .and_then(|screen| screen.pending.as_ref());
             let tilde_area = if app.config().line_numbers {
                 gutter_area
             } else {
                 content_area
             };
             draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1);
-            crate::start_screen::draw(frame, content_area, app, screen);
+            crate::start_screen::draw(frame, content_area, app, pending);
         }
 
         if is_active {
@@ -457,6 +465,57 @@ fn draw_file_selector(
     frame.render_widget(Paragraph::new(lines), area);
 
     let cursor_x = area.x + (prompt.chars().count() + selector.query.chars().count()) as u16;
+    frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
+}
+
+/// The buffer list (`Alt+Shift+b`, docs/keys.md §5.8) — the file
+/// selector's look: the query on the first line, then the buffers,
+/// most recently used first, scrolled to keep the selection in view.
+/// "[+]" marks unsaved changes; special buffers (`*name*`) are dim.
+fn draw_buffer_list(
+    frame: &mut Frame,
+    area: Rect,
+    catalog: &nas_i18n::Catalog,
+    list: &crate::buffer_list::BufferList,
+) {
+    let prompt = format!("{}  »  ", tr!(catalog, "buffer-list-prompt"));
+    let mut lines = vec![Line::from(Span::styled(
+        format!("{prompt}{}", list.query),
+        Style::default().add_modifier(Modifier::BOLD),
+    ))];
+    let entries: Vec<_> = list.visible_entries().collect();
+    if entries.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr!(catalog, "buffer-list-empty"),
+            Style::default().add_modifier(Modifier::DIM),
+        )));
+    } else {
+        let available_rows = (area.height as usize).saturating_sub(1).max(1);
+        let start = if entries.len() <= available_rows {
+            0
+        } else {
+            list.selected
+                .saturating_sub(available_rows - 1)
+                .min(entries.len() - available_rows)
+        };
+        let end = (start + available_rows).min(entries.len());
+        for (offset, entry) in entries[start..end].iter().enumerate() {
+            let mut style = Style::default();
+            if entry.special {
+                style = style.add_modifier(Modifier::DIM);
+            }
+            if start + offset == list.selected {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            let modified = if entry.modified { " [+]" } else { "" };
+            lines.push(Line::from(Span::styled(
+                format!("{}{modified}", entry.name),
+                style,
+            )));
+        }
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+    let cursor_x = area.x + (prompt.chars().count() + list.query.chars().count()) as u16;
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
@@ -1948,22 +2007,11 @@ fn place_prompt_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
     frame.set_cursor_position((x, echo_area.y));
 }
 
-/// Rótulo exibido na echo area enquanto um prompt está ativo. O
-/// de trocar de buffer lista os buffers abertos, como pedido na etapa
-/// 5c — é a única informação que o usuário precisa pra saber o que
-/// digitar.
+/// Rótulo exibido na echo area enquanto um prompt está ativo.
 fn prompt_label(app: &App, kind: PromptKind) -> String {
     match kind {
         PromptKind::Search => tr!(app.catalog(), "prompt-search"),
         PromptKind::GotoLine => tr!(app.catalog(), "prompt-goto-line"),
-        PromptKind::SwitchBuffer => {
-            let names: Vec<String> = app
-                .buffers
-                .iter()
-                .map(|buffer| buffer_name(&buffer.document, app.catalog()))
-                .collect();
-            tr!(app.catalog(), "prompt-switch-buffer", "buffers" => names.join(", "))
-        }
         PromptKind::CheckpointName => tr!(app.catalog(), "prompt-checkpoint-name"),
         PromptKind::RestoreCheckpoint => tr!(app.catalog(), "prompt-restore-checkpoint"),
         PromptKind::DeleteHistoryConfirm => {
@@ -2467,8 +2515,6 @@ mod tests {
 
     #[test]
     fn tela_com_mensagem_longa_cortada() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let mut document = Document::empty();
         let mut scratch_cursor = nas_editor::Cursor::at_start();
         for ch in "ola mundo".chars() {
@@ -2480,14 +2526,9 @@ mod tests {
             doc.move_to_buffer_end(cursor);
         }
 
-        // Ctrl+b com uma consulta bem longa: "nenhum buffer encontrado
-        // para <consulta>" fica maior que qualquer terminal razoável.
-        app.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
-        let long_query = "x".repeat(80);
-        for c in long_query.chars() {
-            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
-        }
-        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        // A message far longer than any reasonable terminal (the old
+        // Ctrl+b prompt's "no buffer found" message, kept as the text).
+        app.set_status_message(format!("No buffer found for \"{}\".", "x".repeat(80)));
 
         let full_message = app
             .status_message()
@@ -3798,16 +3839,52 @@ mod tests {
                 .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
         };
-        let status = (0..12)
-            .map(row)
-            .find(|r| r.contains("How to support nas  ") || r.starts_with("[V]"))
-            .unwrap();
-        assert!(status.contains("How to support nas"), "{status}");
+        let status = (0..12).map(row).find(|r| r.starts_with("[V]")).unwrap();
+        assert!(status.contains("*sponsor*"), "{status}");
         assert!(!status.contains("[+]"), "{status}");
         for y in 0..12u16 {
             for x in 0..100u16 {
                 assert_ne!(buffer[(x, y)].fg, Color::Red, "red at {x},{y}: {}", row(y));
             }
         }
+    }
+
+    #[test]
+    fn screen_with_the_buffer_list() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let press = |app: &mut App, code: KeyCode, modifiers: KeyModifiers| {
+            app.handle_key(KeyEvent::new(code, modifiers));
+        };
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.start_on_intro();
+        for name in ["notes.md", "main.rs"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "x\n").unwrap();
+            press(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+            for c in path.to_str().unwrap().chars() {
+                press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
+            }
+            press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        }
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE); // Insert
+        press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE); // unsaved
+        press(&mut app, KeyCode::Char(' '), KeyModifiers::ALT); // Visual
+        press(
+            &mut app,
+            KeyCode::Char('B'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        );
+
+        // Trailing spaces trimmed: their count depends on how long the
+        // temporary directory's path is.
+        let rendered = render_to_string(&mut app, 50, 6)
+            .replace(dir.path().to_str().unwrap(), "/project")
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n");
+        insta::assert_snapshot!(rendered);
     }
 }
