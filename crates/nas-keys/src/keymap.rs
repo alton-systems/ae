@@ -311,10 +311,11 @@ pub struct Keymap {
     /// pra dica which-key (docs/keys.md regra 8) — ela não é
     /// alfabetizada como as dicas da máquina modal.
     system_prefixes: HashMap<String, Vec<SystemPrefixEntry>>,
-    /// The prefixes some binding opens with `repeat = true`
-    /// (docs/decisions/0018-multiple-selections.md §2) — a property of
-    /// the prefix, wherever it is opened from.
-    repeating_prefixes: HashSet<String>,
+    /// The keys that re-arm each prefix declared with `rearm = [...]`
+    /// (docs/decisions/0018-multiple-selections.md §2, re-arm
+    /// amendment) — a property of the prefix, wherever it is opened
+    /// from. Keys in canonical qwerty, like every table.
+    rearm_keys: HashMap<String, HashSet<Key>>,
 }
 
 /// Uma tecla dentro de um prefixo de sistema (`[system_prefixes.*]`),
@@ -406,9 +407,17 @@ impl Keymap {
         }
     }
 
-    /// Whether prefix `name` was declared with `repeat = true`.
+    /// Whether prefix `name` re-arms after some of its keys.
+    #[cfg(test)]
     pub(crate) fn is_repeating_prefix(&self, name: &str) -> bool {
-        self.repeating_prefixes.contains(name)
+        self.rearm_keys.contains_key(name)
+    }
+
+    /// Whether `key`, run inside prefix `name`, re-arms it.
+    pub(crate) fn rearms(&self, name: &str, key: Key) -> bool {
+        self.rearm_keys
+            .get(name)
+            .is_some_and(|keys| keys.contains(&key))
     }
 
     /// As teclas e descrições de `[review]` — a dica which-key
@@ -944,11 +953,13 @@ enum RawBinding {
     Named(String),
     Prefix {
         prefix: String,
-        /// `repeat = true` (docs/decisions/0018-multiple-selections.md
-        /// §2): after one of the prefix's keys runs, the prefix stays
-        /// armed; a key it doesn't claim disarms it and runs normally.
+        /// `rearm = ["k", ...]` (docs/decisions/0018-multiple-selections.md
+        /// §2, re-arm amendment): after one of these keys runs, the
+        /// prefix stays armed, and while re-armed only these keys stay
+        /// in it — any other key disarms it and runs as usual. The
+        /// first key after the prefix still sees its whole table.
         #[serde(default)]
-        repeat: bool,
+        rearm: Vec<String>,
     },
     Verb {
         verb: String,
@@ -1040,7 +1051,8 @@ struct RawObjects {
 
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
-        let repeating_prefixes = [
+        let mut rearm_keys: HashMap<String, HashSet<Key>> = HashMap::new();
+        for binding in [
             &self.insert,
             &self.visual,
             &self.review,
@@ -1050,14 +1062,16 @@ impl RawKeymap {
         .into_iter()
         .chain(self.prefixes.values())
         .flat_map(HashMap::values)
-        .filter_map(|binding| match binding {
-            RawBinding::Prefix {
-                prefix,
-                repeat: true,
-            } => Some(prefix.clone()),
-            _ => None,
-        })
-        .collect();
+        {
+            if let RawBinding::Prefix { prefix, rearm } = binding
+                && !rearm.is_empty()
+            {
+                let keys = rearm_keys.entry(prefix.clone()).or_default();
+                for spec in rearm {
+                    keys.insert(parse_key(spec)?);
+                }
+            }
+        }
         let visual = resolve_bindings(self.visual)?;
         let (objects_horizontal, objects_vertical) = derive_movement_objects(&visual);
         let (system, system_prefix_keys) = resolve_system(self.system)?;
@@ -1086,7 +1100,7 @@ impl RawKeymap {
             system,
             system_prefix_keys,
             system_prefixes: resolve_system_prefixes(self.system_prefixes)?,
-            repeating_prefixes,
+            rearm_keys,
         })
     }
 }

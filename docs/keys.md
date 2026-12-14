@@ -789,13 +789,16 @@ ABNT2 it is Shift + the key left of `Z`; it is in neither layout
 diagram, so the qwerty-abnt translation leaves it alone, and it
 arrives as plain text under both the Kitty protocol and the legacy
 encoding.
-It is the only prefix declared with `repeat = true`
-(`"|" = { prefix = "selections", repeat = true }`): after one of its
-keys acts, the prefix stays armed, so `| k k k` adds three cursors.
-Once re-armed, a key outside the table disarms it **and runs as
-usual** (`| k k` then `Enter` enters Insert at three cursors); `Esc`
-only disarms it. An unknown key right after `|` cancels, like any
-prefix.
+It is the only prefix that re-arms
+(`"|" = { prefix = "selections", rearm = ["k", "l", "n", "j", ";"] }`):
+after one of the keys that create or move cursors (`k l n j ;`), the
+prefix stays armed, so `| k k k` adds three cursors. The first key
+after `|` sees the whole table — an unknown one cancels, like any
+prefix. Once re-armed, only those five keys stay in the prefix (the
+which-key hint lists only them); any other key disarms it **and runs
+as usual**: `| k k d w ;` deletes a word at three cursors, `| k k u`
+undoes, `| k k Enter` enters Insert at three cursors. So `| d` removes
+the primary only right after `|`. `Esc` only disarms it.
 
 | Keys | Action |
 |---|---|
