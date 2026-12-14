@@ -523,3 +523,8 @@ crate) — por isso está aqui, não direto em código, seguindo a regra do
   `Author::Ai { agent, session }` já existe e já está testado; só
   passa a ser preenchido por um agente de verdade em vez de um autor
   simulado.
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0022-working-modes-with-ai.md — each journal entry also records the working mode (§3).
+- docs/decisions/0023-authorship-beyond-the-commit.md — this history's authorship carried past the commit (git notes) and shown on the cursor line.

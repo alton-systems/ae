@@ -567,3 +567,7 @@ nas não tem equivalente), sem precisar de nenhuma contagem manual.
   condicional ao estado de um jeito visível pro usuário (fora disso,
   os prefixos de hoje sempre fazem algo quando a tecla existe na
   tabela).
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0023-authorship-beyond-the-commit.md — review state becomes one of the layers over the text, sharing one presentation (§5).

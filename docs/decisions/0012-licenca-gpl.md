@@ -129,3 +129,7 @@ do projeto — sem transferir nem licenciar nada a mais. Documentado em
 - Os `highlights.scm` de `nas-syntax` (ADR 0010) mantêm a atribuição
   MIT que já tinham — licença de arquivo de terceiro, não do nas;
   continuam compatíveis (MIT é permissiva) sem nenhuma mudança.
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0020-reader.md — MuPDF (AGPL) for drawing PDF pages: its licence is checked against this ADR before `deny.toml` allows it.

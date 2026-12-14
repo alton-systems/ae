@@ -421,3 +421,8 @@ histórico, grava, e termina.
   o PR de implementação desta ADR, não para este PR de documentação
   (mesmo padrão que a própria ADR 0006 já usou para o `CLAUDE.md` da
   etapa 3a).
+
+## Related decisions (added 2026-12-14)
+
+- docs/decisions/0022-working-modes-with-ai.md — in manual and pair, `nas hook` also denies file edits and adds context (§2).
+- docs/decisions/0023-authorship-beyond-the-commit.md — a `post-commit` hook writes this authorship, with its evidence level, into git notes.
