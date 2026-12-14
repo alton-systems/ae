@@ -1,5 +1,5 @@
 //! Formatação de data/hora compartilhada — usada tanto por
-//! `nas-term` (exibição em `Ctrl+t l`/`Ctrl+t a`) quanto por
+//! `nas-term` (exibição em `@ @`/`@ b`) quanto por
 //! `nas-commands` (nome do checkpoint automático de sessão, ADR 0006
 //! §6, etapa 3e). Movida de `nas-term::app` pra aqui pra não duplicar
 //! o mesmo algoritmo nos dois lugares.

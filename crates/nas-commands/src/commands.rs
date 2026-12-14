@@ -959,7 +959,7 @@ pub struct CheckpointRestoreArgs {
 }
 
 /// Como `checkpoint_restore` escreve de verdade — a mesma trait que
-/// `nas-term::App` implementa pra `Ctrl+t r` (docs/decisions/0006,
+/// `nas-term::App` implementa pra `@ r` (docs/decisions/0006,
 /// "restaurar sem duplicação": a orquestração em si
 /// (`nas_history::restore`) é uma função só, compartilhada; só isto
 /// muda entre os dois lados). `current_content`/`write` reaproveitam

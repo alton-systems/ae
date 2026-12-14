@@ -40,7 +40,7 @@ pub struct StartScreen {
     pub(crate) journal_stat: (Option<SystemTime>, Option<u64>),
 }
 
-/// Unreviewed AI hunks since the review checkpoint — what `Ctrl+t v`
+/// Unreviewed AI hunks since the review checkpoint — what `@ v`
 /// would open on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingReview {
@@ -60,7 +60,7 @@ struct TypeRow {
 /// shortcut label (`Ctrl+` on the first key when it's a system key),
 /// but the space bar is "Space", not the keymap's "SPC", and a key the
 /// layout types as itself shows as itself (`Machine::display_key`).
-fn key_label(app: &App, entry: &CatalogEntry) -> String {
+pub(crate) fn key_label(app: &App, entry: &CatalogEntry) -> String {
     entry
         .keys
         .iter()

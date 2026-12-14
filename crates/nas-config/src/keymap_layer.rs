@@ -41,6 +41,18 @@ fn legacy_commands_table_warning(file: &Path, user_value: &toml::Value) -> Optio
     has_commands_table.then(|| ConfigError::new(file, ConfigErrorKind::CommandsTableLeftover))
 }
 
+/// Warns (never errors) when the user's `keymap.toml` still has a
+/// `[system_prefixes]` table: the `Ctrl+t` prefix is gone and the
+/// history keys moved to `[prefixes.time]` (`@`). The table is ignored
+/// when building the keymap; this only says so.
+fn legacy_system_prefixes_warning(file: &Path, user_value: &toml::Value) -> Option<ConfigError> {
+    let has_table = matches!(
+        user_value.get("system_prefixes"),
+        Some(toml::Value::Table(table)) if !table.is_empty()
+    );
+    has_table.then(|| ConfigError::new(file, ConfigErrorKind::SystemPrefixesTableLeftover))
+}
+
 /// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda usa
 /// um nome antigo de ação — varre todo valor-folha de `user_value`
 /// (antes do merge com o padrão, que não usa mais o nome antigo)
@@ -115,6 +127,7 @@ pub(crate) fn load_keymap(
     })?;
     let mut warnings = legacy_action_warnings(file, &user_value);
     warnings.extend(legacy_commands_table_warning(file, &user_value));
+    warnings.extend(legacy_system_prefixes_warning(file, &user_value));
 
     let merged = merge_root(default_value, user_value);
     let merged_source = toml::to_string(&merged).map_err(|err| {
@@ -334,6 +347,21 @@ mod tests {
     }
 
     #[test]
+    fn leftover_system_prefixes_table_warns_but_never_errors() {
+        let (keymap, warnings) = load_keymap(
+            &file(),
+            Some("[system_prefixes.tempo]\nn = \"checkpoint-new\"\n"),
+        )
+        .expect("a leftover [system_prefixes] shouldn't block loading");
+        assert_eq!(warnings.len(), 1);
+        assert!(matches!(
+            *warnings[0].kind,
+            ConfigErrorKind::SystemPrefixesTableLeftover
+        ));
+        assert_eq!(keymap, Keymap::default_keymap());
+    }
+
+    #[test]
     fn leftover_commands_table_in_keymap_toml_warns_but_never_errors() {
         // ADR 0016 §2: [commands] left the keymap — a table left
         // behind by an old keymap.toml is ignored when building the
@@ -367,13 +395,13 @@ mod tests {
 
     #[test]
     fn comando_sem_atalho_depois_de_remover_a_unica_tecla_continua_na_paleta() {
-        // "[system_prefixes.tempo] z = false" — exatamente como um
+        // "[prefixes.time] z = false" — exatamente como um
         // usuário removeria a única tecla de "history-delete" em
         // keymap.toml (ADR/docs/config.md). A paleta de comandos
         // (nas-term) ainda deveria listar o comando, sem atalho, e
         // conseguir executá-lo direto (ver `CatalogEntry::target`).
-        let (keymap, _) = load_keymap(&file(), Some("[system_prefixes.tempo]\nz = false\n"))
-            .expect("deveria carregar");
+        let (keymap, _) =
+            load_keymap(&file(), Some("[prefixes.time]\nz = false\n")).expect("deveria carregar");
 
         let mut machine = nas_keys::Machine::new();
         machine.set_keymap(keymap);

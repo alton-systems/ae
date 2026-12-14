@@ -11,8 +11,8 @@
 //! Autoria, journal (2a) e checkpoints com poda (2b) já existem.
 //! Esta etapa acrescenta diff entre checkpoints (via a crate
 //! `similar`) e uma listagem de autoria por arquivo
-//! (`file_history`) — ligados ao `nas-term` pelas teclas `Ctrl+t`
-//! (prefixo "tempo") e pela restauração de um checkpoint, via
+//! (`file_history`) — ligados ao `nas-term` pelas teclas `@`
+//! (prefixo "time") e pela restauração de um checkpoint, via
 //! `nas_editor::Document::replace_all`. Detecção de mudança externa
 //! (`Author::External`) fica pra etapa 2d.
 //!

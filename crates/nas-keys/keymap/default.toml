@@ -111,6 +111,10 @@ SPC = { prefix = "leader" }
 # amendment) — the same prefix "M-/" opens in [universal], so it
 # also works from Insert.
 "/" = { prefix = "split" }
+# "@" reads as "at a point in time", as in git's reflog syntax
+# (HEAD@{1}, @{yesterday}): the history and review keys. "M-@" in
+# [universal] opens the same prefix from Insert.
+"@" = { prefix = "time" }
 # "|" reads as a text cursor, the way "/" reads as a cut: multiple
 # selections (docs/decisions/0018-multiple-selections.md §2, prefix
 # amendment). On ABNT2 it is Shift + the key left of Z; neither layout
@@ -234,18 +238,21 @@ q = "quit"
 o = "open-file"
 k = "close-buffer"
 r = "reload-buffer"
-t = { prefix = "tempo" }
 
-[system_prefixes.tempo]
+# The time prefix ("@" in [visual], "M-@" in [universal]): history,
+# checkpoints and the review. These stay system commands, named here
+# in a modal prefix. "@ @" (time, twice) lists every checkpoint; "v"
+# opens the review straight away and "V" (Shift intensifies) picks the
+# checkpoint first (docs/decisions/0008-modo-de-revisao.md §1/§4). "z"
+# is destructive: the hint and the palette show it apart, and it still
+# asks for the confirmation word.
+[prefixes.time]
 n = "checkpoint-new"
-l = "checkpoint-list"
-e = "checkpoint-diff"
+"@" = "checkpoint-list"
+"=" = "checkpoint-diff"
 r = "checkpoint-restore"
-a = "checkpoint-blame"
+b = "checkpoint-blame"
 m = "message-history"
-# "v" abre a revisão direto, no padrão; Shift ("V") leva a ação ao seu
-# extremo — mostra a lista de checkpoints pra escolher, em vez do
-# caminho direto (docs/decisions/0008-modo-de-revisao.md §1/§4).
 v = "review-open"
 V = "review-open-picker"
 z = { action = "history-delete", destructive = true }
@@ -287,6 +294,8 @@ z = { action = "history-delete", destructive = true }
 # Insert too, without leaving it first (docs/decisions/0015-windows.md,
 # split-key amendment).
 "M-/" = { prefix = "split" }
+# Same prefix "@" opens in [visual]: history and review from Insert.
+"M-@" = { prefix = "time" }
 
 # [resize] (docs/decisions/0015-windows.md, i3 amendment): reached by
 # "M-r", above. Bare keys, like [review] — once inside, Alt isn't

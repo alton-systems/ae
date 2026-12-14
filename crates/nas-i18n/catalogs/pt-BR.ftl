@@ -83,7 +83,7 @@ command-desc-switch-buffer = lista de buffers
 command-desc-previous-buffer = buffer anterior (desta janela)
 command-desc-close-buffer = fechar o buffer atual
 command-desc-reload-buffer = recarregar o buffer a partir do disco
-command-desc-tempo = tempo (checkpoints e histórico)
+command-desc-time = tempo (checkpoints e histórico)
 command-desc-checkpoint-new = novo checkpoint
 command-desc-checkpoint-list = listar checkpoints
 command-desc-checkpoint-diff = diff entre checkpoints
@@ -175,6 +175,7 @@ config-error-unknown-key = chave desconhecida: { $key }
 config-error-project-only-option = a opção { $key } só vale na configuração do usuário, não no projeto
 config-error-read-failed = não foi possível ler: { $details }
 config-error-internal-merge-error = erro interno ao combinar o keymap: { $details }
+config-error-system-prefixes-table-leftover = [system_prefixes] não é mais lido — as teclas de histórico saíram de Ctrl+t pra [prefixes.time], aberto por "@" (docs/keys.md §5.14)
 config-error-commands-table-leftover = [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = nome antigo { $old }, use { $new }
 config-error-expected-table-at-root = esperava uma tabela na raiz
@@ -267,7 +268,7 @@ selections-prompt-select-count = { $count ->
 selections-prompt-keep-count = mantém { $kept } de { $total }
 selections-prompt-remove-count = remove { $removed } de { $total }
 
-# Checkpoints e histórico (Ctrl+t n/l/e/a/r/z) — PR 4b.
+# Checkpoints e histórico (@ n/@/=/b/r/z) — PR 4b.
 history-not-available = Histórico não disponível.
 checkpoint-pre-restore-name = antes de restaurar { $name }
 history-error-no-file-name-to-write = O caminho não tem nome de arquivo para gravar.
@@ -312,7 +313,7 @@ checkpoint-no-checkpoint-given = Nenhum checkpoint informado.
 checkpoint-not-found-by-query = Nenhum checkpoint encontrado para "{ $query }".
 checkpoint-restore-confirm-unsaved = Sem salvar: { $files }.
 checkpoint-restore-confirm-untracked = Não rastreados por este checkpoint, vão pro original ou pra lixeira: { $files }.
-checkpoint-restore-confirm-suffix = Ctrl+t r de novo com o mesmo nome confirma.
+checkpoint-restore-confirm-suffix = { $key } de novo com o mesmo nome confirma.
 checkpoint-restore-done = Restaurado o checkpoint "{ $name }" ({ $count ->
         [0] nenhum arquivo
         [one] 1 arquivo
@@ -340,7 +341,7 @@ authors-mixed = misto ({ $parts })
 evidence-confirmed = confirmada
 evidence-unknown = desconhecida
 
-# Revisão (Ctrl+t v/V, g h, Esc, u) — PR 4b.
+# Revisão (@ v/V, g h, Esc, u) — PR 4b.
 review-no-ai-session = Nenhuma sessão de IA pra revisar ainda.
 review-live-update = revisão atualizada: { $sign }{ $count ->
         [one] { $count } trecho
@@ -417,7 +418,7 @@ review-group-reject-unsaved = { $count ->
     }
 resize-footer-hint = Esc/Enter concluído
 
-# Rótulos de prompt pra checkpoints/histórico (Ctrl+t n/r/z) — PR 4b.
+# Rótulos de prompt pra checkpoints/histórico (@ n/r/z) — PR 4b.
 # history-delete-confirm-word é a palavra de onde o prompt e a
 # conferência em `App::confirm_delete_history` resolvem as duas,
 # então nunca ficam fora de sincronia (revisão da PR 7); "delete"
