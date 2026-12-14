@@ -10,8 +10,9 @@ use std::sync::Mutex;
 use rmcp::ErrorData as McpError;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
-    CallToolRequestParam, CallToolResult, Content, Implementation, ListToolsResult,
-    PaginatedRequestParam, ServerCapabilities, ServerInfo, Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock as Content,
+    Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    Tool, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 
@@ -71,10 +72,10 @@ impl NasMcpHandler {
     /// do projeto, ou negado — direto, se a política simplesmente não
     /// libera o efeito; com o motivo, se `permissions.toml` for
     /// inválido. Não há ainda pergunta interativa nem "sempre nesta
-    /// sessão" (etapa 3d, revisão abaixo): o `rmcp` 0.3 fixado neste
-    /// workspace não suporta `elicitation` (adicionado só em versões
-    /// bem posteriores, major 1.0+), então o único canal de aprovação
-    /// desta etapa é o arquivo.
+    /// sessão" (etapa 3d, revisão abaixo): the only approval channel
+    /// is the file. When this was written, rmcp 0.3 had no
+    /// `elicitation`; rmcp 3 does, but using it for interactive
+    /// approval is a separate decision, not part of the version bump.
     ///
     /// **Lê `permissions.toml` de novo em toda chamada** (revisão
     /// pedida na revisão do PR), nunca um valor cacheado desde
@@ -335,11 +336,14 @@ fn spec_to_tool(spec: &CommandSpec) -> Tool {
     // (ADR 0006 §8, revisão).
     input_schema.remove("$schema");
     input_schema.remove("title");
-    Tool {
-        name: spec.name.into(),
-        description: Some(spec.description.into()),
-        input_schema: std::sync::Arc::new(input_schema),
-        annotations: annotations_for(spec.max_effect),
+    let tool = Tool::new(
+        spec.name,
+        spec.description,
+        std::sync::Arc::new(input_schema),
+    );
+    match annotations_for(spec.max_effect) {
+        Some(annotations) => tool.with_annotations(annotations),
+        None => tool,
     }
 }
 
@@ -367,20 +371,14 @@ fn annotations_for(effect: Effect) -> Option<ToolAnnotations> {
 }
 
 impl ServerHandler for NasMcpHandler {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo {
-            server_info: Implementation {
-                name: "nas-mcp".to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-            },
-            capabilities: ServerCapabilities::builder().enable_tools().build(),
-            ..Default::default()
-        }
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("nas-mcp", env!("CARGO_PKG_VERSION")))
     }
 
     async fn list_tools(
         &self,
-        _request: Option<PaginatedRequestParam>,
+        _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let tools = self
@@ -395,7 +393,22 @@ impl ServerHandler for NasMcpHandler {
 
     async fn call_tool(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        self.call_tool_result(request, context)
+            .map(CallToolResponse::from)
+    }
+}
+
+impl NasMcpHandler {
+    /// The body of `call_tool`. rmcp 3 wraps the result in
+    /// `CallToolResponse` (which can also be a task or an input
+    /// request); nas only ever completes a call, so the logic stays
+    /// on the plain `CallToolResult`.
+    fn call_tool_result(
+        &self,
+        request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let Some(spec) = self

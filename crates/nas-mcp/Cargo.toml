@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 nas-commands = { path = "../nas-commands" }
 nas-history = { path = "../nas-history" }
-rmcp = { version = "0.3", features = ["transport-io"] }
+rmcp = { version = "3.13", features = ["transport-io"] }
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["io-std"] }
 tracing = "0.1.44"
