@@ -239,6 +239,13 @@ buffer-external-change-pending = { $file } changed on disk — Ctrl+R reloads
 buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
+# Multiple selections (docs/decisions/0018-multiple-selections.md §2).
+selections-only-one = Only one selection — nothing to remove.
+selections-no-line-below = No line below to add a cursor on.
+selections-no-line-above = No line above to add a cursor on.
+selections-no-word = No word under the cursor.
+selections-all-occurrences = Every occurrence is already selected.
+status-selections = { $count } sel
 
 # Checkpoints & history (Ctrl+t n/l/e/a/r/z) — PR 4b.
 history-not-available = History isn't available.
