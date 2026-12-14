@@ -204,7 +204,6 @@ pub enum SystemAction {
     Save,
     Quit,
     OpenFile,
-    SwitchBuffer,
     CloseBuffer,
     /// `Ctrl+r` — recarrega o buffer atual a partir do disco,
     /// descartando qualquer edição local não salva (pede confirmação
@@ -242,11 +241,10 @@ pub enum SystemAction {
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 17] = [
+    pub(crate) const ALL: [SystemAction; 16] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
-        SystemAction::SwitchBuffer,
         SystemAction::CloseBuffer,
         SystemAction::ReloadBuffer,
         SystemAction::CheckpointNew,
@@ -269,7 +267,6 @@ impl SystemAction {
             SystemAction::Save => "save",
             SystemAction::Quit => "quit",
             SystemAction::OpenFile => "open-file",
-            SystemAction::SwitchBuffer => "switch-buffer",
             SystemAction::CloseBuffer => "close-buffer",
             SystemAction::ReloadBuffer => "reload-buffer",
             SystemAction::CheckpointNew => "checkpoint-new",
@@ -402,6 +399,13 @@ pub enum Action {
     /// entre as quais se alterna, do mesmo jeito que `Alt+Espaço` já
     /// alterna Insert/Visual — docs/keys.md §4.
     ToggleWrap,
+    /// `Alt+b` (`[universal]`): the window's previous buffer — press
+    /// again to go back, like Vim's `Ctrl+^`. Alternate class: the
+    /// window alternates between two buffers (docs/keys.md §4).
+    PreviousBuffer,
+    /// `Alt+Shift+b` (`[universal]`, Shift intensifies): the buffer
+    /// list, to pick any open buffer for the window.
+    SwitchBuffer,
     /// `Alt+j`/`Alt+;`/`Alt+k`/`Alt+l` — move focus to the window to
     /// the left/right/below/above (docs/keys.md §5.8,
     /// docs/decisions/0015-windows.md §3). Classe alternar (Alt):
@@ -579,6 +583,8 @@ impl Action {
             Action::ReviewPrevFile => "review-prev-file",
             Action::GotoHunk => "goto-hunk",
             Action::ToggleWrap => "toggle-wrap",
+            Action::PreviousBuffer => "previous-buffer",
+            Action::SwitchBuffer => "switch-buffer",
             Action::FocusWindowLeft => "focus-window-left",
             Action::FocusWindowRight => "focus-window-right",
             Action::FocusWindowDown => "focus-window-down",
@@ -701,6 +707,8 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::ReviewPrevFile,
     Action::GotoHunk,
     Action::ToggleWrap,
+    Action::PreviousBuffer,
+    Action::SwitchBuffer,
     Action::FocusWindowLeft,
     Action::FocusWindowRight,
     Action::FocusWindowDown,
@@ -1896,7 +1904,6 @@ mod tests {
                 SystemAction::Save
                 | SystemAction::Quit
                 | SystemAction::OpenFile
-                | SystemAction::SwitchBuffer
                 | SystemAction::CloseBuffer
                 | SystemAction::ReloadBuffer
                 | SystemAction::CheckpointNew
@@ -1915,7 +1922,7 @@ mod tests {
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 17);
+        assert_eq!(SystemAction::ALL.len(), 16);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -1956,6 +1963,8 @@ mod tests {
                 | Action::ReviewPrevFile
                 | Action::GotoHunk
                 | Action::ToggleWrap
+                | Action::PreviousBuffer
+                | Action::SwitchBuffer
                 | Action::FocusWindowLeft
                 | Action::FocusWindowRight
                 | Action::FocusWindowDown
@@ -2011,7 +2020,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 73);
+        assert_eq!(NAMED_ACTIONS.len(), 75);
     }
 
     fn keys(s: &str) -> Vec<Key> {

@@ -232,7 +232,6 @@ a = "whole-buffer"
 s = "save"
 q = "quit"
 o = "open-file"
-b = "switch-buffer"
 k = "close-buffer"
 r = "reload-buffer"
 t = { prefix = "tempo" }
@@ -272,6 +271,13 @@ z = { action = "history-delete", destructive = true }
 "M-i" = "equalize-windows"
 "M-e" = "toggle-split-axis"
 "M-r" = "enter-resize"
+# Buffers (docs/keys.md §5.8): switching only alternates what the
+# window shows, so it's the Alt class, not Ctrl (open, save, reload and
+# close stay Ctrl). "M-b" goes back to the window's previous buffer —
+# press again to return, like Vim's Ctrl+^; Shift intensifies: "M-B"
+# opens the buffer list.
+"M-b" = "previous-buffer"
+"M-B" = "switch-buffer"
 # "M-q" closes a window other than the active one, without moving to
 # it (docs/decisions/0015-windows.md, close-prefix amendment): a
 # direction, or the number every window shows while it's pending.

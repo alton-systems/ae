@@ -1,7 +1,8 @@
-//! The start screen (docs/keys.md, "Start screen"): plain text drawn
-//! over the empty buffer when nas opens with no file, in the spirit of
-//! Vim's intro screen. It is a view, never buffer text — the first key
-//! or paste takes it away (`App::handle_key`/`App::handle_paste`).
+//! The start screen (docs/keys.md §5.13): plain text drawn over the
+//! empty, read-only `*intro*` buffer, in whichever window shows it, in
+//! the spirit of Vim's intro screen. It is drawn, never buffer text;
+//! entering Insert on `*intro*` starts a new `[no name]` buffer
+//! (`App::handle_key`).
 //!
 //! Every word comes from the catalog; every key comes from the keymap
 //! through `Machine::command_catalog`, so a remap (or the ABNT2 layout)
@@ -29,8 +30,8 @@ const NEEDS_YOU_COLOR: Color = {
     Color::Rgb(r, g, b)
 };
 
-/// The start screen while it's showing. Only the live line needs
-/// state; everything else is read from the catalog and the keymap at
+/// The start screen's live-line cache, kept while `*intro*` is open.
+/// Only the live line needs state; everything else is read from the catalog and the keymap at
 /// draw time.
 pub struct StartScreen {
     pub(crate) pending: Option<PendingReview>,
@@ -99,7 +100,11 @@ fn plain_centered(text: String, style: Style, area_width: usize) -> (Line<'stati
 /// The full screen's lines, each already padded to its centered
 /// column for `area_width`, and the widest line's width — so `draw`
 /// only has to decide whether it fits.
-fn full_lines(app: &App, screen: &StartScreen, area_width: usize) -> (Vec<Line<'static>>, usize) {
+fn full_lines(
+    app: &App,
+    pending: Option<&PendingReview>,
+    area_width: usize,
+) -> (Vec<Line<'static>>, usize) {
     let catalog = app.catalog();
     let bold = Style::default().add_modifier(Modifier::BOLD);
     let dim = Style::default().add_modifier(Modifier::DIM);
@@ -220,7 +225,7 @@ fn full_lines(app: &App, screen: &StartScreen, area_width: usize) -> (Vec<Line<'
     for row in command_rows {
         lines.push(type_line(row));
     }
-    if let Some(pending) = &screen.pending {
+    if let Some(pending) = pending {
         lines.push(Line::default());
         let text = tr!(
             catalog,
@@ -248,10 +253,10 @@ fn version_text(app: &App) -> String {
 /// area. Row 0 stays free for line 1 and its cursor; the block is
 /// centered in the rest. When the terminal is too small for the whole
 /// block, only "nas" and the version show.
-pub fn draw(frame: &mut Frame, area: Rect, app: &App, screen: &StartScreen) {
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, pending: Option<&PendingReview>) {
     let width = area.width as usize;
     let height = area.height as usize;
-    let (lines, widest) = full_lines(app, screen, width);
+    let (lines, widest) = full_lines(app, pending, width);
     let lines = if widest <= width && lines.len() < height {
         lines
     } else {
@@ -303,7 +308,7 @@ mod tests {
 
     fn app_with_start_screen(layout: Layout) -> App {
         let mut app = App::with_layout(Document::empty(), layout);
-        app.show_start_screen();
+        app.start_on_intro();
         app
     }
 
@@ -409,10 +414,9 @@ mod tests {
     }
 
     #[test]
-    fn a_key_hides_the_screen_and_still_runs() {
+    fn a_command_key_runs_on_intro() {
         let mut app = app_with_start_screen(Layout::Qwerty);
         app.handle_key(KeyEvent::new(TermKeyCode::Char('o'), KeyModifiers::CONTROL));
-        assert!(app.start_screen.is_none());
         assert!(app.file_selector.is_some(), "Ctrl+o still opens a file");
     }
 }

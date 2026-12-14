@@ -47,6 +47,10 @@ pub struct Window {
     pub session_group: Option<String>,
     pub scroll: crate::wrap::ScrollAnchor,
     pub scroll_left: usize,
+    /// The buffer this window showed before its current one — where
+    /// `Alt+b` goes back to (docs/keys.md §5.8). Each window keeps
+    /// its own.
+    pub previous_buffer: Option<crate::app::BufferUid>,
 }
 
 impl Window {
@@ -57,6 +61,7 @@ impl Window {
             session_group: None,
             scroll: crate::wrap::ScrollAnchor::default(),
             scroll_left: 0,
+            previous_buffer: None,
         }
     }
 }

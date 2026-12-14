@@ -79,7 +79,8 @@ command-desc-whole-buffer = o arquivo inteiro
 command-desc-save = salvar
 command-desc-quit = sair do editor
 command-desc-open-file = abrir arquivo
-command-desc-switch-buffer = trocar de buffer
+command-desc-switch-buffer = lista de buffers
+command-desc-previous-buffer = buffer anterior (desta janela)
 command-desc-close-buffer = fechar o buffer atual
 command-desc-reload-buffer = recarregar o buffer a partir do disco
 command-desc-tempo = tempo (checkpoints e histórico)
@@ -220,8 +221,9 @@ buffer-no-file-given = Nenhum arquivo informado.
 buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
 buffer-open-error = Erro ao abrir '{ $path }': { $error }
 buffer-selector-no-file-found = Nenhum arquivo encontrado.
-buffer-no-buffer-given = Nenhum buffer informado.
-buffer-not-found-for-query = Nenhum buffer encontrado para "{ $query }".
+buffer-no-previous = Nenhum buffer anterior nesta janela.
+buffer-list-prompt = Buffer
+buffer-list-empty = nenhum buffer bate
 buffer-close-unsaved-confirm = { $name } tem alterações não salvas — Ctrl+K de novo fecha sem salvar.
 buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — Ctrl+Q de novo sai sem salvar, Ctrl+S salva o buffer atual
 buffer-read-only = Buffer somente leitura.
@@ -428,7 +430,6 @@ prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digit
 history-delete-confirm-word = apagar
 
 message-history-empty = Nenhuma mensagem ainda.
-message-history-title = Histórico de mensagens (mais recente primeiro) — qualquer tecla fecha
 
 # Dicas which-key, acabamento da paleta/linha de comando e do
 # seletor de arquivos (ui.rs — PR 5). O separador "  »  " fica em
@@ -446,7 +447,6 @@ file-selector-empty = nenhum arquivo encontrado
 # pelo catálogo na PR 4b, acima.
 prompt-search = Buscar
 prompt-goto-line = Ir para linha
-prompt-switch-buffer = Trocar buffer ({ $buffers })
 
 # `nas history <subcomando>` (history_cli.rs — PR 6). "originals"/
 # "last_saves" (o placeable `source`) são os nomes das pastas no
