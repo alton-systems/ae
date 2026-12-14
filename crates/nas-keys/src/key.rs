@@ -25,6 +25,10 @@ pub enum KeyCode {
     Backspace,
     Delete,
     Tab,
+    /// Shift+Tab — what terminals report as "back tab". Only the
+    /// replace prompt binds it (`[replace]`, previous field,
+    /// docs/decisions/0017-search-and-replace.md §1).
+    BackTab,
     Left,
     Right,
     Up,
@@ -90,6 +94,7 @@ impl FromStr for Key {
             "ESC" => KeyCode::Escape,
             "DEL" => KeyCode::Backspace,
             "TAB" => KeyCode::Tab,
+            "<backtab>" => KeyCode::BackTab,
             "<delete>" => KeyCode::Delete,
             "<left>" => KeyCode::Left,
             "<right>" => KeyCode::Right,
@@ -120,6 +125,7 @@ impl fmt::Display for Key {
             KeyCode::Backspace => write!(f, "DEL"),
             KeyCode::Delete => write!(f, "<delete>"),
             KeyCode::Tab => write!(f, "TAB"),
+            KeyCode::BackTab => write!(f, "<backtab>"),
             KeyCode::Left => write!(f, "<left>"),
             KeyCode::Right => write!(f, "<right>"),
             KeyCode::Up => write!(f, "<up>"),

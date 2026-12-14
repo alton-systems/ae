@@ -14,7 +14,7 @@ mod layout;
 mod machine;
 
 pub use key::{Key, KeyCode};
-pub use keymap::{Binding, DEFAULT_TOML, Keymap, KeymapError};
+pub use keymap::{Binding, DEFAULT_TOML, Keymap, KeymapError, ReplaceAction};
 pub use layout::Layout;
 pub use machine::{
     Action, CatalogEntry, CommandTarget, Machine, ModalState, Object, PendingHint, SystemAction,

@@ -150,10 +150,11 @@ l = "file-backward"
 SPC = "enter-sequential"
 f = "search"
 p = "open-command-palette"
-# "r" (substituir) e "h" (ajuda) ficam de fora por ora: substituir
-# precisa de um fluxo interativo de confirmação por ocorrência que
-# ainda não existe, e ajuda não tem pra onde apontar ainda — ver
-# docs/keys.md §5 (o que não implementamos).
+# Search and replace with a live preview (docs/decisions/
+# 0017-search-and-replace.md) — the prompt's own keys are [replace]
+# and [replace_step], below. "h" (help) stays unbound for now: there
+# is nothing for it to point at yet (docs/keys.md §7).
+r = "replace"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
 # 0015-windows.md, split-key amendment) — the same direction
@@ -241,6 +242,41 @@ j = "resize-shrink-width"
 k = "resize-grow-height"
 l = "resize-shrink-height"
 i = "equalize-windows"
+
+# The replace prompt opened by "SPC r" (docs/decisions/
+# 0017-search-and-replace.md §1). Not a modal state: while the prompt
+# is open, keys go here first. [replace] is for the two fields (search,
+# replacement); any key it doesn't claim is typed into the focused
+# field. "M-x"/"M-c"/"M-w" don't collide with [universal]/[visual]:
+# a prompt swallows every Alt key, so "M-w" can't reach toggle-wrap
+# from in here. `Esc` (cancel, buffer untouched) and `Backspace` are
+# fixed in nas-term, never entries here — same reasoning as [resize].
+[replace]
+TAB = "replace-next-field"
+"<backtab>" = "replace-previous-field"
+# In the search field: go to the replacement. In the replacement
+# field: replace every match (one transaction, one undo).
+RET = "replace-confirm"
+"M-RET" = "replace-step"
+"M-x" = "replace-toggle-regex"
+"M-c" = "replace-cycle-case"
+"M-w" = "replace-toggle-whole-word"
+"<up>" = "replace-history-older"
+"<down>" = "replace-history-newer"
+
+# The step-through confirm step ("M-RET" above): bare keys, like
+# [review] and [resize]. The same radicals review uses — RET accepts,
+# u rejects (here: skips), k/l move down/up — so when the review keys
+# change, change these with them. Any key not here does nothing.
+[replace_step]
+RET = "replace-accept"
+u = "replace-skip"
+k = "replace-next-match"
+l = "replace-previous-match"
+# "a" is "whole" as an object (d a); Shift intensifies u.
+a = "replace-accept-rest"
+U = "replace-skip-rest"
+TAB = "replace-back"
 
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou

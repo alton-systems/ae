@@ -274,6 +274,34 @@ mod tests {
     }
 
     #[test]
+    fn replace_tables_merge_like_any_other_and_reject_misplaced_actions() {
+        // docs/decisions/0017-search-and-replace.md §1: the replace
+        // prompt's keys are remappable per key, like [resize].
+        let (keymap, _) = load_keymap(
+            &file(),
+            Some("[replace]\n\"M-x\" = false\n\"M-r\" = \"replace-toggle-regex\"\n"),
+        )
+        .expect("should load");
+        assert!(!keymap.replace.contains_key(&Key::alt_char('x')));
+        assert_eq!(
+            keymap.replace.get(&Key::alt_char('r')),
+            Some(&nas_keys::ReplaceAction::ToggleRegex)
+        );
+        assert_eq!(
+            keymap.replace.get(&Key::alt_char('w')),
+            Some(&nas_keys::ReplaceAction::ToggleWholeWord),
+            "the rest of the default stays"
+        );
+
+        let err = load_keymap(
+            &file(),
+            Some("[replace_step]\nx = \"replace-toggle-regex\"\n"),
+        )
+        .unwrap_err();
+        assert!(matches!(&*err.kind, ConfigErrorKind::Keymap(_)));
+    }
+
+    #[test]
     fn remove_e_sobrescreve_ao_mesmo_tempo() {
         let (keymap, _) = load_keymap(&file(), Some("[visual]\nj = false\nz = \"move-right\"\n"))
             .expect("deveria carregar");
