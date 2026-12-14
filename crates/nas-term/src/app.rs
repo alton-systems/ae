@@ -4,7 +4,7 @@
 //! buffer) não fazem parte do vocabulário do nas-keys — são tratados
 //! aqui, antes de chegar à máquina de estados. Ver docs/keys.md.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -320,6 +320,40 @@ struct ReviewHunk {
     /// removido"). `after` é sempre vazio nesse caso; rejeitar recria o
     /// arquivo em vez de editar uma região dele.
     removed_file: bool,
+    /// The journal group this hunk belongs to, when every journal entry
+    /// touching it is from that one group
+    /// (docs/decisions/0017-search-and-replace.md §7) — a replace, an
+    /// undo of one. Its hunks are listed together under one header and
+    /// accepted/rejected together. Never set on a removed-file hunk.
+    group: Option<ReviewGroup>,
+}
+
+/// A journal group as review shows it: one header for all its hunks.
+#[derive(Debug, Clone)]
+struct ReviewGroup {
+    id: String,
+    summary: nas_history::JournalGroupSummary,
+    /// 0-indexed line of the group's header in the review buffer, set
+    /// by `render_review_buffer` like `ReviewHunk::header_line`.
+    header_line: usize,
+}
+
+impl ReviewHunk {
+    /// Whether `other` is in the same journal group as this hunk.
+    fn same_group(&self, other: &ReviewHunk) -> bool {
+        match (&self.group, &other.group) {
+            (Some(a), Some(b)) => a.id == b.id && self.file == other.file,
+            _ => false,
+        }
+    }
+
+    /// Where `h k`/`h l` stop for this hunk: its group's header (a
+    /// group is one stop), or its own.
+    fn stop_line(&self) -> usize {
+        self.group
+            .as_ref()
+            .map_or(self.header_line, |group| group.header_line)
+    }
 }
 
 /// Uma revisão aberta (`Ctrl+t v`/`Ctrl+t V`) — docs/decisions/0008-modo-de-revisao.md
@@ -4299,10 +4333,21 @@ impl App {
     /// merged with typing around it, even with a single region (a
     /// replace with one match is still one replace).
     fn journal_group(&mut self, command: &str, changes: Vec<nas_editor::TextChange>) {
+        let file = history_key(self.document());
+        self.journal_group_for(file, command, changes);
+    }
+
+    /// [`Self::journal_group`] for any buffer's history key — review's
+    /// group reject edits a buffer that may not be the active one.
+    fn journal_group_for(
+        &mut self,
+        file: String,
+        command: &str,
+        changes: Vec<nas_editor::TextChange>,
+    ) {
         if changes.is_empty() {
             return;
         }
-        let file = history_key(self.document());
         if file != UNNAMED_BUFFER
             && let Some(history_dir) = self.history_dir()
         {
@@ -4759,6 +4804,8 @@ impl App {
         paths.sort_unstable();
 
         let mut hunks = Vec::new();
+        let mut group_summaries: HashMap<String, Option<nas_history::JournalGroupSummary>> =
+            HashMap::new();
         for path in &paths {
             let old_text =
                 match nas_history::file_text_at_checkpoint(history_dir, &checkpoint.id, path)
@@ -4810,6 +4857,7 @@ impl App {
                     header_line: 0,
                     body_end_line: 0,
                     removed_file: true,
+                    group: None,
                 });
                 continue;
             };
@@ -4818,6 +4866,7 @@ impl App {
                 continue;
             }
 
+            let mut file_hunks = Vec::new();
             for hunk in nas_history::text_hunks(&old_text, &new_text) {
                 let hash = nas_history::hunk_hash(
                     path,
@@ -4828,7 +4877,7 @@ impl App {
                 );
                 let range_start = char_offset_of_line(&new_text, hunk.new_start_line);
                 let range_end = range_start + hunk.new_text.chars().count();
-                let authors = nas_history::attribute_hunk(
+                let origin = nas_history::hunk_origin(
                     history_dir,
                     path,
                     checkpoint.created_at,
@@ -4839,20 +4888,35 @@ impl App {
                     .iter()
                     .find(|m| &m.file == path && m.hunk_hash == hash)
                     .map(|m| m.decision);
+                let group = origin.group.and_then(|id| {
+                    let summary = group_summaries
+                        .entry(id.clone())
+                        .or_insert_with(|| {
+                            nas_history::journal_group_summary(history_dir, &id).unwrap_or(None)
+                        })
+                        .clone()?;
+                    Some(ReviewGroup {
+                        id,
+                        summary,
+                        header_line: 0,
+                    })
+                });
 
-                hunks.push(ReviewHunk {
+                file_hunks.push(ReviewHunk {
                     file: path.to_string(),
                     before: hunk.old_text,
                     after: hunk.new_text,
                     after_start_line: hunk.new_start_line,
                     hash,
-                    authors,
+                    authors: origin.authors,
                     decision,
                     header_line: 0,
                     body_end_line: 0,
                     removed_file: false,
+                    group,
                 });
             }
+            hunks.extend(group_hunks_together(file_hunks));
         }
         hunks
     }
@@ -5011,10 +5075,12 @@ impl App {
             .document_for_window(session.window_id)
             .cursor_position(self.cursor_for_window(session.window_id))
             .line;
-        session
-            .hunks
-            .iter()
-            .position(|h| (h.header_line..=h.body_end_line).contains(&cursor_line))
+        session.hunks.iter().position(|h| {
+            (h.header_line..=h.body_end_line).contains(&cursor_line)
+                || h.group
+                    .as_ref()
+                    .is_some_and(|g| g.header_line == cursor_line)
+        })
     }
 
     /// The review decision recorded at `line` (0-indexed, same
@@ -5031,6 +5097,13 @@ impl App {
         line: usize,
     ) -> Option<nas_history::ReviewDecision> {
         let session = self.review.as_ref()?;
+        if let Some(first) = session
+            .hunks
+            .iter()
+            .position(|h| h.group.as_ref().is_some_and(|g| g.header_line == line))
+        {
+            return group_decision(&session.hunks, first);
+        }
         session
             .hunks
             .iter()
@@ -5051,18 +5124,29 @@ impl App {
         let Some(session) = &self.review else {
             return;
         };
-        let hunk = &session.hunks[idx];
-        let mark = nas_history::ReviewMark {
-            ts: nas_history::now_unix(),
-            reviewer: Author::User,
-            from_checkpoint: session.from_checkpoint.clone(),
-            file: hunk.file.clone(),
-            hunk_hash: hunk.hash.clone(),
-            decision: nas_history::ReviewDecision::Accepted,
-        };
-        let _ = nas_history::record_mark(&history_dir, &mark);
+        // A grouped hunk is accepted with its whole group
+        // (docs/decisions/0017-search-and-replace.md §7).
+        let members = review_group_members(&session.hunks, idx);
+        for &member in &members {
+            let hunk = &session.hunks[member];
+            let mark = nas_history::ReviewMark {
+                ts: nas_history::now_unix(),
+                reviewer: Author::User,
+                from_checkpoint: session.from_checkpoint.clone(),
+                file: hunk.file.clone(),
+                hunk_hash: hunk.hash.clone(),
+                decision: nas_history::ReviewDecision::Accepted,
+            };
+            let _ = nas_history::record_mark(&history_dir, &mark);
+        }
+        let grouped = session.hunks[idx].group.is_some();
         self.rebuild_review();
-        self.set_status_message(tr!(self.catalog, "review-hunk-accepted"));
+        let message = if grouped {
+            tr!(self.catalog, "review-group-accepted", "count" => members.len())
+        } else {
+            tr!(self.catalog, "review-hunk-accepted")
+        };
+        self.set_status_message(message);
     }
 
     /// `u`, dentro da revisão: rejeita o trecho sob o cursor — desfaz
@@ -5086,6 +5170,14 @@ impl App {
 
         if hunk.removed_file {
             self.review_reject_removed_file(hunk, from_checkpoint);
+            return;
+        }
+        if hunk.group.is_some() {
+            let members: Vec<ReviewHunk> = review_group_members(&session.hunks, idx)
+                .into_iter()
+                .map(|member| session.hunks[member].clone())
+                .collect();
+            self.review_reject_group(members, from_checkpoint);
             return;
         }
 
@@ -5182,6 +5274,101 @@ impl App {
 
         self.rebuild_review();
         self.set_status_message(review_reject_message(&self.catalog, already_open));
+    }
+
+    /// `u` on a grouped hunk (docs/decisions/0017-search-and-replace.md
+    /// §7): restores every hunk of the group in **one** transaction —
+    /// one undo step in the file, one journal group (`review-reject`).
+    /// The same "still exactly what was left" check as a single hunk,
+    /// per hunk: each one's "after" text must still sit exactly where
+    /// the review found it — by position, not by searching for it, since
+    /// a replace leaves many identical lines that a search can't tell
+    /// apart. Any one failing refuses the whole group; nothing changes.
+    fn review_reject_group(&mut self, members: Vec<ReviewHunk>, from_checkpoint: String) {
+        let file = members[0].file.clone();
+        let Some(current_bytes) = self.current_content_for(&file) else {
+            self.set_status_message(tr!(self.catalog, "review-file-gone", "file" => file));
+            return;
+        };
+        let current_text = String::from_utf8_lossy(&current_bytes).into_owned();
+        let current_chars: Vec<char> = current_text.chars().collect();
+
+        let mut replacements = Vec::with_capacity(members.len());
+        for hunk in &members {
+            let from = char_offset_of_line(&current_text, hunk.after_start_line);
+            let to = from + hunk.after.chars().count();
+            let still_there = to <= current_chars.len()
+                && current_chars[from..to]
+                    .iter()
+                    .copied()
+                    .eq(hunk.after.chars());
+            if !still_there {
+                self.set_status_message(tr!(
+                    self.catalog,
+                    "review-file-changed-since-review",
+                    "file" => file
+                ));
+                return;
+            }
+            replacements.push(nas_editor::Replacement {
+                from,
+                to,
+                text: hunk.before.clone(),
+            });
+        }
+        replacements.sort_by_key(|r| r.from);
+
+        let already_open = self.find_buffer_by_key(&file).is_some();
+        let buffer_index = match self.resolve_or_open_buffer(&file) {
+            Ok(index) => index,
+            Err(err) => {
+                self.set_status_message(err);
+                return;
+            }
+        };
+        let changes = {
+            let mut scratch = nas_editor::Cursor::at_start();
+            self.buffers[buffer_index]
+                .document
+                .apply_replacements(&mut scratch, &replacements)
+        };
+        // Sequential coordinates (each change assumes the earlier ones
+        // applied), so propagating them in order is exact.
+        for change in &changes {
+            self.propagate_change(buffer_index, change, None);
+        }
+        if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-save-error",
+                "file" => file.clone(),
+                "error" => err.to_string()
+            ));
+            return;
+        }
+        self.journal_group_for(file.clone(), "review-reject", changes);
+
+        if let Some(history_dir) = self.history_dir() {
+            for hunk in &members {
+                let mark = nas_history::ReviewMark {
+                    ts: nas_history::now_unix(),
+                    reviewer: Author::User,
+                    from_checkpoint: from_checkpoint.clone(),
+                    file: file.clone(),
+                    hunk_hash: hunk.hash.clone(),
+                    decision: nas_history::ReviewDecision::Rejected,
+                };
+                let _ = nas_history::record_mark(&history_dir, &mark);
+            }
+        }
+
+        self.rebuild_review();
+        let message = if already_open {
+            tr!(self.catalog, "review-group-reject-unsaved", "count" => members.len())
+        } else {
+            tr!(self.catalog, "review-group-reject-saved", "count" => members.len())
+        };
+        self.set_status_message(message);
     }
 
     /// Rejeitar um trecho "arquivo removido" (ADR 0008, revisão do
@@ -5356,7 +5543,7 @@ impl App {
             .line;
         let mut best = 0;
         for (i, hunk) in session.hunks.iter().enumerate() {
-            if hunk.header_line <= cursor_line {
+            if hunk.stop_line() <= cursor_line {
                 best = i;
             }
         }
@@ -5365,17 +5552,32 @@ impl App {
 
     /// `h k`/`h l`: próximo/anterior trecho, dando a volta nas pontas
     /// — sempre na janela de revisão (como `current_review_hunk_overall`).
+    ///
+    /// A journal group is one stop, at its header
+    /// (docs/decisions/0017-search-and-replace.md §7).
     fn review_move_hunk(&mut self, delta: isize) {
-        let Some((len, window_id)) = self.review.as_ref().map(|s| (s.hunks.len(), s.window_id))
-        else {
+        let Some(session) = self.review.as_ref() else {
             return;
         };
-        if len == 0 {
+        let window_id = session.window_id;
+        let mut stops: Vec<usize> = session.hunks.iter().map(ReviewHunk::stop_line).collect();
+        stops.dedup();
+        if stops.is_empty() {
             return;
         }
-        let current = self.current_review_hunk_overall().unwrap_or(0) as isize;
-        let target = (current + delta).rem_euclid(len as isize) as usize;
-        let line = self.review.as_ref().unwrap().hunks[target].header_line;
+        let cursor_line = self
+            .document_for_window(window_id)
+            .cursor_position(self.cursor_for_window(window_id))
+            .line;
+        // Above the first stop (the summary line), forward goes to the
+        // first one, not past it.
+        let target = match stops.iter().rposition(|&stop| stop <= cursor_line) {
+            Some(current) => current as isize + delta,
+            None if delta > 0 => delta - 1,
+            None => delta,
+        }
+        .rem_euclid(stops.len() as isize) as usize;
+        let line = stops[target];
         let offset = self.document_for_window(window_id).line_start_offset(line);
         let (doc, cursor) = self.document_and_cursor_mut_for(window_id);
         doc.set_cursor(cursor, offset);
@@ -5399,7 +5601,7 @@ impl App {
         let target_group =
             (current_group as isize + delta).rem_euclid(starts.len() as isize) as usize;
         let target_hunk = starts[target_group];
-        let line = self.review.as_ref().unwrap().hunks[target_hunk].header_line;
+        let line = self.review.as_ref().unwrap().hunks[target_hunk].stop_line();
         let offset = self.document_for_window(window_id).line_start_offset(line);
         let (doc, cursor) = self.document_and_cursor_mut_for(window_id);
         doc.set_cursor(cursor, offset);
@@ -6039,15 +6241,67 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
 
     let reviewed_marker = tr!(catalog, "review-marker-reviewed");
     let rejected_marker = tr!(catalog, "review-marker-rejected");
+    let push_marker = |header: &mut String, decision: Option<nas_history::ReviewDecision>| {
+        let marker = match decision {
+            Some(nas_history::ReviewDecision::Accepted) => &reviewed_marker,
+            Some(nas_history::ReviewDecision::Rejected) => &rejected_marker,
+            None => return,
+        };
+        header.push_str("  ");
+        header.push_str(marker);
+    };
 
-    let mut current_file: Option<&str> = None;
-    for hunk in hunks.iter_mut() {
-        if current_file != Some(hunk.file.as_str()) {
+    let mut current_file: Option<String> = None;
+    for index in 0..hunks.len() {
+        if current_file.as_deref() != Some(hunks[index].file.as_str()) {
             if current_file.is_some() {
                 lines.push(String::new());
             }
-            lines.push(format!("=== {} ===", hunk.file));
-            current_file = Some(hunk.file.as_str());
+            lines.push(format!("=== {} ===", hunks[index].file));
+            current_file = Some(hunks[index].file.clone());
+        }
+
+        // A journal group's hunks are adjacent (`group_hunks_together`)
+        // and share one header (docs/decisions/0017-search-and-replace.md
+        // §7); each hunk then gets only a short "line N" sub-header. The
+        // decision marker goes on the group header when the whole group
+        // agrees — accept/reject always act on all of it — and on each
+        // sub-header otherwise (marks from before the hunks were grouped).
+        let first_in_group = hunks[index].group.is_some()
+            && (index == 0 || !hunks[index - 1].same_group(&hunks[index]));
+        if first_in_group {
+            let decision = group_decision(hunks, index);
+            let summary = &hunks[index].group.as_ref().expect("checked above").summary;
+            let mut header = review_group_header(catalog, summary);
+            push_marker(&mut header, decision);
+            let header_line = lines.len();
+            lines.push(header);
+            for member in review_group_members(hunks, index) {
+                if let Some(group) = hunks[member].group.as_mut() {
+                    group.header_line = header_line;
+                }
+            }
+        }
+        let group_agrees = group_decision(hunks, index).is_some();
+        let hunk = &mut hunks[index];
+        if hunk.group.is_some() {
+            let mut sub_header = format!(
+                "  {}",
+                tr!(catalog, "review-group-hunk-at", "line" => hunk.after_start_line)
+            );
+            if !group_agrees {
+                push_marker(&mut sub_header, hunk.decision);
+            }
+            hunk.header_line = lines.len();
+            lines.push(sub_header);
+            for line in hunk.before.lines() {
+                lines.push(format!("-{line}"));
+            }
+            for line in hunk.after.lines() {
+                lines.push(format!("+{line}"));
+            }
+            hunk.body_end_line = lines.len() - 1;
+            continue;
         }
 
         let mut header = if hunk.removed_file {
@@ -6066,17 +6320,7 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
                 "authors" => format_hunk_authors(catalog, &hunk.authors)
             )
         };
-        match hunk.decision {
-            Some(nas_history::ReviewDecision::Accepted) => {
-                header.push_str("  ");
-                header.push_str(&reviewed_marker);
-            }
-            Some(nas_history::ReviewDecision::Rejected) => {
-                header.push_str("  ");
-                header.push_str(&rejected_marker);
-            }
-            None => {}
-        }
+        push_marker(&mut header, hunk.decision);
         hunk.header_line = lines.len();
         lines.push(header);
 
@@ -6094,6 +6338,107 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
     }
 
     lines.join("\n")
+}
+
+/// The indices of every hunk in `index`'s journal group, `index`
+/// included, in order — just `[index]` for an ungrouped hunk.
+fn review_group_members(hunks: &[ReviewHunk], index: usize) -> Vec<usize> {
+    if hunks[index].group.is_none() {
+        return vec![index];
+    }
+    (0..hunks.len())
+        .filter(|&other| other == index || hunks[index].same_group(&hunks[other]))
+        .collect()
+}
+
+/// The decision every hunk of `index`'s group shares, if they all
+/// share one.
+fn group_decision(hunks: &[ReviewHunk], index: usize) -> Option<nas_history::ReviewDecision> {
+    let members = review_group_members(hunks, index);
+    let first = hunks[members[0]].decision?;
+    members
+        .iter()
+        .all(|&member| hunks[member].decision == Some(first))
+        .then_some(first)
+}
+
+/// Reorders one file's hunks so each journal group's hunks are
+/// adjacent, at the place of the group's first hunk; everything else
+/// keeps its order. A group's hunks can be split by a hunk with mixed
+/// origins between them, and they still show under one header.
+fn group_hunks_together(hunks: Vec<ReviewHunk>) -> Vec<ReviewHunk> {
+    let mut slots: Vec<Option<ReviewHunk>> = hunks.into_iter().map(Some).collect();
+    let mut ordered = Vec::with_capacity(slots.len());
+    for index in 0..slots.len() {
+        let Some(hunk) = slots[index].take() else {
+            continue;
+        };
+        let mut members = Vec::new();
+        if hunk.group.is_some() {
+            for slot in slots.iter_mut().skip(index + 1) {
+                if slot.as_ref().is_some_and(|other| hunk.same_group(other)) {
+                    members.push(slot.take().expect("checked above"));
+                }
+            }
+        }
+        ordered.push(hunk);
+        ordered.extend(members);
+    }
+    ordered
+}
+
+/// The one header a journal group gets in review
+/// (docs/decisions/0017-search-and-replace.md §7): "replace 'foo' →
+/// 'bar' · 12 matches · author" for a literal replace; without the
+/// texts when they vary between matches (a regex); "<command> · N
+/// changes · author" for any other group, an undo included.
+fn review_group_header(
+    catalog: &nas_i18n::Catalog,
+    summary: &nas_history::JournalGroupSummary,
+) -> String {
+    let authors = format_hunk_authors(catalog, std::slice::from_ref(&summary.author));
+    if summary.command != "replace" {
+        return tr!(
+            catalog,
+            "review-group-other",
+            "command" => summary.command.clone(),
+            "count" => summary.entries,
+            "authors" => authors
+        );
+    }
+    match (&summary.removed, &summary.inserted) {
+        (Some(removed), Some(inserted)) => tr!(
+            catalog,
+            "review-group-replace",
+            "removed" => review_group_text(removed),
+            "inserted" => review_group_text(inserted),
+            "count" => summary.entries,
+            "authors" => authors
+        ),
+        _ => tr!(
+            catalog,
+            "review-group-replace-varied",
+            "count" => summary.entries,
+            "authors" => authors
+        ),
+    }
+}
+
+/// A replace's text as its review header quotes it: on one line (a
+/// line break as `⏎`), cut at 40 characters.
+fn review_group_text(text: &str) -> String {
+    const LIMIT: usize = 40;
+    let one_line: String = text
+        .chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c == '\n' { '⏎' } else { c })
+        .collect();
+    if one_line.chars().count() <= LIMIT {
+        return one_line;
+    }
+    let mut cut: String = one_line.chars().take(LIMIT - 1).collect();
+    cut.push('…');
+    cut
 }
 
 fn verb_label(verb: Verb) -> &'static str {
@@ -11878,5 +12223,375 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert!(app.palette.is_none());
         assert!(app.replace_prompt.is_some());
+    }
+
+    // --- Review groups (docs/decisions/0017-search-and-replace.md §7) ---
+
+    fn claude(session: &str) -> Author {
+        Author::Ai {
+            agent: "claude-code".to_string(),
+            session: session.to_string(),
+        }
+    }
+
+    fn change(from: usize, to: usize, removed: &str, inserted: &str) -> nas_history::GroupedChange {
+        nas_history::GroupedChange {
+            from,
+            to,
+            removed: removed.to_string(),
+            inserted: inserted.to_string(),
+        }
+    }
+
+    /// An AI session checkpoint of `before` at ts 100, `after` on disk,
+    /// and the journal entries `record` writes for the change between
+    /// them (also at ts 100) — then `Ctrl+t v`.
+    fn review_with_journal(
+        before: &str,
+        after: &str,
+        record: impl FnOnce(&mut Journal, &str),
+    ) -> (App, PathBuf, tempfile::TempDir, tempfile::TempDir) {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+        let (path, _) = ai_checkpoint_and_disk(
+            &history_dir,
+            project_dir.path(),
+            "a.txt",
+            before,
+            after,
+            "s1",
+            100,
+        );
+        {
+            let mut guard = app.history.lock().unwrap();
+            let journal = guard.as_mut().expect("journal attached");
+            record(journal, &path.to_string_lossy());
+            journal.flush(100).unwrap();
+        }
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('v')));
+        (app, path, project_dir, state_home)
+    }
+
+    /// "foo a / m / zzz / m / foo b": a user replace of both `foo`s as
+    /// one group, and an AI edit of `zzz` between them, ungrouped.
+    fn review_with_a_replace_group() -> (App, PathBuf, tempfile::TempDir, tempfile::TempDir) {
+        review_with_journal(
+            "foo a\nm\nzzz\nm\nfoo b\n",
+            "bar a\nm\nZZZ\nm\nbar b\n",
+            |journal, file| {
+                journal
+                    .record(100, claude("s1"), "edit", file, 8, 11, "zzz", "ZZZ")
+                    .unwrap();
+                journal.flush(100).unwrap();
+                journal
+                    .record_group(
+                        100,
+                        Author::User,
+                        "replace",
+                        file,
+                        &[change(0, 3, "foo", "bar"), change(14, 17, "foo", "bar")],
+                    )
+                    .unwrap();
+            },
+        )
+    }
+
+    fn review_text(app: &App, project_dir: &Path) -> String {
+        let session = app.review.as_ref().expect("review open");
+        let document = &app.buffers[session.buffer_index].document;
+        (0..document.len_lines())
+            .map(|i| document.line(i).into_owned())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace(&project_dir.to_string_lossy().into_owned(), "<project>")
+    }
+
+    fn move_review_cursor_to_line(app: &mut App, line: usize) {
+        let offset = app.document().line_start_offset(line);
+        let (doc, cursor) = app.document_and_cursor_mut();
+        doc.set_cursor(cursor, offset);
+    }
+
+    #[test]
+    fn a_groups_hunks_show_together_under_one_header() {
+        let (app, _path, project_dir, _state) = review_with_a_replace_group();
+        let session = app.review.as_ref().unwrap();
+        let afters: Vec<&str> = session.hunks.iter().map(|h| h.after.as_str()).collect();
+        assert_eq!(
+            afters,
+            vec!["bar a\n", "bar b\n", "ZZZ\n"],
+            "the group's hunks are adjacent, the AI hunk after them"
+        );
+        assert!(session.hunks[0].same_group(&session.hunks[1]));
+        assert!(session.hunks[2].group.is_none());
+        let group = session.hunks[0].group.as_ref().unwrap();
+        assert_eq!(group.summary.entries, 2);
+        assert_eq!(
+            group.header_line,
+            session.hunks[1].group.as_ref().unwrap().header_line
+        );
+        insta::assert_snapshot!(review_text(&app, project_dir.path()));
+    }
+
+    #[test]
+    fn a_hunk_with_mixed_origins_stays_on_its_own() {
+        // The user replaced both foos, then typed "!" into the second
+        // line: that hunk is the replace plus typing — not the group's.
+        let (app, _path, _project_dir, _state) = review_with_journal(
+            "foo a\nm\nfoo b\n",
+            "bar a\nm\nbar b!\n",
+            |journal, file| {
+                journal
+                    .record_group(
+                        100,
+                        Author::User,
+                        "replace",
+                        file,
+                        &[change(0, 3, "foo", "bar"), change(8, 11, "foo", "bar")],
+                    )
+                    .unwrap();
+                journal
+                    .record(100, Author::User, "insert", file, 13, 13, "", "!")
+                    .unwrap();
+            },
+        );
+        let session = app.review.as_ref().unwrap();
+        assert_eq!(session.hunks.len(), 2);
+        assert!(
+            session.hunks[0].group.is_some(),
+            "only the replace touched line 1"
+        );
+        assert!(
+            session.hunks[1].group.is_none(),
+            "mixed origins stay on their own"
+        );
+    }
+
+    #[test]
+    fn accepting_a_group_marks_every_hunk_in_it() {
+        let (mut app, _path, _project_dir, _state) = review_with_a_replace_group();
+        let header = app.review.as_ref().unwrap().hunks[0]
+            .group
+            .as_ref()
+            .unwrap()
+            .header_line;
+        move_review_cursor_to_line(&mut app, header);
+        app.handle_key(key(KeyCode::Enter));
+
+        assert_eq!(app.status_message(), Some("2 hunks accepted."));
+        let session = app.review.as_ref().unwrap();
+        let decisions: Vec<_> = session.hunks.iter().map(|h| h.decision).collect();
+        assert_eq!(
+            decisions,
+            vec![
+                Some(nas_history::ReviewDecision::Accepted),
+                Some(nas_history::ReviewDecision::Accepted),
+                None,
+            ]
+        );
+        assert_eq!(session.accepted, 2);
+        assert_eq!(
+            app.review_decision_at_line(session.hunks[0].group.as_ref().unwrap().header_line),
+            Some(nas_history::ReviewDecision::Accepted),
+            "the group header carries the marker"
+        );
+    }
+
+    #[test]
+    fn rejecting_a_group_restores_all_of_it_in_one_transaction() {
+        let (mut app, path, _project_dir, _state) = review_with_a_replace_group();
+        // From one of the group's own hunks, not only its header.
+        let second = app.review.as_ref().unwrap().hunks[1].header_line;
+        move_review_cursor_to_line(&mut app, second);
+        app.handle_key(key(KeyCode::Char('u')));
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "foo a\nm\nZZZ\nm\nfoo b\n",
+            "the whole group is restored; the AI's own hunk is not"
+        );
+        assert_eq!(
+            app.status_message(),
+            Some("2 hunks rejected and saved, as one change.")
+        );
+        app.flush_history();
+
+        let buffer_index = app
+            .find_buffer_by_key(&path.to_string_lossy())
+            .expect("reject opened the file");
+        let mut scratch = nas_editor::Cursor::at_start();
+        let undone = app.buffers[buffer_index]
+            .document
+            .undo(&mut scratch)
+            .expect("one undo step");
+        assert_eq!(undone.len(), 2, "one undo restores both regions");
+        assert_eq!(
+            app.buffers[buffer_index].document.full_text(),
+            "bar a\nm\nZZZ\nm\nbar b\n"
+        );
+
+        let history_dir = app.history_dir().unwrap();
+        let rejects: Vec<_> = journal_entries(&history_dir)
+            .into_iter()
+            .filter(|e| e.command == "review-reject")
+            .collect();
+        assert_eq!(rejects.len(), 2);
+        assert!(rejects[0].group.is_some());
+        assert_eq!(rejects[0].group, rejects[1].group, "journaled as one group");
+    }
+
+    #[test]
+    fn rejecting_a_group_is_refused_when_one_of_its_hunks_changed() {
+        let (mut app, path, _project_dir, _state) = review_with_a_replace_group();
+        // Someone edits the second replaced line after the review was
+        // built; the first one is still exactly what was left.
+        fs::write(&path, "bar a\nm\nZZZ\nm\nbaz b\n").unwrap();
+        move_cursor_to_hunk(&mut app, 0);
+        app.handle_key(key(KeyCode::Char('u')));
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "bar a\nm\nZZZ\nm\nbaz b\n",
+            "nothing in the group is restored"
+        );
+        assert!(app.status_message().unwrap().contains("refused"));
+        let session = app.review.as_ref().unwrap();
+        assert!(session.hunks.iter().all(|h| h.decision.is_none()));
+    }
+
+    #[test]
+    fn hunk_navigation_stops_once_per_group() {
+        let (mut app, _path, _project_dir, _state) = review_with_a_replace_group();
+        let (group_header, ai_header) = {
+            let session = app.review.as_ref().unwrap();
+            (
+                session.hunks[0].group.as_ref().unwrap().header_line,
+                session.hunks[2].header_line,
+            )
+        };
+        let line = |app: &App| app.document().cursor_position(app.cursor()).line;
+        move_review_cursor_to_line(&mut app, 0);
+
+        let mut stops = Vec::new();
+        for _ in 0..3 {
+            app.handle_key(key(KeyCode::Char('h')));
+            app.handle_key(key(KeyCode::Char('k')));
+            stops.push(line(&app));
+        }
+        assert_eq!(stops, vec![group_header, ai_header, group_header]);
+
+        app.handle_key(key(KeyCode::Char('h')));
+        app.handle_key(key(KeyCode::Char('l')));
+        assert_eq!(line(&app), ai_header, "backward wraps to the last stop");
+
+        // From inside the group (its second hunk), forward leaves it.
+        let second = app.review.as_ref().unwrap().hunks[1].header_line;
+        move_review_cursor_to_line(&mut app, second);
+        app.handle_key(key(KeyCode::Char('h')));
+        app.handle_key(key(KeyCode::Char('k')));
+        assert_eq!(line(&app), ai_header);
+    }
+
+    #[test]
+    fn an_ai_replace_through_the_tool_is_one_group_with_ai_authorship() {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let path = project_dir.path().join("a.txt");
+        fs::write(&path, "foo 1\nkeep\nfoo 2\nkeep\nfoo 3\n").unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+
+        let mut registry = nas_commands::Registry::new();
+        nas_commands::register_all(&mut registry);
+        let journal = Journal::open(&history_dir).expect("journal");
+        let mut workspace = nas_commands::Workspace::new(project_dir.path())
+            .with_history_dir(history_dir.clone())
+            .with_journal(journal);
+        let mut ctx = nas_commands::CommandContext {
+            workspace: &mut workspace,
+            author: claude("s1"),
+            approved_effects: [nas_commands::Effect::WriteFile].into_iter().collect(),
+            warnings: Vec::new(),
+        };
+        let path_str = path.to_string_lossy().into_owned();
+        registry
+            .run(
+                "replace",
+                &mut ctx,
+                serde_json::json!({ "path": path_str, "pattern": "foo", "replacement": "bar" }),
+            )
+            .expect("replace");
+        drop(ctx);
+        drop(workspace);
+
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('v')));
+        let session = app.review.as_ref().expect("review open");
+        assert_eq!(session.hunks.len(), 3);
+        assert!(
+            session
+                .hunks
+                .windows(2)
+                .all(|pair| pair[0].same_group(&pair[1])),
+            "every match is in one group"
+        );
+        let group = session.hunks[0].group.as_ref().unwrap();
+        assert_eq!(group.summary.author, claude("s1"));
+        assert_eq!(group.summary.command, "replace");
+        let text = review_text(&app, project_dir.path());
+        let header = text.lines().nth(group.header_line).unwrap().to_string();
+        assert!(
+            header.starts_with("replace 'foo' → 'bar' · 3 matches · AI (claude-code, session s1)"),
+            "{header}"
+        );
+        insta::assert_snapshot!(text);
+    }
+
+    #[test]
+    fn undoing_a_replace_shows_as_its_own_undo_group() {
+        let project_dir = tempfile::tempdir().expect("temp dir");
+        let state_home = tempfile::tempdir().expect("temp dir");
+        let path = project_dir.path().join("a.txt");
+        fs::write(&path, "foo a\nm\nfoo b\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project_dir.path(), state_home.path());
+
+        open_replace(&mut app);
+        type_str(&mut app, "foo");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "bar");
+        app.handle_key(key(KeyCode::Enter));
+        app.flush_history();
+
+        // An AI session starts here, with the replace in place...
+        let key_path = history_key(app.document());
+        nas_history::create_checkpoint(
+            &history_dir,
+            "AI session",
+            claude("s2"),
+            nas_history::now_unix(),
+            true,
+            &[(key_path, app.document().full_text().into_bytes())],
+        )
+        .expect("checkpoint");
+        // ...and the user then undoes the replace.
+        app.handle_key(key(KeyCode::Char('u')));
+        app.flush_history();
+        assert_eq!(text(&app), "foo a\nm\nfoo b\n");
+
+        app.handle_key(ctrl_key(KeyCode::Char('t')));
+        app.handle_key(key(KeyCode::Char('v')));
+        let session = app.review.as_ref().expect("review open");
+        assert_eq!(session.hunks.len(), 2);
+        assert!(session.hunks[0].same_group(&session.hunks[1]));
+        let group = session.hunks[0].group.as_ref().unwrap();
+        assert_eq!(group.summary.command, "undo");
+        assert_eq!(group.summary.author, Author::User);
+        let text = review_text(&app, project_dir.path());
+        let header = text.lines().nth(group.header_line).unwrap().to_string();
+        assert!(header.starts_with("undo · 2 changes · "), "{header}");
     }
 }
