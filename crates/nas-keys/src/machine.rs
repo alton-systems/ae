@@ -234,12 +234,15 @@ pub enum SystemAction {
     /// Palette and command line only, no key: opens the read-only
     /// "How to support nas" page, which the start screen points to.
     Sponsor,
+    /// Palette and command line only, no key, like Vim's `:intro`:
+    /// shows the start screen again over an empty unnamed buffer.
+    Intro,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 16] = [
+    pub(crate) const ALL: [SystemAction; 17] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -256,6 +259,7 @@ impl SystemAction {
         SystemAction::ReviewOpen,
         SystemAction::ReviewOpenPicker,
         SystemAction::Sponsor,
+        SystemAction::Intro,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -278,6 +282,7 @@ impl SystemAction {
             SystemAction::ReviewOpen => "review-open",
             SystemAction::ReviewOpenPicker => "review-open-picker",
             SystemAction::Sponsor => "sponsor",
+            SystemAction::Intro => "intro",
         }
     }
 }
@@ -1903,13 +1908,14 @@ mod tests {
                 | SystemAction::MessageHistory
                 | SystemAction::ReviewOpen
                 | SystemAction::ReviewOpenPicker
-                | SystemAction::Sponsor => {}
+                | SystemAction::Sponsor
+                | SystemAction::Intro => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 16);
+        assert_eq!(SystemAction::ALL.len(), 17);
     }
 
     /// Guards against a new `Action` variant silently missing from
