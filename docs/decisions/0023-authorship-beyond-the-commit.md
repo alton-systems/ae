@@ -55,11 +55,17 @@ which person) under it.
 ### 4. Export through git notes: `refs/notes/nas`
 
 The manifest is attached to its commit as a **git note** under
-`refs/notes/nas`. Notes travel with the repository when they're
-pushed and fetched, don't change any commit's hash, and are ignored by
-tools that don't read them. Reading notes back (from a clone, or from
-a teammate's commits) fills the same blame layer as nas's own
+`refs/notes/nas`. Notes don't change any commit's hash and are ignored
+by tools that don't read them. Reading notes back (from a clone, or
+from a teammate's commits) fills the same blame layer as nas's own
 journal.
+
+**Sharing notes is never automatic.** git doesn't push or fetch
+`refs/notes/*` by default, and nas doesn't change that (no refspec
+added behind the user's back): an explicit **`nas notes push`** and
+**`nas notes fetch`** send and receive `refs/notes/nas`, and are
+documented with the feature. Authorship leaves the machine only when
+the user asks.
 
 ### 5. Layers sharing one presentation
 
@@ -96,17 +102,14 @@ invent a format quietly.
 - The format (§6).
 - The cursor-line blame's exact place and look (§1), and whether it's
   on by default.
-- Pushing notes needs a refspec (`refs/notes/*`) that git doesn't
-  push by default: whether `nas hooks install` sets it up, or leaves
-  it to the user.
 - How the manifest maps journal entries to committed lines when the
   committed text differs from what nas saw (edits outside nas between
   the last save and the commit).
 
 ## Consequences
 
-- Authorship outlives the local history: a clone with the notes knows
-  which lines an agent wrote.
+- Authorship outlives the local history: a clone that has fetched the
+  notes (`nas notes fetch`) knows which lines an agent wrote.
 - nas writes to the repository's git metadata (notes) for the first
   time — only under `refs/notes/nas`, never commits or other refs.
 - A shared layer presentation has to exist before the second layer

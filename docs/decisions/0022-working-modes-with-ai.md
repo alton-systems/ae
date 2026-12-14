@@ -60,16 +60,36 @@ Adding context to every prompt, not only at session start, means a
 mode switched in the middle of a session takes effect on the next
 prompt.
 
+**Modes are a learning discipline, not a security boundary.** They
+keep the agent to its role for someone who wants to learn or think by
+typing; they are not a sandbox against an agent determined to edit.
+Where enforcing a mode would mean nas blocking an agent without being
+sure, nas allows, and makes it visible instead (§3, §4):
+
+- **The mode can't be read** (no history, a locked or corrupt state
+  file): the hook **allows the edit**, keeping ADR 0009 §5's promise
+  that nas is never why an agent can't edit. The status line shows a
+  warning, and the review marks every such edit **"mode unknown"**.
+- **Edits through the shell** (`Bash`: `sed -i`, a redirect, `tee`)
+  don't go through the file tools the deny covers. Observation still
+  catches them after the fact (ADR 0009), and the review marks them
+  **"out of mode"** when they happened in manual or pair. In manual,
+  the hook may also deny obvious write commands (`sed -i`, output
+  redirects, `tee`) as a best effort — a pattern check on the command,
+  never a guarantee.
+
 ### 3. Authorship shows the mode at work
 
 Every journal entry records the mode that was active when it was made
 (ADR 0005 §1), next to its author. Blame and review can then say not
 only who wrote a line, but how: typed by the user in manual or pair, or
-delivered by the agent.
+delivered by the agent. Two marks flag what the mode didn't hold
+(§2): **"mode unknown"** and **"out of mode"**.
 
 ### 4. A status-line indicator
 
-The status line shows the current mode, so it's never a hidden state.
+The status line shows the current mode, so it's never a hidden state,
+and a warning when the mode can't be read (§2).
 Its exact form (a word, a letter like the modal state's `[V]`) and
 whether deliver, the default, is shown at all are decided with the
 implementation; the text goes through the catalog.
@@ -84,15 +104,8 @@ in `exercises/`, deliver everywhere else) comes later.
 - **Where the mode is kept and how it's switched**: a per-project
   state file next to the history, a command (palette and `>`), and
   whether it gets a key.
-- **Fail open or closed.** ADR 0009 §5 has `nas hook` fail open: nas
-  must never be why an agent can't edit. In manual and pair, denying
-  is the point; if the hook can't read the mode (no history, a locked
-  file), it must pick one. Failing open keeps ADR 0009's promise;
-  failing closed keeps this ADR's. To decide with the implementation.
-- **Edits through the shell.** A deny on the file tools doesn't stop
-  an agent from editing with `Bash` (`sed -i`, a redirect). Observation
-  still records those edits (ADR 0009); whether manual and pair also
-  restrict `Bash`, and how, is open.
+- **Which shell commands count as "obvious writes"** for manual's
+  best-effort deny (§2), and whether pair gets the same check.
 - **Other agents**: only Claude Code has hooks wired today (ADR 0009
   §5).
 

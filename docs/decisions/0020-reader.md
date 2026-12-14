@@ -72,6 +72,22 @@ dependency). The rendering and text-extraction calls stay behind
 `nas-leitor`'s own types, so the engine can change without touching
 the rest of nas — the same isolation ADR 0001 asks of helix.
 
+**Rendering runs in a separate helper process**, a "heavy" piece in
+the sense of docs/decisions/0019-platform-of-pieces.md §1: a crash or
+a slow page in the renderer never takes the editor with it.
+
+**MuPDF lives only in that helper process, never linked into the nas
+binary.** MuPDF is released under the AGPL-3.0 (or a commercial
+licence). GPL-3.0 allows combining with AGPL-3.0 (ADR 0012), but the
+combination then carries AGPL §13: whoever lets users interact with
+it over a network must offer them its source. That would bind nas
+itself the day it runs as a networked service (NAS Live). Kept in its
+own process, MuPDF binds only the helper, not nas. If hayro (with a
+permissive licence) turns out good enough, it removes the question
+altogether and is preferred. Which one, and whether the process
+boundary is clean enough for the AGPL, is checked before
+implementing; `deny.toml` stays unchanged until then.
+
 ### 4. Notes in a separate layer
 
 Notes never go into the book: the file stays exactly as it was. They
@@ -99,19 +115,12 @@ for later, in its own ADR if it comes.
   graphics protocol (the Kitty graphics protocol, sixel, or similar).
   What nas shows where none is available — the extracted text, a
   message, or nothing — is not decided.
-- **In-process or a separate process.** MuPDF is a C library; a crash
-  or a slow page inside it should not take the editor down. Running
-  the renderer as a separate process, as "heavy" pieces are meant to
-  (docs/decisions/0019-platform-of-pieces.md §1, pending merge), is
-  the likely shape, not yet decided.
 - **Where notes are stored** — per project, next to the history
   (ADR 0005 §5), or per user, so a book's notes follow it across
   projects.
-- **Licence.** MuPDF is released under the AGPL (or a commercial
-  licence). The AGPL can be combined with nas's GPL-3.0-or-later
-  (ADR 0012), but `deny.toml` doesn't allow it today; adding it is a
-  decision for the implementing PR, checked against ADR 0012. hayro's
-  licence is permissive.
+- **MuPDF or hayro** (§3): to be checked before implementing — hayro's
+  rendering quality, and, for MuPDF, that the helper process keeps
+  the AGPL out of nas.
 - **Crates for EPUB** (zip, XML/XHTML parsing) are chosen in the
   implementing PR.
 
@@ -121,8 +130,9 @@ for later, in its own ADR if it comes.
   search and notes, without leaving nas.
 - Two rendering paths to maintain — text for EPUB, drawn pages for
   PDF — instead of one lossy conversion.
-- The PDF path brings a native dependency and a terminal-graphics
-  requirement that the rest of nas doesn't have.
+- The PDF path brings a helper process (with MuPDF, a native
+  dependency) and a terminal-graphics requirement that the rest of nas
+  doesn't have.
 - Notes need a storage format and anchors that survive re-reading,
   defined with the first implementation.
 
