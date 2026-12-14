@@ -63,7 +63,7 @@ um significado fixo, e combiná-las forma comandos (ex.: `d` apagar +
 | Intensidade | Shift | leva ao extremo: `J`/`K`/`L`/`:` vão ao início/fim da linha ou do arquivo; `W` é a unidade parágrafo, a palavra intensificada (`W k` próximo parágrafo) |
 | Ir para | prefixo `g` | `g g` início do arquivo, `g l` ir para uma linha |
 | Líder | prefixo `Espaço` | `Espaço f` buscar, `Espaço Espaço` modo sequencial |
-| Sistema | Ctrl | `Ctrl+s` salvar, `Ctrl+o` abrir, `Ctrl+b` trocar de buffer, `Ctrl+q` sair |
+| Sistema | Ctrl | `Ctrl+s` salvar, `Ctrl+o` abrir, `Ctrl+k` fechar, `Ctrl+q` sair |
 
 As teclas são declaradas por posição física num teclado US qwerty; se
 o seu teclado for outro layout, defina `NAS_KEYBOARD_LAYOUT` antes de
