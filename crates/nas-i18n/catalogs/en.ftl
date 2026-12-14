@@ -354,6 +354,13 @@ review-group-other = { $command } · { $count ->
         [one] 1 change
        *[other] { $count } changes
     } · { $authors }
+# A multi-cursor session whose edits had different commands
+# (docs/decisions/0018-multiple-selections.md §4).
+review-group-mixed = multi-cursor · { $count ->
+        [0] no changes
+        [one] 1 change
+       *[other] { $count } changes
+    } · { $authors }
 review-group-hunk-at = · line { $line }
 review-group-accepted = { $count ->
         [one] 1 hunk accepted.

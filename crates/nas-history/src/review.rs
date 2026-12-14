@@ -302,7 +302,10 @@ pub fn hunk_origin(
 /// (docs/decisions/0017-search-and-replace.md §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JournalGroupSummary {
-    pub command: String,
+    /// The command of every entry, or `None` when they differ — a
+    /// multi-cursor session that typed, deleted and pasted
+    /// (docs/decisions/0018-multiple-selections.md §4).
+    pub command: Option<String>,
     pub author: Author,
     /// How many regions the group changed — a replace's match count.
     pub entries: usize,
@@ -327,7 +330,7 @@ pub fn journal_group_summary(
         return Ok(None);
     };
     let mut summary = JournalGroupSummary {
-        command: first.command,
+        command: Some(first.command),
         author: first.author,
         entries: 1,
         removed: Some(first.removed),
@@ -335,6 +338,9 @@ pub fn journal_group_summary(
     };
     for entry in members {
         summary.entries += 1;
+        if summary.command.as_ref() != Some(&entry.command) {
+            summary.command = None;
+        }
         if summary.removed.as_ref() != Some(&entry.removed) {
             summary.removed = None;
         }
@@ -743,7 +749,7 @@ mod tests {
         let summary = journal_group_summary(dir.path(), &literal)
             .unwrap()
             .expect("found");
-        assert_eq!(summary.command, "replace");
+        assert_eq!(summary.command.as_deref(), Some("replace"));
         assert_eq!(summary.author, ai("s1"));
         assert_eq!(summary.entries, 2);
         assert_eq!(summary.removed.as_deref(), Some("foo"));
