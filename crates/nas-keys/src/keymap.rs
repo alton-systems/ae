@@ -1382,6 +1382,11 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "rotate-primary-backward" => Action::RotatePrimaryBackward,
         "remove-primary-selection" => Action::RemovePrimarySelection,
         "keep-primary-selection" => Action::KeepPrimarySelection,
+        "select-matches" => Action::SelectMatches,
+        "keep-matching-selections" => Action::KeepMatchingSelections,
+        "remove-matching-selections" => Action::RemoveMatchingSelections,
+        "select-all-occurrences" => Action::SelectAllOccurrences,
+        "split-selections-into-lines" => Action::SplitSelectionsIntoLines,
         _ => match crate::machine::CLOSE_WINDOW_NUMBER_NAMES
             .iter()
             .position(|candidate| *candidate == name)

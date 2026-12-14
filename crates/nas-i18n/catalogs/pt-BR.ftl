@@ -146,6 +146,11 @@ command-desc-rotate-primary-forward = próxima seleção vira a principal
 command-desc-rotate-primary-backward = seleção anterior vira a principal
 command-desc-remove-primary-selection = remover a seleção principal
 command-desc-keep-primary-selection = manter só a seleção principal
+command-desc-select-matches = selecionar as ocorrências de um padrão
+command-desc-keep-matching-selections = manter as seleções que casam com um padrão
+command-desc-remove-matching-selections = remover as seleções que casam com um padrão
+command-desc-select-all-occurrences = selecionar todas as ocorrências
+command-desc-split-selections-into-lines = dividir as seleções em linhas
 command-desc-focus-window-left = ir para a janela à esquerda
 command-desc-focus-window-right = ir para a janela à direita
 command-desc-focus-window-down = ir para a janela abaixo
@@ -244,6 +249,19 @@ selections-no-line-above = Não há linha acima pra pôr um cursor.
 selections-no-word = Nenhuma palavra sob o cursor.
 selections-all-occurrences = Todas as ocorrências já estão selecionadas.
 status-selections = { $count } sel
+selections-too-many = Mais de { $limit } seleções — estreite a seleção antes.
+selections-no-match = Nenhuma ocorrência — as seleções não mudaram.
+selections-none-left = Não sobraria nenhuma seleção.
+selections-none = Não há seleções para usar.
+selections-prompt-select = selecionar
+selections-prompt-keep = manter
+selections-prompt-remove = remover
+selections-prompt-select-count = { $count ->
+    [one] 1 seleção
+   *[other] { $count } seleções
+}
+selections-prompt-keep-count = mantém { $kept } de { $total }
+selections-prompt-remove-count = remove { $removed } de { $total }
 
 # Checkpoints e histórico (Ctrl+t n/l/e/a/r/z) — PR 4b.
 history-not-available = Histórico não disponível.
@@ -530,6 +548,7 @@ replace-case-sensitive = exatas
 replace-case-insensitive = ignorar
 replace-option-word = palavra
 replace-option-in-selection = na seleção
+replace-option-in-selections = em { $count } seleções
 replace-option-next-field = substituição
 replace-option-all = tudo
 replace-option-step = um por um

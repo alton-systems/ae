@@ -21,7 +21,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
 use crate::palette::{Palette, PaletteMode};
-use crate::replace::{HistoryEntry, ReplaceField, ReplacePreview, ReplacePrompt};
+use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
 /// Quantos comandos `App::recent_commands` guarda, mais recente
 /// primeiro — além disso, o mais antigo é descartado. A paleta só usa
@@ -2093,6 +2093,23 @@ impl App {
                 }
             }
             Action::KeepPrimarySelection => self.document_and_cursors_mut().1.collapse(),
+            Action::SelectMatches => self.open_pattern_prompt(PromptPurpose::SelectMatches),
+            Action::KeepMatchingSelections => self.open_pattern_prompt(PromptPurpose::KeepMatching),
+            Action::RemoveMatchingSelections => {
+                self.open_pattern_prompt(PromptPurpose::RemoveMatching)
+            }
+            Action::SelectAllOccurrences => {
+                let result = self
+                    .document()
+                    .select_all_occurrences(self.cursors(), nas_editor::MAX_SELECTIONS);
+                self.set_selections(result);
+            }
+            Action::SplitSelectionsIntoLines => {
+                let result = self
+                    .document()
+                    .split_selections_into_lines(self.cursors(), nas_editor::MAX_SELECTIONS);
+                self.set_selections(result);
+            }
         }
     }
 
@@ -2884,6 +2901,9 @@ impl App {
     /// `| k`/`| l` (docs/decisions/0018-multiple-selections.md §2): a
     /// copy of the primary one line down/up becomes the new primary.
     fn add_cursor_on_adjacent_line(&mut self, down: bool) {
+        if self.at_selection_cap() {
+            return;
+        }
         let primary = *self.cursor();
         match self.document().cursor_on_adjacent_line(&primary, down) {
             Some(cursor) => self.document_and_cursors_mut().1.push_primary(cursor),
@@ -2905,6 +2925,14 @@ impl App {
     /// wrapping around and skipping occurrences already selected.
     fn select_next_occurrence(&mut self) {
         let primary = *self.cursor();
+        if self
+            .document()
+            .selection_range(&primary)
+            .is_some_and(|(from, to)| from < to)
+            && self.at_selection_cap()
+        {
+            return;
+        }
         let selected = self
             .document()
             .selection_range(&primary)
@@ -2945,6 +2973,99 @@ impl App {
             }
             None => self.set_status_message(tr!(self.catalog, "selections-all-occurrences")),
         }
+    }
+
+    /// Whether the active window already holds the most selections a
+    /// command may make ([`nas_editor::MAX_SELECTIONS`]) — then `| k`,
+    /// `| l` and `| n` add nothing, and say so (ADR 0018 §7).
+    fn at_selection_cap(&mut self) -> bool {
+        if self.cursors().len() < nas_editor::MAX_SELECTIONS {
+            return false;
+        }
+        self.refuse_selections(nas_editor::SelectionRefusal::TooMany);
+        true
+    }
+
+    /// Puts the set a selection command built on the active window, or
+    /// says why there is none — nothing changes then.
+    fn set_selections(
+        &mut self,
+        result: Result<nas_editor::Cursors, nas_editor::SelectionRefusal>,
+    ) {
+        match result {
+            Ok(cursors) => *self.document_and_cursors_mut().1 = cursors,
+            Err(refusal) => self.refuse_selections(refusal),
+        }
+    }
+
+    fn refuse_selections(&mut self, refusal: nas_editor::SelectionRefusal) {
+        use nas_editor::SelectionRefusal as R;
+        let message = match refusal {
+            R::TooMany => tr!(
+                self.catalog,
+                "selections-too-many",
+                "limit" => nas_editor::MAX_SELECTIONS
+            ),
+            R::NoMatch => tr!(self.catalog, "selections-no-match"),
+            R::NoneLeft => tr!(self.catalog, "selections-none-left"),
+            R::NoSelections => tr!(self.catalog, "selections-none"),
+            R::NoWord => tr!(self.catalog, "selections-no-word"),
+        };
+        self.set_status_message(message);
+    }
+
+    /// `| f`, `| Enter`, `| u` (docs/decisions/0018-multiple-selections.md
+    /// §2): the replace prompt with only its search field — the same
+    /// option keys, history and live highlight — over the selections
+    /// (for `| f` with none, the whole buffer). Filtering needs
+    /// selections to filter. The selections prefix stays armed after
+    /// a key; the prompt takes the keys from here, so it is disarmed.
+    fn open_pattern_prompt(&mut self, purpose: PromptPurpose) {
+        self.modal.cancel_pending();
+        if purpose != PromptPurpose::SelectMatches && !self.cursors().has_selection() {
+            self.refuse_selections(nas_editor::SelectionRefusal::NoSelections);
+            return;
+        }
+        self.start_replace_preview();
+        self.replace_prompt = Some(ReplacePrompt::for_purpose(purpose));
+    }
+
+    /// `Enter` in a pattern prompt: builds the new set from the
+    /// selections the prompt opened over. Nothing to build — an empty
+    /// or invalid pattern, no match, past the cap, nothing left — keeps
+    /// the prompt open; its first line already says why.
+    fn confirm_pattern_prompt(&mut self) {
+        let (Some(prompt), Some(preview)) = (&self.replace_prompt, &self.replace_preview) else {
+            return;
+        };
+        let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
+            return;
+        };
+        let query = prompt.query();
+        let Ok(compiled) = query.compile() else {
+            return;
+        };
+        let document = &self.buffers[buffer].document;
+        let result = match prompt.purpose {
+            PromptPurpose::SelectMatches => {
+                document.select_matches(&preview.origin, &compiled, nas_editor::MAX_SELECTIONS)
+            }
+            PromptPurpose::KeepMatching => {
+                document.filter_selections(&preview.origin, &compiled, true)
+            }
+            PromptPurpose::RemoveMatching => {
+                document.filter_selections(&preview.origin, &compiled, false)
+            }
+            PromptPurpose::Replace => return,
+        };
+        let Ok(cursors) = result else {
+            return;
+        };
+        let window = preview.window;
+        self.replace_prompt = None;
+        self.replace_preview = None;
+        self.remember_replace(&query);
+        self.place_window_cursors(window, cursors);
     }
 
     /// The first `| n`: each cursor selects the word it touches. A
@@ -3290,15 +3411,30 @@ impl App {
     /// current one in view, and a live anchor would stretch the
     /// selection along with it. `Esc` puts the cursor — selection
     /// included — back as it was.
+    ///
+    /// With several selections, each one is a scope of its own
+    /// (docs/decisions/0018-multiple-selections.md §6) and `Esc` puts
+    /// the whole set back; empty selections are no scope. With no
+    /// selection, the whole buffer.
     fn start_replace_preview(&mut self) {
-        let origin = *self.cursor();
-        let scope = self.document().selection_range(&origin);
+        let origin = self.cursors().clone();
+        let document = self.document();
+        let scopes: Vec<(usize, usize)> = origin
+            .ranges()
+            .iter()
+            .filter_map(|range| document.selection_range(range))
+            .filter(|(from, to)| from < to)
+            .collect();
+        let scopes = (!scopes.is_empty()).then_some(scopes);
         let window = self.active_window;
-        {
-            let (doc, cursor) = self.document_and_cursor_mut();
-            doc.clear_selection(cursor);
-        }
-        self.replace_preview = Some(ReplacePreview::new(scope, window, origin));
+        let position = origin.primary_ref().position;
+        self.document_and_cursors_mut()
+            .1
+            .set_single(nas_editor::Cursor {
+                position,
+                selection_anchor: None,
+            });
+        self.replace_preview = Some(ReplacePreview::new(scopes, window, origin));
     }
 
     /// `Esc` from the prompt, or the command line leaving `>replace`:
@@ -3308,7 +3444,23 @@ impl App {
         self.replace_prompt = None;
         self.replace_sed_error = None;
         if let Some(preview) = self.replace_preview.take() {
-            self.place_window_cursor(preview.window, preview.origin);
+            self.place_window_cursors(preview.window, preview.origin);
+        }
+    }
+
+    /// Puts a whole cursor set back on `window`, clamped to its buffer
+    /// — `Esc` from a prompt that collapsed it.
+    fn place_window_cursors(
+        &mut self,
+        window: crate::window::WindowId,
+        mut cursors: nas_editor::Cursors,
+    ) {
+        let Some(buffer) = self.windows.get(window).map(|w| w.buffer) else {
+            return;
+        };
+        cursors.clamp(self.buffers[buffer].document.len_chars());
+        if let Some(target) = self.windows.get_mut(window) {
+            target.cursors = cursors;
         }
     }
 
@@ -3336,7 +3488,7 @@ impl App {
         };
         let position = preview
             .current_position()
-            .unwrap_or(preview.origin.position);
+            .unwrap_or(preview.origin.primary_ref().position);
         let window = preview.window;
         self.place_window_cursor(
             window,
@@ -3437,6 +3589,11 @@ impl App {
             );
             return Some((text, ReplaceTone::Error));
         }
+        if let Some(prompt) = &self.replace_prompt
+            && prompt.purpose != PromptPurpose::Replace
+        {
+            return Some(self.pattern_prompt_status(prompt.purpose, preview));
+        }
         let Some(current) = preview.current else {
             return Some((
                 tr!(self.catalog, "replace-no-matches"),
@@ -3460,6 +3617,97 @@ impl App {
             ));
         }
         Some((text, ReplaceTone::Count))
+    }
+
+    /// A pattern prompt's first-line status: how many selections `| f`
+    /// would make (or that it would pass the cap), how many `| Enter`
+    /// keeps or `| u` removes — from the live matches, so it follows
+    /// the pattern as it's typed.
+    fn pattern_prompt_status(
+        &self,
+        purpose: PromptPurpose,
+        preview: &ReplacePreview,
+    ) -> (String, crate::replace::ReplaceTone) {
+        use crate::replace::ReplaceTone;
+        if purpose == PromptPurpose::SelectMatches {
+            let count = preview.matches.iter().filter(|m| m.from < m.to).count();
+            if preview.truncated || count > nas_editor::MAX_SELECTIONS {
+                return (
+                    tr!(
+                        self.catalog,
+                        "selections-too-many",
+                        "limit" => nas_editor::MAX_SELECTIONS
+                    ),
+                    ReplaceTone::Error,
+                );
+            }
+            if count == 0 {
+                return (
+                    tr!(self.catalog, "replace-no-matches"),
+                    ReplaceTone::Warning,
+                );
+            }
+            return (
+                tr!(self.catalog, "selections-prompt-select-count", "count" => count),
+                ReplaceTone::Count,
+            );
+        }
+        // The preview's matches answer for every searched range it
+        // covers; an empty selection (never searched) or one past where
+        // the preview stopped is searched on its own, the way
+        // `filter_selections` does, so the count is what Enter does.
+        let document = self.document_for_window(preview.window);
+        let compiled = preview.query.compile().ok();
+        let covered_to = if preview.truncated {
+            preview.matches.last().map_or(0, |m| m.from)
+        } else {
+            usize::MAX
+        };
+        let total = preview.origin.len();
+        let matched = preview
+            .origin
+            .ranges()
+            .iter()
+            .filter(|range| {
+                let (from, to) = document
+                    .selection_range(range)
+                    .unwrap_or((range.position, range.position));
+                if from == to || to > covered_to {
+                    return compiled.as_ref().is_some_and(|query| {
+                        !document
+                            .find_replacements(query, Some((from, to)), 1)
+                            .items
+                            .is_empty()
+                    });
+                }
+                let first = preview.matches.partition_point(|m| m.from < from);
+                preview.matches[first..]
+                    .first()
+                    .is_some_and(|m| m.from <= to && m.to <= to)
+            })
+            .count();
+        let kept = if purpose == PromptPurpose::KeepMatching {
+            matched
+        } else {
+            total - matched
+        };
+        if kept == 0 {
+            return (
+                tr!(self.catalog, "selections-none-left"),
+                ReplaceTone::Warning,
+            );
+        }
+        let text = if purpose == PromptPurpose::KeepMatching {
+            tr!(self.catalog, "selections-prompt-keep-count", "kept" => kept, "total" => total)
+        } else {
+            tr!(
+                self.catalog,
+                "selections-prompt-remove-count",
+                "removed" => total - kept,
+                "total" => total
+            )
+        };
+        (text, ReplaceTone::Count)
     }
 
     /// Whether the replace prompt is in its confirm step.
@@ -3512,7 +3760,13 @@ impl App {
 
     fn run_replace_action(&mut self, action: nas_keys::ReplaceAction) {
         use nas_keys::ReplaceAction as A;
+        let purpose = self
+            .replace_prompt
+            .as_ref()
+            .map_or(PromptPurpose::Replace, |prompt| prompt.purpose);
         match action {
+            A::Confirm if purpose != PromptPurpose::Replace => self.confirm_pattern_prompt(),
+            A::Step if purpose != PromptPurpose::Replace => {}
             A::Confirm
                 if self
                     .replace_prompt
@@ -3701,7 +3955,7 @@ impl App {
                 preview.window,
                 nas_editor::Cursor {
                     selection_anchor: None,
-                    ..preview.origin
+                    ..preview.origin.primary()
                 },
             );
         }
@@ -3796,12 +4050,12 @@ impl App {
         }
         let matches = match expression.query.compile() {
             Ok(compiled) => {
-                let scope = self
+                let scopes = self
                     .replace_preview
                     .as_ref()
-                    .and_then(|preview| preview.scope);
+                    .and_then(|preview| preview.scopes.clone());
                 self.document()
-                    .find_replacements(&compiled, scope, usize::MAX)
+                    .find_replacements_in(&compiled, scopes.as_deref(), usize::MAX)
                     .items
             }
             Err(err) => {
@@ -12342,7 +12596,7 @@ mod tests {
             app.handle_key(key(KeyCode::Char(';')));
         }
         open_replace(&mut app);
-        assert!(app.replace_preview.as_ref().unwrap().scope.is_some());
+        assert!(app.replace_preview.as_ref().unwrap().scopes.is_some());
         assert!(
             app.document().selection_range(app.cursor()).is_none(),
             "the selection is cleared while the preview moves the cursor"
@@ -12908,6 +13162,209 @@ mod tests {
         }
     }
 
+    // --- docs/decisions/0018-multiple-selections.md §2, PR 2 ---
+
+    /// Puts forward selections `from..to` on the active window, the last
+    /// one primary.
+    fn select_ranges(app: &mut App, ranges: &[(usize, usize)]) {
+        let cursors = ranges
+            .iter()
+            .map(|&(from, to)| nas_editor::Cursor {
+                position: to,
+                selection_anchor: Some(from),
+            })
+            .collect();
+        *app.document_and_cursors_mut().1 =
+            nas_editor::Cursors::from_ranges(cursors, ranges.len() - 1);
+    }
+
+    fn selected_texts(app: &App) -> Vec<String> {
+        let document = app.document();
+        app.cursors()
+            .ranges()
+            .iter()
+            .map(|range| {
+                let (from, to) = document.selection_range(range).unwrap_or((0, 0));
+                document.text_in(from, to)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bar_f_selects_every_match_and_its_prompt_takes_the_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "kk a\nb kk\nkk");
+        press(&mut app, "|f");
+        let prompt = app.replace_prompt.as_ref().expect("| f opens a prompt");
+        assert_eq!(prompt.purpose, crate::replace::PromptPurpose::SelectMatches);
+        // `k` re-arms the prefix; the prompt disarmed it, so it's typed.
+        press(&mut app, "kk");
+        assert_eq!(app.cursors().len(), 1);
+        assert_eq!(preview_count(&app), 3);
+        let (status, _) = app.replace_status().unwrap();
+        assert_eq!(status, "3 selections");
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.replace_prompt.is_none());
+        assert_eq!(selected_texts(&app), vec!["kk", "kk", "kk"]);
+        assert_eq!(text(&app), "kk a\nb kk\nkk", "the text is untouched");
+    }
+
+    #[test]
+    fn bar_f_reads_the_replace_option_keys_and_searches_only_the_selections() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "a1 b22\nc333 a4");
+        select_ranges(&mut app, &[(0, 6), (12, 14)]);
+        press(&mut app, "|f");
+        app.handle_key(alt_key(KeyCode::Char('x')));
+        assert!(app.replace_prompt.as_ref().unwrap().regex);
+        type_str(&mut app, r"\d+");
+        // "333" is outside both selections.
+        assert_eq!(preview_count(&app), 3);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(selected_texts(&app), vec!["1", "22", "4"]);
+    }
+
+    #[test]
+    fn esc_from_a_pattern_prompt_puts_every_selection_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "foo bar baz");
+        select_ranges(&mut app, &[(0, 3), (4, 7), (8, 11)]);
+        let before = app.cursors().clone();
+        press(&mut app, "|f");
+        assert_eq!(app.cursors().len(), 1, "the prompt collapses while open");
+        type_str(&mut app, "a");
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.replace_prompt.is_none());
+        assert_eq!(app.cursors(), &before);
+    }
+
+    #[test]
+    fn bar_enter_keeps_and_bar_u_removes_the_matching_selections() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "foo bar baz");
+        select_ranges(&mut app, &[(0, 3), (4, 7), (8, 11)]);
+        app.handle_key(key(KeyCode::Char('|')));
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(
+            app.replace_prompt.as_ref().unwrap().purpose,
+            crate::replace::PromptPurpose::KeepMatching
+        );
+        type_str(&mut app, "ba");
+        assert_eq!(app.replace_status().unwrap().0, "keeps 2 of 3");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(selected_texts(&app), vec!["bar", "baz"]);
+
+        select_ranges(&mut app, &[(0, 3), (4, 7), (8, 11)]);
+        press(&mut app, "|u");
+        type_str(&mut app, "ba");
+        assert_eq!(app.replace_status().unwrap().0, "removes 2 of 3");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(selected_texts(&app), vec!["foo"]);
+    }
+
+    #[test]
+    fn filtering_never_leaves_zero_selections_and_needs_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "foo bar");
+        press(&mut app, "|u");
+        assert!(app.replace_prompt.is_none(), "no selections to filter");
+        assert_eq!(
+            app.status_message(),
+            Some("There are no selections to work on.")
+        );
+
+        select_ranges(&mut app, &[(0, 3), (4, 7)]);
+        press(&mut app, "|u");
+        type_str(&mut app, "o|a");
+        app.handle_key(alt_key(KeyCode::Char('x')));
+        assert_eq!(
+            app.replace_status().unwrap().0,
+            "No selection would be left."
+        );
+        app.handle_key(key(KeyCode::Enter));
+        assert!(
+            app.replace_prompt.is_some(),
+            "refused: the prompt stays open"
+        );
+    }
+
+    #[test]
+    fn bar_capital_n_selects_every_occurrence_of_the_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "x = x + xs; x");
+        press(&mut app, "|N");
+        assert_eq!(selected_texts(&app), vec!["x", "x", "x"]);
+        assert_eq!(app.cursors().primary_index(), 0);
+    }
+
+    #[test]
+    fn bar_slash_splits_each_selection_into_its_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "ab\ncd\nef");
+        select_ranges(&mut app, &[(0, 8)]);
+        press(&mut app, "|/");
+        assert_eq!(selected_texts(&app), vec!["ab", "cd", "ef"]);
+    }
+
+    #[test]
+    fn past_ten_thousand_selections_a_command_is_refused_and_nothing_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), &"x ".repeat(nas_editor::MAX_SELECTIONS + 1));
+        press(&mut app, "|N");
+        assert_eq!(app.cursors().len(), 1);
+        let message = app.status_message().unwrap().to_string();
+        assert!(message.starts_with("More than"), "{message}");
+
+        press(&mut app, "|f");
+        type_str(&mut app, "x");
+        let (status, tone) = app.replace_status().unwrap();
+        assert!(status.starts_with("More than"), "{status}");
+        assert_eq!(tone, crate::replace::ReplaceTone::Error);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.replace_prompt.is_some());
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.cursors().len(), 1);
+
+        // Exactly at the cap, `| k` adds nothing more.
+        let mut app = app_on_file(dir.path(), &"x\n".repeat(nas_editor::MAX_SELECTIONS + 2));
+        let cursors = (0..nas_editor::MAX_SELECTIONS)
+            .map(|line| nas_editor::Cursor {
+                position: line * 2,
+                selection_anchor: None,
+            })
+            .collect();
+        *app.document_and_cursors_mut().1 = nas_editor::Cursors::from_ranges(cursors, 0);
+        press(&mut app, "|k");
+        assert_eq!(app.cursors().len(), nas_editor::MAX_SELECTIONS);
+        assert!(app.status_message().unwrap().starts_with("More than"));
+    }
+
+    #[test]
+    fn space_r_over_several_selections_searches_each_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "abab ab");
+        select_ranges(&mut app, &[(0, 2), (2, 4)]);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Char('r')));
+        assert_eq!(
+            app.replace_preview.as_ref().unwrap().scopes,
+            Some(vec![(0, 2), (2, 4)])
+        );
+        // "ba" only exists across the edge between the two selections.
+        type_str(&mut app, "ba");
+        assert_eq!(preview_count(&app), 0);
+        for _ in 0..2 {
+            app.handle_key(key(KeyCode::Backspace));
+        }
+        type_str(&mut app, "ab");
+        assert_eq!(preview_count(&app), 2, "the third ab is outside");
+        app.handle_key(key(KeyCode::Tab));
+        type_str(&mut app, "X");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(text(&app), "XX ab");
+        assert_eq!(app.cursors().len(), 1);
+    }
+
     #[test]
     fn three_cursors_type_together_and_one_undo_puts_all_three_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -13188,6 +13645,80 @@ mod tests {
             assert_eq!(app.cursors().len(), count);
             assert!(per_key < Duration::from_millis(100), "{per_key:?}");
         }
+    }
+
+    /// ADR 0018 §7: the commands that build selections from the text,
+    /// each making 10,000 on a 10,000-line file — `| N`, `| f` (typing
+    /// its pattern, with the live highlight and the status a render
+    /// reads, then Enter), `| /` and `| Enter`. Recorded in the ADR; run with
+    /// `cargo test --release -p nas-term -- --ignored selection_commands_at_the_cap --nocapture`.
+    #[test]
+    #[ignore]
+    fn selection_commands_at_the_cap_stay_fast() {
+        let count = nas_editor::MAX_SELECTIONS;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.rs");
+        fs::write(&path, "let value = 1;\n".repeat(count)).unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let time = |label: &str, app: &mut App, keys: &[KeyEvent]| {
+            let started = Instant::now();
+            for &event in keys {
+                app.handle_key(event);
+                // What a render reads after each key.
+                let _ = app.replace_status();
+            }
+            app.sync_highlighters();
+            let elapsed = started.elapsed();
+            eprintln!("{label}: {elapsed:?} ({} selections)", app.cursors().len());
+            assert_eq!(app.cursors().len(), count, "{label}");
+            assert!(elapsed < Duration::from_millis(500), "{label}: {elapsed:?}");
+        };
+
+        // On "value": every occurrence.
+        app.handle_key(key(KeyCode::Char(';')));
+        for _ in 0..4 {
+            app.handle_key(key(KeyCode::Char(';')));
+        }
+        time(
+            "| N",
+            &mut app,
+            &[key(KeyCode::Char('|')), key(KeyCode::Char('N'))],
+        );
+
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Esc));
+        let keys: Vec<KeyEvent> = "|flet"
+            .chars()
+            .map(|c| key(KeyCode::Char(c)))
+            .chain([key(KeyCode::Enter)])
+            .collect();
+        time("| f (typing \"let\", then Enter)", &mut app, &keys);
+
+        let lines: Vec<nas_editor::Cursor> = (0..count)
+            .map(|line| nas_editor::Cursor {
+                position: line * 15 + 14,
+                selection_anchor: Some(line * 15),
+            })
+            .collect();
+        let active = app.active_window;
+        app.windows.get_mut(active).unwrap().cursors =
+            nas_editor::Cursors::single(nas_editor::Cursor {
+                position: count * 15,
+                selection_anchor: Some(0),
+            });
+        time(
+            "| /",
+            &mut app,
+            &[key(KeyCode::Char('|')), key(KeyCode::Char('/'))],
+        );
+
+        app.windows.get_mut(active).unwrap().cursors = nas_editor::Cursors::from_ranges(lines, 0);
+        let keys: Vec<KeyEvent> = [key(KeyCode::Char('|')), key(KeyCode::Enter)]
+            .into_iter()
+            .chain("value".chars().map(|c| key(KeyCode::Char(c))))
+            .chain([key(KeyCode::Enter)])
+            .collect();
+        time("| Enter (typing \"value\", then Enter)", &mut app, &keys);
     }
 
     // ---- The close prefix (docs/decisions/0015-windows.md, close-prefix amendment) ----

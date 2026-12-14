@@ -490,6 +490,19 @@ pub enum Action {
     /// Collapse to the primary — `Esc` with several cursors and nothing
     /// pending, or the palette.
     KeepPrimarySelection,
+    /// `| f`: a prompt for a pattern; every match inside the
+    /// selections (or the buffer) becomes a selection.
+    SelectMatches,
+    /// `| Enter`: a prompt for a pattern; the selections containing a
+    /// match are kept.
+    KeepMatchingSelections,
+    /// `| u`: a prompt for a pattern; the selections containing a match
+    /// are removed.
+    RemoveMatchingSelections,
+    /// `| N`: every occurrence of the primary's word or text.
+    SelectAllOccurrences,
+    /// `| /`: each selection split into its lines.
+    SplitSelectionsIntoLines,
 }
 
 impl Action {
@@ -506,6 +519,11 @@ impl Action {
                 | Action::RotatePrimaryBackward
                 | Action::RemovePrimarySelection
                 | Action::KeepPrimarySelection
+                | Action::SelectMatches
+                | Action::KeepMatchingSelections
+                | Action::RemoveMatchingSelections
+                | Action::SelectAllOccurrences
+                | Action::SplitSelectionsIntoLines
         )
     }
 
@@ -586,6 +604,11 @@ impl Action {
             Action::RotatePrimaryBackward => "rotate-primary-backward",
             Action::RemovePrimarySelection => "remove-primary-selection",
             Action::KeepPrimarySelection => "keep-primary-selection",
+            Action::SelectMatches => "select-matches",
+            Action::KeepMatchingSelections => "keep-matching-selections",
+            Action::RemoveMatchingSelections => "remove-matching-selections",
+            Action::SelectAllOccurrences => "select-all-occurrences",
+            Action::SplitSelectionsIntoLines => "split-selections-into-lines",
             Action::DeleteForward
             | Action::DeleteBackward
             | Action::InsertChar(_)
@@ -707,6 +730,11 @@ const NAMED_ACTIONS: &[Action] = &[
     Action::RotatePrimaryBackward,
     Action::RemovePrimarySelection,
     Action::KeepPrimarySelection,
+    Action::SelectMatches,
+    Action::KeepMatchingSelections,
+    Action::RemoveMatchingSelections,
+    Action::SelectAllOccurrences,
+    Action::SplitSelectionsIntoLines,
 ];
 
 /// The command names of `Action::CloseWindowNumber(1..=9)`, in order
@@ -956,6 +984,14 @@ impl Machine {
     /// reconstruir a `Machine` ao recarregar.
     pub fn set_layout(&mut self, layout: Layout) {
         self.layout_table = layout.translation_table();
+    }
+
+    /// Drops whatever is pending — a verb, a unit, a prefix, a
+    /// repeating prefix still armed. For the caller that hands the
+    /// keys to something else (a prompt opened from inside a prefix,
+    /// like `| f`), so the prefix isn't still armed when it comes back.
+    pub fn cancel_pending(&mut self) {
+        self.pending = None;
     }
 
     /// Whether the pending prefix binds any key to a window number
@@ -1922,7 +1958,12 @@ mod tests {
                 | Action::RotatePrimaryForward
                 | Action::RotatePrimaryBackward
                 | Action::RemovePrimarySelection
-                | Action::KeepPrimarySelection => true,
+                | Action::KeepPrimarySelection
+                | Action::SelectMatches
+                | Action::KeepMatchingSelections
+                | Action::RemoveMatchingSelections
+                | Action::SelectAllOccurrences
+                | Action::SplitSelectionsIntoLines => true,
                 Action::DeleteForward
                 | Action::DeleteBackward
                 | Action::InsertChar(_)
@@ -1942,7 +1983,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 68);
+        assert_eq!(NAMED_ACTIONS.len(), 73);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2768,6 +2809,11 @@ mod tests {
             (Key::char('j'), Action::RotatePrimaryBackward),
             (Key::char(';'), Action::RotatePrimaryForward),
             (Key::char('d'), Action::RemovePrimarySelection),
+            (Key::char('N'), Action::SelectAllOccurrences),
+            (Key::char('f'), Action::SelectMatches),
+            (Key::char('/'), Action::SplitSelectionsIntoLines),
+            (Key::enter(), Action::KeepMatchingSelections),
+            (Key::char('u'), Action::RemoveMatchingSelections),
         ] {
             let mut machine = Machine::new();
             assert_eq!(machine.handle_key(Key::char('|'), false), Vec::new());
@@ -2792,6 +2838,19 @@ mod tests {
             assert_eq!(abnt.handle_key(Key::char('|'), false), Vec::new());
             assert_eq!(abnt.handle_key(physical, false), vec![expected]);
         }
+    }
+
+    #[test]
+    fn cancel_pending_disarms_a_repeating_prefix() {
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('|'), false);
+        machine.handle_key(Key::char('f'), false);
+        machine.cancel_pending();
+        assert!(machine.pending_hint(&english_catalog()).is_none());
+        assert_eq!(
+            machine.handle_key(Key::char('k'), false),
+            vec![Action::MoveDown]
+        );
     }
 
     #[test]
@@ -2839,7 +2898,10 @@ mod tests {
             vec![Action::RemovePrimarySelection]
         );
         // `d` doesn't re-arm: the next `k` is a plain motion.
-        assert_eq!(machine.handle_key(Key::char('k'), false), vec![Action::MoveDown]);
+        assert_eq!(
+            machine.handle_key(Key::char('k'), false),
+            vec![Action::MoveDown]
+        );
     }
 
     #[test]
@@ -2861,7 +2923,10 @@ mod tests {
         for key in ['|', 'k', 'k'] {
             machine.handle_key(Key::char(key), false);
         }
-        assert_eq!(machine.handle_key(Key::char('u'), false), vec![Action::Undo]);
+        assert_eq!(
+            machine.handle_key(Key::char('u'), false),
+            vec![Action::Undo]
+        );
 
         // `| k k Enter` enters Insert.
         let mut machine = Machine::new();
@@ -2880,6 +2945,18 @@ mod tests {
             machine.handle_key(Key::char('x'), false),
             vec![Action::VerbObject(Verb::Cut, Object::CurrentLine)]
         );
+    }
+
+    #[test]
+    fn the_rearmed_hint_lists_only_the_rearm_keys() {
+        let catalog = english_catalog();
+        let mut machine = Machine::new();
+        machine.handle_key(Key::char('|'), false);
+        let first = machine.pending_hint(&catalog).unwrap().entries.len();
+        machine.handle_key(Key::char('k'), false);
+        let rearmed = machine.pending_hint(&catalog).unwrap().entries.len();
+        assert_eq!(rearmed, 5, "k l n j ;");
+        assert!(first > rearmed);
     }
 
     #[test]
