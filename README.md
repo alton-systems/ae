@@ -1,85 +1,162 @@
 # nas
 
-Um editor de texto para o terminal em que a IA é um usuário de primeira classe: ela entende, usa e reescreve o próprio editor, e cada mudança dela é tipada, permitida e reversível. Nos outros editores a IA edita arquivos; no nas ela edita o editor, com contrato, permissão e desfazer. As teclas seguem um sistema próprio de radicais e compostos, inspirado no [nas-keys](https://github.com/2gab/nas-keys) — ver [`docs/keys.md`](docs/keys.md).
+A terminal text editor where AI is a first-class user: it understands,
+uses and rewrites the editor itself, with every change typed, permitted
+and reversible. In other editors the AI edits files; in nas it works
+through the editor, with a contract, a permission and an undo. The keys
+follow a system of radicals and compounds of their own, specified in
+[`docs/keys.md`](docs/keys.md).
 
-## Os quatro pilares
+## The four pillars
 
-1. **Todo comando é um contrato.** Nome, argumentos tipados, docstring e efeitos (`pure`, `read-file`, `write-buffer`, `write-file`, `shell`, `network`) — de onde saem validação, ajuda, atalho e o JSON Schema que a IA recebe.
-2. **Permissão pelo efeito.** Comandos `pure` rodam direto; os demais pedem aprovação. O interpretador só entrega a um comando as primitivas dos efeitos que ele declarou.
-3. **Mudanças da IA são transações.** Tudo que a IA avalia vira um changeset: ver o diff, desfazer, ou promover com commit no Git.
-4. **Uma linguagem de edição que humano e IA falam igual.** A IA propõe uma "frase" de comandos, exibida como no estado Sequential do nas-keys, e o usuário lê antes de executar.
+1. **Every command is a contract.** A name, typed arguments, a
+   description and a declared effect (`pure`, `read-file`,
+   `write-buffer`, `write-history`, `write-file`, …). Argument
+   validation and the JSON Schema the AI receives come from it
+   (`nas-commands`).
+2. **Permission by effect.** What a command may do follows from its
+   effect; anything that writes asks first, under a per-project policy
+   (`nas --permissions`).
+3. **Every change is reversible.** An authored history records who
+   changed what (you or an agent), with named checkpoints and a review
+   mode to accept or reject an agent's changes hunk by hunk.
+4. **One editing language for people and AI.** Keys combine like
+   words — a verb plus an object — so a sequence of commands reads as a
+   sentence that can be shown before it runs.
 
-## Roadmap
+## Status
 
-- **Marco 1 (pronto):** editor básico utilizável + modal do nas-keys.
-- **Fase 2 (pronta):** histórico com autoria, journal e checkpoints nomeados — [`docs/decisions/0005-historico-com-autoria.md`](docs/decisions/0005-historico-com-autoria.md).
-- **Fase 3 (em andamento):** "a IA trabalha pelo nas" — [`docs/decisions/0006-ia-trabalha-pelo-nas.md`](docs/decisions/0006-ia-trabalha-pelo-nas.md). Essa ADR inverteu os marcos 2-4 originais abaixo: um registro de comandos tipados nativo em Rust e um servidor MCP chegam primeiro, sem esperar um interpretador embutido — ver a ADR pelo porquê.
-- ~~Marco 2: Steel (Scheme) embutido~~ — adiado pela ADR 0006, não cancelado; pode voltar como camada de *scripting* do usuário numa fase futura.
-- ~~Marco 3: `defcommand` com esquema, docstring e efeitos~~ — feito de outro jeito, sem Lisp, pela fase 3 (`nas-commands`).
-- ~~Marco 4: a IA propõe uma sequência de comandos~~ — é o que a fase 3 persegue, por MCP em vez de Lisp.
+- **Milestone 1 — a usable editor** with the modal key system: done.
+- **Phase 2 — authored history**, journal and named checkpoints
+  ([ADR 0005](docs/decisions/0005-historico-com-autoria.md)): done.
+- **Phase 3 — "the AI works through nas"**
+  ([ADR 0006](docs/decisions/0006-ia-trabalha-pelo-nas.md)): done. It
+  ended where the ADR planned to decide, and the main integration
+  became **observation**: `nas hook` records authorship and session
+  checkpoints from Claude Code's hooks, without the agent changing
+  tools ([ADR 0009](docs/decisions/0009-integracao-por-observacao.md),
+  [`docs/observacao.md`](docs/observacao.md)). The MCP server
+  (`nas --mcp`, [`docs/mcp.md`](docs/mcp.md)) remains, off by default.
+- **Daily-use block** — done:
+  - syntax highlighting with Tree-sitter ([ADR 0010](docs/decisions/0010-destaque-de-sintaxe.md))
+  - soft wrap ([ADR 0011](docs/decisions/0011-quebra-de-linha.md))
+  - a fuzzy file selector, a command palette and the `>` command line
+    ([ADR 0013](docs/decisions/0013-linha-de-comando.md),
+    [ADR 0014](docs/decisions/0014-linha-de-comando-direta.md))
+  - windows managed in the i3 style ([ADR 0015](docs/decisions/0015-windows.md))
+  - interface translations, English and Brazilian Portuguese
+    ([ADR 0016](docs/decisions/0016-i18n.md))
+  - search and replace with a live preview
+    ([ADR 0017](docs/decisions/0017-search-and-replace.md))
+  - multiple selections ([ADR 0018](docs/decisions/0018-multiple-selections.md))
 
-## Estrutura
+An embedded Lisp for user scripting is postponed, not cancelled
+([ADR 0006](docs/decisions/0006-ia-trabalha-pelo-nas.md)).
+
+## Crates
 
 ```
 crates/
-  nas-term/      # binário: interface ratatui/crossterm, loop de eventos
-  nas-editor/    # estado do editor: documentos, cursores, transações (usa helix-core)
-  nas-keys/      # máquina de estados modal e tradução de layout
-  nas-history/   # histórico com autoria, journal, checkpoints
-  nas-commands/  # registro de comandos tipados — nome, args, efeito
-docs/decisions/  # ADRs
+  nas-term/      # the binary: ratatui/crossterm interface, event loop, nas hook
+  nas-editor/    # editor state: documents, cursors, transactions (on helix-core)
+  nas-keys/      # the modal state machine and keyboard layout translation
+  nas-history/   # authored history, journal, checkpoints
+  nas-commands/  # the typed command registry: name, arguments, effect
+  nas-config/    # layered configuration: config.toml, keymap.toml, theme.toml
+  nas-i18n/      # interface catalogs (Project Fluent) and locale
+  nas-mcp/       # the MCP adapter over nas-commands (nas --mcp)
+  nas-syntax/    # Tree-sitter: syntax highlighting and symbols
+docs/decisions/  # ADRs, one short note per important decision
 ```
 
-Decisões de arquitetura ficam registradas em `docs/decisions/`. Regras de trabalho para agentes/IA no repositório estão em `CLAUDE.md`.
+Rules for people and agents working in this repository are in
+[`CLAUDE.md`](CLAUDE.md).
 
-## Instalação
+## Install
+
+Rust 1.96 or newer:
 
 ```sh
 cargo install --path crates/nas-term --locked
 ```
 
-Isso instala o binário como `nas`.
+This installs the `nas` binary.
 
-## Uso
-
-```sh
-nas caminho/do/arquivo.txt
-```
-
-Durante o desenvolvimento, sem instalar:
+## Usage
 
 ```sh
-cargo run -p nas-term -- caminho/do/arquivo.txt
+nas path/to/file.txt
 ```
 
-As teclas seguem um sistema de radicais e compostos — cada tecla tem
-um significado fixo, e combiná-las forma comandos (ex.: `d` apagar +
-`;` direita = apagar um caractere). A especificação completa está em
-[`docs/keys.md`](docs/keys.md); por classe, resumindo:
+While developing, without installing:
 
-| Classe | Como se aciona | Exemplos |
+```sh
+cargo run -p nas-term -- path/to/file.txt
+```
+
+Other entry points:
+
+| Command | What it does |
+|---|---|
+| `nas hooks install` | registers `nas hook` in Claude Code's hooks ([`docs/observacao.md`](docs/observacao.md)) |
+| `nas --check-config` | checks the configuration files and exits |
+| `nas --no-config` | starts with the built-in defaults only |
+| `nas --permissions` | shows (or creates) this project's permission policy |
+| `nas --mcp` | runs the MCP server over stdio ([`docs/mcp.md`](docs/mcp.md)) |
+
+## Keys in short
+
+Each key has one fixed meaning, and keys combine into commands: `d`
+(delete) + `;` (right) deletes a character, `d w ;` the next word.
+The full specification is [`docs/keys.md`](docs/keys.md).
+
+| Class | How | Examples |
 |---|---|---|
-| Texto | tecla sem modificador | `j`/`k`/`l`/`;` movem; `d`/`c`/`x` apagam/copiam/recortam um objeto; `w` é a unidade palavra (`w ;` próxima palavra) |
-| Intensidade | Shift | leva ao extremo: `J`/`K`/`L`/`:` vão ao início/fim da linha ou do arquivo; `W` é a unidade parágrafo, a palavra intensificada (`W k` próximo parágrafo) |
-| Ir para | prefixo `g` | `g g` início do arquivo, `g l` ir para uma linha |
-| Líder | prefixo `Espaço` | `Espaço f` buscar, `Espaço Espaço` modo sequencial |
-| Sistema | Ctrl | `Ctrl+s` salvar, `Ctrl+o` abrir, `Ctrl+k` fechar, `Ctrl+q` sair |
+| Text | a bare key | `j` `;` `k` `l` move left, right, down, up; `d` `c` `x` delete, copy, cut an object; `s` selects; `y` pastes; `u` undoes; `Enter` enters Insert |
+| Intensity | Shift | takes a key to the extreme: `J` `:` line start/end, `K` `L` file end/start; `W` is the paragraph unit |
+| Go to | prefix `g` | `g g` start of the file, `g l` a line |
+| Leader | prefix `Space` | `Space f` search, `Space r` search and replace, `Space p` palette |
+| Command line | `>` | a command typed in the echo area, e.g. `>replace /old/new/` |
+| Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| n` next occurrence, `\| N` every occurrence, `\| f` select matches |
+| Split | prefix `/` | `/ ;` split right, `/ k` split below |
+| Toggle, windows and buffers | Alt | `Alt+Space` Insert ↔ Visual, `Alt+j` `;` `k` `l` move between windows, `Alt+f` zoom, `Alt+Shift+Q` close a window, `Alt+b` previous buffer, `Alt+Shift+B` buffer list |
+| System | Ctrl | `Ctrl+s` save, `Ctrl+o` open a file, `Ctrl+k` close a buffer, `Ctrl+q` quit |
+| Time | prefix `Ctrl+t` | history and checkpoints: `Ctrl+t n` new checkpoint, `Ctrl+t v` review, `Ctrl+t a` authorship |
 
-As teclas são declaradas por posição física num teclado US qwerty; se
-o seu teclado for outro layout, defina `NAS_KEYBOARD_LAYOUT` antes de
-rodar o nas para que as teclas continuem na posição certa:
+Every key can be changed in `keymap.toml` ([`docs/config.md`](docs/config.md)).
+
+### Keyboard layout
+
+Keys are declared by their physical position on a US qwerty keyboard.
+On another layout, set `NAS_KEYBOARD_LAYOUT` so they stay in place:
 
 ```sh
-export NAS_KEYBOARD_LAYOUT=qwerty-abnt  # ABNT2 — onde o qwerty tem ';', o ABNT2 tem 'ç'
+export NAS_KEYBOARD_LAYOUT=qwerty-abnt  # ABNT2: where qwerty has ';', ABNT2 has 'ç'
 ```
 
-Sem a variável (ou com um valor desconhecido), o nas usa `qwerty`, o
-padrão do próprio nas-keys. Layouts disponíveis: `qwerty`, `qwerty-abnt`.
+Unset or unknown, nas uses `qwerty`. Available: `qwerty`,
+`qwerty-abnt`. The same setting exists as `keyboard_layout` in
+`config.toml`.
 
-## Licença
+### Language
 
-GPL-3.0-or-later (veja `LICENSE`) — dependências permissivas (MIT,
-Apache-2.0, BSD, MPL-2.0) são compatíveis; qualquer pacote que rode
-dentro do processo do nas precisa ser GPL-compatível (ver
-[`docs/decisions/0012-licenca-gpl.md`](docs/decisions/0012-licenca-gpl.md)
-e [`CONTRIBUTING.md`](CONTRIBUTING.md) para contribuir).
+The interface is in English or Brazilian Portuguese. nas picks the
+`language` option in `config.toml` (`"en"` or `"pt-BR"`) if set;
+otherwise the system locale, from `LC_ALL`, then `LC_MESSAGES`, then
+`LANG`; otherwise English. See [`docs/config.md`](docs/config.md) and
+[ADR 0016](docs/decisions/0016-i18n.md).
+
+## Configuration
+
+Everything works without a configuration file. Options, key bindings
+and the theme live in `~/.config/nas/` (`config.toml`, `keymap.toml`,
+`theme.toml`), with a restricted per-project `.nas/config.toml`; see
+[`docs/config.md`](docs/config.md).
+
+## Licence
+
+GPL-3.0-or-later (see [`LICENSE`](LICENSE)). Permissive dependencies
+(MIT, Apache-2.0, BSD, MPL-2.0) are compatible; anything that runs
+inside the nas process must be GPL-compatible
+([ADR 0012](docs/decisions/0012-licenca-gpl.md)). To contribute, see
+[`CONTRIBUTING.md`](CONTRIBUTING.md) (DCO, no CLA).
