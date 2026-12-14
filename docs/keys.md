@@ -845,6 +845,62 @@ a match never crosses from one into the next — and its options line
 says `in N selections`; a confirmed replace leaves one cursor. In
 the review, `|` is blocked, like every key that edits the text.
 
+### 5.13 Start screen
+
+When nas opens with no file, it draws a start screen over the empty
+buffer, in the spirit of Vim's intro screen: line 1 with the cursor,
+`~` on the empty lines, the status line as usual, and a block of
+plain text in the middle — no backgrounds, boxes or headings:
+
+```
+                       nas
+
+                  version 0.1.0
+                     by 2gab
+          nas is free software, GPL-3.0
+
+             Sponsor nas development!
+   type  >sponsor<Enter>  to support nas
+
+   type  Ctrl+o           to open a file
+   type  Space p          for all commands
+   type  >                for the command line
+   type  / ç              to split the window
+   type  Ctrl+t v         to review AI changes
+   type  Ctrl+q           to quit
+
+        ● claude-code · 3 hunks to review
+```
+
+- The header lines are centered one by one; the "type" lines share
+  one width and are centered as a block, so their three columns line
+  up. The key column is as wide as the longest key plus two spaces.
+- **Keys come from the keymap** (`Machine::command_catalog`), so a
+  remap shows on the screen, and under `qwerty-abnt` the ABNT2 key
+  shows (`ç`, not `;`). A key that the layout types as itself shows
+  as itself: ABNT2's dedicated `/` key opens the split prefix (§5.8),
+  so the screen reads `/ ç` rather than `; ç`. A command left without
+  a key drops its line.
+- **The live line** — "● agent · N hunks to review", in the "needs
+  you" colour — shows only while there are AI hunks with no
+  accept/reject mark since the review checkpoint: the same checkpoint
+  and hunks `Ctrl+t v` opens on (§5.10). With nothing pending it isn't
+  drawn at all. It refreshes on the idle tick when the journal
+  changes.
+- It is a view, not buffer text: **any key or paste takes it away and
+  then does what it always does** — `Enter` still enters Insert,
+  `Ctrl+o` still opens a file (which then replaces the empty buffer).
+- Never shown when a file is given on the command line, nor with the
+  `start_screen` option off (docs/config.md).
+- In a terminal too small for the block, only "nas" and the version
+  show.
+
+`sponsor` (palette or `>sponsor`, no key) opens a read-only page,
+"How to support nas": star the repository, report problems and
+suggest ideas, contribute code, and "sponsorship is coming soon". Its
+URL lives in one constant (`SUPPORT_URL`, `crates/nas-term/src/
+sponsor.rs`), so it can later point to GitHub Sponsors.
+
 ## 6. Teclas reservadas (não implementadas)
 
 | Teclas | Reservadas para |
