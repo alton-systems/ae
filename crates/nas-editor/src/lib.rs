@@ -6,8 +6,10 @@
 //! O resto do nas só deve ver os tipos reexportados aqui, nunca
 //! `helix_core` diretamente.
 
+mod cursors;
 mod document;
 mod replace;
 
+pub use cursors::Cursors;
 pub use document::{Cursor, Document, OpenError, Position, RegionObject, TextChange};
 pub use replace::{CaseMode, CompiledQuery, ReplaceError, ReplaceQuery, Replacement, Replacements};
