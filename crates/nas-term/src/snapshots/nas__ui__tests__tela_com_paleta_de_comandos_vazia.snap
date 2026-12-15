@@ -3,12 +3,12 @@ source: crates/nas-term/src/ui.rs
 expression: rendered
 ---
 Command palette  »                                
-| l  add a cursor above                           
-| k  add a cursor below                           
-K    to the end of the file                       
-L    to the start of the file                     
-j    up to here, backward                         
-;    up to here                                   
-@ b  authorship (file history)                    
-@ =  diff between checkpoints                     
-@ @  list checkpoints
+movement                                          
+:    end of line                                  
+;    next character                               
+g l  go to a line                                 
+j    previous character                           
+J    start of line                                
+k    line below                                   
+K    end of file                                  
+l    line above

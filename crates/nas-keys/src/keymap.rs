@@ -12,8 +12,8 @@ use serde::Deserialize;
 
 use crate::key::Key;
 use crate::machine::{
-    Action, CatalogEntry, CommandTarget, ModalState, Object, SystemAction, Unit, Verb,
-    all_command_names, plain_motion_for,
+    Action, CatalogEntry, CommandTarget, ModalState, NAMED_ACTIONS, Object, SystemAction, Unit,
+    Verb, all_command_names, plain_motion_for,
 };
 
 /// O keymap embutido no binário — a única fonte de verdade para
@@ -657,6 +657,7 @@ impl Keymap {
                     ctrl,
                     destructive,
                     target: command_target(name),
+                    group: crate::groups::group_of(name),
                     aliases: self.aliases_for(name),
                 }
             })
@@ -854,7 +855,7 @@ fn render_keys(keys: &[Key]) -> String {
 /// `current-line`, ...) não batem com nenhum desses vocabulários —
 /// devolvem `None` de propósito, por não terem execução autônoma
 /// coerente fora de um verbo pendente (ver `Keymap::catalog`).
-fn command_target(name: &str) -> Option<CommandTarget> {
+pub(crate) fn command_target(name: &str) -> Option<CommandTarget> {
     if let Ok(action) = parse_system_action(name) {
         return Some(CommandTarget::System(action));
     }
@@ -866,6 +867,15 @@ fn command_target(name: &str) -> Option<CommandTarget> {
     }
     if let Ok(unit) = parse_unit(name) {
         return Some(CommandTarget::Modal(Binding::Unit(unit)));
+    }
+    // The motions a unit and a direction compose ("w ;" is
+    // `move-word-forward`): not names a keymap can bind, but still
+    // commands that run on their own.
+    if let Some(action) = NAMED_ACTIONS
+        .iter()
+        .find(|action| action.command_name() == Some(name))
+    {
+        return Some(CommandTarget::Modal(Binding::Action(*action)));
     }
     match name {
         "enter-insert" => Some(CommandTarget::Modal(Binding::EnterInsert)),

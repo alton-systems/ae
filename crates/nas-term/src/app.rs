@@ -8166,25 +8166,26 @@ mod tests {
     }
 
     #[test]
-    fn comando_sem_tecla_no_padrao_aparece_na_paleta() {
-        // "current-line" não tem tabela nenhuma no keymap — é só "o
-        // verbo repetido" (docs/keys.md §5.3). Mesmo assim, a revisão
-        // do PR #30 pede que apareça: TODO nome de [commands], não só
-        // os alcançáveis por tecla.
+    fn the_palette_lists_runnable_commands_only() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(shift_key(KeyCode::Char(' ')));
-        for c in "the current line".chars() {
-            app.handle_key(key(KeyCode::Char(c)));
+        let palette = app.palette.as_ref().unwrap();
+        let listed: Vec<&str> = palette
+            .visible_entries()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        // Objects: they only complete a pending verb ("d d", "d w ;").
+        for object in ["current-line", "char-left", "whole-buffer", "word-forward"] {
+            assert!(!listed.contains(&object), "{object}");
         }
-        let entry = app
-            .palette
-            .as_ref()
-            .unwrap()
-            .selected_entry()
-            .unwrap()
-            .clone();
-        assert_eq!(entry.name, "current-line");
-        assert!(entry.keys.is_empty());
+        // Runnable without a default key.
+        for command in ["intro", "grow-window", "enter-visual"] {
+            let entry = palette
+                .visible_entries()
+                .find(|entry| entry.name == command)
+                .unwrap_or_else(|| panic!("{command} should be listed"));
+            assert!(entry.keys.is_empty(), "{command}");
+        }
     }
 
     #[test]

@@ -492,17 +492,23 @@ also tmux's default prefix, so inside tmux it never reached nas):
 | `Espaço p` | abre a mesma paleta, em qualquer terminal — a entrada que funciona sem o protocolo do Kitty |
 | `>` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
-A lista é **todo** nome de comando que existe
-(`nas_keys::all_command_names`, docs/decisions/0016-i18n.md §2 — já
-com o keymap do usuário aplicado) — não só os que têm um atalho. Um
-comando sem atalho (por natureza, como "a linha atual" — só existe
-como "o verbo
-repetido", nunca uma tecla própria; ou porque o usuário removeu a
-única tecla dele em `keymap.toml`, `chave = false`, docs/config.md)
-aparece com a coluna da tecla vazia, e `Enter` ainda executa: como
-não há tecla pra repetir, a paleta despacha a ação diretamente. Um
-comando destrutivo (ex.: apagar o histórico do projeto) usa a mesma
-cor de alerta que o which-key já usa pra isso, com um `!` de prefixo.
+The list is every command that can run on its own, with the user's
+keymap applied — not only the ones with a key. Pure objects ("the
+current line", "up to here") aren't listed: they only complete a
+pending verb. A command without a key, by default (`intro`) or because
+the user removed it in `keymap.toml` (`key = false`, docs/config.md),
+shows its command-line form in the key column (`> intro`), and `Enter`
+runs it directly. A destructive command (e.g. deleting the project's
+history) uses the which-key's alarm colour, with a `!` prefix.
+
+**Order.** With an empty search, the commands used lately come first,
+then one titled section per area, following the classes of §4:
+movement, editing, selections (`|`), windows (Alt), buffers and files
+(Ctrl, and the Alt keys that switch buffers), history and review (`@`),
+system. Inside a section they are sorted by key, with the ones without
+a key last. Which area a command belongs to is data:
+`crates/nas-keys/keymap/groups.toml`. A search has no sections; the best
+match comes first.
 
 Com a paleta aberta: `↑`/`↓` movem a seleção na lista (dando a volta
 nas duas pontas), `Enter` executa o comando selecionado — com atalho,
@@ -1049,6 +1055,8 @@ are in `crates/nas-term/src/key_encoding_tests.rs`.
    descrição em inglês na chave `command-desc-<nome>` de
    `crates/nas-i18n/catalogs/en.ftl` (pt-BR fica a cargo de quem
    traduzir, não bloqueia o PR).
+   A command that runs on its own also goes in one group of
+   `crates/nas-keys/keymap/groups.toml`, the palette's section (§5.9).
 4. **Mantenha os testes passando** (`cargo test -p nas-keys`) e cubra
    o comportamento novo com um teste. Se o comportamento de uma tecla
    existente mudar, ajuste o teste correspondente e explique por quê

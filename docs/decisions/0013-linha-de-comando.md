@@ -163,3 +163,18 @@ qualquer uso, só o único ponto em que ele teria outro significado.
 - Issue [#52](https://github.com/alton-systems/nas/issues/52) registra
   a unificação `nas-keys`/`nas-commands` que esta etapa deliberadamente
   não resolve.
+
+## Amendment (2026-12-15, the palette's list)
+
+- **Only runnable commands.** The list used to hold every command name,
+  objects included ("the current line"), with an empty key column. A
+  pure object does nothing without a pending verb, so it's out. A
+  runnable command without a key shows what to type on the command line
+  instead (`> intro`).
+- **Grouped by area.** The list followed the internal names, scattering
+  related commands. It is now split into titled sections that follow the
+  key classes (docs/keys.md §4 and §5.9), sorted by key inside each. The
+  area of each command lives in `crates/nas-keys/keymap/groups.toml`,
+  data apart from `default.toml`: remapping a key doesn't change what a
+  command is about, so a user's `keymap.toml` has nothing to say there.
+  A test requires every runnable command to be in exactly one group.
