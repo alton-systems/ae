@@ -426,3 +426,29 @@ histórico, grava, e termina.
 
 - docs/decisions/0022-working-modes-with-ai.md — in manual and pair, `nas hook` also denies file edits and adds context (§2); when it can't read the mode it still allows, keeping §5's fail-open promise.
 - docs/decisions/0023-authorship-beyond-the-commit.md — a `post-commit` hook writes this authorship, with its evidence level, into git notes.
+
+## Amendment (2026-12-15, one checkpoint per change, not per session)
+
+`SessionStart` (§5) created one automatic checkpoint per `session_id`.
+The first full day of use showed two of them 4 seconds apart, with the
+same 85 files. The hook had not fired twice: they were two sessions.
+Claude Code was opened with one account and, 4 seconds later, with
+another, and both read the project's `.claude/settings.local.json`, so
+each ran the hook with its own id. Opening and closing the agent with a
+single account does the same.
+
+A session now gets no checkpoint of its own when nothing changed since
+the last session's. The rule, shared with `nas-mcp` (ADR 0006 §6),
+lives in `nas_history::create_session_start`:
+
+- the session already has a checkpoint: nothing, as before;
+- the latest session checkpoint is the same agent's, holds exactly the
+  same tracked files, and no journal entry or review mark was recorded
+  since: the session is added to that manifest (`also_before`) and
+  shares it. Recording it matters: compacting or resuming fires
+  `SessionStart` again, and without it the session would get a
+  checkpoint in the middle of its own work;
+- otherwise, a new checkpoint.
+
+The check and the write happen under one lock, so the hook configured
+in two settings files can't create two either.

@@ -194,13 +194,11 @@ impl Registry {
         let mut result = spec.run(ctx, args);
 
         if result.is_ok()
-            && let Some((history_dir, checkpoint_name, author, files)) = session_checkpoint
-            && let Err(err) = nas_history::create_checkpoint(
+            && let Some((history_dir, author, files)) = session_checkpoint
+            && let Err(err) = nas_history::create_session_start(
                 &history_dir,
-                &checkpoint_name,
                 author,
                 nas_history::now_unix(),
-                true,
                 &files,
             )
         {
@@ -257,11 +255,11 @@ fn append_warning(value: &mut serde_json::Value, message: String) {
 }
 
 /// O que falta pra criar o checkpoint automático de sessão, se o
-/// comando terminar com sucesso: onde (`history_dir`), o nome, o
+/// comando terminar com sucesso: onde (`history_dir`), o
 /// autor, e o conteúdo de todo arquivo já rastreado (caminho,
 /// bytes) — o mesmo formato que `nas_history::create_checkpoint`
 /// espera.
-type SessionCheckpointPlan = (PathBuf, String, Author, Vec<(String, Vec<u8>)>);
+type SessionCheckpointPlan = (PathBuf, Author, Vec<(String, Vec<u8>)>);
 
 /// Se esta é a primeira chamada efetiva de `(agent, session)` com um
 /// efeito que de fato muda algo (ADR 0006 §6, etapa 3e): captura, pra
@@ -282,11 +280,11 @@ fn prepare_session_checkpoint(
     if !matches!(effect, Effect::WriteBuffer | Effect::WriteFile) {
         return None;
     }
-    let Author::Ai { agent, .. } = &ctx.author else {
+    if !matches!(ctx.author, Author::Ai { .. }) {
         return None;
-    };
+    }
     let history_dir = ctx.workspace.history_dir()?.to_path_buf();
-    if session_checkpoint_exists(&history_dir, &ctx.author) {
+    if nas_history::session_start_exists(&history_dir, &ctx.author).unwrap_or(false) {
         return None;
     }
     let canonical_root = ctx.workspace.canonical_root().ok()?;
@@ -309,17 +307,7 @@ fn prepare_session_checkpoint(
             Some((entry.path.clone(), content))
         })
         .collect();
-    let name = format!("before the {agent} session");
-    Some((history_dir, name, ctx.author.clone(), files))
-}
-
-/// Já existe um checkpoint automático desta `(agent, session)` —
-/// "um por sessão, nunca repetido" (ADR 0006 §6).
-fn session_checkpoint_exists(history_dir: &std::path::Path, author: &Author) -> bool {
-    nas_history::list_checkpoints(history_dir)
-        .unwrap_or_default()
-        .iter()
-        .any(|c| c.automatic && &c.author == author)
+    Some((history_dir, ctx.author.clone(), files))
 }
 
 /// Efeitos que pedem aprovação pelo risco real (ADR 0006 §5):
