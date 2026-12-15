@@ -44,13 +44,43 @@ pub struct Palette {
     /// Índices em `all`, na ordem de exibição atual — recalculados a
     /// cada tecla da busca (`rerank`).
     visible: Vec<usize>,
+    /// How many of the first `visible` are there for being recent —
+    /// only with an empty search.
+    recent_shown: usize,
+}
+
+/// The order inside a group: by key, compared the way it reads — case
+/// aside, so Shift's version follows the plain key — then, for the
+/// commands without one, by name.
+fn key_order(entry: &CatalogEntry) -> impl Ord + use<> {
+    let keys: Vec<(String, usize)> = entry
+        .keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let shown = if i == 0 && entry.ctrl {
+                format!("Ctrl+{key}")
+            } else {
+                key.to_string()
+            };
+            let capitals = shown.chars().filter(|c| c.is_uppercase()).count();
+            (shown.to_lowercase(), capitals)
+        })
+        .collect();
+    (keys.is_empty(), keys, entry.name.clone())
 }
 
 impl Palette {
     /// `recent` é `App::recent_commands` (mais usado recentemente
     /// primeiro) — usada já na abertura, pra que a lista inicial (busca
-    /// vazia) comece ordenada por recência, não alfabética.
-    pub fn new(all: Vec<CatalogEntry>, recent: &[String]) -> Self {
+    /// vazia) comece ordenada por recência. After those, the commands
+    /// come by group and, inside each, by key.
+    ///
+    /// Pure objects ("the current line") are left out: they only
+    /// complete a pending verb, so there's nothing for `Enter` to run.
+    pub fn new(mut all: Vec<CatalogEntry>, recent: &[String]) -> Self {
+        all.retain(|entry| entry.target.is_some());
+        all.sort_by_cached_key(|entry| (entry.group, key_order(entry)));
         let mut palette = Palette {
             all,
             matcher: Matcher::new(Config::DEFAULT),
@@ -58,6 +88,7 @@ impl Palette {
             selected: 0,
             mode: PaletteMode::Search,
             visible: Vec::new(),
+            recent_shown: 0,
         };
         palette.rerank(recent);
         palette
@@ -168,7 +199,32 @@ impl Palette {
         self.visible.iter().map(move |&idx| &self.all[idx])
     }
 
+    /// The catalog key of the section title to draw above the visible
+    /// entry at `position`, if one starts there. A search has none: its
+    /// order is how well each command matches.
+    pub fn section_title_at(&self, position: usize) -> Option<String> {
+        if !self.query.is_empty() {
+            return None;
+        }
+        let section = |position: usize| {
+            if position < self.recent_shown {
+                return Some("recent");
+            }
+            let entry = &self.all[*self.visible.get(position)?];
+            entry.group.map(|group| group.name)
+        };
+        let name = section(position)?;
+        let starts = position == 0 || section(position - 1) != Some(name);
+        starts.then(|| format!("palette-group-{name}"))
+    }
+
     fn rerank(&mut self, recent: &[String]) {
+        self.recent_shown = if self.query.is_empty() {
+            let is_recent = |entry: &&CatalogEntry| recent.contains(&entry.name);
+            self.all.iter().filter(is_recent).count()
+        } else {
+            0
+        };
         self.visible = rank(&self.all, &self.query, recent, &mut self.matcher);
         self.selected = 0;
     }
@@ -254,20 +310,90 @@ mod tests {
             keys: vec![nas_keys::Key::char('x')],
             ctrl: false,
             destructive: false,
-            target: None,
+            // Any runnable command will do: the palette lists only those.
+            target: Some(nas_keys::CommandTarget::System(
+                nas_keys::SystemAction::Save,
+            )),
+            group: None,
             aliases: aliases.iter().map(|a| a.to_string()).collect(),
         }
     }
 
+    /// The default keymap's whole catalog, as `App` passes it.
+    fn default_palette(recent: &[&str]) -> Palette {
+        let catalog = nas_i18n::Catalog::load("en", None).0;
+        let recent: Vec<String> = recent.iter().map(|name| name.to_string()).collect();
+        Palette::new(nas_keys::Machine::new().command_catalog(&catalog), &recent)
+    }
+
+    /// Each section's title and the commands under it.
+    fn sections(palette: &Palette) -> Vec<(String, Vec<&str>)> {
+        let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
+        for (position, entry) in palette.visible_entries().enumerate() {
+            if let Some(title) = palette.section_title_at(position) {
+                sections.push((title, Vec::new()));
+            }
+            let (_, names) = sections.last_mut().expect("the first entry has a title");
+            names.push(&entry.name);
+        }
+        sections
+    }
+
     #[test]
-    fn busca_vazia_mostra_tudo_na_ordem_do_catalogo() {
-        let catalog = vec![entry("save", "salvar"), entry("quit", "sair do editor")];
-        let palette = Palette::new(catalog, &[]);
-        let names: Vec<&str> = palette
-            .visible_entries()
-            .map(|entry| entry.name.as_str())
-            .collect();
-        assert_eq!(names, vec!["save", "quit"]);
+    fn an_empty_search_groups_by_area_and_sorts_each_by_key() {
+        let palette = default_palette(&[]);
+        let sections = sections(&palette);
+        let titles: Vec<&str> = sections.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "palette-group-movement",
+                "palette-group-editing",
+                "palette-group-selections",
+                "palette-group-windows",
+                "palette-group-buffers",
+                "palette-group-history",
+                "palette-group-system",
+            ]
+        );
+        // Ctrl+k, Ctrl+o, Ctrl+r, Ctrl+s, M-b, M-B.
+        assert_eq!(
+            sections[4].1,
+            [
+                "close-buffer",
+                "open-file",
+                "reload-buffer",
+                "save",
+                "previous-buffer",
+                "switch-buffer",
+            ]
+        );
+        // Commands without a key come last in their group, by name.
+        let system = &sections[6].1;
+        assert_eq!(system[system.len() - 2..], ["intro", "sponsor"]);
+        // A motion made of a unit and a direction runs on its own.
+        assert!(sections[0].1.contains(&"move-word-forward"));
+    }
+
+    #[test]
+    fn recent_commands_open_the_list_in_a_section_of_their_own() {
+        // "current-line" is an object: never listed, recent or not.
+        let palette = default_palette(&["undo", "current-line", "save"]);
+        let sections = sections(&palette);
+        assert_eq!(
+            sections[0],
+            ("palette-group-recent".to_string(), vec!["undo", "save"])
+        );
+        let rest: Vec<&str> = sections[1..].iter().flat_map(|(_, n)| n.clone()).collect();
+        assert!(!rest.contains(&"undo") && !rest.contains(&"save"));
+    }
+
+    #[test]
+    fn a_search_has_no_sections() {
+        let mut palette = default_palette(&["undo"]);
+        palette.push_char('w', &[]);
+        assert!(palette.visible_entries().count() > 1);
+        assert_eq!(palette.section_title_at(0), None);
     }
 
     #[test]

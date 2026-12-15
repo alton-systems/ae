@@ -680,7 +680,7 @@ impl Action {
 /// out, since `command_name` already returns `None` for those. A name
 /// source for [`all_command_names`], alongside `Verb::ALL`/`Unit::ALL`/
 /// `Object::ALL`/`SystemAction::ALL`.
-const NAMED_ACTIONS: &[Action] = &[
+pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::MoveLeft,
     Action::MoveRight,
     Action::MoveUp,
@@ -865,8 +865,9 @@ pub struct CatalogEntry {
     /// sozinho a partir do estado Visual — por natureza (ex.:
     /// `current-line`, só "o verbo repetido", nunca uma tecla própria)
     /// ou porque o keymap do usuário removeu o único vínculo que
-    /// existia (`chave = false`, docs/config.md) — em qualquer um dos
-    /// dois casos, o comando continua na paleta (docs/keys.md).
+    /// existia (`chave = false`, docs/config.md). A runnable command
+    /// without a key stays in the palette, shown by its command-line
+    /// form (docs/keys.md §5.9).
     pub keys: Vec<Key>,
     /// `true` if the **first** key of `keys` is Ctrl (the system
     /// class) — never a later one. The time prefix (`@ n`) isn't Ctrl.
@@ -885,7 +886,13 @@ pub struct CatalogEntry {
     /// esses não têm execução autônoma coerente, por não serem um
     /// `Binding` nem uma `SystemAction` nomeada; só fazem sentido como
     /// o complemento de um verbo já pendente.
+    ///
+    /// The palette lists only what has a target: a pure object does
+    /// nothing on its own.
     pub target: Option<CommandTarget>,
+    /// The palette's area for this command (`keymap/groups.toml`) —
+    /// `None` exactly when `target` is.
+    pub group: Option<crate::CommandGroup>,
     /// Apelidos de `[aliases]` que apontam pra `name` (docs/decisions/
     /// 0013-linha-de-comando.md), ordenados — sinônimo pra buscar e
     /// digitar na linha de comando; a paleta mostra os dois, nunca o

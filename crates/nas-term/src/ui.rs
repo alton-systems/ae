@@ -261,7 +261,9 @@ fn palette_prompt(catalog: &nas_i18n::Catalog) -> String {
 /// "paleta de comandos") ocupa a tela inteira, sem mexer no buffer —
 /// mesmo princípio de `draw_overlay`, mas com uma linha de busca no
 /// título (em vez de só um rótulo) e navegação por seleção em vez de
-/// rolagem. Comandos sem atalho aparecem sem nada na coluna de tecla;
+/// rolagem. With an empty search, a title row opens each section
+/// (`Palette::section_title_at`). Comandos sem atalho mostram a forma da
+/// linha de comando na coluna de tecla (`shortcut_label`);
 /// um comando destrutivo (`entry.destructive`) usa a mesma cor de
 /// alerta do which-key (`HINT_DESTRUCTIVE_COLOR`) na linha inteira,
 /// mais um prefixo `!` na descrição — nunca um emoji, que pode ter
@@ -292,24 +294,41 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
         // a lista for maior que a tela. Recalculado a cada desenho a
         // partir da seleção atual — não precisa de estado próprio.
         let available_rows = (area.height as usize).saturating_sub(1).max(1);
-        let start = if entries.len() <= available_rows {
-            0
-        } else {
-            palette
-                .selected
-                .saturating_sub(available_rows - 1)
-                .min(entries.len() - available_rows)
-        };
-        let end = (start + available_rows).min(entries.len());
-        let visible = &entries[start..end];
+        let mut rows = Vec::new();
+        for (position, entry) in entries.iter().enumerate() {
+            if let Some(title) = palette.section_title_at(position) {
+                rows.push(PaletteRow::Title(title));
+            }
+            rows.push(PaletteRow::Entry(position, entry));
+        }
+        let selected_row = rows
+            .iter()
+            .position(|row| matches!(row, PaletteRow::Entry(p, _) if *p == palette.selected))
+            .unwrap_or(0);
+        let start = selected_row.saturating_sub(available_rows - 1);
+        let end = (start + available_rows).min(rows.len());
+        let visible = &rows[start..end];
 
         let shortcut_width = visible
             .iter()
-            .map(|entry| shortcut_label(entry).chars().count())
+            .map(|row| match row {
+                PaletteRow::Title(_) => 0,
+                PaletteRow::Entry(_, entry) => shortcut_label(entry).chars().count(),
+            })
             .max()
             .unwrap_or(0);
-        for (offset, entry) in visible.iter().enumerate() {
-            let selected = start + offset == palette.selected;
+        for row in visible {
+            let (position, entry) = match row {
+                PaletteRow::Title(key) => {
+                    lines.push(Line::from(Span::styled(
+                        app.catalog().get(key),
+                        Style::default().add_modifier(Modifier::DIM),
+                    )));
+                    continue;
+                }
+                PaletteRow::Entry(position, entry) => (*position, *entry),
+            };
+            let selected = position == palette.selected;
             let mut base = Style::default();
             if selected {
                 base = base.add_modifier(Modifier::REVERSED);
@@ -344,6 +363,13 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
 
     let cursor_x = area.x + (prompt.chars().count() + palette.query.chars().count()) as u16;
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
+}
+
+/// One row of the palette's list: a section's title (a catalog key), or
+/// a command and its position in `Palette::visible_entries`.
+enum PaletteRow<'a> {
+    Title(String),
+    Entry(usize, &'a CatalogEntry),
 }
 
 /// Acrescenta os apelidos (`CatalogEntry::aliases`, docs/decisions/
@@ -546,11 +572,14 @@ fn draw_review_picker(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// O atalho de um comando do catálogo, pra exibição — vazio se o
-/// comando não tiver um atalho que o alcance sozinho (ver
-/// `CatalogEntry::keys`); `Ctrl+` only on the first key
+/// How to reach a command of the catalog, for display: its keys, or
+/// what to type on the command line (`> intro`) when it has none (see
+/// `CatalogEntry::keys`). `Ctrl+` only on the first key
 /// (`CatalogEntry::ctrl`): today every Ctrl shortcut is a single key.
 fn shortcut_label(entry: &CatalogEntry) -> String {
+    if entry.keys.is_empty() {
+        return format!("{COMMAND_LINE_PROMPT}{}", entry.name);
+    }
     entry
         .keys
         .iter()
@@ -3053,6 +3082,18 @@ mod tests {
         app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
 
         let rendered = render_to_string(&mut app, 50, 10);
+        insta::assert_snapshot!(rendered);
+    }
+
+    /// The whole list: sections, keys in order, and `> name` on the
+    /// commands without a key — never an empty key column.
+    #[test]
+    fn the_whole_palette_by_section() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        let rendered = render_to_string(&mut app, 72, 104);
         insta::assert_snapshot!(rendered);
     }
 

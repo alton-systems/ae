@@ -482,6 +482,16 @@ message-history-empty = No messages yet.
 # (`palette_prompt`/`file_selector_prompt`).
 palette-prompt = Command palette
 palette-empty = no command found
+# The palette's sections: the commands used lately, then one per group
+# of `crates/nas-keys/keymap/groups.toml`.
+palette-group-recent = recent
+palette-group-movement = movement
+palette-group-editing = editing
+palette-group-selections = selections
+palette-group-windows = windows
+palette-group-buffers = buffers and files
+palette-group-history = history and review
+palette-group-system = system
 file-selector-prompt = Open file
 file-selector-scanning = searching…
 file-selector-empty = no file found

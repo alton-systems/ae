@@ -609,6 +609,7 @@ mod tests {
             ctrl: false,
             destructive: false,
             target: None,
+            group: None,
             aliases: aliases.iter().map(|a| a.to_string()).collect(),
         }
     }

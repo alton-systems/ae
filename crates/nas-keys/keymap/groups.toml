@@ -1,0 +1,89 @@
+# The areas the command palette groups commands by, in display order
+# (docs/keys.md §5.9). They follow the key classes of docs/keys.md §4:
+# movement and editing are the plain keys of Visual, selections the "|"
+# prefix, windows the Alt class, buffers the Ctrl class plus the Alt
+# keys that switch buffers, history the "@" prefix and the review, and
+# system what acts on the editor itself.
+#
+# Not part of the user's keymap: remapping a key doesn't change what a
+# command is about. Every command that can run on its own is in exactly
+# one group (a test checks it); pure objects ("the current line") aren't
+# listed. A group's title is the catalog key `palette-group-<name>`.
+# Inside a group the palette sorts by key, so the order here is free.
+
+[[group]]
+name = "movement"
+commands = [
+    "move-left", "move-right", "move-up", "move-down",
+    "move-line-start", "move-line-end",
+    "move-buffer-start", "move-buffer-end",
+    "word", "move-word-backward", "move-word-forward",
+    "paragraph", "move-paragraph-backward", "move-paragraph-forward",
+    "goto-line", "search",
+]
+
+[[group]]
+name = "editing"
+commands = [
+    "enter-insert", "enter-visual", "enter-sequential",
+    "delete", "copy", "cut", "paste",
+    "undo", "repeat", "replace",
+]
+
+[[group]]
+name = "selections"
+commands = [
+    "start-selection", "select-all",
+    "add-cursor-below", "add-cursor-above",
+    "select-next-occurrence", "select-all-occurrences",
+    "rotate-primary-backward", "rotate-primary-forward",
+    "remove-primary-selection", "keep-primary-selection",
+    "select-matches", "split-selections-into-lines",
+    "keep-matching-selections", "remove-matching-selections",
+]
+
+[[group]]
+name = "windows"
+commands = [
+    "focus-window-left", "focus-window-right", "focus-window-down", "focus-window-up",
+    "split-left", "split-right", "split-below", "split-above",
+    "close-window",
+    "close-window-left", "close-window-right", "close-window-down", "close-window-up",
+    "close-window-1", "close-window-2", "close-window-3",
+    "close-window-4", "close-window-5", "close-window-6",
+    "close-window-7", "close-window-8", "close-window-9",
+    "only-window", "equalize-windows", "zoom-window", "toggle-split-axis",
+    "grow-window", "shrink-window",
+    "enter-resize",
+    "resize-shrink-width", "resize-grow-width",
+    "resize-grow-height", "resize-shrink-height",
+    "toggle-wrap",
+]
+
+[[group]]
+name = "buffers"
+commands = [
+    "open-file", "save", "reload-buffer", "close-buffer",
+    "previous-buffer", "switch-buffer",
+]
+
+[[group]]
+name = "history"
+commands = [
+    "checkpoint-new", "checkpoint-list", "checkpoint-diff",
+    "checkpoint-restore", "checkpoint-blame",
+    "message-history", "history-delete",
+    "review-open", "review-open-picker",
+    "review-accept", "review-reject",
+    "hunk", "review-next-hunk", "review-prev-hunk",
+    "file", "review-next-file", "review-prev-file",
+    "goto-hunk",
+]
+
+[[group]]
+name = "system"
+commands = [
+    "open-command-palette", "open-command-line",
+    "intro", "sponsor",
+    "quit",
+]

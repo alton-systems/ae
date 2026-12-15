@@ -8,11 +8,13 @@
 //! espalhados pelo código Rust. A tradução de layout físico de
 //! teclado (qwerty → qwerty-abnt) mora em [`layout`].
 
+mod groups;
 mod key;
 mod keymap;
 mod layout;
 mod machine;
 
+pub use groups::CommandGroup;
 pub use key::{Key, KeyCode};
 pub use keymap::{Binding, DEFAULT_TOML, Keymap, KeymapError, ReplaceAction};
 pub use layout::Layout;
