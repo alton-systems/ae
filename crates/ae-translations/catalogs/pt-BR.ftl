@@ -623,7 +623,7 @@ replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúscu
 arg-name-expression = expressão
 
 # Start screen (docs/keys.md, "Start screen").
-start-screen-title = ae - author & editor
+start-screen-title = ae
 start-screen-version = versão { $version }
 start-screen-author = por 2gab
 start-screen-license = o ae é software livre, GPL-3.0

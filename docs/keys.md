@@ -878,7 +878,7 @@ lines, the status line as usual (`*intro*`), and a block of plain text
 in the middle — no backgrounds, boxes or headings:
 
 ```
-              ae - author & editor
+                       ae
 
                   version 0.1.0
                      by 2gab
