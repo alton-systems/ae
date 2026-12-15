@@ -162,3 +162,44 @@ fn the_old_variable_warns_once_and_the_new_one_never() {
     );
     assert_eq!(with("NAS_KEYBOARD_LAYOUT"), "");
 }
+
+/// `ae hooks status` points at the entries that still call the old
+/// program, and one `ae hooks install` replaces them in all three
+/// files it checks.
+#[test]
+fn hooks_install_replaces_the_old_name_in_every_scope() {
+    let home = Home::new();
+    let files = [
+        "project/.claude/settings.local.json",
+        "project/.claude/settings.json",
+        ".claude/settings.json",
+    ];
+    for file in files {
+        home.write(
+            file,
+            r#"{"hooks": {"SessionStart": [{"hooks": [
+                {"type": "command", "command": "'/old/bin/nas' hook session-start"}
+            ]}]}}"#,
+        );
+    }
+    let status = || {
+        let output = home.run(&["hooks", "status"]);
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let before = status();
+    assert_eq!(
+        before.matches("SessionStart: outdated").count(),
+        3,
+        "{before}"
+    );
+
+    let install = home.run(&["hooks", "install", "--yes"]);
+
+    assert!(install.status.success(), "{}", stderr(&install));
+    for file in files {
+        let text = home.read(file);
+        assert!(!text.contains("/old/bin/nas"), "{file}: {text}");
+        assert!(text.contains("/ae' hook session-start"), "{file}: {text}");
+    }
+    assert!(!status().contains("outdated"));
+}
