@@ -947,6 +947,11 @@ split prefix. In Insert a bare `@` is text.
 | `@ V` | review — the list of checkpoints to choose from | Shift intensifies (rule 3): every option before deciding |
 | `@ z` | delete the project's history (asks for the confirmation word) | rare and destructive, far from the rest; the hint and the palette show it apart, in the alarm colour |
 
+Times are shown in the system's time zone. An automatic checkpoint is
+labelled in the interface's language from what it is ("before the
+claude-code session", "before restoring X"), never from stored text;
+`@ r` finds one by its label, by its time as listed or by id.
+
 The table is data, `[prefixes.time]` in `default.toml`. Its commands
 stay system commands (`SystemAction`), named from a modal prefix; `z`
 is declared `{ action = "history-delete", destructive = true }`. A key

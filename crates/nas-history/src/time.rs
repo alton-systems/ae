@@ -1,37 +1,24 @@
-//! Formatação de data/hora compartilhada — usada tanto por
-//! `nas-term` (exibição em `@ @`/`@ b`) quanto por
-//! `nas-commands` (nome do checkpoint automático de sessão, ADR 0006
-//! §6, etapa 3e). Movida de `nas-term::app` pra aqui pra não duplicar
-//! o mesmo algoritmo nos dois lugares.
+//! Date/time shown to the user: checkpoint and authorship lists (`@ @`,
+//! `@ V`, `@ b`). The history itself only stores seconds since the
+//! Unix epoch; the time zone is a display concern.
 
-/// `secs` (desde a época Unix, UTC) como `AAAA-MM-DD HH:MM:SS` —
-/// implementado sem nenhuma dependência de data (a única nova que
-/// docs/decisions/0005 autoriza é `similar`, pro diff de linhas). O
-/// algoritmo (`civil_from_days`) é o de Howard Hinnant pra converter
-/// dias desde a época em ano/mês/dia proléptico-gregoriano, amplamente
-/// reproduzido e verificado.
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+
+/// `secs` (since the Unix epoch) as `YYYY-MM-DD HH:MM:SS` in the
+/// system's time zone — UTC if it can't be determined.
 pub fn format_timestamp(secs: u64) -> String {
-    let days = (secs / 86400) as i64;
-    let secs_of_day = secs % 86400;
-    let (year, month, day) = civil_from_days(days);
-    let hour = secs_of_day / 3600;
-    let minute = (secs_of_day % 3600) / 60;
-    let second = secs_of_day % 60;
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+    format_timestamp_in(secs, TimeZone::system())
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let year = if month <= 2 { y + 1 } else { y };
-    (year, month, day)
+fn format_timestamp_in(secs: u64, zone: TimeZone) -> String {
+    i64::try_from(secs)
+        .ok()
+        .and_then(|secs| Timestamp::from_second(secs).ok())
+        .unwrap_or(Timestamp::MAX)
+        .to_zoned_datetime(zone)
+        .strftime("%Y-%m-%d %H:%M:%S")
+        .to_string()
 }
 
 #[cfg(test)]
@@ -39,10 +26,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn format_timestamp_bate_com_datas_conhecidas() {
-        // conferido com `date -u -d @<segundos>`.
-        assert_eq!(format_timestamp(0), "1970-01-01 00:00:00");
-        assert_eq!(format_timestamp(1_609_459_200), "2021-01-01 00:00:00");
-        assert_eq!(format_timestamp(1_732_000_000), "2024-11-19 07:06:40");
+    fn known_dates_in_utc() {
+        // Checked with `date -u -d @<seconds>`.
+        let utc = |secs| format_timestamp_in(secs, TimeZone::UTC);
+        assert_eq!(utc(0), "1970-01-01 00:00:00");
+        assert_eq!(utc(1_609_459_200), "2021-01-01 00:00:00");
+        assert_eq!(utc(1_732_000_000), "2024-11-19 07:06:40");
+    }
+
+    /// A checkpoint made at 21:18 in São Paulo (UTC-3) was listed at
+    /// 00:18 of the next day.
+    #[test]
+    fn the_zone_moves_the_hour_and_the_day() {
+        let sao_paulo = TimeZone::fixed(jiff::tz::offset(-3));
+        assert_eq!(
+            format_timestamp_in(1_797_293_923, sao_paulo),
+            "2026-12-14 21:18:43"
+        );
+    }
+
+    #[test]
+    fn a_timestamp_out_of_range_does_not_panic() {
+        assert!(format_timestamp_in(u64::MAX, TimeZone::UTC).starts_with("9999-"));
     }
 }

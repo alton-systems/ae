@@ -86,7 +86,7 @@ impl Serialize for RestoreFailure {
 /// os arquivos que ele lista (docs/decisions/0005 §4, correção):
 ///
 /// 1. Cria primeiro um checkpoint automático, named `pre_restore_name`
-///    by the caller (the catalog's "before restoring …" in the editor), com
+///    by the caller (the editor shows its own label instead), com
 ///    o conteúdo atual de **todo** arquivo rastreado — o que torna a
 ///    própria restauração desfazível por completo (restaurar esse
 ///    automático desfaz tudo, inclusive os arquivos revertidos ou
@@ -131,12 +131,12 @@ pub fn restore(
         })
         .collect();
     if !pre_restore_files.is_empty() {
-        checkpoint::create(
+        checkpoint::create_before_restoring(
             history_dir,
             pre_restore_name,
             author,
             now,
-            true,
+            &checkpoint.id,
             &pre_restore_files,
         )?;
     }
@@ -334,6 +334,10 @@ mod tests {
             .iter()
             .find(|m| m.automatic && m.name == "before restoring cp1")
             .expect("deveria ter criado o checkpoint automático");
+        assert_eq!(
+            automatic.before_restoring.as_deref(),
+            Some(checkpoint.id.as_str())
+        );
         let hash = automatic.files[0].content_hash.as_ref().unwrap();
         assert_eq!(
             checkpoint::read_object(dir.path(), hash).unwrap(),

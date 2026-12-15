@@ -99,7 +99,23 @@ pub struct CheckpointManifest {
     pub created_at: u64,
     pub author: Author,
     pub automatic: bool,
+    /// On the automatic checkpoint a restore makes first: the id of the
+    /// checkpoint being restored. `None` on every other checkpoint, and
+    /// on the ones made before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_restoring: Option<String>,
     pub files: Vec<CheckpointFile>,
+}
+
+impl CheckpointManifest {
+    /// The automatic "before the session" checkpoint of an AI session
+    /// (docs/decisions/0006 §6, 0009 §5), as opposed to the automatic
+    /// one a restore makes first.
+    pub fn is_session_start(&self) -> bool {
+        self.automatic
+            && matches!(self.author, Author::Ai { .. })
+            && self.before_restoring.is_none()
+    }
 }
 
 pub struct CreatedCheckpoint {
@@ -200,7 +216,34 @@ pub fn create(
     // ao mesmo tempo (ADR 0006, revisão da etapa 3c) nunca intercalam
     // a escrita dos objetos com a do manifesto um do outro.
     let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    create_locked(history_dir, name, author, now, automatic, None, files)
+}
 
+/// [`create`] for the automatic checkpoint a restore makes first,
+/// recording which checkpoint (`restored_id`) is being restored.
+pub(crate) fn create_before_restoring(
+    history_dir: &Path,
+    name: &str,
+    author: Author,
+    now: u64,
+    restored_id: &str,
+    files: &[(String, Vec<u8>)],
+) -> io::Result<CreatedCheckpoint> {
+    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    let restored_id = Some(restored_id.to_string());
+    create_locked(history_dir, name, author, now, true, restored_id, files)
+}
+
+/// The work of [`create`]; the caller holds the history lock.
+fn create_locked(
+    history_dir: &Path,
+    name: &str,
+    author: Author,
+    now: u64,
+    automatic: bool,
+    before_restoring: Option<String>,
+    files: &[(String, Vec<u8>)],
+) -> io::Result<CreatedCheckpoint> {
     fs::create_dir_all(objects_dir(history_dir))?;
 
     let mut checkpoint_files = Vec::with_capacity(files.len());
@@ -251,6 +294,7 @@ pub fn create(
         created_at: now,
         author,
         automatic,
+        before_restoring,
         files: checkpoint_files,
     };
     let toml = toml::to_string_pretty(&manifest)

@@ -2586,10 +2586,10 @@ impl App {
         let Some(history_dir) = self.history_dir() else {
             return Vec::new();
         };
-        nas_history::list_checkpoints(&history_dir)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|checkpoint| checkpoint.name)
+        let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
+        checkpoints
+            .iter()
+            .map(|checkpoint| checkpoint_title(&self.catalog, checkpoint, &checkpoints))
             .collect()
     }
 
@@ -4932,7 +4932,7 @@ impl App {
                 let lines = checkpoints
                     .iter()
                     .rev()
-                    .map(|c| checkpoint_row(&self.catalog, c))
+                    .map(|c| checkpoint_row(&self.catalog, c, &checkpoints))
                     .collect();
                 self.overlay = Some(Overlay {
                     title: tr!(self.catalog, "checkpoint-list-title"),
@@ -4980,8 +4980,8 @@ impl App {
                     title: tr!(
                         self.catalog,
                         "checkpoint-diff-title",
-                        "from" => from.name.clone(),
-                        "to" => to.name.clone()
+                        "from" => checkpoint_title(&self.catalog, from, &checkpoints),
+                        "to" => checkpoint_title(&self.catalog, to, &checkpoints)
                     ),
                     lines,
                     scroll: 0,
@@ -6503,11 +6503,9 @@ impl App {
             return;
         };
         let checkpoints = nas_history::list_checkpoints(&history_dir).unwrap_or_default();
-        let Some(checkpoint) = checkpoints
-            .iter()
-            .rev()
-            .find(|c| c.name.contains(query) || c.id.contains(query))
-        else {
+        let Some(checkpoint) = checkpoints.iter().rev().find(|c| {
+            checkpoint_title(&self.catalog, c, &checkpoints).contains(query) || c.id.contains(query)
+        }) else {
             self.set_status_message(tr!(
                 self.catalog,
                 "checkpoint-not-found-by-query",
@@ -6516,6 +6514,7 @@ impl App {
             return;
         };
         let checkpoint = checkpoint.clone();
+        let title = checkpoint_title(&self.catalog, &checkpoint, &checkpoints);
 
         let unsaved: Vec<String> = self
             .buffers
@@ -6554,7 +6553,7 @@ impl App {
         }
         self.restore_confirm_pending = None;
 
-        self.perform_restore(&history_dir, &checkpoint);
+        self.perform_restore(&history_dir, &checkpoint, &title);
     }
 
     /// A restauração de verdade, depois de resolvida qualquer
@@ -6567,23 +6566,25 @@ impl App {
     /// (docs/decisions/0006, "restaurar sem duplicação"); `App`
     /// só sabe escrever num buffer aberto ou direto no disco, via
     /// `RestoreTarget` (implementado abaixo).
-    fn perform_restore(&mut self, history_dir: &Path, checkpoint: &CheckpointManifest) {
+    /// `title` is how the checkpoint is called in the final message.
+    fn perform_restore(
+        &mut self,
+        history_dir: &Path,
+        checkpoint: &CheckpointManifest,
+        title: &str,
+    ) {
         let Some(project_root) = self.project_root().map(Path::to_path_buf) else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
-        let pre_restore_name = tr!(
-            self.catalog,
-            "checkpoint-pre-restore-name",
-            "name" => checkpoint.name.clone()
-        );
         let report = nas_history::restore(
             history_dir,
             &project_root,
             checkpoint,
             Author::User,
             nas_history::now_unix(),
-            &pre_restore_name,
+            // Stored only; `checkpoint_label` builds what is shown.
+            &format!("before restoring {}", checkpoint.name),
             self,
         )
         .unwrap_or_default();
@@ -6591,7 +6592,7 @@ impl App {
         self.flush_history();
         self.set_status_message(restore_summary_message(
             &self.catalog,
-            &checkpoint.name,
+            title,
             &report.restored,
             &report.trashed,
             &report.skipped,
@@ -6902,12 +6903,70 @@ fn checkpoint_created_message(
     message
 }
 
+/// What a checkpoint is called in the interface. A named one keeps the
+/// name the user gave it. An automatic one is labelled here, in the
+/// interface's language, from what its manifest says it is — its stored
+/// name is text in whichever language nas used that day, and is ignored.
+/// `all` is the project's list, to name the checkpoint a restore was
+/// about to bring back.
+fn checkpoint_label(
+    catalog: &nas_i18n::Catalog,
+    checkpoint: &CheckpointManifest,
+    all: &[CheckpointManifest],
+) -> String {
+    if !checkpoint.automatic {
+        return checkpoint.name.clone();
+    }
+    if let Author::Ai { agent, .. } = &checkpoint.author
+        && checkpoint.is_session_start()
+    {
+        return tr!(catalog, "checkpoint-session-name", "agent" => agent.clone());
+    }
+    let restored = checkpoint
+        .before_restoring
+        .as_ref()
+        .and_then(|id| all.iter().find(|c| &c.id == id));
+    match restored {
+        // An empty list: one level is enough, "before restoring before
+        // restoring ..." would only get longer.
+        Some(restored) => tr!(
+            catalog,
+            "checkpoint-pre-restore-name",
+            "name" => checkpoint_title(catalog, restored, &[])
+        ),
+        None => tr!(catalog, "checkpoint-pre-restore-unknown"),
+    }
+}
+
+/// [`checkpoint_label`], plus the time on an automatic checkpoint: for
+/// the places with no time column next to it, where every session of one
+/// agent would otherwise read the same. Also what `@ r` searches and
+/// completes.
+fn checkpoint_title(
+    catalog: &nas_i18n::Catalog,
+    checkpoint: &CheckpointManifest,
+    all: &[CheckpointManifest],
+) -> String {
+    let label = checkpoint_label(catalog, checkpoint, all);
+    if !checkpoint.automatic {
+        return label;
+    }
+    tr!(
+        catalog,
+        "checkpoint-label-with-time",
+        "label" => label,
+        "timestamp" => format_timestamp(checkpoint.created_at)
+    )
+}
+
 /// A checkpoint's row, in `checkpoint_list` and
 /// `ui::draw_review_picker` (same data, `@ @`/`@ V`) — one
-/// function for both, instead of the same row format duplicated.
+/// function for both, instead of the same row format duplicated. `all`
+/// is the project's list, as in [`checkpoint_label`].
 pub(crate) fn checkpoint_row(
     catalog: &nas_i18n::Catalog,
     checkpoint: &CheckpointManifest,
+    all: &[CheckpointManifest],
 ) -> String {
     let kind = if checkpoint.automatic {
         tr!(catalog, "checkpoint-kind-automatic")
@@ -6918,7 +6977,7 @@ pub(crate) fn checkpoint_row(
         catalog,
         "checkpoint-row",
         "timestamp" => format_timestamp(checkpoint.created_at),
-        "name" => checkpoint.name.clone(),
+        "name" => checkpoint_label(catalog, checkpoint, all),
         "kind" => kind,
         "author" => format_author(catalog, &checkpoint.author),
         "count" => checkpoint.files.len()
@@ -14754,5 +14813,104 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn manifest(
+        id: &str,
+        name: &str,
+        author: Author,
+        automatic: bool,
+        before_restoring: Option<&str>,
+    ) -> CheckpointManifest {
+        CheckpointManifest {
+            id: id.to_string(),
+            name: name.to_string(),
+            created_at: 100,
+            author,
+            automatic,
+            before_restoring: before_restoring.map(str::to_string),
+            files: Vec::new(),
+        }
+    }
+
+    /// An automatic checkpoint's stored name is text in the language of
+    /// the day it was made: the label comes from the manifest and the
+    /// catalog instead, with no second timestamp. A named one keeps its
+    /// name.
+    #[test]
+    fn automatic_checkpoints_are_labelled_in_the_interface_language() {
+        let claude = || Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        let all = [
+            manifest(
+                "1",
+                "antes da sessão de claude-code (2026-12-14 20:19:41)",
+                claude(),
+                true,
+                None,
+            ),
+            manifest("2", "before the claude-code session", claude(), true, None),
+            manifest("3", "inicio-teste", Author::User, false, None),
+            manifest(
+                "4",
+                "before restoring inicio-teste",
+                Author::User,
+                true,
+                Some("3"),
+            ),
+            manifest(
+                "5",
+                "made before the field existed",
+                Author::User,
+                true,
+                None,
+            ),
+            // An AI restoring (nas-mcp) isn't the start of its session.
+            manifest(
+                "6",
+                "before restoring inicio-teste",
+                claude(),
+                true,
+                Some("3"),
+            ),
+        ];
+        let labels = |language: &str| -> Vec<String> {
+            let catalog = nas_i18n::Catalog::load(language, None).0;
+            all.iter()
+                .map(|c| checkpoint_label(&catalog, c, &all))
+                .collect()
+        };
+        assert_eq!(
+            labels("en"),
+            [
+                "before the claude-code session",
+                "before the claude-code session",
+                "inicio-teste",
+                "before restoring inicio-teste",
+                "before restoring a checkpoint",
+                "before restoring inicio-teste",
+            ]
+        );
+        assert_eq!(
+            labels("pt-BR"),
+            [
+                "antes da sessão de claude-code",
+                "antes da sessão de claude-code",
+                "inicio-teste",
+                "antes de restaurar inicio-teste",
+                "antes de restaurar um checkpoint",
+                "antes de restaurar inicio-teste",
+            ]
+        );
+
+        // Where there's no time column, the time tells two sessions apart.
+        let catalog = nas_i18n::Catalog::load("en", None).0;
+        assert_eq!(
+            checkpoint_title(&catalog, &all[0], &all),
+            format!("before the claude-code session ({})", format_timestamp(100))
+        );
+        assert_eq!(checkpoint_title(&catalog, &all[2], &all), "inicio-teste");
     }
 }

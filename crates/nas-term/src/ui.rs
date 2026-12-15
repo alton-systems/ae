@@ -539,7 +539,7 @@ fn draw_review_picker(
         if idx == picker.selected {
             style = style.add_modifier(Modifier::REVERSED);
         }
-        let text = checkpoint_row(catalog, checkpoint);
+        let text = checkpoint_row(catalog, checkpoint, picker.checkpoints());
         lines.push(Line::from(Span::styled(text, style)));
     }
 
@@ -2500,7 +2500,11 @@ mod tests {
         app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
         app.handle_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT));
 
-        let rendered = render_to_string(&mut app, 80, 10);
+        // Times are shown in the machine's own zone; the snapshot uses
+        // UTC's.
+        let rendered = render_to_string(&mut app, 80, 10)
+            .replace(&nas_history::format_timestamp(100), "1970-01-01 00:01:40")
+            .replace(&nas_history::format_timestamp(200), "1970-01-01 00:03:20");
         insta::assert_snapshot!(rendered);
     }
 
