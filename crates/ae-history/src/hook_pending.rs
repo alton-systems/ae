@@ -127,7 +127,7 @@ pub fn purge_stale_pending(history_dir: &Path, now: u64, max_age_secs: u64) -> i
 }
 
 /// Quantos registros pendentes existem agora em `hook_pending/` —
-/// usado por `nas hooks status` (docs/decisions/0009 §5) pra mostrar
+/// usado por `ae hooks status` (docs/decisions/0009 §5) pra mostrar
 /// se há algum par `pre-tool-use`/`post-tool-use` em aberto (uma
 /// edição ainda em voo, ou um pendente órfão que o próximo
 /// `SessionStart` ainda não limpou). Sem a pasta ainda criada (nenhum

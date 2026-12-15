@@ -79,7 +79,7 @@ impl AeMcpHandler {
     ///
     /// **Lê `permissions.toml` de novo em toda chamada** (revisão
     /// pedida na revisão do PR), nunca um valor cacheado desde
-    /// `AeMcpHandler::new` — editar o arquivo enquanto `nas --mcp`
+    /// `AeMcpHandler::new` — editar o arquivo enquanto `ae --mcp`
     /// está rodando (liberar um efeito, ou corrigir um erro de
     /// sintaxe) tem efeito já na próxima chamada, sem reiniciar o
     /// processo. O custo é uma leitura pequena de disco, só nas
@@ -157,7 +157,7 @@ impl EffectDecision {
 }
 
 /// A mensagem que o agente recebe quando um efeito não está liberado
-/// — sempre dizendo qual efeito falta e como liberar (`nas
+/// — sempre dizendo qual efeito falta e como liberar (`ae
 /// --permissions`, ADR 0006 §5). Quando o motivo é um
 /// `permissions.toml` inválido (não "simplesmente não liberado"), diz
 /// isso também — tudo negado até o arquivo ser corrigido (ADR 0007
@@ -166,10 +166,10 @@ fn deny_message(command: &str, effect: Effect, invalid_policy_reason: Option<&st
     let key = effect.policy_key().unwrap_or("unknown");
     match invalid_policy_reason {
         Some(reason) => format!(
-            "{command:?} has effect {effect:?} ({key:?}), which needs approval — this project's permission policy is invalid, so nothing is allowed: {reason}. Run `nas --permissions` to see its path and fix it."
+            "{command:?} has effect {effect:?} ({key:?}), which needs approval — this project's permission policy is invalid, so nothing is allowed: {reason}. Run `ae --permissions` to see its path and fix it."
         ),
         None => format!(
-            "{command:?} has effect {effect:?} ({key:?}), which needs approval and is not allowed in this project — run `nas --permissions` to see or create the permission policy and allow {key:?}."
+            "{command:?} has effect {effect:?} ({key:?}), which needs approval and is not allowed in this project — run `ae --permissions` to see or create the permission policy and allow {key:?}."
         ),
     }
 }
@@ -402,7 +402,7 @@ impl ServerHandler for AeMcpHandler {
 impl AeMcpHandler {
     /// The body of `call_tool`. rmcp 3 wraps the result in
     /// `CallToolResponse` (which can also be a task or an input
-    /// request); nas only ever completes a call, so the logic stays
+    /// request); æ only ever completes a call, so the logic stays
     /// on the plain `CallToolResult`.
     fn call_tool_result(
         &self,
@@ -592,7 +592,7 @@ mod tests {
     /// Revisão do PR: `permissions.toml` precisa ser relido em toda
     /// chamada, não só uma vez ao iniciar — editar o arquivo com o
     /// processo já rodando (liberar um efeito antes negado) tem efeito
-    /// já na próxima decisão, sem reiniciar `nas --mcp`.
+    /// já na próxima decisão, sem reiniciar `ae --mcp`.
     #[test]
     fn mudanca_no_arquivo_depois_de_iniciar_o_processo_e_vista_na_proxima_chamada() {
         let project = tempfile::tempdir().unwrap();
@@ -676,10 +676,10 @@ mod tests {
     }
 
     #[test]
-    fn mensagem_de_recusa_cita_o_efeito_e_nas_permissions() {
+    fn mensagem_de_recusa_cita_o_efeito_e_ae_permissions() {
         let message = deny_message("save_file", Effect::WriteFile, None);
         assert!(message.contains("save_file"));
-        assert!(message.contains("nas --permissions"));
+        assert!(message.contains("ae --permissions"));
         assert!(message.contains("write-file"));
     }
 

@@ -10,9 +10,9 @@
 //!
 //! Three encodings are covered:
 //! - Kitty with `DISAMBIGUATE_ESCAPE_CODES | REPORT_ALTERNATE_KEYS`
-//!   (what nas asks for since the `@` prefix, main.rs): an Alt combo is
+//!   (what æ asks for since the `@` prefix, main.rs): an Alt combo is
 //!   `CSI code:shifted:base ; modifiers u`; Shift-only keys are text.
-//! - Kitty with `DISAMBIGUATE_ESCAPE_CODES` only (what nas asked for
+//! - Kitty with `DISAMBIGUATE_ESCAPE_CODES` only (what æ asked for
 //!   before): `CSI code ; modifiers u`, no shifted character.
 //! - Legacy (no Kitty protocol, e.g. inside tmux): Alt is `ESC` + char.
 
@@ -31,7 +31,7 @@ const CHILD_ENV: &str = "AE_KEY_ENCODING_CHILD";
 /// Its name before the rename; still works for now.
 const OLD_CHILD_ENV: &str = "NAS_KEY_ENCODING_CHILD";
 
-/// One way a key reaches nas: the bytes the terminal sends, the event
+/// One way a key reaches æ: the bytes the terminal sends, the event
 /// crossterm makes of them, the layout typing it, and the canonical
 /// (qwerty) key it must resolve as.
 struct Case {
@@ -350,8 +350,8 @@ fn capital_u_resolves_in_the_replace_step_on_both_layouts() {
     }
 }
 
-/// Why nas asks for alternate keys: without them, Alt+Shift+2 reaches
-/// nas as Alt+2, and the uppercase fallback can't recover the "@".
+/// Why æ asks for alternate keys: without them, Alt+Shift+2 reaches
+/// æ as Alt+2, and the uppercase fallback can't recover the "@".
 #[test]
 fn without_alternate_keys_alt_shift_2_would_read_as_alt_2() {
     let old = KeyEvent::new(KeyCode::Char('2'), ALT_SHIFT);

@@ -111,7 +111,7 @@ impl<'de> Deserialize<'de> for JournalEntry {
 }
 
 /// A group id unique across processes writing the same journal
-/// (`ae` and `nas --mcp` both can): wall-clock nanoseconds, the
+/// (`ae` and `ae --mcp` both can): wall-clock nanoseconds, the
 /// process id, and a per-process counter for two groups in the same
 /// nanosecond. Public so a caller can name a group before recording
 /// into it — a multi-cursor session (`Journal::record_in_group`).
@@ -434,7 +434,7 @@ impl Journal {
 
     fn flush_queue(&mut self, now: u64) -> io::Result<()> {
         if !self.queue.is_empty() {
-            // Travada: dois processos (`ae`, `nas --mcp`) podem
+            // Travada: dois processos (`ae`, `ae --mcp`) podem
             // acrescentar ao mesmo `journal.jsonl` ao mesmo tempo (ADR
             // 0006, revisão da etapa 3c) — sem a trava, a gravação em
             // lote (várias linhas por `write`) de um poderia intercalar
@@ -452,7 +452,7 @@ impl Journal {
     }
 
     /// Força o flush imediato: fecha a entrada aberta (se houver) e
-    /// escreve toda a fila no disco. Fechar o nas, fechar um buffer
+    /// escreve toda a fila no disco. Fechar o æ, fechar um buffer
     /// ou criar um checkpoint precisam disto — docs/decisions/0005 §2.
     pub fn flush(&mut self, now: u64) -> io::Result<()> {
         self.close_open();

@@ -5,7 +5,7 @@
 //! configuração do usuário — só a camada de projeto é ignorada,
 //! com o erro devolvido em `Loaded::warnings`. Um erro na camada do
 //! usuário (ou no keymap), por outro lado, continua fatal — essa é
-//! a única camada de verdade que a abertura normal do nas tem, e
+//! a única camada de verdade que a abertura normal do æ tem, e
 //! continuar com metade dela aplicada seria pior que ficar no
 //! padrão embutido.
 

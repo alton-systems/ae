@@ -1,11 +1,10 @@
 ---
 source: crates/ae/src/start_screen.rs
-assertion_line: 356
 expression: "render(&mut app, 30, 8)"
 ---
 1                             
 ~                             
-~             nas             
+~     æ - author & editor     
 ~        version 0.1.0        
 ~                             
 ~                             

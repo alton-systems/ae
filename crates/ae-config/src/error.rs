@@ -50,7 +50,7 @@ impl ConfigError {
     /// The interface catalog key for this error
     /// (docs/decisions/0016-i18n.md §2) — paired with
     /// [`ConfigError::catalog_args`] by whichever call site renders
-    /// this to a human (`nas --check-config`), instead of
+    /// this to a human (`ae --check-config`), instead of
     /// [`ConfigError`]'s own English-only `Display`. A suggestion
     /// (`self.suggestion`), if any, isn't part of this — it's its own
     /// `config-error-suggestion` key, appended separately, since it
@@ -88,7 +88,7 @@ impl std::error::Error for ConfigError {}
 
 /// O que deu errado — nunca só uma `String` livre (ADR
 /// docs/decisions/0016-i18n.md §2/§5): cada variante tem sua própria
-/// chave de catálogo (`catalog_key`), pra que `nas --check-config`
+/// chave de catálogo (`catalog_key`), pra que `ae --check-config`
 /// mostre isto traduzido em vez do inglês de `Display`.
 #[derive(Debug)]
 pub enum ConfigErrorKind {
@@ -402,7 +402,7 @@ fn supported_languages_list() -> String {
 /// Formats a list of errors, one per line, using each one's
 /// English-only `Display` — for `tracing` logs and test assertions
 /// only (docs/decisions/0016-i18n.md §2). Anything shown to a human
-/// (the echo area, `nas --check-config`) goes through
+/// (the echo area, `ae --check-config`) goes through
 /// `catalog_key()`/`catalog_args()` instead — see
 /// `ae::config_render`.
 pub fn format_errors_for_log(errors: &[ConfigError]) -> String {

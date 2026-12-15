@@ -3,7 +3,7 @@
 //! oficial `tree-sitter` — ver o módulo deste crate (`lib.rs`) e a
 //! ADR (§8, etapa 3f-prep) pelo porquê: a crate oficial vendora sua
 //! própria cópia do runtime C do tree-sitter, que colide (símbolos C
-//! duplicados no link do binário `nas`) com a cópia que o
+//! duplicados no link do binário `ae`) com a cópia que o
 //! `helix-core` já traz embutida via `tree-house-bindings`
 //! (decisão 0001). Usando o mesmo `tree-house-bindings`, o Cargo
 //! unifica numa única cópia compilada — nenhuma duplicação.

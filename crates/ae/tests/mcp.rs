@@ -1,4 +1,4 @@
-//! `nas --mcp` roda o binário de verdade sobre stdio — só um
+//! `ae --mcp` roda o binário de verdade sobre stdio — só um
 //! processo real exercita o protocolo ponta a ponta (etapa 3c, ADR
 //! 0006-ia-trabalha-pelo-nas.md §3): initialize, tools/list,
 //! tools/call, e a garantia de que nada além do JSON-RPC aparece na
@@ -43,7 +43,7 @@ impl McpProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command.spawn().expect("iniciar nas --mcp");
+        let mut child = command.spawn().expect("iniciar ae --mcp");
         let stdin = child.stdin.take().expect("stdin do processo");
         let stdout = BufReader::new(child.stdout.take().expect("stdout do processo"));
         McpProcess {
@@ -167,7 +167,7 @@ impl McpProcess {
     }
 }
 
-/// Mesma identificação de projeto que `nas --mcp` usa
+/// Mesma identificação de projeto que `ae --mcp` usa
 /// (`discover_project`/`ProjectId::discover`) — pra achar, de fora,
 /// a mesma pasta de histórico que o processo escreveu.
 fn history_dir_for(project_dir: &Path, state_home: &Path) -> PathBuf {
@@ -331,7 +331,7 @@ fn save_file_recusado_sem_permissions_toml() {
         "save_file deveria recusar sem permissions.toml liberando write-file"
     );
     assert!(
-        text.to_lowercase().contains("approval") && text.contains("nas --permissions"),
+        text.to_lowercase().contains("approval") && text.contains("ae --permissions"),
         "mensagem de recusa não menciona aprovação/nas --permissions: {text}"
     );
 
@@ -357,7 +357,7 @@ fn save_file_recusado_sem_permissions_toml() {
 }
 
 /// Revisão do PR #31: `permissions.toml` é relido em toda chamada que
-/// pede aprovação, não só ao iniciar `nas --mcp` — editar o arquivo
+/// pede aprovação, não só ao iniciar `ae --mcp` — editar o arquivo
 /// com o processo já rodando libera o efeito já na próxima tentativa,
 /// sem reiniciar nada.
 #[test]

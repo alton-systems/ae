@@ -4,7 +4,7 @@
 //!
 //! Teclas com Ctrl (Ctrl+S, Ctrl+Q, ...) não fazem parte do vocabulário do
 //! nas-keys — o nas-map.el real não usa `C-` em lugar nenhum, só `M-` (em
-//! `M-SPC` e nos atalhos de janela). Atalhos com Ctrl são decisão do nas
+//! `M-SPC` e nos atalhos de janela). Atalhos com Ctrl são decisão do æ
 //! (ae), tratados antes de chegar à máquina de estados.
 
 use std::fmt;

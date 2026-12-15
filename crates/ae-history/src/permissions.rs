@@ -100,11 +100,11 @@ pub fn load(history_dir: &Path) -> Result<PermissionsPolicy, PermissionsError> {
 }
 
 /// The commented file `ensure_template` writes. English, like the
-/// comments of the other files nas writes for people to edit
+/// comments of the other files æ writes for people to edit
 /// (`default.toml`, the theme); it has no language of its own to
 /// follow, since ae-history has no interface catalog.
 const TEMPLATE: &str = "\
-# nas permissions policy for this project.
+# æ permissions policy for this project.
 #
 # An AI agent (never the user, editing directly) asks for approval
 # before it runs a command with one of these three effects:
@@ -188,7 +188,7 @@ pub fn permission_log_path(history_dir: &Path) -> PathBuf {
 
 /// Acrescenta uma decisão ao registro — sempre sob a mesma trava que
 /// todo escritor do histórico já usa (`crate::lock::HistoryLock`),
-/// porque `ae` e `nas --mcp` podem escrever no mesmo projeto ao
+/// porque `ae` e `ae --mcp` podem escrever no mesmo projeto ao
 /// mesmo tempo (ADR 0006, revisão da etapa 3c).
 pub fn record_decision(history_dir: &Path, entry: &PermissionDecisionEntry) -> io::Result<()> {
     let _lock = crate::lock::HistoryLock::acquire(history_dir)?;

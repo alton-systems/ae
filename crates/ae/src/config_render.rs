@@ -1,6 +1,6 @@
 //! Renders `ae_config::ConfigError`/warnings through the interface
 //! catalog (docs/decisions/0016-i18n.md §2) instead of their own
-//! English-only `Display` — shared by `nas --check-config`
+//! English-only `Display` — shared by `ae --check-config`
 //! (`crate::check_config`), `main()`'s startup message and
 //! `App::reload_config_if_relevant`'s live-reload message, so a
 //! pt-BR user sees the same translated text everywhere a config

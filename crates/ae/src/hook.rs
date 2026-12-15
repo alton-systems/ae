@@ -1,8 +1,8 @@
-//! `nas hook`: observação de agentes via os hooks do Claude Code —
+//! `ae hook`: observação de agentes via os hooks do Claude Code —
 //! docs/decisions/0009-integracao-por-observacao.md §5. Lê o JSON de
 //! um evento do stdin e grava no histórico do projeto (autoria,
 //! checkpoint de sessão) — nunca abre terminal, nunca escreve no
-//! arquivo do projeto, e **sempre termina com código 0**: o nas nunca
+//! arquivo do projeto, e **sempre termina com código 0**: o æ nunca
 //! pode ser o motivo de o agente não conseguir editar um arquivo
 //! (ADR 0009 §5, "falhar aberto e rápido").
 
@@ -29,8 +29,8 @@ const WATCHED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// (ADR 0009 §5): bem menor que o tempo que o Claude Code dá a um
 /// hook antes de desistir dele (tipicamente a casa dos segundos), mas
 /// generoso o bastante pra tolerar uma contenção normal entre dois
-/// processos do nas (`ae`, `nas --mcp`, ou outra chamada de
-/// `nas hook`) no mesmo projeto.
+/// processos do æ (`ae`, `ae --mcp`, ou outra chamada de
+/// `ae hook`) no mesmo projeto.
 const LOCK_BUDGET: Duration = Duration::from_millis(500);
 
 /// Quanto tempo um registro em `hook_pending/` pode ficar sem o
@@ -42,7 +42,7 @@ const LOCK_BUDGET: Duration = Duration::from_millis(500);
 /// par em voo de verdade (a casa dos segundos, não dias).
 const STALE_PENDING_AFTER_SECS: u64 = 24 * 60 * 60;
 
-/// `nas hook <evento>`: ponto de entrada chamado por `main`. Lê o
+/// `ae hook <evento>`: ponto de entrada chamado por `main`. Lê o
 /// stdin, despacha pro subcomando certo dentro do orçamento de tempo
 /// acima e **nunca devolve erro** — qualquer falha (JSON inválido,
 /// projeto não identificado, trava ocupada, E/S) só vai pro log de
@@ -52,7 +52,7 @@ pub fn run(event: &str) -> io::Result<()> {
     let input = match read_stdin() {
         Ok(input) => input,
         Err(err) => {
-            tracing::warn!(error = %err, event, "nas hook: falha lendo stdin");
+            tracing::warn!(error = %err, event, "ae hook: falha lendo stdin");
             return Ok(());
         }
     };
@@ -62,17 +62,17 @@ pub fn run(event: &str) -> io::Result<()> {
 
     match outcome {
         Some(Ok(())) => {}
-        Some(Err(err)) => tracing::warn!(error = %err, event, "nas hook: não concluído"),
+        Some(Err(err)) => tracing::warn!(error = %err, event, "ae hook: não concluído"),
         None => tracing::warn!(
             event,
             budget_ms = LOCK_BUDGET.as_millis(),
-            "nas hook: estourou o orçamento de tempo (trava ocupada?) — mudança cai pra desconhecida"
+            "ae hook: estourou o orçamento de tempo (trava ocupada?) — mudança cai pra desconhecida"
         ),
     }
     tracing::debug!(
         event,
         elapsed_ms = start.elapsed().as_millis(),
-        "nas hook: concluído"
+        "ae hook: concluído"
     );
     Ok(())
 }
@@ -94,7 +94,7 @@ fn read_stdin() -> io::Result<String> {
 /// parte das suas escritas antes do orçamento estourar (`dispatch`
 /// chama várias operações de histórico em sequência, cada uma com sua
 /// própria trava) — não há nada "atômico" sendo protegido aqui, só um
-/// limite de tempo total: se `nas hook` termina com a thread ainda no
+/// limite de tempo total: se `ae hook` termina com a thread ainda no
 /// meio da sequência, o sistema operacional a encerra junto, deixando
 /// o par pre/post-tool-use incompleto; a mudança cai pra desconhecida
 /// na próxima chamada, o mesmo desfecho de qualquer par incompleto
@@ -188,7 +188,7 @@ fn session_start(input: &str) -> Result<(), String> {
 }
 
 /// O conteúdo atual (em disco) de todo arquivo já rastreado — o lado
-/// "antes" do checkpoint de sessão (ADR 0006 §6). `nas hook` é um
+/// "antes" do checkpoint de sessão (ADR 0006 §6). `ae hook` é um
 /// processo de vida curta sem buffers abertos pra consultar primeiro
 /// (diferente de `ae-commands::registry::prepare_session_checkpoint`),
 /// então lê sempre do disco. Um arquivo que não dá pra ler (apagado,
@@ -210,7 +210,7 @@ fn tracked_files_from_disk(history_dir: &Path, project_root: &Path) -> Vec<(Stri
                 tracing::debug!(
                     key = %entry.path,
                     root = %project_root.display(),
-                    "nas hook: chave de histórico inválida pra este projeto, ignorada no checkpoint de sessão"
+                    "ae hook: chave de histórico inválida pra este projeto, ignorada no checkpoint de sessão"
                 );
             }
             valid
@@ -223,7 +223,7 @@ fn tracked_files_from_disk(history_dir: &Path, project_root: &Path) -> Vec<(Stri
 }
 
 /// Lê `path` como guardado em `originals`/`journal` — pode ser
-/// absoluto (convenção do `nas --mcp`, que sempre canonicaliza) ou
+/// absoluto (convenção do `ae --mcp`, que sempre canonicaliza) ou
 /// relativo à raiz do projeto (convenção do `ae`, que ecoa o
 /// argumento de linha de comando) — tenta os dois, nessa ordem.
 fn read_tracked_content(project_root: &Path, path: &str) -> Option<Vec<u8>> {
@@ -241,7 +241,7 @@ fn read_tracked_content(project_root: &Path, path: &str) -> Option<Vec<u8>> {
 /// conteúdo atual do arquivo, ligado ao `tool_use_id` desta chamada —
 /// a chave de casamento com o `post-tool-use` correspondente (ADR
 /// 0009 §5). Antes disso, se o conteúdo atual já divergir do último
-/// estado que o nas conhecia daquele arquivo, registra essa
+/// estado que o æ conhecia daquele arquivo, registra essa
 /// diferença como `Author::External` — nunca atribuída ao agente,
 /// por definição: é o que já estava lá antes dele agir.
 fn pre_tool_use(input: &str) -> Result<(), String> {
@@ -299,7 +299,7 @@ fn pre_tool_use(input: &str) -> Result<(), String> {
 /// o lado "antes" do diff é tratado como vazio — mesma convenção que
 /// `ae_text::Document::check_external_change` já usa quando não
 /// tem um `disk_snapshot` prévio: uma aproximação conservadora para
-/// um caso já degradado (o nas só tem o hash do estado anterior, não
+/// um caso já degradado (o æ só tem o hash do estado anterior, não
 /// o texto), mas que nunca atribui a mudança ao agente nem inventa um
 /// conteúdo que não se sabe se existiu.
 fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> Result<(), String> {

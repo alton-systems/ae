@@ -109,7 +109,7 @@ impl fmt::Display for CommandError {
             }
             CommandError::NeedsApproval { command, effect } => write!(
                 f,
-                "{command:?} has effect {effect:?}, which needs approval and is not allowed — run nas --permissions in this project to see or allow it"
+                "{command:?} has effect {effect:?}, which needs approval and is not allowed — run ae --permissions in this project to see or allow it"
             ),
             CommandError::UnsupportedLanguage(ext) => {
                 write!(f, "language not supported yet: {ext:?}")

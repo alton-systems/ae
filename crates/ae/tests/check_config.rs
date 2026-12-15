@@ -1,4 +1,4 @@
-//! `nas --check-config` roda o binário de verdade — é o único jeito
+//! `ae --check-config` roda o binário de verdade — é o único jeito
 //! de testar o código de saída do processo (ADR
 //! 0007-configuracao-em-camadas.md, Parte 2: "sai com código
 //! diferente de zero se houver erro"), que `main()` só produz
@@ -16,7 +16,7 @@ fn sem_arquivos_sai_com_sucesso() {
         .env("HOME", dir.path())
         .current_dir(dir.path())
         .output()
-        .expect("executar nas --check-config");
+        .expect("executar ae --check-config");
     assert!(output.status.success());
 }
 
@@ -35,7 +35,7 @@ fn com_opcao_invalida_sai_com_erro_e_imprime_a_mensagem() {
         .env("HOME", dir.path())
         .current_dir(dir.path())
         .output()
-        .expect("executar nas --check-config");
+        .expect("executar ae --check-config");
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -60,7 +60,7 @@ fn catalogo_de_interface_malformado_e_aviso_nao_erro() {
         .env("LANG", "en_US.UTF-8")
         .current_dir(dir.path())
         .output()
-        .expect("executar nas --check-config");
+        .expect("executar ae --check-config");
 
     // A configuração em si é válida; um catálogo de usuário quebrado
     // nunca é motivo pra sair com erro (docs/decisions/0016-i18n.md,

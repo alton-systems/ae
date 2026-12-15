@@ -1,4 +1,4 @@
-//! Binário do nas: interface ratatui/crossterm e loop de eventos.
+//! Binário do æ: interface ratatui/crossterm e loop de eventos.
 
 mod app;
 mod buffer_list;
@@ -67,7 +67,7 @@ const FILE_SELECTOR_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> io::Result<()> {
-    // `nas hook <evento>`: verificado antes de qualquer outra coisa —
+    // `ae hook <evento>`: verificado antes de qualquer outra coisa —
     // docs/decisions/0009-integracao-por-observacao.md §5. Nunca abre
     // terminal, nunca escreve no stdout, e sempre sai com código 0
     // (ver `hook::run`) — por isso não usa o `?` normal daqui pra
@@ -76,8 +76,8 @@ async fn main() -> io::Result<()> {
         return run_hook();
     }
 
-    // `nas hooks install|uninstall|status`: grava/remove a configuração
-    // de `nas hook` acima nos hooks do Claude Code, em vez de exigir
+    // `ae hooks install|uninstall|status`: grava/remove a configuração
+    // de `ae hook` acima nos hooks do Claude Code, em vez de exigir
     // edição manual do JSON (docs/observacao.md). Também sai antes de
     // qualquer terminal — é um comando de linha de comando normal
     // (stdout/stderr, código de saída), não um hook.
@@ -85,9 +85,9 @@ async fn main() -> io::Result<()> {
         return run_hooks_command();
     }
 
-    // `nas history prune-keys`: lista (e remove, com confirmação) uma
+    // `ae history prune-keys`: lista (e remove, com confirmação) uma
     // chave de histórico que não vale mais pra este projeto — bug
-    // "chaves legadas". Mesmo padrão de `nas hooks`: comando de linha
+    // "chaves legadas". Mesmo padrão de `ae hooks`: comando de linha
     // de comando normal, sai antes de qualquer terminal.
     if std::env::args().nth(1).as_deref() == Some("history") {
         return run_history_command();
@@ -125,7 +125,7 @@ async fn main() -> io::Result<()> {
     install_panic_hook(history.clone());
 
     // `--no-config` ignora as duas camadas de propósito — a saída
-    // pra quando a própria configuração deixa o nas inutilizável
+    // pra quando a própria configuração deixa o æ inutilizável
     // (docs/config.md).
     let no_config = std::env::args().any(|arg| arg == "--no-config");
 
@@ -146,7 +146,7 @@ async fn main() -> io::Result<()> {
 
     // Configuração em camadas (docs/decisions/0007): lida e validada
     // por completo antes de qualquer coisa ser aplicada (§3) — um
-    // erro aqui nunca impede o nas de abrir, só mantém o padrão
+    // erro aqui nunca impede o æ de abrir, só mantém o padrão
     // embutido e avisa na echo area assim que a tela existir.
     let project_root = project.as_ref().map(|(p, _)| p.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
@@ -155,7 +155,7 @@ async fn main() -> io::Result<()> {
     // `config`/`theme`/`keymap` straight away) so the interface
     // catalog, loaded right below from its `language` option, is
     // ready before `startup_message` is built from it — a config
-    // error must show up translated here just like `nas
+    // error must show up translated here just like `ae
     // --check-config` (docs/decisions/0016-i18n.md §2), not in
     // `ConfigError`'s own English-only `Display`.
     let config_result =
@@ -165,7 +165,7 @@ async fn main() -> io::Result<()> {
     // `language` option, unless `--no-config` already dropped it
     // along with the rest of the configuration, wins; otherwise the
     // system locale; otherwise English — never fails, never keeps
-    // nas from opening, same principle as `config`/`theme` below.
+    // æ from opening, same principle as `config`/`theme` below.
     let language = config_result
         .as_ref()
         .and_then(|result| result.as_ref().ok())
@@ -228,12 +228,12 @@ async fn main() -> io::Result<()> {
     restore_terminal();
 
     if let Err(err) = &result {
-        tracing::error!(error = %err, "nas terminou com erro");
+        tracing::error!(error = %err, "ae terminou com erro");
     }
     result
 }
 
-/// `nas hook <evento>`: lê o evento (`session-start`, `pre-tool-use`,
+/// `ae hook <evento>`: lê o evento (`session-start`, `pre-tool-use`,
 /// `post-tool-use`) do segundo argumento e o JSON do stdin — nunca
 /// abre terminal, nunca instala o panic hook que restaura o terminal
 /// (mesmo motivo de `run_mcp`). Logging só em arquivo, como sempre;
@@ -248,7 +248,7 @@ fn run_hook() -> io::Result<()> {
     hook::run(&event)
 }
 
-/// `nas hooks <subcomando>`: ao contrário de `nas hook` (acima), fala
+/// `ae hooks <subcomando>`: ao contrário de `ae hook` (acima), fala
 /// com quem está rodando o comando (stdout/stderr, pede confirmação,
 /// código de saída) — não é um hook do Claude Code.
 fn run_hooks_command() -> io::Result<()> {
@@ -287,7 +287,7 @@ fn log_notices(renamed: &[rename::Notice]) {
     }
 }
 
-/// `nas --check-config`: valida as duas camadas de dados
+/// `ae --check-config`: valida as duas camadas de dados
 /// (docs/decisions/0007) sem abrir nenhum terminal — imprime os
 /// erros (se houver) e sai com código diferente de zero. Traduzido
 /// pelo próprio catálogo de interface que a abertura normal
@@ -337,7 +337,7 @@ fn check_config() -> io::Result<()> {
 /// The startup echo-area message for `config_result`
 /// (`ae_config::load`'s own return type), translated through
 /// `catalog` — `None` when there's nothing to say (`Ok` with no
-/// warnings). Same catalog-based rendering as `nas --check-config`
+/// warnings). Same catalog-based rendering as `ae --check-config`
 /// (docs/decisions/0016-i18n.md §2), not `ConfigError`'s own
 /// English-only `Display`.
 fn startup_config_message(
@@ -412,7 +412,7 @@ fn merge_catalog_warnings(
     })
 }
 
-/// `nas --mcp`: sobe o servidor MCP (`ae-mcp`) sobre stdio — nunca
+/// `ae --mcp`: sobe o servidor MCP (`ae-mcp`) sobre stdio — nunca
 /// abre terminal, nunca instala o panic hook que restaura o
 /// terminal (ADR 0006-ia-trabalha-pelo-nas.md §3, etapa 3c). Logging
 /// continua só em arquivo (`logging::init`, igual ao modo normal); um
@@ -425,7 +425,7 @@ async fn run_mcp() -> io::Result<()> {
     rename::keep_for_later(renamed);
 
     std::panic::set_hook(Box::new(|info| {
-        tracing::error!(%info, "nas --mcp entrou em pânico");
+        tracing::error!(%info, "ae --mcp entrou em pânico");
     }));
 
     let project = discover_project();
@@ -444,8 +444,8 @@ async fn run_mcp() -> io::Result<()> {
     ae_mcp::run_stdio(options).await
 }
 
-/// Resolves the interface catalog for a CLI subcommand (`nas hooks`,
-/// `nas history`, `nas --permissions`) — same precedence as the TUI's
+/// Resolves the interface catalog for a CLI subcommand (`ae hooks`,
+/// `ae history`, `ae --permissions`) — same precedence as the TUI's
 /// own startup (`load_catalog`, docs/decisions/0016-i18n.md §3):
 /// `config.toml`'s `language`, then the locale environment, then
 /// English. Catalog/config warnings are discarded here — unlike the
@@ -461,7 +461,7 @@ fn cli_catalog() -> ae_translations::Catalog {
     load_catalog(language.as_deref(), user_config_dir.as_deref()).0
 }
 
-/// `nas --permissions`: mostra o caminho e a política atual do
+/// `ae --permissions`: mostra o caminho e a política atual do
 /// arquivo de permissões deste projeto (ADR 0006 §5, etapa 3d) — cria
 /// um modelo comentado, com tudo negado, se ainda não existir. Nunca
 /// abre terminal.
@@ -517,7 +517,7 @@ fn first_file_argument(mut args: impl Iterator<Item = String>) -> Option<String>
     args.find(|arg| !arg.starts_with("--"))
 }
 
-/// Whether nas opens on the start screen (docs/keys.md, "Start
+/// Whether æ opens on the start screen (docs/keys.md, "Start
 /// screen"): never when a file was given on the command line, and
 /// only while the `start_screen` option is on.
 fn wants_start_screen(file_given: bool, config: &ae_config::Config) -> bool {
@@ -540,7 +540,7 @@ fn open_document_from_args() -> io::Result<Document> {
 
 /// Identifica o projeto (raiz do Git ou diretório atual) e onde fica
 /// `$XDG_STATE_HOME` — ver docs/decisions/0005-historico-com-autoria.md
-/// §5/§6. `None` se não for possível (sem `HOME`, por exemplo): o nas
+/// §5/§6. `None` se não for possível (sem `HOME`, por exemplo): o æ
 /// continua funcionando normalmente, só sem histórico nem checkpoints
 /// — nunca um motivo para recusar abrir.
 fn discover_project() -> Option<(ae_history::ProjectId, std::path::PathBuf)> {
@@ -642,7 +642,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             // Lê a área de transferência do sistema primeiro, pra colar
             // o que foi copiado em outro programa; se não der (sem
             // display, terminal sem suporte), o que já está em
-            // `app.clipboard` (o último copiar/recortar dentro do nas)
+            // `app.clipboard` (o último copiar/recortar dentro do æ)
             // continua valendo.
             if let Some(text) = read_system_clipboard(&mut clipboard) {
                 app.clipboard = text;
@@ -663,7 +663,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
 /// clipboard do sistema operacional — alternativa para quando o
 /// terminal não suporta OSC 52, mas não funciona via SSH sem um
 /// display local). Melhor esforço: nenhuma falha aqui é fatal — o
-/// registro interno (`App::clipboard`) já garante colar dentro do nas
+/// registro interno (`App::clipboard`) já garante colar dentro do æ
 /// mesmo se os dois falharem.
 fn write_system_clipboard(clipboard: &mut Option<arboard::Clipboard>, text: &str) {
     let encoded = base64::engine::general_purpose::STANDARD.encode(text);
@@ -713,7 +713,7 @@ fn setup_terminal() -> io::Result<Terminal<Backend>> {
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen)?;
     execute!(io::stdout(), EnableBracketedPaste)?;
-    // `Event::FocusGained` é um dos quatro momentos em que o nas
+    // `Event::FocusGained` é um dos quatro momentos em que o æ
     // confere mudança externa (docs/decisions/0005 §1) — sem
     // habilitar isto, o terminal nunca reporta foco.
     execute!(io::stdout(), EnableFocusChange)?;

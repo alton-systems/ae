@@ -274,7 +274,7 @@ fn version_text(app: &App) -> String {
 /// Draws the start screen over `area`, the active window's content
 /// area. Row 0 stays free for line 1 and its cursor; the block is
 /// centered in the rest. When the terminal is too small for the whole
-/// block, only "nas" and the version show.
+/// block, only the title and the version show.
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, pending: Option<&PendingReview>) {
     let width = area.width as usize;
     let height = area.height as usize;

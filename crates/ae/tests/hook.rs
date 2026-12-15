@@ -1,4 +1,4 @@
-//! `nas hook <evento>` roda o binário de verdade sobre stdio — ADR
+//! `ae hook <evento>` roda o binário de verdade sobre stdio — ADR
 //! 0009-integracao-por-observacao.md §4/§5. Cobre o desenho ponta a
 //! ponta: autoria confirmada via o par pre/post-tool-use, o
 //! checkpoint de sessão, e "falhar aberto e rápido" (JSON inválido,
@@ -21,7 +21,7 @@ fn history_dir_for(project_dir: &Path, state_home: &Path) -> PathBuf {
         .expect("pasta de histórico")
 }
 
-/// A string de arquivo como `nas hook` grava no journal — caminho
+/// A string de arquivo como `ae hook` grava no journal — caminho
 /// canônico absoluto, mesma convenção de `ae-commands::context::Workspace::resolve`
 /// (ADR 0009, revisão do PR). `name` não precisa existir ainda no
 /// disco; só a pasta do projeto precisa.
@@ -49,14 +49,14 @@ fn run_hook_raw(event: &str, project_dir: &Path, state_home: &Path, body: &str) 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("iniciar nas hook");
+        .expect("iniciar ae hook");
     child
         .stdin
         .take()
         .expect("stdin do processo")
         .write_all(body.as_bytes())
         .expect("escrever payload");
-    let output = child.wait_with_output().expect("esperar nas hook");
+    let output = child.wait_with_output().expect("esperar ae hook");
     HookRun {
         status: output.status,
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -595,7 +595,7 @@ fn projeto_nao_identificavel_sai_com_codigo_0_sem_atribuir_nada() {
     let state_home = tempfile::tempdir().expect("diretório temporário");
 
     // `cwd`, dentro do JSON — não o diretório onde o processo foi
-    // iniciado — é o que `nas hook` usa pra identificar o projeto
+    // iniciado — é o que `ae hook` usa pra identificar o projeto
     // (ADR 0009 §5); um valor que não existe de verdade não deveria
     // travar nada, só desistir silenciosamente.
     let payload = json!({
@@ -732,8 +732,8 @@ fn trava_ocupada_sai_com_codigo_0_rapido_e_sem_escrever_nada() {
     std::fs::write(project_dir.path().join(file_name), "conteudo").unwrap();
 
     // Mantém a trava do histórico presa durante a chamada inteira —
-    // como outro processo do nas (`ae`, `nas --mcp`, outra
-    // chamada de `nas hook`) escrevendo ao mesmo tempo.
+    // como outro processo do æ (`ae`, `ae --mcp`, outra
+    // chamada de `ae hook`) escrevendo ao mesmo tempo.
     let lock_path = history_dir.join(".lock");
     let lock_file = std::fs::OpenOptions::new()
         .create(true)
