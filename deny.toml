@@ -8,7 +8,7 @@
 # MIT, MIT-0, Apache-2.0 — com ou sem a exceção LLVM —, BSD-3-Clause,
 # BSL-1.0, CC0-1.0, ISC, Unicode-3.0, Unlicense, Zlib) com as famílias
 # que a ADR 0012 §2 aceita de propósito (GPL-3.0-or-later — a licença
-# do próprio æ —, a família LGPL, e MPL-2.0, de `helix-core` e
+# do próprio ae —, a família LGPL, e MPL-2.0, de `helix-core` e
 # `nucleo`). Adicionar uma dependência com uma licença fora desta
 # lista — inclusive AGPL — pede uma decisão própria (ADR 0012 §2,
 # "AGPL só com análise caso a caso"), nunca só adicionar a licença
@@ -42,7 +42,7 @@ expression = "MPL-2.0"
 license-files = []
 
 [licenses.private]
-# As próprias crates do æ (`ae`, `ae-*`) nunca são publicadas no
+# As próprias crates do ae (`ae`, `ae-*`) nunca são publicadas no
 # crates.io — sem isto, `cargo deny` as marcaria como "sem registro
 # conhecido" à parte da checagem de licença (que já as cobre via
 # `GPL-3.0-or-later`, acima, então isto só evita um aviso irrelevante).

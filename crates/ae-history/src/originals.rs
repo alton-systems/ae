@@ -25,7 +25,7 @@ use crate::checkpoint::{MAX_FILE_SIZE, store_object};
 pub struct OriginalEntry {
     pub path: String,
     /// `false` quando o arquivo não existia no disco ainda — foi
-    /// criado depois de começar a ser editado pelo æ. Restaurar um
+    /// criado depois de começar a ser editado pelo ae. Restaurar um
     /// checkpoint anterior a essa criação joga o arquivo na lixeira
     /// (nunca apaga de vez) em vez de tentar reverter um conteúdo que
     /// nunca existiu.

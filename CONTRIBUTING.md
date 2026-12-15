@@ -1,6 +1,6 @@
 # Como contribuir
 
-O æ é GPL-3.0-or-later (ver `LICENSE` e
+O ae é GPL-3.0-or-later (ver `LICENSE` e
 `docs/decisions/0012-licenca-gpl.md`). Não existe, e não vai existir,
 uma versão fechada do código — por isso o projeto usa **DCO**
 (Developer Certificate of Origin), não um CLA (Contributor License

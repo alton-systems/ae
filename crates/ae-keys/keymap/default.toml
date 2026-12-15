@@ -1,4 +1,4 @@
-# Atalhos do æ. A partir do redesenho "teclas como ideogramas", a
+# Atalhos do ae. A partir do redesenho "teclas como ideogramas", a
 # especificação vive em docs/keys.md — este arquivo é a implementação
 # dela em dados, não o contrário. Veja lá a ideia central (radicais e
 # compostos), as regras, as classes e a tabela completa de teclas.
@@ -262,7 +262,7 @@ z = { action = "history-delete", destructive = true }
 # uses (j/;/k/l = left/right/down/up), $mod mapped to Alt (free under
 # i3, which uses Super). "M-Shift-direction" is deliberately left
 # unbound (reserved for a future move-window, as in i3) — splitting
-# moved to the "/" prefix below, since in æ a new window only ever
+# moved to the "/" prefix below, since in ae a new window only ever
 # comes from a split, unlike i3's Shift+direction (move the window).
 # "grow-window"/"shrink-window" keep no key here on purpose — resize
 # mode ([resize], below) replaces them; they're still real commands,

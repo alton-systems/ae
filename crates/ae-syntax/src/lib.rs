@@ -13,7 +13,7 @@
 //! compiladas separadamente com `hx --grammar fetch/build`). Ver a
 //! justificativa completa na ADR (§8, etapa 3f-prep): o motivo é o
 //! mesmo da decisão 0001 (helix-core como dependência fixada, não
-//! `helix-term`), manter o æ um binário único, reprodutível, sem
+//! `helix-term`), manter o ae um binário único, reprodutível, sem
 //! uma etapa de instalação/download separada nem uma superfície de
 //! versão que o Cargo não controla.
 //!

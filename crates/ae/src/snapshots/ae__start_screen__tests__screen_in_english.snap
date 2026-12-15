@@ -6,14 +6,14 @@ expression: "render(&mut app, 80, 26)"
 ~                                                                               
 ~                                                                               
 ~                                                                               
-~                              æ - author & editor                              
+~                              ae - author & editor                             
 ~                                                                               
 ~                                 version 0.1.0                                 
 ~                                    by 2gab                                    
-~                          æ is free software, GPL-3.0                          
+~                          ae is free software, GPL-3.0                         
 ~                                                                               
-~                             Sponsor æ development!                            
-~                  type  >sponsor<Enter>  to support æ                          
+~                            Sponsor ae development!                            
+~                  type  >sponsor<Enter>  to support ae                         
 ~                                                                               
 ~                  type  Ctrl+o           to open a file                        
 ~                  type  Space p          for all commands                      

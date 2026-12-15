@@ -1,7 +1,7 @@
 //! Documento do editor: envolve `helix-core` (rope, transações, histórico).
 //!
 //! Este é o único módulo do crate que importa `helix_core` diretamente — ver
-//! docs/decisions/0001-helix-como-biblioteca.md. O resto do æ (ae,
+//! docs/decisions/0001-helix-como-biblioteca.md. O resto do ae (ae,
 //! ae-keys) só vê os tipos definidos aqui (`Document`, `Cursor`,
 //! `Position`), nunca `helix_core::Rope`, `Transaction` ou `History`.
 //! (Since docs/decisions/0017-search-and-replace.md, `replace` is the
@@ -247,17 +247,17 @@ pub struct Document {
     path: Option<PathBuf>,
     modified: bool,
     line_ending: LineEnding,
-    /// `mtime`/tamanho do arquivo em disco como o æ conhece por
+    /// `mtime`/tamanho do arquivo em disco como o ae conhece por
     /// última vez (ao abrir, salvar ou recarregar) — a conferência
     /// barata de mudança externa (docs/decisions/0005 §1) compara
     /// isto contra o disco antes de ler qualquer conteúdo.
     disk_mtime: Option<SystemTime>,
     disk_len: Option<u64>,
-    /// O conteúdo do arquivo como o æ conhece por última vez — não
+    /// O conteúdo do arquivo como o ae conhece por última vez — não
     /// necessariamente igual a `rope` (que pode ter edições locais
     /// não salvas). É contra isto, não contra `rope`, que uma mudança
     /// externa é comparada: "mudou" significa "mudou no disco desde a
-    /// última vez que o æ leu ou escreveu", independente de haver
+    /// última vez que o ae leu ou escreveu", independente de haver
     /// edição local pendente.
     disk_snapshot: Option<String>,
     /// Uma mudança externa foi detectada e ainda não foi resolvida —
@@ -366,7 +366,7 @@ impl Document {
     /// preservando as permissões). Retorna `false` se o documento não
     /// tiver um caminho (ainda não há "salvar como"). Depois de salvar,
     /// o disco e a memória estão em sincronia — `external_change_pending`
-    /// some, mesmo que estivesse pendente (salvar é como o æ resolve
+    /// some, mesmo que estivesse pendente (salvar é como o ae resolve
     /// uma mudança externa escolhendo sobrescrever).
     pub fn save(&mut self) -> io::Result<bool> {
         let Some(path) = self.path.clone() else {
@@ -384,13 +384,13 @@ impl Document {
         Ok(true)
     }
 
-    /// Confere o arquivo em disco contra o que o æ conhece —
+    /// Confere o arquivo em disco contra o que o ae conhece —
     /// docs/decisions/0005 §1. Primeiro compara `mtime`/tamanho (um
     /// `stat`, barato); só lê o conteúdo de verdade se algum dos dois
     /// mudou (podem mudar sem o conteúdo mudar — um `touch`, por
     /// exemplo — por isso a leitura confirma antes de reportar uma
     /// mudança de verdade). `None` se não há caminho associado, ou se
-    /// nada mudou. Atualiza o que o æ conhece do disco e marca
+    /// nada mudou. Atualiza o que o ae conhece do disco e marca
     /// `external_change_pending`, mas **não toca no buffer em
     /// memória** — quem chama decide se recarrega (`reload`).
     ///
@@ -442,7 +442,7 @@ impl Document {
     /// Recarrega o buffer com o conteúdo atual do disco, descartando
     /// qualquer edição local não salva — a resposta a uma mudança
     /// externa detectada (ou simplesmente "sei que mudei isto fora do
-    /// æ"). Sempre relê e atualiza o que o æ conhece do disco,
+    /// ae"). Sempre relê e atualiza o que o ae conhece do disco,
     /// independente de `check_external_change` já ter sido chamado.
     /// `None` se não há caminho associado, ou se o conteúdo já era
     /// igual (nesse caso só atualiza o registro interno). O buffer

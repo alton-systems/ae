@@ -1,4 +1,4 @@
-# Observação de agentes no æ
+# Observação de agentes no ae
 
 Referência de `ae hook` — a decisão está em
 `docs/decisions/0009-integracao-por-observacao.md` (§4, §5); este
@@ -16,7 +16,7 @@ ae hooks install
 ```
 
 Descobre a raiz do projeto (a mesma lógica de `ProjectId::discover`
-usada pelo resto do æ) e grava os três eventos abaixo — sempre
+usada pelo resto do ae) e grava os três eventos abaixo — sempre
 juntos, nunca um sem o outro (ver "por que os três juntos" mais
 abaixo) — em `.claude/settings.local.json` (pessoal, fora do
 Git — o padrão). O comando gravado usa o caminho absoluto do binário
@@ -44,7 +44,7 @@ Rodar `install` de novo é idempotente (não duplica nada); se os três
 hooks já existirem apontando pra outro caminho de binário (a máquina
 mudou, ou o binário foi movido), `install` atualiza o caminho gravado
 em vez de acrescentar uma segunda entrada. Se o `matcher` do grupo que
-já tem a entrada do æ divergir do esperado, `install` também o
+já tem a entrada do ae divergir do esperado, `install` também o
 corrige — só nesse grupo, nunca no de outra ferramenta, mesmo que
 compartilhe o mesmo evento. Um JSON já inválido no arquivo nunca é
 tocado — o comando explica o erro e sai com código diferente de zero.
@@ -55,14 +55,14 @@ Entries that still call `nas hook`, from before the editor was renamed
 scope was asked for, each with its own diff and confirmation.
 
 `ae hooks uninstall` (com as mesmas flags de escopo) remove só as
-entradas do æ, com o mesmo diff e confirmação — nunca os hooks de
+entradas do ae, com o mesmo diff e confirmação — nunca os hooks de
 outra ferramenta no mesmo arquivo, mesmo que compartilhem o mesmo
 `matcher`.
 
 `ae hooks status` mostra, para os três arquivos possíveis
 (`.claude/settings.local.json`, `.claude/settings.json`,
 `~/.claude/settings.json`), se cada um existe, se tem os hooks do
-æ, se o caminho gravado confere com o binário atual e se esse
+ae, se o caminho gravado confere com o binário atual e se esse
 binário ainda existe — e quantos registros pendentes (`hook_pending/`)
 um `PreToolUse` sem `PostToolUse` ainda deixou em aberto.
 

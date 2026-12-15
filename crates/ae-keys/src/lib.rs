@@ -1,5 +1,5 @@
 //! Máquina de estados modal (Insert, Visual, Sequential) e a gramática
-//! de radicais e compostos (verbo + objeto, unidades) do æ. A
+//! de radicais e compostos (verbo + objeto, unidades) do ae. A
 //! especificação completa das teclas vive em `docs/keys.md` — ver
 //! docs/decisions/0004-especificacao-de-teclas-no-nas.md. Separado da
 //! interface de terminal — testável sem abrir um terminal de verdade.

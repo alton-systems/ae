@@ -402,7 +402,7 @@ impl ServerHandler for AeMcpHandler {
 impl AeMcpHandler {
     /// The body of `call_tool`. rmcp 3 wraps the result in
     /// `CallToolResponse` (which can also be a task or an input
-    /// request); æ only ever completes a call, so the logic stays
+    /// request); ae only ever completes a call, so the logic stays
     /// on the plain `CallToolResult`.
     fn call_tool_result(
         &self,

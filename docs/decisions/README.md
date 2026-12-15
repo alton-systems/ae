@@ -1,6 +1,6 @@
 # Decisions
 
-The project was called **nas** until 2026-12-15, when it became **æ**
+The project was called **nas** until 2026-12-15, when it became **ae**
 ([ADR 0024](0024-the-name.md)); older ADRs keep the name they were
 written with.
 
@@ -27,4 +27,4 @@ written with.
 - [0021 — `nmd`, the notebook format](0021-nmd-notebook-format.md)
 - [0022 — Working modes with AI](0022-working-modes-with-ai.md)
 - [0023 — Authorship beyond the commit, and layers over the text](0023-authorship-beyond-the-commit.md)
-- [0024 — The name æ, and no family names](0024-the-name.md)
+- [0024 — The name ae, and no family names](0024-the-name.md)

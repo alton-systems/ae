@@ -379,7 +379,7 @@ fn list_files(
         None => root.clone(),
     };
     let mut files = Vec::new();
-    // `require_git(false)`: o æ não exige um repositório Git (ADR
+    // `require_git(false)`: o ae não exige um repositório Git (ADR
     // 0005 §6 — a raiz do projeto é a do Git *se houver um*, senão o
     // diretório onde foi iniciado) — `.gitignore` deve valer também
     // sem `.git`, não só dentro de um repositório de verdade.

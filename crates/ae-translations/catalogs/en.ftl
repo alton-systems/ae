@@ -102,7 +102,7 @@ command-desc-history-delete = delete project history
 command-desc-message-history = message history
 command-desc-review-open = review the most recent AI session
 command-desc-review-open-picker = review — choose the checkpoint
-command-desc-sponsor = how to support æ
+command-desc-sponsor = how to support ae
 command-desc-intro = show the start screen
 command-desc-review = review
 command-desc-review-accept = accept the hunk
@@ -536,7 +536,7 @@ catalog-warnings-prefix = Interface catalog warning(s) — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,
 # docs/decisions/0024-the-name.md) — each told once.
-rename-moved = nas is now æ: moved { $old } to { $new }
+rename-moved = nas is now ae: moved { $old } to { $new }
 rename-both-exist = Both { $old } and { $new } exist: using { $new }, the old one is untouched
 rename-move-failed = Couldn't move { $old } to { $new }, it stays where it is: { $error }
 rename-old-variable = { $old } is now { $new }; the old name still works for now
@@ -570,7 +570,7 @@ hooks-status-pending = hook_pending/: { $count ->
 hooks-status-not-found =   doesn't exist
 hooks-status-unexpected-structure =   unexpected structure (expected an object at the top)
 hooks-status-invalid-json =   invalid JSON
-hooks-status-no-ae-hooks =   no æ hooks
+hooks-status-no-ae-hooks =   no ae hooks
 hooks-status-path-matches = matches
 hooks-status-path-differs = differs from
 hooks-status-binary-exists = exists
@@ -587,7 +587,7 @@ hooks-unexpected-top-level = { $path }: expected a JSON object at the top, file 
 hooks-structural-error = { $path }: { $error }, file not touched
 hooks-install-no-changes = already installed in { $path } — no changes.
 hooks-uninstall-not-found = { $path } doesn't exist — nothing to remove.
-hooks-uninstall-no-ae-hooks = no æ hooks in { $path } — nothing to remove.
+hooks-uninstall-no-ae-hooks = no ae hooks in { $path } — nothing to remove.
 hooks-written = written to { $path }.
 hooks-diff-current = { $path } (current)
 hooks-diff-proposed = { $path } (proposed)
@@ -645,16 +645,16 @@ replace-sed-unknown-flag = unknown flag "{ $flag }" — r regex, c exact case, i
 arg-name-expression = expression
 
 # Start screen (docs/keys.md, "Start screen") — drawn over the empty
-# buffer when æ opens with no file. The "type" lines read their keys
+# buffer when ae opens with no file. The "type" lines read their keys
 # from the keymap; only the words around them live here.
-start-screen-title = æ - author & editor
+start-screen-title = ae - author & editor
 start-screen-version = version { $version }
 start-screen-author = by 2gab
-start-screen-license = æ is free software, GPL-3.0
-start-screen-sponsor-heading = Sponsor æ development!
+start-screen-license = ae is free software, GPL-3.0
+start-screen-sponsor-heading = Sponsor ae development!
 start-screen-type = type
 start-screen-enter = <Enter>
-start-screen-sponsor = to support æ
+start-screen-sponsor = to support ae
 start-screen-open-file = to open a file
 start-screen-palette = for all commands
 start-screen-command-line = for the command line
@@ -678,8 +678,8 @@ start-screen-pending-unknown = ● { $count ->
     }
 
 # The `sponsor` command's read-only page.
-sponsor-title = How to support æ
-sponsor-intro = æ is free software, made in the open. Any of these helps:
+sponsor-title = How to support ae
+sponsor-intro = ae is free software, made in the open. Any of these helps:
 sponsor-star = Star the repository: { $url }
 sponsor-issues = Report problems and suggest ideas: { $url }/issues
 sponsor-contribute = Contribute code: read CONTRIBUTING.md in the repository and open a pull request.

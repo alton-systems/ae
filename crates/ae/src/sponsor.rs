@@ -1,5 +1,5 @@
 //! The `sponsor` command's page: a read-only buffer, "How to support
-//! æ", that the start screen points to (docs/keys.md, "Start
+//! ae", that the start screen points to (docs/keys.md, "Start
 //! screen").
 
 use ae_translations::tr;

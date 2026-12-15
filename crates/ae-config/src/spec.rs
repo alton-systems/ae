@@ -7,7 +7,7 @@
 //!
 //! As três opções abaixo (além de `keyboard_layout`, que já existe
 //! via `AE_KEYBOARD_LAYOUT`) tornam configurável um comportamento
-//! que o æ **já tem**, hoje, com um valor fixo — nunca uma
+//! que o ae **já tem**, hoje, com um valor fixo — nunca uma
 //! funcionalidade nova: `Tab` já insere algo (hoje sempre um
 //! caractere de tabulação); `indent_with_spaces`/`tab_width` só
 //! parametrizam o quê. A régua de linha já aparece sempre;
@@ -17,7 +17,7 @@ use crate::error::OptionProblem;
 use crate::value::OptionValue;
 use toml_edit::Item;
 
-/// Uma opção de `config.toml`: nome, valor padrão (o que o æ já
+/// Uma opção de `config.toml`: nome, valor padrão (o que o ae já
 /// faz sem nenhum arquivo), se `.ae/config.toml` (projeto) pode
 /// defini-la, e como validar/converter o item TOML bruto.
 pub(crate) struct OptionSpec {
@@ -32,7 +32,7 @@ pub(crate) struct OptionSpec {
 /// não distingue `&'static str` de `String`; `OptionValue` só tem um
 /// jeito de guardar texto). O custo de montar isto de novo a cada
 /// chamada é irrelevante — configuração carrega uma vez na abertura
-/// do æ, nunca em laço.
+/// do ae, nunca em laço.
 pub(crate) fn options() -> Vec<OptionSpec> {
     vec![
         OptionSpec {
@@ -101,7 +101,7 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_bool,
         },
-        // The start screen drawn over the empty buffer when æ opens
+        // The start screen drawn over the empty buffer when ae opens
         // with no file (docs/keys.md, "Start screen") — about whoever
         // is using the editor, not the project.
         OptionSpec {

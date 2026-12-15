@@ -1,4 +1,4 @@
-; Destaque de sintaxe do æ (docs/decisions/0010-destaque-de-sintaxe.md) —
+; Destaque de sintaxe do ae (docs/decisions/0010-destaque-de-sintaxe.md) —
 ; curada à mão, bem mais curta que o `highlights.scm` que o próprio
 ; `tree-sitter-rust` empacota: o tema padrão "console" só distingue
 ; comentário/palavra-chave/string/número/constante/tipo (o resto fica

@@ -1,6 +1,6 @@
-# As teclas do æ
+# As teclas do ae
 
-Esta é a especificação do sistema de teclas do æ. A partir deste
+Esta é a especificação do sistema de teclas do ae. A partir deste
 documento, **a especificação vive aqui**, não no pacote de Emacs
 [nas-keys](https://github.com/2gab/nas-keys) — ver
 `docs/decisions/0004-especificacao-de-teclas-no-nas.md`. O nas-keys
@@ -22,7 +22,7 @@ Na escrita chinesa, um ideograma é formado por **radicais**, partes
 pequenas com significado próprio. Quem conhece os radicais entende um
 ideograma que nunca viu.
 
-O æ aplica isso ao teclado:
+O ae aplica isso ao teclado:
 
 - **Cada tecla é um radical** com **um significado só**, que vale em
   qualquer contexto.
@@ -299,9 +299,9 @@ caminho direto, como um `Ctrl+o` de digitar o caminho à mão sempre
 fez.
 
 `Ctrl+r` também resolve uma mudança externa detectada (o arquivo
-mudou no disco desde a última leitura/escrita do æ — `git
-checkout`, um formatador rodando fora do æ, outro programa editando
-o mesmo arquivo): o æ avisa na echo area (regra 8), sem recarregar
+mudou no disco desde a última leitura/escrita do ae — `git
+checkout`, um formatador rodando fora do ae, outro programa editando
+o mesmo arquivo): o ae avisa na echo area (regra 8), sem recarregar
 sozinho, e `Ctrl+r` é quem recarrega de propósito. `Ctrl+s` nunca
 sobrescreve uma mudança externa sem perguntar — pede a mesma
 confirmação (repetir a tecla) de `Ctrl+q`/`Ctrl+k`. Ver
@@ -469,7 +469,7 @@ ou a paleta mostrariam.
 
 **Buffers, Emacs-style.** Switching buffers is the alternate class
 (it was `Ctrl+b` until §10's open decision was settled; `Ctrl+b` is
-also tmux's default prefix, so inside tmux it never reached æ):
+also tmux's default prefix, so inside tmux it never reached ae):
 
 - `Alt+b` (`previous-buffer`) goes to the active window's previous
   buffer; pressing it again comes back. Each window remembers its own
@@ -681,7 +681,7 @@ bloqueada avisa na echo area, nunca falha em silêncio.
 | `g h` | manda o trecho sob o cursor pra janela irmã (arquivo real, na linha certa), sem sair da revisão | vive em `[prefixes.go]` (§5.5), não em `[review]` — compõe "ir para" (`g`) com "trecho" (`h`), por isso continua global, inclusive fora da janela de revisão |
 | `Esc` | sai da revisão, volta pro Visual | um degrau a mais na mesma cascata de `Esc` de sempre (cancela pendente; sem pendente, desfaz seleção; sem seleção, isto) |
 
-`h` fica fixado como um radical do æ **inteiro**, não só da
+`h` fica fixado como um radical do ae **inteiro**, não só da
 revisão — "trecho alterado" — mesmo que hoje só `[review]` de fato
 ligue algo a ele (ver §6). `H` não generaliza: "o próximo arquivo" só
 faz sentido com mais de um arquivo em jogo, o que só a revisão tem.
@@ -735,7 +735,7 @@ trecho nenhum pra agir sobre. `goto-hunk` (`g h`), por viver em
 **Relação com a issue #9** (modos: contexto + capacidades): o
 mecanismo de camada acima — `[review]` consultada primeiro, bloqueio
 por nome de ação, o resto cai no keymap resolvido — é o primeiro
-código real de "uma camada de teclas sobre outra" no æ, não só uma
+código real de "uma camada de teclas sobre outra" no ae, não só uma
 analogia. Não generaliza (só existe esta camada, o bloqueio é uma
 lista fixa em Rust, não há resolução de conflito) — isso fica pra
 quando a issue #9 chegar, trocando esta camada única por N camadas
@@ -773,7 +773,7 @@ step — and can be remapped in `keymap.toml` (docs/config.md).
 | `Alt+Enter` | step through the matches one by one (below) |
 | `Alt+x` | toggle regex (`$1`, `${name}`, `$$`, `\n` in the replacement) |
 | `Alt+c` | case: smart → exact → ignore |
-| `Alt+w` | toggle whole word — `w` is already æ's "word" unit |
+| `Alt+w` | toggle whole word — `w` is already ae's "word" unit |
 | `Up` / `Down` | past queries, per project |
 | `Esc` | cancel |
 
@@ -871,21 +871,21 @@ the review, `|` is blocked, like every key that edits the text.
 
 ### 5.13 Start screen
 
-When æ opens with no file, it opens on `*intro*`, a special
+When ae opens with no file, it opens on `*intro*`, a special
 read-only buffer (§5.8) with the start screen drawn over it, in the
 spirit of Vim's intro screen: line 1 with the cursor, `~` on the empty
 lines, the status line as usual (`*intro*`), and a block of plain text
 in the middle — no backgrounds, boxes or headings:
 
 ```
-              æ - author & editor
+              ae - author & editor
 
                   version 0.1.0
                      by 2gab
-          æ is free software, GPL-3.0
+          ae is free software, GPL-3.0
 
-             Sponsor æ development!
-   type  >sponsor<Enter>  to support æ
+             Sponsor ae development!
+   type  >sponsor<Enter>  to support ae
 
    type  Ctrl+o           to open a file
    type  Space p          for all commands
@@ -925,7 +925,7 @@ in the middle — no backgrounds, boxes or headings:
   already in Insert; a paste does the same, with the pasted text. Its
   history key is the unnamed buffer's, as before.
 - Never shown when a file is given on the command line, nor with the
-  `start_screen` option off (docs/config.md) — æ then opens on the
+  `start_screen` option off (docs/config.md) — ae then opens on the
   file, or on an empty `[no name]`.
 - **Back to it:** `intro` (palette or `>intro`, no key), like Vim's
   `:intro`, switches the window to `*intro*`, creating it if it was
@@ -936,9 +936,9 @@ in the middle — no backgrounds, boxes or headings:
   show.
 
 `sponsor` (palette or `>sponsor`, no key) opens `*sponsor*`, a
-read-only page, "How to support æ": star the repository, report problems and
+read-only page, "How to support ae": star the repository, report problems and
 suggest ideas, contribute code, and "sponsorship is coming soon". Like
-every read-only buffer æ generates, it refuses edits ("This buffer
+every read-only buffer ae generates, it refuses edits ("This buffer
 is read-only"), never shows `[+]`, and is drawn as plain text — only
 the review buffer is drawn as a diff. Its
 URL lives in one constant (`SUPPORT_URL`, `crates/ae/src/
@@ -950,7 +950,7 @@ sponsor.rs`), so it can later point to GitHub Sponsors.
 review (docs/decisions/0005-historico-com-autoria.md,
 0008-modo-de-revisao.md). It reads as "at a point in time", the
 meaning it has in git's reflog syntax (`HEAD@{1}`, `@{yesterday}`),
-and it joins æ's symbol family: `/` split, `|` cursors, `>` command
+and it joins ae's symbol family: `/` split, `|` cursors, `>` command
 line, `@` time.
 
 `@` opens it in Visual and Review; `Alt+@` (`[universal]`) opens the
@@ -982,7 +982,7 @@ outside the table cancels, like any prefix (§3, rule 4).
 **How `@` arrives.** On US and ABNT2 alike `@` is Shift+2, on the
 number row, outside the layout diagrams: the qwerty-abnt translation
 leaves it alone. A bare `@` is plain text under every encoding. For
-`Alt+@`, æ asks the Kitty keyboard protocol for
+`Alt+@`, ae asks the Kitty keyboard protocol for
 `REPORT_ALTERNATE_KEYS` as well as `DISAMBIGUATE_ESCAPE_CODES`: an
 Alt+Shift combo then comes with the layout's shifted character, so
 `Alt+Shift+2` is `Alt+@`, not `Alt+2`. A legacy terminal (tmux without
@@ -1076,5 +1076,5 @@ are in `crates/ae/src/key_encoding_tests.rs`.
   alternar.**~~ Decided (2026-12-14): it does. `Alt+b` goes to the
   window's previous buffer, `Alt+Shift+B` opens the buffer list, and
   `Ctrl+b` is gone — it is also tmux's default prefix, so inside tmux
-  it never reached æ. See §5.8, "Buffers, Emacs-style", and
+  it never reached ae. See §5.8, "Buffers, Emacs-style", and
   docs/decisions/0015-windows.md, buffers amendment.
