@@ -2491,7 +2491,7 @@ mod tests {
     /// already-reviewed hunk's header must come from the hunk's
     /// structured `decision`, never from matching the catalog-
     /// translated "[revisado]"/"[rejeitado]" text baked into the
-    /// line — a user's own `~/.config/nas/i18n/pt-BR.ftl` override
+    /// line — a user's own `~/.config/ae/i18n/pt-BR.ftl` override
     /// could change that text (or, as tested here, put the same
     /// words in an unrelated line) without that line actually being
     /// a reviewed header, or vice versa.

@@ -6,7 +6,7 @@
 //! segue pro keymap (ADR 0003).
 //!
 //! As três opções abaixo (além de `keyboard_layout`, que já existe
-//! via `NAS_KEYBOARD_LAYOUT`) tornam configurável um comportamento
+//! via `AE_KEYBOARD_LAYOUT`) tornam configurável um comportamento
 //! que o nas **já tem**, hoje, com um valor fixo — nunca uma
 //! funcionalidade nova: `Tab` já insere algo (hoje sempre um
 //! caractere de tabulação); `indent_with_spaces`/`tab_width` só
@@ -18,7 +18,7 @@ use crate::value::OptionValue;
 use toml_edit::Item;
 
 /// Uma opção de `config.toml`: nome, valor padrão (o que o nas já
-/// faz sem nenhum arquivo), se `.nas/config.toml` (projeto) pode
+/// faz sem nenhum arquivo), se `.ae/config.toml` (projeto) pode
 /// defini-la, e como validar/converter o item TOML bruto.
 pub(crate) struct OptionSpec {
     pub name: &'static str,

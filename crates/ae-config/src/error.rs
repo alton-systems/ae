@@ -102,7 +102,7 @@ pub enum ConfigErrorKind {
     /// à parte.
     UnknownKey { key: String },
     /// `config.toml`: uma opção válida, mas que só vale na camada do
-    /// usuário, usada em `.nas/config.toml` (projeto) — ADR 0007 §4.
+    /// usuário, usada em `.ae/config.toml` (projeto) — ADR 0007 §4.
     ProjectOnlyOption { key: String },
     /// `config.toml`: o valor de `key` não passou na validação da
     /// própria opção (`crate::spec::OptionSpec::parse`) —
@@ -259,7 +259,7 @@ impl fmt::Display for ConfigErrorKind {
             ConfigErrorKind::CommandsTableLeftover => write!(
                 f,
                 "[commands] is no longer read from here — command descriptions now come \
-                 from ~/.config/nas/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)"
+                 from ~/.config/ae/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)"
             ),
             ConfigErrorKind::SystemPrefixesTableLeftover => write!(
                 f,

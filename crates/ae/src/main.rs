@@ -12,6 +12,7 @@ mod hooks_install;
 mod key_encoding_tests;
 mod logging;
 mod palette;
+mod rename;
 mod replace;
 mod sponsor;
 mod start_screen;
@@ -123,8 +124,20 @@ async fn main() -> io::Result<()> {
     let history: SharedJournal = Arc::new(Mutex::new(None));
     install_panic_hook(history.clone());
 
+    // `--no-config` ignora as duas camadas de propósito — a saída
+    // pra quando a própria configuração deixa o nas inutilizável
+    // (docs/config.md).
+    let no_config = std::env::args().any(|arg| arg == "--no-config");
+
+    // Before the log: it would create the new state directory.
+    let renamed = rename::migrate(if no_config {
+        rename::Scope::State
+    } else {
+        rename::Scope::Everything
+    });
     let log_path = logging::init()?;
-    tracing::info!(path = %log_path.display(), "nas iniciado");
+    tracing::info!(path = %log_path.display(), "ae iniciado");
+    log_notices(&renamed);
 
     let project = discover_project();
     if let Some((project, state_home)) = &project {
@@ -135,10 +148,6 @@ async fn main() -> io::Result<()> {
     // por completo antes de qualquer coisa ser aplicada (§3) — um
     // erro aqui nunca impede o nas de abrir, só mantém o padrão
     // embutido e avisa na echo area assim que a tela existir.
-    // `--no-config` ignora as duas camadas de propósito — a saída
-    // pra quando a própria configuração deixa o nas inutilizável
-    // (docs/config.md).
-    let no_config = std::env::args().any(|arg| arg == "--no-config");
     let project_root = project.as_ref().map(|(p, _)| p.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
 
@@ -182,6 +191,11 @@ async fn main() -> io::Result<()> {
         Some(Ok(loaded)) => (loaded.config, loaded.theme, Some(loaded.keymap)),
     };
     let startup_message = merge_catalog_warnings(&catalog, startup_message, &catalog_warnings);
+    let renamed = rename::text(&catalog, &rename::take_untold(renamed));
+    let startup_message = match (renamed, startup_message) {
+        (Some(renamed), Some(message)) => Some(format!("{renamed} · {message}")),
+        (renamed, message) => renamed.or(message),
+    };
 
     let layout = keyboard_layout(config.keyboard_layout);
     let start_screen = wants_start_screen(file_argument().is_some(), &config);
@@ -226,7 +240,10 @@ async fn main() -> io::Result<()> {
 /// se nem isso der (pasta sem permissão, etc.), segue sem logar —
 /// "falhar aberto" vale até para o próprio log.
 fn run_hook() -> io::Result<()> {
+    let renamed = rename::migrate(rename::Scope::State);
     let _ = logging::init();
+    log_notices(&renamed);
+    rename::keep_for_later(renamed);
     let event = std::env::args().nth(2).unwrap_or_default();
     hook::run(&event)
 }
@@ -235,15 +252,39 @@ fn run_hook() -> io::Result<()> {
 /// com quem está rodando o comando (stdout/stderr, pede confirmação,
 /// código de saída) — não é um hook do Claude Code.
 fn run_hooks_command() -> io::Result<()> {
-    let _ = logging::init();
+    let catalog = start_command();
     let args: Vec<String> = std::env::args().skip(2).collect();
-    hooks_install::run(&cli_catalog(), args)
+    hooks_install::run(&catalog, args)
 }
 
 fn run_history_command() -> io::Result<()> {
-    let _ = logging::init();
+    let catalog = start_command();
     let args: Vec<String> = std::env::args().skip(2).collect();
-    history_cli::run(&cli_catalog(), args)
+    history_cli::run(&catalog, args)
+}
+
+/// What every command-line command does first: moves what the rename
+/// left behind, opens the log, resolves the catalog, and says on
+/// stderr what was moved.
+fn start_command() -> ae_translations::Catalog {
+    let renamed = rename::migrate(rename::Scope::Everything);
+    let _ = logging::init();
+    log_notices(&renamed);
+    let catalog = cli_catalog();
+    print_notices(&catalog, renamed);
+    catalog
+}
+
+fn print_notices(catalog: &ae_translations::Catalog, renamed: Vec<rename::Notice>) {
+    for notice in rename::take_untold(renamed) {
+        eprintln!("{}", notice.text(catalog));
+    }
+}
+
+fn log_notices(renamed: &[rename::Notice]) {
+    for notice in renamed {
+        tracing::info!(?notice, "renamed from nas");
+    }
 }
 
 /// `nas --check-config`: valida as duas camadas de dados
@@ -254,6 +295,7 @@ fn run_history_command() -> io::Result<()> {
 /// `ConfigError`/`KeymapError`'s próprio `Display`, que só existe pra
 /// log e teste.
 fn check_config() -> io::Result<()> {
+    let renamed = rename::migrate(rename::Scope::Everything);
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
     let config_result = ae_config::load(user_config_dir.as_deref(), project_root.as_deref());
@@ -262,6 +304,7 @@ fn check_config() -> io::Result<()> {
         .ok()
         .and_then(|loaded| loaded.config.language.clone());
     let (catalog, catalog_warnings) = load_catalog(language.as_deref(), user_config_dir.as_deref());
+    print_notices(&catalog, renamed);
 
     match config_result {
         Ok(loaded) => {
@@ -322,7 +365,7 @@ fn startup_config_message(
 /// locale environment variables, in their standard precedence
 /// (`LC_ALL`, then `LC_MESSAGES`, then `LANG`); otherwise English.
 /// `override_dir` is the user's config directory
-/// (`~/.config/nas/`) — `None` skips the `i18n/` override file
+/// (`~/.config/ae/`) — `None` skips the `i18n/` override file
 /// entirely, same as `--no-config` skips every other layer.
 fn load_catalog(
     language: Option<&str>,
@@ -341,7 +384,7 @@ fn load_catalog(
 }
 
 /// Folds `Catalog::load`'s warnings (a broken
-/// `~/.config/nas/i18n/<language>.ftl`, docs/decisions/0016-i18n.md)
+/// `~/.config/ae/i18n/<language>.ftl`, docs/decisions/0016-i18n.md)
 /// into the same startup message `config.toml`/`theme.toml`'s own
 /// warnings already produce — one echo-area message, not two
 /// overwriting each other (`App::show_startup_message` just
@@ -375,8 +418,11 @@ fn merge_catalog_warnings(
 /// continua só em arquivo (`logging::init`, igual ao modo normal); um
 /// pânico aqui só vai pro log, nunca pra stdout.
 async fn run_mcp() -> io::Result<()> {
+    let renamed = rename::migrate(rename::Scope::State);
     let log_path = logging::init()?;
-    tracing::info!(path = %log_path.display(), "nas --mcp iniciado");
+    tracing::info!(path = %log_path.display(), "ae --mcp iniciado");
+    log_notices(&renamed);
+    rename::keep_for_later(renamed);
 
     std::panic::set_hook(Box::new(|info| {
         tracing::error!(%info, "nas --mcp entrou em pânico");
@@ -420,7 +466,7 @@ fn cli_catalog() -> ae_translations::Catalog {
 /// um modelo comentado, com tudo negado, se ainda não existir. Nunca
 /// abre terminal.
 fn show_permissions() -> io::Result<()> {
-    let catalog = cli_catalog();
+    let catalog = start_command();
     let Some((project, state_home)) = discover_project() else {
         eprintln!("{}", tr!(catalog, "permissions-project-not-identified"));
         return Err(io::Error::other("projeto não identificado"));
@@ -521,19 +567,19 @@ fn open_project_journal(
     }
 }
 
-/// Layout físico de teclado: `NAS_KEYBOARD_LAYOUT` ("qwerty" ou
+/// Layout físico de teclado: `AE_KEYBOARD_LAYOUT` ("qwerty" ou
 /// "qwerty-abnt"), se definida e válida — vence por ser uma troca
 /// rápida, de uma sessão só, sem precisar editar um arquivo; senão
 /// `keyboard_layout` de `config.toml` (docs/decisions/0007), que já
 /// chega resolvido em `config_layout`.
 pub(crate) fn keyboard_layout(config_layout: Layout) -> Layout {
-    let Ok(name) = std::env::var("NAS_KEYBOARD_LAYOUT") else {
+    let Some(name) = rename::keyboard_layout_variable() else {
         return config_layout;
     };
     Layout::from_name(&name).unwrap_or_else(|| {
         tracing::warn!(
             name,
-            "NAS_KEYBOARD_LAYOUT desconhecida; usando a configuração"
+            "AE_KEYBOARD_LAYOUT desconhecida; usando a configuração"
         );
         config_layout
     })
@@ -784,7 +830,7 @@ mod tests {
         );
 
         let warning = ae_translations::CatalogWarning {
-            file: std::path::PathBuf::from("/home/alguem/.config/nas/i18n/en.ftl"),
+            file: std::path::PathBuf::from("/home/alguem/.config/ae/i18n/en.ftl"),
             message: "expected a token".to_string(),
         };
         let merged =

@@ -8,7 +8,7 @@
 //!   aceito — ver [`PermissionDecisionEntry`]/[`record_decision`].
 //!
 //! Fica fora do projeto de propósito (dentro de `history_dir`, que
-//! vive em `~/.local/state/nas/`, nunca no repositório) — nada dentro
+//! vive em `~/.local/state/ae/`, nunca no repositório) — nada dentro
 //! do projeto pode conceder permissão a si mesmo.
 
 use std::fmt;

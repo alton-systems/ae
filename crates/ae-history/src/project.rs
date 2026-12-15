@@ -39,14 +39,14 @@ impl ProjectId {
         &self.hash
     }
 
-    /// Garante que `<state_home>/nas/history/<hash>/` existe, com
+    /// Garante que `<state_home>/ae/history/<hash>/` existe, com
     /// permissão `0700` (ela e a pasta `history/` por cima), e que
     /// `project.toml` guarda o caminho de verdade — cria os dois na
     /// primeira vez, não faz nada na próxima. `state_home` é
     /// `$XDG_STATE_HOME`, ou `~/.local/state` sem a variável — ver
     /// [`state_home`].
     pub fn ensure_history_dir(&self, state_home: &Path) -> io::Result<PathBuf> {
-        let history_root = state_home.join("nas").join("history");
+        let history_root = state_home.join("ae").join("history");
         create_dir_private(&history_root)?;
 
         let dir = history_root.join(&self.hash);
@@ -102,7 +102,7 @@ pub fn delete_project_history(
 
 /// `$XDG_STATE_HOME`, ou `~/.local/state` se a variável não estiver
 /// definida (ou estiver vazia) — mesmo padrão de fallback manual que
-/// `NAS_KEYBOARD_LAYOUT` já usa pra variável de ambiente, sem
+/// `AE_KEYBOARD_LAYOUT` já usa pra variável de ambiente, sem
 /// depender de uma crate de diretórios.
 pub fn state_home() -> io::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
