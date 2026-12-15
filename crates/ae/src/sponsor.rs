@@ -5,7 +5,7 @@
 use ae_translations::tr;
 
 /// The repository: where to star, report problems and contribute.
-pub const REPOSITORY_URL: &str = "https://github.com/alton-systems/nas";
+pub const REPOSITORY_URL: &str = "https://github.com/alton-systems/ae";
 
 /// Where sponsorship points. The repository for now; the one place to
 /// change when GitHub Sponsors opens.
