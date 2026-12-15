@@ -7,4 +7,4 @@ expression: rendered
 [V] [no name] [+]                              3:5
 line: number                                      
 Invalid line number.                              
->goto-line abc
+> goto-line abc

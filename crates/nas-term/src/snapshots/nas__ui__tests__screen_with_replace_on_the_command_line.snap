@@ -6,4 +6,4 @@ expression: "render_to_string(&mut app, 60, 5)"
                                                             
 [V] [no name] [+]                                        1:1
 expression: text  ·  1 of 2                                 
->replace /foo/qux/
+> replace /foo/qux/

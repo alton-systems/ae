@@ -1962,17 +1962,24 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
 /// sinal, só o texto depois dele — ver o comentário de
 /// `CommandLineMode`). Reaproveitado por `place_command_line_cursor`
 /// pra medir onde o cursor cai.
+///
+/// The space after `>` is only drawn: it's never part of the input, the
+/// history or what completion sees.
 fn command_line_display_text(command_line: &CommandLine) -> String {
-    match command_line.mode() {
-        CommandLineMode::Name { typed, .. } => format!(">{typed}"),
+    let typed = match command_line.mode() {
+        CommandLineMode::Name { typed, .. } => typed.clone(),
         CommandLineMode::Arguments(args) => {
-            format!(">{} {}", args.command_name(), args.arg_input())
+            format!("{} {}", args.command_name(), args.arg_input())
         }
-        CommandLineMode::Steel(text) => format!(">({text}"),
-        CommandLineMode::Shell(text) => format!(">!{text}"),
-        CommandLineMode::Ai(text) => format!(">?{text}"),
-    }
+        CommandLineMode::Steel(text) => format!("({text}"),
+        CommandLineMode::Shell(text) => format!("!{text}"),
+        CommandLineMode::Ai(text) => format!("?{text}"),
+    };
+    format!("{COMMAND_LINE_PROMPT}{typed}")
 }
+
+/// What the direct command line shows before the typed text.
+const COMMAND_LINE_PROMPT: &str = "> ";
 
 /// Mesmo papel de `place_prompt_cursor`, pra linha de comando direta
 /// — só que `echo_area` pode ter mais de uma linha agora (a lista de
@@ -3102,33 +3109,52 @@ mod tests {
     /// never actually looked at which key opened it (it can't; by
     /// the time `CommandLine::push_char` sees a character, the
     /// opening key is long gone), so it just always drew the old
-    /// one. Covers all five `CommandLineMode` variants.
+    /// one. Covers all five `CommandLineMode` variants, and the space
+    /// drawn after `>`.
     #[test]
     fn command_line_display_text_always_starts_with_greater_than() {
         let mut name_mode = CommandLine::new();
         for c in "goto".chars() {
             name_mode.push_char(c);
         }
-        assert_eq!(command_line_display_text(&name_mode), ">goto");
+        assert_eq!(command_line_display_text(&name_mode), "> goto");
 
         let mut arguments_mode = CommandLine::new();
         arguments_mode.enter_arguments("goto-line".to_string(), "5".to_string());
-        assert_eq!(command_line_display_text(&arguments_mode), ">goto-line 5");
+        assert_eq!(command_line_display_text(&arguments_mode), "> goto-line 5");
 
         let mut steel_mode = CommandLine::new();
         steel_mode.push_char('(');
         steel_mode.push_char('+');
-        assert_eq!(command_line_display_text(&steel_mode), ">(+");
+        assert_eq!(command_line_display_text(&steel_mode), "> (+");
 
         let mut shell_mode = CommandLine::new();
         shell_mode.push_char('!');
         shell_mode.push_char('l');
-        assert_eq!(command_line_display_text(&shell_mode), ">!l");
+        assert_eq!(command_line_display_text(&shell_mode), "> !l");
 
         let mut ai_mode = CommandLine::new();
         ai_mode.push_char('?');
         ai_mode.push_char('q');
-        assert_eq!(command_line_display_text(&ai_mode), ">?q");
+        assert_eq!(command_line_display_text(&ai_mode), "> ?q");
+    }
+
+    /// The terminal cursor sits right after the typed text, past the
+    /// space drawn after `>`, which the input itself doesn't have.
+    #[test]
+    fn the_command_line_cursor_accounts_for_the_space_after_the_prompt() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).expect("test terminal");
+        let mut cursor_after = |app: &mut App, key: char| {
+            app.handle_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+            terminal.draw(|frame| draw(frame, app)).expect("draw");
+            terminal.get_cursor_position().expect("cursor").x
+        };
+        assert_eq!(cursor_after(&mut app, '>'), 2);
+        assert_eq!(cursor_after(&mut app, 'g'), 3);
+        assert_eq!(app.command_line.as_ref().unwrap().typed(), Some("g"));
     }
 
     /// docs/decisions/0014-linha-de-comando-direta.md (emenda da
