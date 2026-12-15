@@ -1,4 +1,4 @@
-//! `nas history prune-keys`: lista (e remove, com confirmação) as
+//! `ae history prune-keys`: lista (e remove, com confirmação) as
 //! entradas de `originals/`/`last_saves/` cuja chave não é mais
 //! válida pra este projeto (`ae_history::validate_project_key`) —
 //! bug "chaves legadas". Nunca toca `journal.jsonl` nem `objects/` —

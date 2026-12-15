@@ -1,4 +1,4 @@
-//! CLI subcommands (`nas hooks`, `nas history`) resolve the interface
+//! CLI subcommands (`ae hooks`, `ae history`) resolve the interface
 //! language the same way the TUI does (docs/decisions/0016-i18n.md
 //! §3: `config.toml`'s `language` → `$LC_ALL`/`$LC_MESSAGES`/`$LANG`
 //! → English) — `main::cli_catalog`. Runs the real binary, like
@@ -8,7 +8,7 @@
 use std::process::Command;
 
 #[test]
-fn nas_history_prune_keys_under_pt_br_prints_portuguese() {
+fn ae_history_prune_keys_under_pt_br_prints_portuguese() {
     let dir = tempfile::tempdir().expect("temp directory");
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["history", "prune-keys"])
@@ -20,7 +20,7 @@ fn nas_history_prune_keys_under_pt_br_prints_portuguese() {
         .env("LANG", "pt_BR.UTF-8")
         .current_dir(dir.path())
         .output()
-        .expect("run nas history prune-keys");
+        .expect("run ae history prune-keys");
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -31,7 +31,7 @@ fn nas_history_prune_keys_under_pt_br_prints_portuguese() {
 }
 
 #[test]
-fn nas_history_prune_keys_under_english_prints_english() {
+fn ae_history_prune_keys_under_english_prints_english() {
     let dir = tempfile::tempdir().expect("temp directory");
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["history", "prune-keys"])
@@ -43,7 +43,7 @@ fn nas_history_prune_keys_under_english_prints_english() {
         .env("LANG", "en_US.UTF-8")
         .current_dir(dir.path())
         .output()
-        .expect("run nas history prune-keys");
+        .expect("run ae history prune-keys");
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -54,7 +54,7 @@ fn nas_history_prune_keys_under_english_prints_english() {
 }
 
 #[test]
-fn nas_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
+fn ae_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
     let dir = tempfile::tempdir().expect("temp directory");
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["hooks", "status"])
@@ -66,7 +66,7 @@ fn nas_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
         .env("LANG", "pt_BR.UTF-8")
         .current_dir(dir.path())
         .output()
-        .expect("run nas hooks status");
+        .expect("run ae hooks status");
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -80,7 +80,7 @@ fn nas_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
 /// 0016-i18n.md §3) — same precedence `cli_catalog` gives every CLI
 /// subcommand, not just the TUI's own startup.
 #[test]
-fn nas_hooks_status_language_option_wins_over_lang_env_var() {
+fn ae_hooks_status_language_option_wins_over_lang_env_var() {
     let dir = tempfile::tempdir().expect("temp directory");
     let ae_dir = dir.path().join("ae");
     std::fs::create_dir_all(&ae_dir).expect("create config dir");
@@ -97,7 +97,7 @@ fn nas_hooks_status_language_option_wins_over_lang_env_var() {
         .env("LANG", "en_US.UTF-8")
         .current_dir(dir.path())
         .output()
-        .expect("run nas hooks status");
+        .expect("run ae hooks status");
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);

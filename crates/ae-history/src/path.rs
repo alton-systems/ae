@@ -3,7 +3,7 @@
 //! sem falhar quando o próprio caminho (ou um sufixo dele) não existe
 //! ainda no disco: resolve a partir do primeiro ancestral existente e
 //! junta o resto por cima. Usada por toda chave de histórico que
-//! precisa bater entre processos diferentes — `nas hook` e `ae`
+//! precisa bater entre processos diferentes — `ae hook` e `ae`
 //! (docs/decisions/0009-integracao-por-observacao.md §5) — mesmo que
 //! um deles tenha aberto o arquivo por um caminho relativo ou por um
 //! link simbólico.
@@ -43,7 +43,7 @@ impl InvalidKeyReason {
     /// The interface catalog key for this reason
     /// (docs/decisions/0016-i18n.md §2) — paired with
     /// [`InvalidKeyReason::catalog_args`] by whichever call site
-    /// renders this to a human (`nas history prune-keys`'s
+    /// renders this to a human (`ae history prune-keys`'s
     /// `reason_label`), instead of [`InvalidKeyReason`]'s own
     /// English-only `Display`.
     pub fn catalog_key(&self) -> &'static str {
@@ -66,7 +66,7 @@ impl InvalidKeyReason {
 /// um caminho absoluto dentro da raiz canônica do projeto (`root`,
 /// já canônica — `ProjectId::root`) — a mesma convenção que toda
 /// escrita nova já segue (`history_key` em `ae`,
-/// `resolve_in_project` em `nas hook`, `Workspace::resolve` em
+/// `resolve_in_project` em `ae hook`, `Workspace::resolve` em
 /// `ae-commands`). Checkpoint de sessão, revisão e restaurar
 /// checkpoint usam esta regra pra ignorar (nunca apagar) uma chave
 /// legada — relativa (de antes da chave canônica) ou de um arquivo

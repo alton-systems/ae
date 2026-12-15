@@ -1,4 +1,4 @@
-//! O keymap do nas, carregado de `keymap/default.toml` — nunca
+//! O keymap do æ, carregado de `keymap/default.toml` — nunca
 //! espalhado pelo código Rust. A especificação completa (a ideia dos
 //! radicais e compostos, as regras, as classes, a tabela de teclas)
 //! vive em `docs/keys.md`; este módulo só sabe interpretar o formato
@@ -77,7 +77,7 @@ impl KeymapError {
     /// The interface catalog key for this error
     /// (docs/decisions/0016-i18n.md §2) — paired with
     /// [`KeymapError::catalog_args`] by whichever call site renders
-    /// this to a human (`nas --check-config`), instead of
+    /// this to a human (`ae --check-config`), instead of
     /// [`KeymapError`]'s own English-only `Display`.
     pub fn catalog_key(&self) -> &'static str {
         match self {

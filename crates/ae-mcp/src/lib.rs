@@ -5,7 +5,7 @@
 //! importa diretamente.
 //!
 //! Transporte stdio só: nada além do protocolo MCP pode ir pro
-//! stdout — quem chama `run_stdio` (hoje, `nas --mcp` em
+//! stdout — quem chama `run_stdio` (hoje, `ae --mcp` em
 //! `ae`) é responsável por manter logging em arquivo e nunca
 //! restaurar o terminal nesse modo.
 

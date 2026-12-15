@@ -1380,7 +1380,7 @@ mod tests {
 
     #[test]
     fn dois_processos_criando_checkpoints_ao_mesmo_tempo_nao_corrompem_nenhum() {
-        // Dois escritores (`ae`, `nas --mcp`) criando
+        // Dois escritores (`ae`, `ae --mcp`) criando
         // checkpoints nomeados diferentes ao mesmo tempo, no mesmo
         // histórico (ADR 0006, revisão da etapa 3c) — cada um
         // continua lendo de volta por inteiro, nunca pela metade.

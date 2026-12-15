@@ -25,7 +25,7 @@ use crate::checkpoint::{MAX_FILE_SIZE, store_object};
 pub struct OriginalEntry {
     pub path: String,
     /// `false` quando o arquivo não existia no disco ainda — foi
-    /// criado depois de começar a ser editado pelo nas. Restaurar um
+    /// criado depois de começar a ser editado pelo æ. Restaurar um
     /// checkpoint anterior a essa criação joga o arquivo na lixeira
     /// (nunca apaga de vez) em vez de tentar reverter um conteúdo que
     /// nunca existiu.
@@ -70,7 +70,7 @@ pub fn ensure_tracked(
 ) -> io::Result<()> {
     // Travada: "ainda não rastreado? então capture" precisa ser
     // atômico entre processos (ADR 0006, revisão da etapa 3c) — sem
-    // a trava, `ae` e `nas --mcp` editando o mesmo arquivo por
+    // a trava, `ae` e `ae --mcp` editando o mesmo arquivo por
     // primeira vez quase ao mesmo tempo poderiam capturar dois
     // "originais" diferentes, cada um vencendo a corrida do outro.
     let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
@@ -120,7 +120,7 @@ pub fn get(history_dir: &Path, file: &str) -> io::Result<Option<OriginalEntry>> 
 }
 
 /// Remove o registro original de `file` — usado só por
-/// `nas history prune-keys` (bug "chaves legadas") pra apagar uma
+/// `ae history prune-keys` (bug "chaves legadas") pra apagar uma
 /// chave que `ae_history::validate_project_key` já confirmou ser
 /// inválida pra este projeto; nunca chamado "na dúvida". Não é erro
 /// se não houver registro nenhum pra `file`. Nunca toca `journal` nem

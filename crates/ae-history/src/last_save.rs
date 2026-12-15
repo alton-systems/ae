@@ -1,5 +1,5 @@
 //! O hash do conteúdo da última vez que alguém salvou um arquivo no
-//! disco — issue #28. Sem isto, uma escrita do `nas --mcp`
+//! disco — issue #28. Sem isto, uma escrita do `ae --mcp`
 //! (`save_file`/`create_file`/restaurar um checkpoint) aparece de
 //! novo no journal como `Author::External` quando um `ae`
 //! aberto no mesmo arquivo a detecta (docs/decisions/0005 §1),
@@ -32,7 +32,7 @@ pub struct LastSave {
     /// registro gravado antes deste campo existir: o nome do arquivo
     /// em `last_saves/` já era (e continua sendo) um hash do próprio
     /// caminho, não o caminho em si, então não há como recuperá-lo de
-    /// um registro antigo. Só usado por [`list`] (`nas history
+    /// um registro antigo. Só usado por [`list`] (`ae history
     /// prune-keys`, bug "chaves legadas") — nunca por
     /// [`get_last_save`], que já sabe o caminho de quem pergunta.
     #[serde(default)]
@@ -78,7 +78,7 @@ pub fn record_last_save(
 }
 
 /// Toda gravação registrada — como `crate::originals::list`, só que
-/// pra `last_saves/`; usado só por `nas history prune-keys` (bug
+/// pra `last_saves/`; usado só por `ae history prune-keys` (bug
 /// "chaves legadas"). Um registro sem `path` (gravado antes deste
 /// campo existir) sempre tem `path: None` — não há como validar (nem
 /// listar) uma chave que não se conhece.
@@ -100,7 +100,7 @@ pub fn list(history_dir: &Path) -> io::Result<Vec<LastSave>> {
 }
 
 /// Remove o registro de última gravação de `file` — mesma convenção
-/// de `crate::originals::remove` (usado só por `nas history
+/// de `crate::originals::remove` (usado só por `ae history
 /// prune-keys`, sobre uma chave já confirmada inválida). Não é erro
 /// se não houver registro nenhum pra `file`.
 pub fn remove(history_dir: &Path, file: &str) -> io::Result<()> {

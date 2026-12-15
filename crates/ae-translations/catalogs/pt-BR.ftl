@@ -93,7 +93,7 @@ command-desc-history-delete = apagar histórico do projeto
 command-desc-message-history = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
 command-desc-review-open-picker = revisar — escolher o checkpoint
-command-desc-sponsor = como apoiar o nas
+command-desc-sponsor = como apoiar o æ
 command-desc-intro = mostrar a tela inicial
 command-desc-review = revisão
 command-desc-review-accept = aceitar o trecho
@@ -480,13 +480,13 @@ file-selector-empty = nenhum arquivo encontrado
 prompt-search = Buscar
 prompt-goto-line = Ir para linha
 
-# `nas history <subcomando>` (history_cli.rs — PR 6). "originals"/
+# `ae history <subcomando>` (history_cli.rs — PR 6). "originals"/
 # "last_saves" (o placeable `source`) são os nomes das pastas no
 # disco, nunca traduzidos — mesmo motivo de nomes de evento como
 # "SessionStart" abaixo não serem.
-history-unknown-subcommand = nas history: subcomando desconhecido: { $name }
-history-prune-keys-usage = uso: nas history prune-keys [--yes]
-history-prune-keys-unknown-option = nas history prune-keys: opção desconhecida: { $name }
+history-unknown-subcommand = ae history: subcomando desconhecido: { $name }
+history-prune-keys-usage = uso: ae history prune-keys [--yes]
+history-prune-keys-unknown-option = ae history prune-keys: opção desconhecida: { $name }
 history-prune-reason-relative = relativa
 history-prune-reason-outside-root = fora da raiz
 history-prune-keys-none-invalid = nenhuma chave inválida pra este projeto ({ $root }) em originals/ ou last_saves/.
@@ -504,7 +504,7 @@ history-prune-keys-removed = { $count ->
        *[other] { $count } registros removidos.
     }
 
-# `nas --check-config` (main.rs — PR 6); os próprios erros/avisos já
+# `ae --check-config` (main.rs — PR 6); os próprios erros/avisos já
 # passam pela `ConfigError::catalog_key` via `config_render`
 # (docs/decisions/0016-i18n.md §2) — isto aqui é só a moldura ao
 # redor.
@@ -520,7 +520,7 @@ rename-both-exist = { $old } e { $new } existem: usando { $new }, o antigo não 
 rename-move-failed = Não foi possível mover { $old } para { $new }, ele continua onde está: { $error }
 rename-old-variable = { $old } agora é { $new }; o nome antigo ainda funciona por enquanto
 
-# `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
+# `ae --permissions` (main.rs — PR 6). "write-file"/"shell"/
 # "network", os próprios campos da política, ficam sem tradução — são
 # ecoados na mesma sintaxe `chave = valor` que permissions.toml usa,
 # pra poder ser colado de volta no arquivo.
@@ -529,7 +529,7 @@ permissions-file-path = Arquivo de política: { $path }
 permissions-file-created = Criado agora — tudo negado até você liberar algo nele.
 permissions-file-invalid = arquivo inválido, tudo negado até ser corrigido: { $error }
 
-# `nas hooks <subcomando>` (hooks_install.rs — PR 6). Nomes de evento
+# `ae hooks <subcomando>` (hooks_install.rs — PR 6). Nomes de evento
 # (`SessionStart`/`PreToolUse`/`PostToolUse`, o placeable `$name` nas
 # duas chaves `hooks-status-event-*`) nunca são traduzidos, mesmo
 # motivo de "originals"/"last_saves" acima — é o próprio vocabulário
@@ -537,9 +537,9 @@ permissions-file-invalid = arquivo inválido, tudo negado até ser corrigido: { 
 hooks-scope-personal = pessoal
 hooks-scope-shared = compartilhado
 hooks-scope-user = usuário
-hooks-unknown-subcommand = nas hooks: subcomando desconhecido: { $name }
-hooks-usage = uso: nas hooks <install|uninstall|status> [--shared|--user] [--yes]
-hooks-unknown-option = nas hooks: opção desconhecida: { $name }
+hooks-unknown-subcommand = ae hooks: subcomando desconhecido: { $name }
+hooks-usage = uso: ae hooks <install|uninstall|status> [--shared|--user] [--yes]
+hooks-unknown-option = ae hooks: opção desconhecida: { $name }
 hooks-status-header = { $scope } ({ $path }):
 hooks-status-pending = hook_pending/: { $count ->
         [0] nenhum pendente
@@ -549,7 +549,7 @@ hooks-status-pending = hook_pending/: { $count ->
 hooks-status-not-found =   não existe
 hooks-status-unexpected-structure =   estrutura inesperada (esperava um objeto no topo)
 hooks-status-invalid-json =   JSON inválido
-hooks-status-no-ae-hooks =   sem hooks do nas
+hooks-status-no-ae-hooks =   sem hooks do æ
 hooks-status-path-matches = confere
 hooks-status-path-differs = diferente
 hooks-status-binary-exists = existe
@@ -566,7 +566,7 @@ hooks-unexpected-top-level = { $path }: esperava um objeto JSON no topo, arquivo
 hooks-structural-error = { $path }: { $error }, arquivo não tocado
 hooks-install-no-changes = já instalado em { $path } — sem mudanças.
 hooks-uninstall-not-found = { $path } não existe — nada a remover.
-hooks-uninstall-no-ae-hooks = sem hooks do nas em { $path } — nada a remover.
+hooks-uninstall-no-ae-hooks = sem hooks do æ em { $path } — nada a remover.
 hooks-written = gravado em { $path }.
 hooks-diff-current = { $path } (atual)
 hooks-diff-proposed = { $path } (proposto)
@@ -623,14 +623,14 @@ replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúscu
 arg-name-expression = expressão
 
 # Start screen (docs/keys.md, "Start screen").
-start-screen-title = nas
+start-screen-title = æ - author & editor
 start-screen-version = versão { $version }
 start-screen-author = por 2gab
-start-screen-license = o nas é software livre, GPL-3.0
-start-screen-sponsor-heading = Patrocine o desenvolvimento do nas!
+start-screen-license = o æ é software livre, GPL-3.0
+start-screen-sponsor-heading = Patrocine o desenvolvimento do æ!
 start-screen-type = digite
 start-screen-enter = <Enter>
-start-screen-sponsor = para apoiar o nas
+start-screen-sponsor = para apoiar o æ
 start-screen-open-file = para abrir um arquivo
 start-screen-palette = para todos os comandos
 start-screen-command-line = para a linha de comando
@@ -654,8 +654,8 @@ start-screen-pending-unknown = ● { $count ->
     }
 
 # The `sponsor` command's read-only page.
-sponsor-title = Como apoiar o nas
-sponsor-intro = O nas é software livre, feito em público. Qualquer uma destas ajuda:
+sponsor-title = Como apoiar o æ
+sponsor-intro = O æ é software livre, feito em público. Qualquer uma destas ajuda:
 sponsor-star = Dê uma estrela no repositório: { $url }
 sponsor-issues = Relate problemas e sugira ideias: { $url }/issues
 sponsor-contribute = Contribua com código: leia o CONTRIBUTING.md do repositório e abra um pull request.

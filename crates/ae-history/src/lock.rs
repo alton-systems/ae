@@ -1,5 +1,5 @@
 //! Trava entre processos pro histórico de um projeto — ADR 0006,
-//! revisão da etapa 3c: `ae` e `nas --mcp` podem escrever ao
+//! revisão da etapa 3c: `ae` e `ae --mcp` podem escrever ao
 //! mesmo tempo no journal, no armazenamento, nos originais e nos
 //! checkpoints do mesmo projeto.
 //!
@@ -51,7 +51,7 @@ fn lock_exclusive(file: &File) -> io::Result<()> {
 
 #[cfg(not(unix))]
 fn lock_exclusive(_file: &File) -> io::Result<()> {
-    // Sem flock fora do Unix — o nas não tem build nem CI fora dele
+    // Sem flock fora do Unix — o æ não tem build nem CI fora dele
     // hoje (CLAUDE.md); documentado como lacuna, não fingido.
     Ok(())
 }

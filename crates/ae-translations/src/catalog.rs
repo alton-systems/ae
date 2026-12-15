@@ -32,7 +32,7 @@ pub struct Catalog {
 /// `docs/decisions/0007-configuracao-em-camadas.md` §3 has for a
 /// broken `.ae/config.toml`), but the caller is expected to show
 /// `Catalog::load`'s warnings in the echo area and in
-/// `nas --check-config`, same as a `config.toml` warning.
+/// `ae --check-config`, same as a `config.toml` warning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogWarning {
     pub file: PathBuf,
@@ -127,7 +127,7 @@ fn build_bundle(
     // Fluent wraps every placeable in bidi isolation marks (U+2068/
     // U+2069) by default, meant for mixed-direction scripts in a
     // GUI — in a terminal they render as garbage or throw off column
-    // widths. `nas` has no RTL text to isolate, so this is off for
+    // widths. `ae` has no RTL text to isolate, so this is off for
     // every bundle (covered by
     // `tests::every_formatted_placeable_has_no_bidi_isolation_marks`).
     bundle.set_use_isolating(false);

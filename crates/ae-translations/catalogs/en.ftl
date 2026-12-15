@@ -20,7 +20,7 @@ window-resize-no-border = No border to move on that axis.
 # user's `keymap.toml`, which stopped being able to override a
 # description directly once this catalog took over (§2; a leftover
 # `[commands]` table there is simply ignored, warned by
-# `nas --check-config`).
+# `ae --check-config`).
 command-desc-move-left = previous character
 command-desc-move-right = next character
 command-desc-move-down = line below
@@ -102,7 +102,7 @@ command-desc-history-delete = delete project history
 command-desc-message-history = message history
 command-desc-review-open = review the most recent AI session
 command-desc-review-open-picker = review — choose the checkpoint
-command-desc-sponsor = how to support nas
+command-desc-sponsor = how to support æ
 command-desc-intro = show the start screen
 command-desc-review = review
 command-desc-review-accept = accept the hunk
@@ -170,7 +170,7 @@ command-desc-focus-window-up = go to the window above
 
 # ae-keys::KeymapError (docs/decisions/0016-i18n.md §2) — rendered by
 # whichever call site needs to show one of these to a human (today,
-# nas --check-config); KeymapError's own Display stays English-only,
+# ae --check-config); KeymapError's own Display stays English-only,
 # for logs and test assertions.
 keymap-error-toml = malformed keymap: { $details }
 keymap-error-invalid-key = invalid keymap key: { $key }
@@ -181,7 +181,7 @@ keymap-error-alias-shadows-command = [aliases] can't use { $name }: already the 
 
 # ae_config::ConfigErrorKind (docs/decisions/0016-i18n.md §2) — same
 # rendering rule as KeymapError's own block, above: ConfigError's
-# Display stays English-only; nas --check-config renders through
+# Display stays English-only; ae --check-config renders through
 # these keys instead. config-error-suggestion is appended separately
 # by the renderer when ConfigError::suggestion is set — it isn't a
 # ConfigErrorKind variant, since any kind can carry one.
@@ -501,13 +501,13 @@ file-selector-empty = no file found
 prompt-search = Search
 prompt-goto-line = Go to line
 
-# `nas history <subcommand>` (history_cli.rs — PR 6). "originals"/
+# `ae history <subcommand>` (history_cli.rs — PR 6). "originals"/
 # "last_saves" (the `source` placeable) are the on-disk folder names
 # themselves, never translated, same reason event names like
 # "SessionStart" below aren't either.
-history-unknown-subcommand = nas history: unknown subcommand: { $name }
-history-prune-keys-usage = usage: nas history prune-keys [--yes]
-history-prune-keys-unknown-option = nas history prune-keys: unknown option: { $name }
+history-unknown-subcommand = ae history: unknown subcommand: { $name }
+history-prune-keys-usage = usage: ae history prune-keys [--yes]
+history-prune-keys-unknown-option = ae history prune-keys: unknown option: { $name }
 history-prune-reason-relative = relative
 history-prune-reason-outside-root = outside the root
 history-prune-keys-none-invalid = no invalid keys for this project ({ $root }) in originals/ or last_saves/.
@@ -525,7 +525,7 @@ history-prune-keys-removed = { $count ->
        *[other] { $count } records removed.
     }
 
-# `nas --check-config` (main.rs — PR 6); the errors/warnings
+# `ae --check-config` (main.rs — PR 6); the errors/warnings
 # themselves already go through `ConfigError::catalog_key` via
 # `config_render` (docs/decisions/0016-i18n.md §2) — these are just
 # the surrounding chrome.
@@ -541,7 +541,7 @@ rename-both-exist = Both { $old } and { $new } exist: using { $new }, the old on
 rename-move-failed = Couldn't move { $old } to { $new }, it stays where it is: { $error }
 rename-old-variable = { $old } is now { $new }; the old name still works for now
 
-# `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
+# `ae --permissions` (main.rs — PR 6). "write-file"/"shell"/
 # "network", the policy fields themselves, stay untranslated — they're
 # echoed in the same `key = value` syntax permissions.toml uses, meant
 # to be read back into that file.
@@ -550,7 +550,7 @@ permissions-file-path = Policy file: { $path }
 permissions-file-created = Just created — everything denied until you allow something in it.
 permissions-file-invalid = invalid file, everything denied until it's fixed: { $error }
 
-# `nas hooks <subcommand>` (hooks_install.rs — PR 6). Event names
+# `ae hooks <subcommand>` (hooks_install.rs — PR 6). Event names
 # (`SessionStart`/`PreToolUse`/`PostToolUse`, the `$name` placeable in
 # the two `hooks-status-event-*` keys) are never translated, same as
 # "originals"/"last_saves" above — they're the Claude Code hooks
@@ -558,9 +558,9 @@ permissions-file-invalid = invalid file, everything denied until it's fixed: { $
 hooks-scope-personal = personal
 hooks-scope-shared = shared
 hooks-scope-user = user
-hooks-unknown-subcommand = nas hooks: unknown subcommand: { $name }
-hooks-usage = usage: nas hooks <install|uninstall|status> [--shared|--user] [--yes]
-hooks-unknown-option = nas hooks: unknown option: { $name }
+hooks-unknown-subcommand = ae hooks: unknown subcommand: { $name }
+hooks-usage = usage: ae hooks <install|uninstall|status> [--shared|--user] [--yes]
+hooks-unknown-option = ae hooks: unknown option: { $name }
 hooks-status-header = { $scope } ({ $path }):
 hooks-status-pending = hook_pending/: { $count ->
         [0] no pending
@@ -570,7 +570,7 @@ hooks-status-pending = hook_pending/: { $count ->
 hooks-status-not-found =   doesn't exist
 hooks-status-unexpected-structure =   unexpected structure (expected an object at the top)
 hooks-status-invalid-json =   invalid JSON
-hooks-status-no-ae-hooks =   no nas hooks
+hooks-status-no-ae-hooks =   no æ hooks
 hooks-status-path-matches = matches
 hooks-status-path-differs = differs from
 hooks-status-binary-exists = exists
@@ -587,7 +587,7 @@ hooks-unexpected-top-level = { $path }: expected a JSON object at the top, file 
 hooks-structural-error = { $path }: { $error }, file not touched
 hooks-install-no-changes = already installed in { $path } — no changes.
 hooks-uninstall-not-found = { $path } doesn't exist — nothing to remove.
-hooks-uninstall-no-ae-hooks = no nas hooks in { $path } — nothing to remove.
+hooks-uninstall-no-ae-hooks = no æ hooks in { $path } — nothing to remove.
 hooks-written = written to { $path }.
 hooks-diff-current = { $path } (current)
 hooks-diff-proposed = { $path } (proposed)
@@ -645,16 +645,16 @@ replace-sed-unknown-flag = unknown flag "{ $flag }" — r regex, c exact case, i
 arg-name-expression = expression
 
 # Start screen (docs/keys.md, "Start screen") — drawn over the empty
-# buffer when nas opens with no file. The "type" lines read their keys
+# buffer when æ opens with no file. The "type" lines read their keys
 # from the keymap; only the words around them live here.
-start-screen-title = nas
+start-screen-title = æ - author & editor
 start-screen-version = version { $version }
 start-screen-author = by 2gab
-start-screen-license = nas is free software, GPL-3.0
-start-screen-sponsor-heading = Sponsor nas development!
+start-screen-license = æ is free software, GPL-3.0
+start-screen-sponsor-heading = Sponsor æ development!
 start-screen-type = type
 start-screen-enter = <Enter>
-start-screen-sponsor = to support nas
+start-screen-sponsor = to support æ
 start-screen-open-file = to open a file
 start-screen-palette = for all commands
 start-screen-command-line = for the command line
@@ -678,8 +678,8 @@ start-screen-pending-unknown = ● { $count ->
     }
 
 # The `sponsor` command's read-only page.
-sponsor-title = How to support nas
-sponsor-intro = nas is free software, made in the open. Any of these helps:
+sponsor-title = How to support æ
+sponsor-intro = æ is free software, made in the open. Any of these helps:
 sponsor-star = Star the repository: { $url }
 sponsor-issues = Report problems and suggest ideas: { $url }/issues
 sponsor-contribute = Contribute code: read CONTRIBUTING.md in the repository and open a pull request.

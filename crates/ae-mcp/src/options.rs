@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// O que `nas --mcp` precisa pra iniciar o adaptador.
+/// O que `ae --mcp` precisa pra iniciar o adaptador.
 pub struct McpOptions {
     /// A raiz do projeto — descoberta do mesmo jeito que o histórico
     /// (ADR 0005 §6), não por conta própria deste crate.
