@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Um projeto, identificado pela raiz do repositório Git (se o
-/// diretório onde o æ foi iniciado estiver dentro de um) ou pelo
+/// diretório onde o ae foi iniciado estiver dentro de um) ou pelo
 /// próprio diretório, caso contrário — nunca escreve nem roda `git`,
 /// só lê se um `.git` existe subindo os diretórios (§6).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub struct ProjectId {
 
 impl ProjectId {
     /// Identifica o projeto a partir de `start` (o diretório onde o
-    /// æ foi iniciado). `start` precisa existir — é canonicalizado
+    /// ae foi iniciado). `start` precisa existir — é canonicalizado
     /// antes de procurar a raiz.
     pub fn discover(start: &Path) -> io::Result<Self> {
         let canonical = start.canonicalize()?;

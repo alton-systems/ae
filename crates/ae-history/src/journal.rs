@@ -452,7 +452,7 @@ impl Journal {
     }
 
     /// Força o flush imediato: fecha a entrada aberta (se houver) e
-    /// escreve toda a fila no disco. Fechar o æ, fechar um buffer
+    /// escreve toda a fila no disco. Fechar o ae, fechar um buffer
     /// ou criar um checkpoint precisam disto — docs/decisions/0005 §2.
     pub fn flush(&mut self, now: u64) -> io::Result<()> {
         self.close_open();

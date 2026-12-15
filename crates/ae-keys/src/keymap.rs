@@ -1,4 +1,4 @@
-//! O keymap do æ, carregado de `keymap/default.toml` — nunca
+//! O keymap do ae, carregado de `keymap/default.toml` — nunca
 //! espalhado pelo código Rust. A especificação completa (a ideia dos
 //! radicais e compostos, as regras, as classes, a tabela de teclas)
 //! vive em `docs/keys.md`; este módulo só sabe interpretar o formato

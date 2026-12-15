@@ -228,7 +228,7 @@ pub enum SystemAction {
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
     ReviewOpenPicker,
     /// Palette and command line only, no key: opens the read-only
-    /// "How to support æ" page, which the start screen points to.
+    /// "How to support ae" page, which the start screen points to.
     Sponsor,
     /// Palette and command line only, no key, like Vim's `:intro`:
     /// shows the start screen again over an empty unnamed buffer.
@@ -469,7 +469,7 @@ pub enum Action {
     /// windows, same ratio.
     ToggleSplitAxis,
     /// `j` inside resize mode (i3 amendment: i3's `$mod+r` mode,
-    /// `j`/`k`/`l`/`;` bound the same as æ's own direction
+    /// `j`/`k`/`l`/`;` bound the same as ae's own direction
     /// radicals) — shrinks the active window's width, moving the
     /// nearest `Horizontal` border. Produced only by `[resize]`
     /// (`Keymap::resize`), never `universal_action` — it only means
@@ -1399,7 +1399,7 @@ impl Machine {
     /// Sai de `Review` de volta pro `Visual` — chamado internamente
     /// pelo `Esc` dentro da revisão (`handle_review`), e também por
     /// `ae` quando a sessão de revisão termina por outro
-    /// caminho (trocar/fechar buffer, sair do æ — ADR 0008 §5):
+    /// caminho (trocar/fechar buffer, sair do ae — ADR 0008 §5):
     /// nesses casos, quem decide fechar a sessão é a classe sistema,
     /// fora da máquina modal, então ela precisa de um jeito de levar
     /// o estado de volta sem passar por uma tecla `Esc` de verdade.

@@ -10,7 +10,7 @@
 //! `String`.
 //!
 //! Like `document`, this module touches helix types (`helix_core`,
-//! `helix_stdx`); the rest of æ only sees the types defined here and
+//! `helix_stdx`); the rest of ae only sees the types defined here and
 //! the [`crate::Document`] methods built on them
 //! (`find_replacements`/`apply_replacements`).
 

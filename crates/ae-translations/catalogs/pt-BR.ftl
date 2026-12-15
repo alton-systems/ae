@@ -93,7 +93,7 @@ command-desc-history-delete = apagar histórico do projeto
 command-desc-message-history = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
 command-desc-review-open-picker = revisar — escolher o checkpoint
-command-desc-sponsor = como apoiar o æ
+command-desc-sponsor = como apoiar o ae
 command-desc-intro = mostrar a tela inicial
 command-desc-review = revisão
 command-desc-review-accept = aceitar o trecho
@@ -515,7 +515,7 @@ catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,
 # docs/decisions/0024-the-name.md) — each told once.
-rename-moved = O nas agora é æ: { $old } foi movido para { $new }
+rename-moved = O nas agora é ae: { $old } foi movido para { $new }
 rename-both-exist = { $old } e { $new } existem: usando { $new }, o antigo não foi tocado
 rename-move-failed = Não foi possível mover { $old } para { $new }, ele continua onde está: { $error }
 rename-old-variable = { $old } agora é { $new }; o nome antigo ainda funciona por enquanto
@@ -549,7 +549,7 @@ hooks-status-pending = hook_pending/: { $count ->
 hooks-status-not-found =   não existe
 hooks-status-unexpected-structure =   estrutura inesperada (esperava um objeto no topo)
 hooks-status-invalid-json =   JSON inválido
-hooks-status-no-ae-hooks =   sem hooks do æ
+hooks-status-no-ae-hooks =   sem hooks do ae
 hooks-status-path-matches = confere
 hooks-status-path-differs = diferente
 hooks-status-binary-exists = existe
@@ -566,7 +566,7 @@ hooks-unexpected-top-level = { $path }: esperava um objeto JSON no topo, arquivo
 hooks-structural-error = { $path }: { $error }, arquivo não tocado
 hooks-install-no-changes = já instalado em { $path } — sem mudanças.
 hooks-uninstall-not-found = { $path } não existe — nada a remover.
-hooks-uninstall-no-ae-hooks = sem hooks do æ em { $path } — nada a remover.
+hooks-uninstall-no-ae-hooks = sem hooks do ae em { $path } — nada a remover.
 hooks-written = gravado em { $path }.
 hooks-diff-current = { $path } (atual)
 hooks-diff-proposed = { $path } (proposto)
@@ -623,14 +623,14 @@ replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúscu
 arg-name-expression = expressão
 
 # Start screen (docs/keys.md, "Start screen").
-start-screen-title = æ - author & editor
+start-screen-title = ae - author & editor
 start-screen-version = versão { $version }
 start-screen-author = por 2gab
-start-screen-license = o æ é software livre, GPL-3.0
-start-screen-sponsor-heading = Patrocine o desenvolvimento do æ!
+start-screen-license = o ae é software livre, GPL-3.0
+start-screen-sponsor-heading = Patrocine o desenvolvimento do ae!
 start-screen-type = digite
 start-screen-enter = <Enter>
-start-screen-sponsor = para apoiar o æ
+start-screen-sponsor = para apoiar o ae
 start-screen-open-file = para abrir um arquivo
 start-screen-palette = para todos os comandos
 start-screen-command-line = para a linha de comando
@@ -654,8 +654,8 @@ start-screen-pending-unknown = ● { $count ->
     }
 
 # The `sponsor` command's read-only page.
-sponsor-title = Como apoiar o æ
-sponsor-intro = O æ é software livre, feito em público. Qualquer uma destas ajuda:
+sponsor-title = Como apoiar o ae
+sponsor-intro = O ae é software livre, feito em público. Qualquer uma destas ajuda:
 sponsor-star = Dê uma estrela no repositório: { $url }
 sponsor-issues = Relate problemas e sugira ideias: { $url }/issues
 sponsor-contribute = Contribua com código: leia o CONTRIBUTING.md do repositório e abra um pull request.

@@ -1,4 +1,4 @@
-//! Binário do æ: interface ratatui/crossterm e loop de eventos.
+//! Binário do ae: interface ratatui/crossterm e loop de eventos.
 
 mod app;
 mod buffer_list;
@@ -125,7 +125,7 @@ async fn main() -> io::Result<()> {
     install_panic_hook(history.clone());
 
     // `--no-config` ignora as duas camadas de propósito — a saída
-    // pra quando a própria configuração deixa o æ inutilizável
+    // pra quando a própria configuração deixa o ae inutilizável
     // (docs/config.md).
     let no_config = std::env::args().any(|arg| arg == "--no-config");
 
@@ -146,7 +146,7 @@ async fn main() -> io::Result<()> {
 
     // Configuração em camadas (docs/decisions/0007): lida e validada
     // por completo antes de qualquer coisa ser aplicada (§3) — um
-    // erro aqui nunca impede o æ de abrir, só mantém o padrão
+    // erro aqui nunca impede o ae de abrir, só mantém o padrão
     // embutido e avisa na echo area assim que a tela existir.
     let project_root = project.as_ref().map(|(p, _)| p.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
@@ -165,7 +165,7 @@ async fn main() -> io::Result<()> {
     // `language` option, unless `--no-config` already dropped it
     // along with the rest of the configuration, wins; otherwise the
     // system locale; otherwise English — never fails, never keeps
-    // æ from opening, same principle as `config`/`theme` below.
+    // ae from opening, same principle as `config`/`theme` below.
     let language = config_result
         .as_ref()
         .and_then(|result| result.as_ref().ok())
@@ -517,7 +517,7 @@ fn first_file_argument(mut args: impl Iterator<Item = String>) -> Option<String>
     args.find(|arg| !arg.starts_with("--"))
 }
 
-/// Whether æ opens on the start screen (docs/keys.md, "Start
+/// Whether ae opens on the start screen (docs/keys.md, "Start
 /// screen"): never when a file was given on the command line, and
 /// only while the `start_screen` option is on.
 fn wants_start_screen(file_given: bool, config: &ae_config::Config) -> bool {
@@ -540,7 +540,7 @@ fn open_document_from_args() -> io::Result<Document> {
 
 /// Identifica o projeto (raiz do Git ou diretório atual) e onde fica
 /// `$XDG_STATE_HOME` — ver docs/decisions/0005-historico-com-autoria.md
-/// §5/§6. `None` se não for possível (sem `HOME`, por exemplo): o æ
+/// §5/§6. `None` se não for possível (sem `HOME`, por exemplo): o ae
 /// continua funcionando normalmente, só sem histórico nem checkpoints
 /// — nunca um motivo para recusar abrir.
 fn discover_project() -> Option<(ae_history::ProjectId, std::path::PathBuf)> {
@@ -642,7 +642,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             // Lê a área de transferência do sistema primeiro, pra colar
             // o que foi copiado em outro programa; se não der (sem
             // display, terminal sem suporte), o que já está em
-            // `app.clipboard` (o último copiar/recortar dentro do æ)
+            // `app.clipboard` (o último copiar/recortar dentro do ae)
             // continua valendo.
             if let Some(text) = read_system_clipboard(&mut clipboard) {
                 app.clipboard = text;
@@ -663,7 +663,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
 /// clipboard do sistema operacional — alternativa para quando o
 /// terminal não suporta OSC 52, mas não funciona via SSH sem um
 /// display local). Melhor esforço: nenhuma falha aqui é fatal — o
-/// registro interno (`App::clipboard`) já garante colar dentro do æ
+/// registro interno (`App::clipboard`) já garante colar dentro do ae
 /// mesmo se os dois falharem.
 fn write_system_clipboard(clipboard: &mut Option<arboard::Clipboard>, text: &str) {
     let encoded = base64::engine::general_purpose::STANDARD.encode(text);
@@ -713,7 +713,7 @@ fn setup_terminal() -> io::Result<Terminal<Backend>> {
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen)?;
     execute!(io::stdout(), EnableBracketedPaste)?;
-    // `Event::FocusGained` é um dos quatro momentos em que o æ
+    // `Event::FocusGained` é um dos quatro momentos em que o ae
     // confere mudança externa (docs/decisions/0005 §1) — sem
     // habilitar isto, o terminal nunca reporta foco.
     execute!(io::stdout(), EnableFocusChange)?;

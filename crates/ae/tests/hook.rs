@@ -732,7 +732,7 @@ fn trava_ocupada_sai_com_codigo_0_rapido_e_sem_escrever_nada() {
     std::fs::write(project_dir.path().join(file_name), "conteudo").unwrap();
 
     // Mantém a trava do histórico presa durante a chamada inteira —
-    // como outro processo do æ (`ae`, `ae --mcp`, outra
+    // como outro processo do ae (`ae`, `ae --mcp`, outra
     // chamada de `ae hook`) escrevendo ao mesmo tempo.
     let lock_path = history_dir.join(".lock");
     let lock_file = std::fs::OpenOptions::new()

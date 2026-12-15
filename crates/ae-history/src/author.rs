@@ -18,8 +18,8 @@ pub enum Author {
     Extension { name: String },
     /// Uma mudança detectada no arquivo que não veio de nenhuma das
     /// opções acima — alguém rodou `git checkout`, um formatador rodou
-    /// fora do æ, outro programa editou o mesmo arquivo. A detecção
-    /// em si (quando e como o æ percebe isso) é da etapa 2d; este
+    /// fora do ae, outro programa editou o mesmo arquivo. A detecção
+    /// em si (quando e como o ae percebe isso) é da etapa 2d; este
     /// variant só precisa existir pra que o journal saiba nomear o
     /// resultado.
     External,

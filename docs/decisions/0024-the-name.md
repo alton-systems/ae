@@ -1,4 +1,4 @@
-# 0024 — The name æ, and no family names
+# 0024 — The name ae, and no family names
 
 - **Status:** Accepted
 - **Date:** 2026-12-15
@@ -15,17 +15,20 @@ its name alone.
 
 ## Decision
 
-1. **The editor is called æ**, pronounced "ash", the name of the
-   letter. It is the ligature of a and e, read as **author & editor**:
-   the person and the tool that joins them, and the authorship the
-   history records. The motto is **"Nothing Acts Silently"** — its
-   initials keep the old name.
-2. **The name is always lowercase: æ, never the capital**, even at the
-   start of a sentence, like "git". In the lowercase æ the a and the e
-   share the middle stroke: one stroke, two authors.
-3. **æ is what is read, `ae` is what is typed:** the command, the
-   directories (`~/.config/ae/`, `.ae/`), the variables (`AE_*`), the
+1. **The editor is called ae**, pronounced "ash", like the letter æ
+   that joins the two. It reads as **author & editor**: the person and
+   the tool that joins them, and the authorship the history records.
+   The motto is **"Nothing Acts Silently"** — its initials keep the old
+   name.
+2. **"æ" is the mark, "ae" is the name written and typed.** The
+   ligature is only for the visual identity: the README header and,
+   later, the logo. Everywhere else the name is plain ASCII: the
+   interface, messages, help and docs, as well as the command, the
+   directories (`~/.config/ae/`, `.ae/`), the variables (`AE_*`) and the
    repository.
+3. **Both are always lowercase**, even at the start of a sentence, like
+   "git". In the lowercase æ the a and the e share the middle stroke:
+   one stroke, two authors.
 4. **No family names.** A piece is named for what it does, or has a
    proper name of its own. It never carries the editor's name, so
    nothing looks official by its name.

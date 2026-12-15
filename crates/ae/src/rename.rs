@@ -1,4 +1,4 @@
-//! What "nas" left behind when it became æ (docs/decisions/
+//! What "nas" left behind when it became ae (docs/decisions/
 //! 0024-the-name.md): the old directories move to their new names the
 //! first time `ae` runs, and the old environment variables still work.
 //! Nothing happens silently — every move and every leftover is told

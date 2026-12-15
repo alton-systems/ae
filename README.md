@@ -4,9 +4,9 @@
 
 *(formerly nas)*
 
-æ is the editor where you can trust the AI's work, because you see,
+ae is the editor where you can trust the AI's work, because you see,
 understand and undo everything it does. In other editors the AI edits
-files; in æ it works through the editor, with a contract, a
+files; in ae it works through the editor, with a contract, a
 permission and an undo. The keys follow a system of radicals and
 compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
 
@@ -32,7 +32,7 @@ compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
 - **Milestone 1 — a usable editor** with the modal key system: done.
 - **Phase 2 — authored history**, journal and named checkpoints
   ([ADR 0005](docs/decisions/0005-historico-com-autoria.md)): done.
-- **Phase 3 — "the AI works through æ"**
+- **Phase 3 — "the AI works through ae"**
   ([ADR 0006](docs/decisions/0006-ia-trabalha-pelo-nas.md)): done. It
   ended where the ADR planned to decide, and the main integration
   became **observation**: `ae hook` records authorship and session
@@ -137,13 +137,13 @@ On another layout, set `AE_KEYBOARD_LAYOUT` so they stay in place:
 export AE_KEYBOARD_LAYOUT=qwerty-abnt  # ABNT2: where qwerty has ';', ABNT2 has 'ç'
 ```
 
-Unset or unknown, æ uses `qwerty`. Available: `qwerty`,
+Unset or unknown, ae uses `qwerty`. Available: `qwerty`,
 `qwerty-abnt`. The same setting exists as `keyboard_layout` in
 `config.toml`.
 
 ### Language
 
-The interface is in English or Brazilian Portuguese. æ picks the
+The interface is in English or Brazilian Portuguese. ae picks the
 `language` option in `config.toml` (`"en"` or `"pt-BR"`) if set;
 otherwise the system locale, from `LC_ALL`, then `LC_MESSAGES`, then
 `LANG`; otherwise English. See [`docs/config.md`](docs/config.md) and
@@ -160,6 +160,6 @@ and the theme live in `~/.config/ae/` (`config.toml`, `keymap.toml`,
 
 GPL-3.0-or-later (see [`LICENSE`](LICENSE)). Permissive dependencies
 (MIT, Apache-2.0, BSD, MPL-2.0) are compatible; anything that runs
-inside the æ process must be GPL-compatible
+inside the ae process must be GPL-compatible
 ([ADR 0012](docs/decisions/0012-licenca-gpl.md)). To contribute, see
 [`CONTRIBUTING.md`](CONTRIBUTING.md) (DCO, no CLA).

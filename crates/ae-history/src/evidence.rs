@@ -15,7 +15,7 @@ use crate::author::Author;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Evidence {
-    /// O æ tem prova direta: é o próprio æ quem aplica a
+    /// O ae tem prova direta: é o próprio ae quem aplica a
     /// transação (`User`, `Extension`), ou um hook com `session_id`
     /// correlacionado por conteúdo a um par pre/post-tool-use (`Ai`,
     /// ADR 0009 §5).

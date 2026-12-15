@@ -1,12 +1,13 @@
-# CLAUDE.md — æ
+# CLAUDE.md — ae
 
 Instruções para agentes (humanos ou IA) trabalhando neste repositório.
 
-## O que é o æ
+## O que é o ae
 
-æ (pronounced "ash"), "author & editor": the name to read; `ae` is the
-command, and what anything typed uses. The name is always lowercase,
-even at the start of a sentence. It was called nas until
+ae (pronounced "ash"), "author & editor". The name is written "ae",
+plain ASCII and always lowercase, even at the start of a sentence; the
+ligature "æ" is only the mark, for the README header and the logo
+(`docs/decisions/0024-the-name.md`). It was called nas until
 2026-12-15, and the older ADRs still say so.
 
 Editor de texto de terminal em que a IA é um usuário de primeira classe: ela
@@ -15,7 +16,7 @@ e reversível. Ver `README.md` para os quatro pilares e o roadmap completo.
 
 **Marco atual: "observação de agentes"
 (`docs/decisions/0009-integracao-por-observacao.md`).** A fase 3 — "a IA
-trabalha pelo æ" (`docs/decisions/0006-ia-trabalha-pelo-nas.md`), etapas
+trabalha pelo ae" (`docs/decisions/0006-ia-trabalha-pelo-nas.md`), etapas
 3a-3f — terminou no ponto de decisão que a própria ADR 0006 §7 previa: o
 benchmark comparativo não justificou o `ae-mcp` como caminho obrigatório de
 edição da IA (ADR 0009, "Contexto"). A ADR 0009 pivota a integração
@@ -50,12 +51,12 @@ uma ADR própria decida o contrário.
   do TUI. **Testes:** `cargo test` + `insta` para snapshots de tela.
 - **Licença:** GPL-3.0-or-later no projeto inteiro. Dependências
   permissivas (MIT, Apache-2.0, BSD, MPL-2.0) são compatíveis;
-  qualquer pacote que rode dentro do processo do æ precisa ser
+  qualquer pacote que rode dentro do processo do ae precisa ser
   GPL-compatível — `cargo deny check licenses` (CI) falha se entrar
   uma dependência fora da lista permitida em `deny.toml`. Ver
   `docs/decisions/0012-licenca-gpl.md` (substitui a 0002) e
   `CONTRIBUTING.md` (DCO, sem CLA).
-- **A especificação das teclas é `docs/keys.md`**, no próprio æ — a
+- **A especificação das teclas é `docs/keys.md`**, no próprio ae — a
   ideia dos radicais e compostos (verbo + objeto, unidades, classes
   por modificador), as regras, a tabela completa e o que falta. O
   pacote de Emacs [nas-keys](https://github.com/2gab/nas-keys) deixou
@@ -98,7 +99,7 @@ a ADR 0006 adiou o Lisp embutido, não cancelou.
 
 ## Platform of pieces (`docs/decisions/0019-platform-of-pieces.md`)
 
-æ is a minimal core (text and buffers, authored history, permission
+ae is a minimal core (text and buffers, authored history, permission
 by effect, command registry, key machine) plus pieces; everything
 beyond the core is meant to become a package. From now on:
 

@@ -8,7 +8,7 @@
 //! `[s/N]`, ou `--yes`) e nunca toca um arquivo cujo JSON existente
 //! não dá pra entender — abortar sem gravar é sempre a escolha mais
 //! segura aqui, porque o arquivo pode ter outros hooks e permissões
-//! que não são do æ.
+//! que não são do ae.
 
 use std::fs;
 use std::io::{self, IsTerminal, Write as _};
@@ -24,7 +24,7 @@ struct EventSpec {
     /// O nome do evento na chave de `hooks` do Claude Code.
     name: &'static str,
     /// O subcomando de `ae hook <evento>` — também é o que
-    /// identifica uma entrada como sendo do æ (`is_ae_command`).
+    /// identifica uma entrada como sendo do ae (`is_ae_command`).
     suffix: &'static str,
     /// `None` pra `SessionStart` (sem matcher, docs/observacao.md).
     matcher: Option<&'static str>,
@@ -300,7 +300,7 @@ fn recorded_binary(command: &str, suffix: &str) -> Option<String> {
 
 /// true se `command` é uma chamada `<algum caminho> hook <suffix>`
 /// (com ou sem aspas de shell ao redor do caminho) — identifica uma
-/// entrada como sendo do æ pelo próprio comando gravado
+/// entrada como sendo do ae pelo próprio comando gravado
 /// (docs/observacao.md), não por quem a criou.
 fn is_ae_command(command: &str, suffix: &str) -> bool {
     recorded_binary(command, suffix).is_some()
@@ -457,7 +457,7 @@ fn apply_install(
             found = true;
 
             // Só corrige o `matcher` de um grupo que já tem uma
-            // entrada do æ (acima) — nunca de um grupo de outra
+            // entrada do ae (acima) — nunca de um grupo de outra
             // ferramenta, mesmo que compartilhe o mesmo evento.
             let current_matcher = group_obj.get("matcher").and_then(Value::as_str);
             if current_matcher != spec.matcher {
@@ -496,7 +496,7 @@ fn hook_entry(command: &str) -> Value {
     Value::Object(entry)
 }
 
-/// Remove só as entradas do æ de `root` — identificadas pelo mesmo
+/// Remove só as entradas do ae de `root` — identificadas pelo mesmo
 /// comando que `apply_install` grava, nunca por serem "as únicas",
 /// então um `matcher` compartilhado com outra ferramenta nunca é
 /// tocado. Um grupo que ficou com `hooks: []` por causa desta remoção
@@ -1090,7 +1090,7 @@ mod tests {
         let exe = "/opt/ae/bin/ae";
         install_at(&test_catalog(), &path, exe, true).unwrap();
 
-        // Diverge o matcher do grupo do æ, e acrescenta um grupo de
+        // Diverge o matcher do grupo do ae, e acrescenta um grupo de
         // outra ferramenta no mesmo evento com um matcher também
         // diferente do esperado — só o primeiro deve ser corrigido.
         let mut value = read_json(&path);
@@ -1140,7 +1140,7 @@ mod tests {
         let path = dir.path().join("settings.local.json");
         install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
 
-        // Entrada de outra ferramenta no mesmo matcher que o æ usa.
+        // Entrada de outra ferramenta no mesmo matcher que o ae usa.
         let mut value = read_json(&path);
         value["hooks"]["PreToolUse"]
             .as_array_mut()
@@ -1157,7 +1157,7 @@ mod tests {
         assert!(find_ae_commands(after.as_object().unwrap()).is_empty());
         assert!(
             after.get("hooks").unwrap().get("SessionStart").is_none(),
-            "SessionStart só tinha o æ — devia ter sido removido por inteiro"
+            "SessionStart só tinha o ae — devia ter sido removido por inteiro"
         );
         assert_eq!(after["hooks"]["PreToolUse"][0]["matcher"], "Bash");
         assert_eq!(

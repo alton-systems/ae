@@ -1,11 +1,11 @@
-# Configuração do æ
+# Configuração do ae
 
-Esta é a referência da configuração em camadas do æ — a decisão
+Esta é a referência da configuração em camadas do ae — a decisão
 está em `docs/decisions/0007-configuracao-em-camadas.md`; este
 documento é só a implementação em dados (camada 1: `config.toml` e
 `keymap.toml`), não as razões por trás dela.
 
-Sem nenhum arquivo de configuração, o æ se comporta exatamente como
+Sem nenhum arquivo de configuração, o ae se comporta exatamente como
 hoje — nada muda até você criar um dos arquivos abaixo.
 
 ## Onde os arquivos ficam
@@ -21,7 +21,7 @@ $XDG_CONFIG_HOME/ae/theme.toml     # destaque de sintaxe, usuário
 — mesmo fallback manual que `AE_KEYBOARD_LAYOUT` e o histórico
 (`$XDG_STATE_HOME`) já usam. A raiz do projeto é a mesma que o
 histórico já identifica: a raiz do repositório Git, se houver um, ou
-o diretório onde o æ foi iniciado.
+o diretório onde o ae foi iniciado.
 
 **Não existe `keymap.toml` nem `theme.toml` de projeto.** Atalhos e
 destaque de sintaxe são seus, não do código que você está editando.
@@ -29,7 +29,7 @@ destaque de sintaxe são seus, não do código que você está editando.
 ## Ordem de prioridade
 
 ```
-padrão do æ  <  usuário  <  projeto  <  sessão (ainda não implementada)
+padrão do ae  <  usuário  <  projeto  <  sessão (ainda não implementada)
 ```
 
 Cada camada só sobrescreve as opções que ela declara; o resto
@@ -43,16 +43,16 @@ Cada camada é lida e validada **por inteiro e separadamente** antes
 de qualquer valor ser aplicado:
 
 - `config.toml`/`keymap.toml`/`theme.toml` do usuário são a única
-  camada de verdade que a abertura normal do æ tem. Se qualquer um
+  camada de verdade que a abertura normal do ae tem. Se qualquer um
   dos três tiver um erro, **nada** é aplicado — a configuração em uso
-  continua a mesma de antes (na abertura, o padrão embutido do æ) —
+  continua a mesma de antes (na abertura, o padrão embutido do ae) —
   e o(s) erro(s) aparece(m) na echo area, com arquivo, linha e coluna
   quando fizer sentido.
 - `.ae/config.toml` (projeto) é **isolado**: um erro nele nunca
   descarta a configuração do usuário. Só a camada de projeto é
   ignorada (fica valendo padrão + usuário); o erro ainda aparece na
   echo area, pra você saber que ela não foi aplicada.
-- **O æ abre normalmente mesmo assim**, nos dois casos. Um erro de
+- **O ae abre normalmente mesmo assim**, nos dois casos. Um erro de
   configuração nunca é motivo pra recusar abrir.
 
 ## `config.toml`
@@ -63,13 +63,13 @@ de qualquer valor ser aplicado:
 |---|---|---|---|---|
 | `keyboard_layout` | `"qwerty"` \| `"qwerty-abnt"` | `"qwerty"` | não | Layout físico do teclado — mesma opção que a variável de ambiente `AE_KEYBOARD_LAYOUT` já controla. Se a variável estiver definida, ela vence (é uma troca rápida, só desta sessão); sem ela, vale o que `config.toml` disser. |
 | `tab_width` | inteiro, 1 a 16 | `4` | **sim** | Quantas colunas `Tab` insere, quando `indent_with_spaces` for `true`. Com `indent_with_spaces = false` (o padrão), esta opção não tem efeito — `Tab` insere um caractere de tabulação, não espaços. |
-| `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o æ já fazia antes desta opção existir). |
+| `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
-| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, æ reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
+| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
-| `start_screen` | boolean | `true` | no | Whether æ opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, æ opens straight on the empty buffer. |
+| `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, ae opens straight on the empty buffer. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows` e `start_screen` não valem em
@@ -80,7 +80,7 @@ quem está editando, não sobre o projeto.
 
 `.ae/config.toml`, na raiz do projeto, é pra combinar convenções de
 formatação entre quem edita o mesmo código — nunca pra mudar como o
-æ se comporta como programa:
+ae se comporta como programa:
 
 - nunca executa código — é só dados, como o resto;
 - só aceita as opções marcadas "sim" na tabela acima; qualquer outra
@@ -349,7 +349,7 @@ pt-BR, hoje (docs/decisions/0016-i18n.md). Which one is used: the
 `language` option above; otherwise the system locale from `LC_ALL`,
 then `LC_MESSAGES`, then `LANG`; otherwise English.
 
-Pra sobrescrever uma mensagem individual sem esperar um PR no æ,
+Pra sobrescrever uma mensagem individual sem esperar um PR no ae,
 `~/.config/ae/i18n/<idioma>.ftl` (mesma pasta de `config.toml`) some
 por cima do catálogo embutido daquele idioma — uma chave que o seu
 arquivo não mencionar continua vindo do catálogo embutido:
@@ -376,12 +376,12 @@ command-desc-delete = remove selection
 ## Recarregar
 
 Salvar `config.toml`, `keymap.toml` ou `theme.toml` de dentro do
-próprio æ recarrega as três camadas de dados automaticamente — a
+próprio ae recarrega as três camadas de dados automaticamente — a
 mesma regra de tudo ou nada: se o que você acabou de salvar (ou
 qualquer outra camada) tiver um erro, a configuração em uso **não
 muda**, e o erro aparece na echo area; sem erro, a configuração nova
 (keymap e/ou tema, o que tiver mudado) entra em vigor na hora, sem
-precisar reiniciar o æ.
+precisar reiniciar o ae.
 
 ## Coming from nas
 
@@ -429,11 +429,11 @@ se você versiona sua configuração).
 
 Abre ignorando `config.toml`, `keymap.toml`, `theme.toml`,
 `.ae/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
-o padrão embutido do æ (inglês, no caso do catálogo de interface),
+o padrão embutido do ae (inglês, no caso do catálogo de interface),
 como se nenhum arquivo de configuração existisse. Nenhum deles é
 lido, nem validado.
 
-É a saída pra quando a própria configuração deixa o æ inutilizável
+É a saída pra quando a própria configuração deixa o ae inutilizável
 — um `keymap.toml` que desligou o atalho que você precisava pra
 corrigir o `keymap.toml`, por exemplo. Com `--no-config`, você abre
 no padrão, corrige o arquivo com os atalhos de sempre, e na próxima

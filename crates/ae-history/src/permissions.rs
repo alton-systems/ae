@@ -100,11 +100,11 @@ pub fn load(history_dir: &Path) -> Result<PermissionsPolicy, PermissionsError> {
 }
 
 /// The commented file `ensure_template` writes. English, like the
-/// comments of the other files æ writes for people to edit
+/// comments of the other files ae writes for people to edit
 /// (`default.toml`, the theme); it has no language of its own to
 /// follow, since ae-history has no interface catalog.
 const TEMPLATE: &str = "\
-# æ permissions policy for this project.
+# ae permissions policy for this project.
 #
 # An AI agent (never the user, editing directly) asks for approval
 # before it runs a command with one of these three effects:

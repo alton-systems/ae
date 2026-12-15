@@ -51,7 +51,7 @@ fn lock_exclusive(file: &File) -> io::Result<()> {
 
 #[cfg(not(unix))]
 fn lock_exclusive(_file: &File) -> io::Result<()> {
-    // Sem flock fora do Unix — o æ não tem build nem CI fora dele
+    // Sem flock fora do Unix — o ae não tem build nem CI fora dele
     // hoje (CLAUDE.md); documentado como lacuna, não fingido.
     Ok(())
 }

@@ -81,7 +81,7 @@ fn old_directories_are_moved_and_it_is_said_once() {
     assert_eq!(home.read("state/ae/history/abc/journal.jsonl"), "{}\n");
     assert_eq!(home.read("project/.ae/config.toml"), "tab_width = 8\n");
     let told = stderr(&first);
-    assert_eq!(told.matches("nas is now æ: moved").count(), 3, "{told}");
+    assert_eq!(told.matches("nas is now ae: moved").count(), 3, "{told}");
 
     assert_eq!(stderr(&home.run(&["--check-config"])), "");
 }

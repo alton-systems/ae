@@ -1,4 +1,4 @@
-# MCP no æ
+# MCP no ae
 
 Referência de `ae --mcp` — a decisão está em
 `docs/decisions/0006-ia-trabalha-pelo-nas.md` (§3, §5, §6, §8: etapas
@@ -44,7 +44,7 @@ O servidor descobre a raiz do projeto do mesmo jeito que o histórico
 iniciado) — registre o comando a partir do diretório do projeto, ou
 confira que o Claude Code inicia o subprocesso lá.
 
-Confirme com `claude mcp list` — o æ deve aparecer como `connected`
+Confirme com `claude mcp list` — o ae deve aparecer como `connected`
 depois da primeira chamada.
 
 ## Permissões

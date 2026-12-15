@@ -2,7 +2,7 @@
 //! docs/decisions/0009-integracao-por-observacao.md §5. Lê o JSON de
 //! um evento do stdin e grava no histórico do projeto (autoria,
 //! checkpoint de sessão) — nunca abre terminal, nunca escreve no
-//! arquivo do projeto, e **sempre termina com código 0**: o æ nunca
+//! arquivo do projeto, e **sempre termina com código 0**: o ae nunca
 //! pode ser o motivo de o agente não conseguir editar um arquivo
 //! (ADR 0009 §5, "falhar aberto e rápido").
 
@@ -29,7 +29,7 @@ const WATCHED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// (ADR 0009 §5): bem menor que o tempo que o Claude Code dá a um
 /// hook antes de desistir dele (tipicamente a casa dos segundos), mas
 /// generoso o bastante pra tolerar uma contenção normal entre dois
-/// processos do æ (`ae`, `ae --mcp`, ou outra chamada de
+/// processos do ae (`ae`, `ae --mcp`, ou outra chamada de
 /// `ae hook`) no mesmo projeto.
 const LOCK_BUDGET: Duration = Duration::from_millis(500);
 
@@ -241,7 +241,7 @@ fn read_tracked_content(project_root: &Path, path: &str) -> Option<Vec<u8>> {
 /// conteúdo atual do arquivo, ligado ao `tool_use_id` desta chamada —
 /// a chave de casamento com o `post-tool-use` correspondente (ADR
 /// 0009 §5). Antes disso, se o conteúdo atual já divergir do último
-/// estado que o æ conhecia daquele arquivo, registra essa
+/// estado que o ae conhecia daquele arquivo, registra essa
 /// diferença como `Author::External` — nunca atribuída ao agente,
 /// por definição: é o que já estava lá antes dele agir.
 fn pre_tool_use(input: &str) -> Result<(), String> {
@@ -299,7 +299,7 @@ fn pre_tool_use(input: &str) -> Result<(), String> {
 /// o lado "antes" do diff é tratado como vazio — mesma convenção que
 /// `ae_text::Document::check_external_change` já usa quando não
 /// tem um `disk_snapshot` prévio: uma aproximação conservadora para
-/// um caso já degradado (o æ só tem o hash do estado anterior, não
+/// um caso já degradado (o ae só tem o hash do estado anterior, não
 /// o texto), mas que nunca atribui a mudança ao agente nem inventa um
 /// conteúdo que não se sabe se existiu.
 fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> Result<(), String> {

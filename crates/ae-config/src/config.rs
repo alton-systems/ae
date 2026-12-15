@@ -31,7 +31,7 @@ impl WrapOption {
 
 /// A configuração resolvida — o que sobra depois de ler, validar e
 /// sobrepor as camadas (padrão < usuário < projeto, ADR 0007 §2).
-/// `Default` é exatamente o comportamento do æ sem nenhum arquivo
+/// `Default` é exatamente o comportamento do ae sem nenhum arquivo
 /// de configuração — nunca muda silenciosamente depois que uma opção
 /// é adicionada à tabela única (ADR 0007 §3, "sem arquivos,
 /// comportamento idêntico ao de hoje"), porque vem do mesmo `default`
@@ -64,7 +64,7 @@ pub struct Config {
     /// inactive status line's own dark bar does not depend on this
     /// option.
     pub dim_inactive_windows: bool,
-    /// Whether æ shows the start screen when it opens with no file
+    /// Whether ae shows the start screen when it opens with no file
     /// (docs/keys.md, "Start screen") — read once, in `ae`'s
     /// `main`.
     pub start_screen: bool,
