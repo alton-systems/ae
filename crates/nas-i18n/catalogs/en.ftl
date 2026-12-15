@@ -643,8 +643,18 @@ start-screen-command-line = for the command line
 start-screen-split = to split the window
 start-screen-review = to review AI changes
 start-screen-quit = to quit
+# The live line: every hunk is the agent's; only some are; none is known
+# to be.
 start-screen-pending = ● { $agent } · { $count ->
         [0] no hunks to review
+        [one] 1 hunk to review
+       *[other] { $count } hunks to review
+    }
+start-screen-pending-partly = ● { $count ->
+        [one] 1 hunk to review
+       *[other] { $count } hunks to review
+    } · { $by_agent } by { $agent }
+start-screen-pending-unknown = ● { $count ->
         [one] 1 hunk to review
        *[other] { $count } hunks to review
     }

@@ -6261,7 +6261,8 @@ impl App {
     /// (`default_review_checkpoint`, `gather_review_hunks`), counting
     /// those with no accept/reject mark that aren't the user's own
     /// edits alone. The agent is the one whose session made the
-    /// checkpoint. `None` when there's nothing to review.
+    /// checkpoint; a hunk counts as its own only with nothing unknown in
+    /// it. `None` when there's nothing to review.
     pub(crate) fn pending_ai_review(&self) -> Option<crate::start_screen::PendingReview> {
         let history_dir = self.history_dir()?;
         let checkpoints = nas_history::list_checkpoints(&history_dir).ok()?;
@@ -6270,7 +6271,7 @@ impl App {
         let Author::Ai { agent, .. } = &checkpoint.author else {
             return None;
         };
-        let hunks = self
+        let pending: Vec<ReviewHunk> = self
             .gather_review_hunks(checkpoint, &history_dir)
             .into_iter()
             .filter(|hunk| hunk.decision.is_none())
@@ -6281,10 +6282,22 @@ impl App {
                         .iter()
                         .any(|author| !matches!(author, Author::User))
             })
+            .collect();
+        let by_agent = pending
+            .iter()
+            .filter(|hunk| {
+                let is_agent =
+                    |author: &Author| matches!(author, Author::Ai { agent: a, .. } if a == agent);
+                let is_known = |author: &Author| {
+                    nas_history::Evidence::for_author(author) == nas_history::Evidence::Confirmed
+                };
+                hunk.authors.iter().any(is_agent) && hunk.authors.iter().all(is_known)
+            })
             .count();
-        (hunks > 0).then(|| crate::start_screen::PendingReview {
+        (!pending.is_empty()).then(|| crate::start_screen::PendingReview {
             agent: agent.clone(),
-            hunks,
+            hunks: pending.len(),
+            by_agent,
         })
     }
 
@@ -14406,7 +14419,7 @@ mod tests {
         );
 
         // Two separate changes in one file: two hunks.
-        ai_checkpoint_and_disk(
+        let (path, _) = ai_checkpoint_and_disk(
             &history_dir,
             project_dir.path(),
             "a.txt",
@@ -14422,8 +14435,24 @@ mod tests {
             Some(crate::start_screen::PendingReview {
                 agent: "claude-code".to_string(),
                 hunks: 2,
-            })
+                by_agent: 0,
+            }),
+            "nothing in the journal says who changed the file"
         );
+
+        // The journal has the agent making the first change only.
+        {
+            let mut guard = app.history.lock().unwrap();
+            let journal = guard.as_mut().expect("journal attached");
+            let file = path.to_string_lossy().into_owned();
+            journal
+                .record(101, claude("s1"), "edit", file, 4, 7, "two", "TWO")
+                .unwrap();
+            journal.flush(101).unwrap();
+        }
+        app.show_start_screen();
+        let pending = app.start_screen.as_ref().unwrap().pending.clone().unwrap();
+        assert_eq!((pending.hunks, pending.by_agent), (2, 1));
     }
 
     #[test]

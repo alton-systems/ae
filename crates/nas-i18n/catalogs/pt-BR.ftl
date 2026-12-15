@@ -619,8 +619,18 @@ start-screen-command-line = para a linha de comando
 start-screen-split = para dividir a janela
 start-screen-review = para revisar as mudanças da IA
 start-screen-quit = para sair
+# The live line: every hunk is the agent's; only some are; none is known
+# to be.
 start-screen-pending = ● { $agent } · { $count ->
         [0] nenhum trecho para revisar
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    }
+start-screen-pending-partly = ● { $count ->
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    } · { $by_agent } de { $agent }
+start-screen-pending-unknown = ● { $count ->
         [one] 1 trecho para revisar
        *[other] { $count } trechos para revisar
     }

@@ -881,7 +881,7 @@ in the middle — no backgrounds, boxes or headings:
    type  @ v              to review AI changes
    type  Ctrl+q           to quit
 
-        ● claude-code · 3 hunks to review
+    ● 394 hunks to review · 12 by claude-code
 ```
 
 - The header lines are centered one by one; the "type" lines share
@@ -894,10 +894,13 @@ in the middle — no backgrounds, boxes or headings:
   so the screen reads `/ ç` rather than `; ç` — and so do the command
   palette and the which-key hints (`Machine::display_key`). A command left without
   a key drops its line.
-- **The live line** — "● agent · N hunks to review", in the "needs
-  you" colour — shows only while there are AI hunks with no
-  accept/reject mark since the review checkpoint: the same checkpoint
-  and hunks `@ v` opens on (§5.10). With nothing pending it isn't
+- **The live line**, in the "needs you" colour, shows only while there
+  are hunks with no accept/reject mark since the review checkpoint: the
+  same checkpoint and hunks `@ v` opens on (§5.10), your own edits
+  aside. It names the agent only for what is known to be the agent's:
+  "● 394 hunks to review · 12 by claude-code"; "● claude-code · 3 hunks
+  to review" when all of them are; "● 394 hunks to review" when none is
+  (they came from a `git pull`, say). With nothing pending it isn't
   drawn at all. It refreshes on the idle tick when the journal
   changes.
 - The screen is drawn in any window that shows `*intro*`. Keys do
