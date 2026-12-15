@@ -12,6 +12,10 @@ toml = "1.2.1"
 sha2 = "0.10"
 similar = "2.7.0"
 tracing = "0.1.44"
+# Local time for the checkpoint and authorship lists (`time.rs`) —
+# already in the workspace through `rmcp`. Only what reading the
+# system's zone needs: no bundled time zone database.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 nas-i18n = { path = "../nas-i18n" }
 
 [target.'cfg(unix)'.dependencies]

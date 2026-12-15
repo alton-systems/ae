@@ -1028,8 +1028,8 @@ fn checkpoint_restore(
         &checkpoint,
         author,
         nas_history::now_unix(),
-        // Stored, and later shown in the editor's checkpoint list; the
-        // AI tools have no interface catalog, so English.
+        // Stored only: the editor's checkpoint list builds its own
+        // label for an automatic checkpoint.
         &format!("before restoring {}", checkpoint.name),
         ctx,
     )?;

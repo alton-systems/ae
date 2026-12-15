@@ -599,3 +599,24 @@ qwerty-abnt translation table is still needed: plain and Shift-only
 keys still arrive as text. With alternate keys Kitty also reports the
 key's US position, which could replace the table for Alt combos, but
 crossterm 0.28.1 drops that field; nothing is removed.
+
+## Amendment (2026-12-15, how checkpoints are listed)
+
+From the first full day of use:
+
+- **Local time.** `@ @`, `@ V` and `@ b` show the system's time zone,
+  not UTC. The history still stores seconds since the Unix epoch. This
+  takes a date library, `jiff`, already in the tree through `rmcp`: the
+  hand-written UTC formatter it replaces was there to avoid one.
+- **Automatic checkpoints are labelled when shown**, from the manifest
+  (`automatic`, the author, `before_restoring`) through the interface
+  catalogs: "before the claude-code session", "before restoring X".
+  The stored `name` was text in the language of the day, so the list
+  mixed languages; it is now ignored for automatic checkpoints and no
+  longer carries a timestamp. A named checkpoint shows its name.
+- `before_restoring` (optional, new): on the automatic checkpoint a
+  restore makes first, the id of the checkpoint being restored. Older
+  manifests don't have it and read "before restoring a checkpoint".
+- Where there is no time column (the `@ =` title, `@ r`'s completion and
+  messages), an automatic checkpoint's label is followed by its time;
+  `@ r` finds it by that text or by id.
