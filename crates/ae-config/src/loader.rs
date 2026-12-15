@@ -1,5 +1,5 @@
 //! Orquestra as duas camadas de dados (ADR 0007 §1/§2): lê e valida
-//! `config.toml`/`keymap.toml` do usuário e `.nas/config.toml` do
+//! `config.toml`/`keymap.toml` do usuário e `.ae/config.toml` do
 //! projeto. Cada camada é validada **por inteiro e separadamente**
 //! (§3, "camadas isoladas"): um erro no projeto nunca descarta a
 //! configuração do usuário — só a camada de projeto é ignorada,
@@ -27,7 +27,7 @@ pub struct Loaded {
     pub keymap: Keymap,
     pub theme: Theme,
     /// Entradas não-fatais: erros de uma camada **isolada** (hoje só
-    /// `.nas/config.toml`, projeto — se ele falhar, a carga inteira
+    /// `.ae/config.toml`, projeto — se ele falhar, a carga inteira
     /// ainda é `Ok`, com o padrão e o usuário aplicados) e avisos
     /// consultivos (ex.: `theme.toml` usando uma cor reservada de
     /// estado, docs/decisions/0010-destaque-de-sintaxe.md §4) — pra
@@ -43,7 +43,7 @@ pub struct Loaded {
 }
 
 /// Carrega as camadas de dados. `user_dir` é
-/// `<config_home>/nas/` ([`crate::user_config_dir`]) — recebido como
+/// `<config_home>/ae/` ([`crate::user_config_dir`]) — recebido como
 /// parâmetro, não resolvido por conta própria aqui, pra esta função
 /// continuar testável sem depender de variável de ambiente alguma
 /// (mesma separação que `ae_history::ProjectId::discover` versus
@@ -183,9 +183,9 @@ mod tests {
         fs::write(user_dir.path().join("config.toml"), "tab_width = 2\n").unwrap();
 
         let project = tempfile::tempdir().unwrap();
-        let project_nas_dir = project.path().join(".nas");
-        fs::create_dir_all(&project_nas_dir).unwrap();
-        fs::write(project_nas_dir.join("config.toml"), "tab_width = 8\n").unwrap();
+        let project_ae_dir = project.path().join(".ae");
+        fs::create_dir_all(&project_ae_dir).unwrap();
+        fs::write(project_ae_dir.join("config.toml"), "tab_width = 8\n").unwrap();
 
         // só o usuário: vale o do usuário.
         let loaded = load(Some(user_dir.path()), None).expect("deveria carregar");
@@ -224,12 +224,12 @@ mod tests {
         .unwrap();
 
         let project = tempfile::tempdir().unwrap();
-        let project_nas_dir = project.path().join(".nas");
-        fs::create_dir_all(&project_nas_dir).unwrap();
-        // "keyboard_layout" não vale em `.nas/config.toml` — opção
+        let project_ae_dir = project.path().join(".ae");
+        fs::create_dir_all(&project_ae_dir).unwrap();
+        // "keyboard_layout" não vale em `.ae/config.toml` — opção
         // proibida, mas só essa camada deveria ser descartada.
         fs::write(
-            project_nas_dir.join("config.toml"),
+            project_ae_dir.join("config.toml"),
             "keyboard_layout = \"qwerty\"\n",
         )
         .unwrap();

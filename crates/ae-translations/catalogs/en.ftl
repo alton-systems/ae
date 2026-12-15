@@ -191,7 +191,7 @@ config-error-project-only-option = option { $key } is only valid in the user con
 config-error-read-failed = couldn't read: { $details }
 config-error-internal-merge-error = internal error combining the keymap: { $details }
 config-error-system-prefixes-table-leftover = [system_prefixes] is no longer read — the history keys moved from Ctrl+t to [prefixes.time], opened by "@" (docs/keys.md §5.14)
-config-error-commands-table-leftover = [commands] is no longer read from here — command descriptions now come from ~/.config/nas/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)
+config-error-commands-table-leftover = [commands] is no longer read from here — command descriptions now come from ~/.config/ae/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = old name { $old }, use { $new }
 config-error-expected-table-at-root = expected a table at the root
 config-error-unknown-theme-scope = unknown theme scope: { $scope } (see docs/decisions/0010-destaque-de-sintaxe.md)
@@ -533,6 +533,13 @@ check-config-valid = Valid configuration.
 config-warnings-prefix = Config warning(s) — { $details }
 config-invalid-using-default = Invalid configuration, using the default — { $details }
 catalog-warnings-prefix = Interface catalog warning(s) — { $details }
+
+# What the rename from "nas" moved or left behind (rename.rs,
+# docs/decisions/0024-the-name.md) — each told once.
+rename-moved = nas is now æ: moved { $old } to { $new }
+rename-both-exist = Both { $old } and { $new } exist: using { $new }, the old one is untouched
+rename-move-failed = Couldn't move { $old } to { $new }, it stays where it is: { $error }
+rename-old-variable = { $old } is now { $new }; the old name still works for now
 
 # `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
 # "network", the policy fields themselves, stay untranslated — they're

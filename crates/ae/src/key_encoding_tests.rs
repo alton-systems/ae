@@ -27,7 +27,9 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 
 use crate::app::translate_key;
 
-const CHILD_ENV: &str = "NAS_KEY_ENCODING_CHILD";
+const CHILD_ENV: &str = "AE_KEY_ENCODING_CHILD";
+/// Its name before the rename; still works for now.
+const OLD_CHILD_ENV: &str = "NAS_KEY_ENCODING_CHILD";
 
 /// One way a key reaches nas: the bytes the terminal sends, the event
 /// crossterm makes of them, the layout typing it, and the canonical
@@ -362,7 +364,10 @@ fn without_alternate_keys_alt_shift_2_would_read_as_alt_2() {
 #[test]
 fn crossterm_child() {
     if std::env::var_os(CHILD_ENV).is_none() {
-        return;
+        if std::env::var_os(OLD_CHILD_ENV).is_none() {
+            return;
+        }
+        eprintln!("{OLD_CHILD_ENV} is now {CHILD_ENV}; the old name still works for now");
     }
     ratatui::crossterm::terminal::enable_raw_mode().expect("raw mode on the pty");
     let mut out = std::io::stdout();

@@ -20,16 +20,16 @@ pub fn config_home() -> io::Result<PathBuf> {
     Ok(PathBuf::from(home).join(".config"))
 }
 
-/// `<config_home>/nas/` — onde `config.toml`/`keymap.toml` do
+/// `<config_home>/ae/` — onde `config.toml`/`keymap.toml` do
 /// usuário ficam (ADR 0007 §1).
 pub fn user_config_dir() -> io::Result<PathBuf> {
-    Ok(config_home()?.join("nas"))
+    Ok(config_home()?.join("ae"))
 }
 
-/// `.nas/config.toml` na raiz do projeto (ADR 0007 §2/§4). `root` já
+/// `.ae/config.toml` na raiz do projeto (ADR 0007 §2/§4). `root` já
 /// deve ser a raiz identificada por `ae_history::ProjectId` (mesmo
 /// critério, ADR 0005 §6) — este módulo não descobre a raiz por
 /// conta própria, pra não duplicar essa lógica.
 pub fn project_config_path(root: &Path) -> PathBuf {
-    root.join(".nas").join("config.toml")
+    root.join(".ae").join("config.toml")
 }

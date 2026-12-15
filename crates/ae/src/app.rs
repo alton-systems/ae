@@ -724,7 +724,7 @@ pub struct App {
 /// pra saber, depois de um `Ctrl+s`, se o arquivo salvo era um dos
 /// de configuração (ADR 0007, Parte 2, "Recarregar"). A raiz do
 /// projeto fica aqui também, porque recarregar precisa saber de novo
-/// onde fica `.nas/config.toml`.
+/// onde fica `.ae/config.toml`.
 #[derive(Clone)]
 struct ConfigPaths {
     user_dir: Option<PathBuf>,
@@ -733,7 +733,7 @@ struct ConfigPaths {
 
 impl App {
     /// Traduz teclas do layout físico de teclado dado antes de repassá-las
-    /// à máquina modal (ver `NAS_KEYBOARD_LAYOUT` em `main.rs`).
+    /// à máquina modal (ver `AE_KEYBOARD_LAYOUT` em `main.rs`).
     pub fn with_layout(document: Document, layout: Layout) -> Self {
         let mut windows = crate::window::Windows::new();
         let window_id = windows.insert(crate::window::Window::new(0));
@@ -886,7 +886,7 @@ impl App {
                 self.theme = loaded.theme;
                 self.modal.set_keymap(loaded.keymap);
                 // `keyboard_layout` precisa do mesmo tratamento que
-                // na abertura (`NAS_KEYBOARD_LAYOUT` continua
+                // na abertura (`AE_KEYBOARD_LAYOUT` continua
                 // vencendo, ADR 0007, Parte 2).
                 self.modal
                     .set_layout(crate::keyboard_layout(self.config.keyboard_layout));
@@ -5608,7 +5608,7 @@ impl App {
     /// carries a mark. `ui::review_line` uses this, not the
     /// catalog-translated "[reviewed]"/"[rejected]" text baked into
     /// the line itself, to decide the bold styling: a user's own
-    /// `~/.config/nas/i18n/<language>.ftl` override can change that
+    /// `~/.config/ae/i18n/<language>.ftl` override can change that
     /// text, and styling must never depend on what a catalog string
     /// says (PR 4b review).
     pub(crate) fn review_decision_at_line(
@@ -11513,10 +11513,10 @@ mod tests {
     }
 
     #[test]
-    fn recarregar_aplica_keyboard_layout_e_respeita_nas_keyboard_layout() {
+    fn recarregar_aplica_keyboard_layout_e_respeita_ae_keyboard_layout() {
         // As duas metades deste teste (aplicar o layout novo, depois
         // a variável de ambiente vencendo por cima dele) precisam
-        // ficar numa função só: `NAS_KEYBOARD_LAYOUT` é estado global
+        // ficar numa função só: `AE_KEYBOARD_LAYOUT` é estado global
         // do processo, e duas funções de teste separadas mexendo
         // nela rodariam em threads diferentes ao mesmo tempo
         // (`cargo test` é paralelo por padrão) — uma lendo a variável
@@ -11537,8 +11537,11 @@ mod tests {
             None,
         );
 
-        let previous = std::env::var_os("NAS_KEYBOARD_LAYOUT");
+        let previous = std::env::var_os("AE_KEYBOARD_LAYOUT");
+        // The old name still counts (rename.rs): it must not be set.
+        let previous_old = std::env::var_os("NAS_KEYBOARD_LAYOUT");
         unsafe {
+            std::env::remove_var("AE_KEYBOARD_LAYOUT");
             std::env::remove_var("NAS_KEYBOARD_LAYOUT");
         }
 
@@ -11570,7 +11573,7 @@ mod tests {
         // Agora a variável de ambiente entra em cena e deveria
         // vencer o que `config.toml` diz, mesmo depois de recarregar.
         unsafe {
-            std::env::set_var("NAS_KEYBOARD_LAYOUT", "qwerty");
+            std::env::set_var("AE_KEYBOARD_LAYOUT", "qwerty");
         }
         {
             let (doc, cursor) = app.document_and_cursor_mut();
@@ -11578,9 +11581,19 @@ mod tests {
         }
         app.handle_key(ctrl_key(KeyCode::Char('s')));
 
+        // The old name still works, and the new one wins over it.
+        unsafe { std::env::set_var("NAS_KEYBOARD_LAYOUT", "qwerty-abnt") };
+        assert_eq!(crate::keyboard_layout(Layout::Qwerty), Layout::Qwerty);
+        unsafe { std::env::remove_var("AE_KEYBOARD_LAYOUT") };
+        assert_eq!(crate::keyboard_layout(Layout::Qwerty), Layout::QwertyAbnt);
+        unsafe { std::env::remove_var("NAS_KEYBOARD_LAYOUT") };
+
         match previous {
-            Some(value) => unsafe { std::env::set_var("NAS_KEYBOARD_LAYOUT", value) },
-            None => unsafe { std::env::remove_var("NAS_KEYBOARD_LAYOUT") },
+            Some(value) => unsafe { std::env::set_var("AE_KEYBOARD_LAYOUT", value) },
+            None => unsafe { std::env::remove_var("AE_KEYBOARD_LAYOUT") },
+        }
+        if let Some(value) = previous_old {
+            unsafe { std::env::set_var("NAS_KEYBOARD_LAYOUT", value) };
         }
 
         {

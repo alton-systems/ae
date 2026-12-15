@@ -1,7 +1,7 @@
 //! Lê e valida um `config.toml` (de usuário ou de projeto) — ADR
 //! 0007 §3/§4: toda chave e todo valor são checados contra
 //! `crate::spec::OPTIONS` antes de qualquer coisa ser aplicada;
-//! `.nas/config.toml` (projeto) recusa qualquer opção que não seja
+//! `.ae/config.toml` (projeto) recusa qualquer opção que não seja
 //! `project_allowed`.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use crate::spec;
 use crate::suggest;
 use crate::value::OptionValue;
 
-/// `is_project`: `true` pra `.nas/config.toml` — recusa qualquer
+/// `is_project`: `true` pra `.ae/config.toml` — recusa qualquer
 /// opção que não seja `project_allowed` (ADR 0007 §4), em vez de
 /// ignorá-la em silêncio.
 ///

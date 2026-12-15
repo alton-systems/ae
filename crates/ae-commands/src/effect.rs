@@ -12,7 +12,7 @@ pub enum Effect {
     Pure,
     ReadFile,
     WriteBuffer,
-    /// Escreve no armazenamento do histórico (`~/.local/state/nas/`)
+    /// Escreve no armazenamento do histórico (`~/.local/state/ae/`)
     /// — nunca no arquivo do projeto em si. Separado de `WriteFile`
     /// porque o risco é outro: `checkpoint_create` só acrescenta um
     /// snapshot ao histórico, sempre reversível (não existe "apagar

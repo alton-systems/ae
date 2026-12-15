@@ -12,6 +12,8 @@ fn sem_arquivos_sai_com_sucesso() {
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .arg("--check-config")
         .env("XDG_CONFIG_HOME", dir.path())
+        .env("XDG_STATE_HOME", dir.path())
+        .env("HOME", dir.path())
         .current_dir(dir.path())
         .output()
         .expect("executar nas --check-config");
@@ -21,14 +23,16 @@ fn sem_arquivos_sai_com_sucesso() {
 #[test]
 fn com_opcao_invalida_sai_com_erro_e_imprime_a_mensagem() {
     let dir = tempfile::tempdir().expect("diretório temporário");
-    let nas_dir = dir.path().join("nas");
-    std::fs::create_dir_all(&nas_dir).expect("criar pasta de configuração");
-    std::fs::write(nas_dir.join("config.toml"), "tab_width = 999\n")
+    let ae_dir = dir.path().join("ae");
+    std::fs::create_dir_all(&ae_dir).expect("criar pasta de configuração");
+    std::fs::write(ae_dir.join("config.toml"), "tab_width = 999\n")
         .expect("escrever config.toml inválido");
 
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .arg("--check-config")
         .env("XDG_CONFIG_HOME", dir.path())
+        .env("XDG_STATE_HOME", dir.path())
+        .env("HOME", dir.path())
         .current_dir(dir.path())
         .output()
         .expect("executar nas --check-config");
@@ -41,7 +45,7 @@ fn com_opcao_invalida_sai_com_erro_e_imprime_a_mensagem() {
 #[test]
 fn catalogo_de_interface_malformado_e_aviso_nao_erro() {
     let dir = tempfile::tempdir().expect("diretório temporário");
-    let i18n_dir = dir.path().join("nas").join("i18n");
+    let i18n_dir = dir.path().join("ae").join("i18n");
     std::fs::create_dir_all(&i18n_dir).expect("criar pasta i18n");
     std::fs::write(i18n_dir.join("en.ftl"), "not valid fluent {{{\n")
         .expect("escrever en.ftl malformado");
@@ -49,6 +53,8 @@ fn catalogo_de_interface_malformado_e_aviso_nao_erro() {
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .arg("--check-config")
         .env("XDG_CONFIG_HOME", dir.path())
+        .env("XDG_STATE_HOME", dir.path())
+        .env("HOME", dir.path())
         .env_remove("LC_ALL")
         .env_remove("LC_MESSAGES")
         .env("LANG", "en_US.UTF-8")

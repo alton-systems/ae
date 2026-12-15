@@ -30,7 +30,7 @@ const LEGACY_ACTION_NAMES: &[(&str, &str)] = &[
 /// Warns (never errors) when the *user's* `keymap.toml` still has a
 /// `[commands]` table — since ADR 0016 §2, each command's description
 /// stopped living in the keymap and moved to the interface catalog
-/// (`~/.config/nas/i18n/<lang>.ftl`); the table, if it exists, is
+/// (`~/.config/ae/i18n/<lang>.ftl`); the table, if it exists, is
 /// simply ignored when building the resolved keymap (no effect, no
 /// error) — this warning only says that it no longer does anything.
 fn legacy_commands_table_warning(file: &Path, user_value: &toml::Value) -> Option<ConfigError> {

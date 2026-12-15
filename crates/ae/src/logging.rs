@@ -1,7 +1,7 @@
 //! Configura `tracing` para gravar em arquivo, nunca na tela do TUI.
 //!
-//! O arquivo de log vive em `$XDG_STATE_HOME/nas/nas.log`, com fallback
-//! para `~/.local/state/nas/nas.log` quando `XDG_STATE_HOME` não está
+//! O arquivo de log vive em `$XDG_STATE_HOME/ae/ae.log`, com fallback
+//! para `~/.local/state/ae/ae.log` quando `XDG_STATE_HOME` não está
 //! definida.
 
 use std::fs::{self, OpenOptions};
@@ -11,9 +11,9 @@ use std::sync::Mutex;
 
 /// Inicializa o logging e devolve o caminho do arquivo de log.
 pub fn init() -> io::Result<PathBuf> {
-    let dir = state_dir().join("nas");
+    let dir = state_dir().join("ae");
     fs::create_dir_all(&dir)?;
-    let path = dir.join("nas.log");
+    let path = dir.join("ae.log");
     let file = OpenOptions::new().create(true).append(true).open(&path)?;
 
     tracing_subscriber::fmt()

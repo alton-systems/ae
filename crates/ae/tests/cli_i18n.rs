@@ -82,9 +82,9 @@ fn nas_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
 #[test]
 fn nas_hooks_status_language_option_wins_over_lang_env_var() {
     let dir = tempfile::tempdir().expect("temp directory");
-    let nas_dir = dir.path().join("nas");
-    std::fs::create_dir_all(&nas_dir).expect("create config dir");
-    std::fs::write(nas_dir.join("config.toml"), "language = \"pt-BR\"\n")
+    let ae_dir = dir.path().join("ae");
+    std::fs::create_dir_all(&ae_dir).expect("create config dir");
+    std::fs::write(ae_dir.join("config.toml"), "language = \"pt-BR\"\n")
         .expect("write config.toml");
 
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))

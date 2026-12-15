@@ -25,12 +25,12 @@ pub struct Catalog {
     fallback: Option<FluentBundle<FluentResource>>,
 }
 
-/// A problem with a user's `~/.config/nas/i18n/<language>.ftl`
+/// A problem with a user's `~/.config/ae/i18n/<language>.ftl`
 /// override file — unlike the embedded catalogs, this is data a
 /// person wrote by hand, so it can be wrong. Never fatal: the
 /// offending file is simply not applied (same tolerant rule
 /// `docs/decisions/0007-configuracao-em-camadas.md` §3 has for a
-/// broken `.nas/config.toml`), but the caller is expected to show
+/// broken `.ae/config.toml`), but the caller is expected to show
 /// `Catalog::load`'s warnings in the echo area and in
 /// `nas --check-config`, same as a `config.toml` warning.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl Catalog {
     /// itself, only for a key missing within it.
     ///
     /// `override_dir`, when given, is the user's config directory
-    /// (`~/.config/nas/`, ADR 0007); a file at
+    /// (`~/.config/ae/`, ADR 0007); a file at
     /// `<override_dir>/i18n/<language>.ftl` overrides individual
     /// keys of the embedded catalog for that language, same
     /// mechanism as `keymap.toml` overriding `default.toml`. A
