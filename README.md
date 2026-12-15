@@ -1,4 +1,4 @@
-# æ (pronounced *ash*) — author & editor
+# æ (pronounced *ash*) — Artificial Editing
 
 **Nothing Acts Silently.**
 

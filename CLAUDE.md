@@ -4,7 +4,7 @@ Instruções para agentes (humanos ou IA) trabalhando neste repositório.
 
 ## O que é o ae
 
-ae (pronounced "ash"), "author & editor". The name is written "ae",
+ae (pronounced "ash"), "Artificial Editing". The name is written "ae",
 plain ASCII and always lowercase, even at the start of a sentence; the
 ligature "æ" is only the mark, for the README header and the logo
 (`docs/decisions/0024-the-name.md`). It was called nas until

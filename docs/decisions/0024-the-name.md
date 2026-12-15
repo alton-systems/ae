@@ -16,9 +16,7 @@ its name alone.
 ## Decision
 
 1. **The editor is called ae**, pronounced "ash", like the letter æ
-   that joins the two. It reads as **author & editor**: the person and
-   the tool that joins them, and the authorship the history records.
-   The motto is **"Nothing Acts Silently"** — its initials keep the old
+   that joins the two. It stands for **Artificial Editing**. The motto is **"Nothing Acts Silently"** — its initials keep the old
    name.
 2. **"æ" is the mark, "ae" is the name written and typed.** The
    ligature is only for the visual identity: the README header and,
