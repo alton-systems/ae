@@ -1,0 +1,14 @@
+---
+source: crates/ae/src/ui.rs
+expression: rendered
+---
+Command palette  »                                
+movement                                          
+:    end of line                                  
+;    next character                               
+g l  go to a line                                 
+j    previous character                           
+J    start of line                                
+k    line below                                   
+K    end of file                                  
+l    line above

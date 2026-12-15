@@ -1,0 +1,26 @@
+[package]
+name = "ae-history"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+toml = "1.2.1"
+sha2 = "0.10"
+similar = "2.7.0"
+tracing = "0.1.44"
+# Local time for the checkpoint and authorship lists (`time.rs`) —
+# already in the workspace through `rmcp`. Only what reading the
+# system's zone needs: no bundled time zone database.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+ae-translations = { path = "../ae-translations" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"

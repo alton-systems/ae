@@ -1,0 +1,166 @@
+use std::fmt;
+use std::io;
+
+use crate::effect::Effect;
+
+/// Por que um comando falhou — nunca aplica parcialmente nem finge
+/// sucesso (mesmo princípio de `ae-history`, ADR 0005 §5).
+#[derive(Debug)]
+pub enum CommandError {
+    /// Os argumentos recebidos não bateram com o esquema do comando.
+    InvalidArgs(serde_json::Error),
+    /// Erro ao serializar o resultado do comando.
+    Serialize(serde_json::Error),
+    /// Nenhum comando registrado com este nome.
+    UnknownCommand(String),
+    /// `path` não tem um documento aberto neste `Workspace` — quem
+    /// chama precisa de `open_file` antes.
+    NotOpen(String),
+    /// Falha de E/S (abrir, ler, escrever um arquivo; checkpoint).
+    Io(io::Error),
+    /// `edit`: o texto antigo não foi encontrado — até três linhas já
+    /// numeradas (`"42 fn parecido() {"`) da região pesquisada, mais
+    /// parecidas com a primeira linha de `old_text`, pra ajudar numa
+    /// segunda tentativa; vazio se nada tiver nenhuma palavra em
+    /// comum. Nunca usado pra decidir uma correspondência de verdade
+    /// — só uma pista no erro, `edit` continua recusando sem aplicar
+    /// nada (ADR 0006 §3: "nunca adivinha").
+    NoMatch(Vec<String>),
+    /// `edit`: o texto antigo apareceu mais de uma vez — `count`
+    /// ocorrências — sem um `line_range` que desambigue pra uma só.
+    Ambiguous(usize),
+    /// Histórico não disponível pra este `Workspace` (sem
+    /// `history_dir`) — `show_diff`/`checkpoint_create`/
+    /// `checkpoint_restore` precisam dele.
+    HistoryUnavailable,
+    /// O caminho, depois de resolvido (`..`, absoluto, links
+    /// simbólicos — `Workspace::resolve`), cai fora da raiz do
+    /// projeto. Nunca revela o caminho resolvido de verdade na
+    /// mensagem — só o que foi pedido, pra não dar a quem pediu uma
+    /// pista do layout de fora da raiz.
+    OutsideRoot(String),
+    /// `save_file`: o arquivo mudou no disco desde a última leitura
+    /// — nunca sobrescreve um trabalho que não é deste `Workspace`
+    /// (ADR 0006, revisão da etapa 3c). Quem chama precisa reabrir
+    /// com `open_file` antes de tentar salvar de novo.
+    DiskChanged(String),
+    /// O comando declara um efeito que pede aprovação (ADR 0006 §5:
+    /// `WriteFile`, `Shell`, `Network`), pedido por um autor que não é
+    /// `Author::User`, e o efeito não está entre os já aprovados desta
+    /// chamada
+    /// (`CommandContext::approved_effects`) — quem monta o contexto
+    /// (`ae-mcp`) já devia ter recusado antes de chegar aqui; este é
+    /// só o cinto de segurança do `Registry` em si (etapa 3d).
+    NeedsApproval { command: String, effect: Effect },
+    /// `list_symbols`/`read_symbol`: a extensão do arquivo não tem
+    /// suporte ainda (ADR 0006 §8, etapa 3f-prep) — hoje, só `.rs` e
+    /// `.md`/`.markdown`.
+    UnsupportedLanguage(String),
+    /// `read_symbol`: nenhum símbolo bateu com o nome pedido.
+    SymbolNotFound(String),
+    /// `read_symbol`: o nome pedido bateu com mais de um símbolo —
+    /// cada item já formatado como `"nome (linha N)"`, pra
+    /// desambiguar (ex.: com o nome qualificado `Tipo::metodo`).
+    AmbiguousSymbol(Vec<String>),
+    /// `replace`: the pattern or replacement can't be used.
+    InvalidPattern(ae_text::ReplaceError),
+    /// `replace`: nothing matched.
+    PatternNotFound,
+    /// `replace`: `expected_count` was given and the number of matches
+    /// differs — nothing was changed.
+    CountMismatch { expected: usize, found: usize },
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CommandError::InvalidArgs(err) => write!(f, "invalid arguments: {err}"),
+            CommandError::Serialize(err) => write!(f, "could not serialize the result: {err}"),
+            CommandError::UnknownCommand(name) => write!(f, "unknown command: {name:?}"),
+            CommandError::NotOpen(path) => {
+                write!(f, "{path:?} is not open — call open_file first")
+            }
+            CommandError::Io(err) => write!(f, "{err}"),
+            CommandError::NoMatch(candidates) if candidates.is_empty() => {
+                write!(f, "old_text not found — nothing was changed")
+            }
+            CommandError::NoMatch(candidates) => {
+                write!(
+                    f,
+                    "old_text not found — nothing was changed; similar lines in the searched region:\n{}",
+                    candidates.join("\n")
+                )
+            }
+            CommandError::Ambiguous(count) => {
+                write!(
+                    f,
+                    "old_text occurs {count} times — nothing was changed; narrow it with line_range"
+                )
+            }
+            CommandError::HistoryUnavailable => write!(f, "history unavailable"),
+            CommandError::OutsideRoot(path) => {
+                write!(f, "{path:?} is outside the project root")
+            }
+            CommandError::DiskChanged(path) => {
+                write!(
+                    f,
+                    "{path:?} changed on disk since it was read — reopen it with open_file before saving"
+                )
+            }
+            CommandError::NeedsApproval { command, effect } => write!(
+                f,
+                "{command:?} has effect {effect:?}, which needs approval and is not allowed — run nas --permissions in this project to see or allow it"
+            ),
+            CommandError::UnsupportedLanguage(ext) => {
+                write!(f, "language not supported yet: {ext:?}")
+            }
+            CommandError::SymbolNotFound(name) => {
+                write!(f, "no symbol named {name:?}")
+            }
+            CommandError::AmbiguousSymbol(candidates) => {
+                write!(f, "ambiguous name — candidates: {}", candidates.join(", "))
+            }
+            CommandError::InvalidPattern(err) => write!(f, "{err}"),
+            CommandError::PatternNotFound => {
+                write!(f, "pattern not found — nothing was changed")
+            }
+            CommandError::CountMismatch { expected, found } => write!(
+                f,
+                "expected {expected} matches but found {found} — nothing was changed; adjust the pattern, line_range or expected_count"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CommandError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            CommandError::InvalidArgs(err) | CommandError::Serialize(err) => Some(err),
+            CommandError::Io(err) => Some(err),
+            CommandError::InvalidPattern(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for CommandError {
+    fn from(err: io::Error) -> Self {
+        CommandError::Io(err)
+    }
+}
+
+impl From<ae_text::OpenError> for CommandError {
+    fn from(err: ae_text::OpenError) -> Self {
+        CommandError::Io(err.into())
+    }
+}
+
+impl From<ae_syntax::SyntaxError> for CommandError {
+    fn from(err: ae_syntax::SyntaxError) -> Self {
+        match err {
+            ae_syntax::SyntaxError::UnsupportedLanguage(ext) => {
+                CommandError::UnsupportedLanguage(ext)
+            }
+        }
+    }
+}

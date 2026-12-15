@@ -1,7 +1,0 @@
----
-source: crates/nas-term/src/ui.rs
-assertion_line: 2180
-expression: rendered
----
-Command palette  »  next character                
-ç  next character

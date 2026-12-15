@@ -1,0 +1,29 @@
+---
+source: crates/ae/src/start_screen.rs
+expression: "render(&mut app, 80, 26)"
+---
+1                                                                               
+~                                                                               
+~                                                                               
+~                                                                               
+~                                      nas                                      
+~                                                                               
+~                                  versão 0.1.0                                 
+~                                    por 2gab                                   
+~                        o nas é software livre, GPL-3.0                        
+~                                                                               
+~                      Patrocine o desenvolvimento do nas!                      
+~            digite  >sponsor<Enter>  para apoiar o nas                         
+~                                                                               
+~            digite  Ctrl+o           para abrir um arquivo                     
+~            digite  Space p          para todos os comandos                    
+~            digite  >                para a linha de comando                   
+~            digite  / ç              para dividir a janela                     
+~            digite  @ v              para revisar as mudanças da IA            
+~            digite  Ctrl+q           para sair                                 
+~                                                                               
+~                                                                               
+~                                                                               
+~                                                                               
+~                                                                               
+[V] *intro*                                                                  1:1

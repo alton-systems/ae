@@ -1,0 +1,18 @@
+[package]
+name = "ae-mcp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ae-commands = { path = "../ae-commands" }
+ae-history = { path = "../ae-history" }
+rmcp = { version = "3.13", features = ["transport-io"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["io-std"] }
+tracing = "0.1.44"
+
+[dev-dependencies]
+tempfile = "3.27.0"

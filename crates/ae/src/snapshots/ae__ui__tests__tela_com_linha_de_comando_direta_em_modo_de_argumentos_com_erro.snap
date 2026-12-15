@@ -1,0 +1,10 @@
+---
+source: crates/ae/src/ui.rs
+expression: rendered
+---
+2 dois                                            
+3 tres                                            
+[V] [no name] [+]                              3:5
+line: number                                      
+Invalid line number.                              
+> goto-line abc

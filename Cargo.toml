@@ -1,15 +1,15 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nas-term",
-    "crates/nas-editor",
-    "crates/nas-keys",
-    "crates/nas-history",
-    "crates/nas-commands",
-    "crates/nas-config",
-    "crates/nas-i18n",
-    "crates/nas-mcp",
-    "crates/nas-syntax",
+    "crates/ae",
+    "crates/ae-text",
+    "crates/ae-keys",
+    "crates/ae-history",
+    "crates/ae-commands",
+    "crates/ae-config",
+    "crates/ae-translations",
+    "crates/ae-mcp",
+    "crates/ae-syntax",
 ]
 
 [workspace.package]

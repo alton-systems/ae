@@ -1,0 +1,24 @@
+---
+source: crates/ae/src/ui.rs
+expression: rendered
+---
+1                                       │1 1 hunk accepted — nothing left to rev
+                                        │2                                      
+                                        │3 === /projeto/a.txt ===        
+                                        │4 /projeto/a.txt:1  unknown auth
+                                        │5 -antes                               
+                                        │6 +depois da ia                        
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+                                        │                                       
+[no name]                            1:1│[Review] *review*                   1:1
+Hunk accepted.
