@@ -150,6 +150,43 @@ fn sessao_completa_gera_autoria_confirmada_e_um_checkpoint_de_sessao() {
     );
 }
 
+/// The agent opened twice in a row with nothing changed in between (two
+/// accounts sharing the project's hooks): two sessions, one checkpoint.
+/// The second session then edits and is compacted, which fires
+/// `SessionStart` again with its id: still no checkpoint mid-session.
+#[test]
+fn a_second_session_with_nothing_changed_shares_the_checkpoint() {
+    let project_dir = tempfile::tempdir().expect("temporary directory");
+    let state_home = tempfile::tempdir().expect("temporary directory");
+    let history_dir = history_dir_for(project_dir.path(), state_home.path());
+    let file = canonical_file(project_dir.path(), "a.txt");
+    std::fs::write(project_dir.path().join("a.txt"), "before").unwrap();
+    nas_history::ensure_tracked(&history_dir, &file, Some(b"before")).expect("track");
+
+    let start = |session: &str| {
+        let payload = json!({
+            "session_id": session,
+            "cwd": project_dir.path().display().to_string(),
+        });
+        let run = run_hook(
+            "session-start",
+            project_dir.path(),
+            state_home.path(),
+            &payload,
+        );
+        assert!(run.status.success());
+        nas_history::list_checkpoints(&history_dir).unwrap()
+    };
+    assert_eq!(start("account-1").len(), 1);
+    let shared = start("account-2");
+    assert_eq!(shared.len(), 1, "{shared:?}");
+    assert_eq!(shared[0].also_before, [ai("account-2")]);
+
+    std::fs::write(project_dir.path().join("a.txt"), "after").unwrap();
+    assert_eq!(start("account-2").len(), 1);
+    assert_eq!(start("account-3").len(), 2, "something changed");
+}
+
 /// Bug "chaves legadas": uma chave relativa (de antes da chave
 /// canônica) e uma absoluta de outro projeto, já em `originals/`
 /// antes desta sessão existir, não deveriam entrar no checkpoint de

@@ -104,6 +104,11 @@ pub struct CheckpointManifest {
     /// on the ones made before this field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_restoring: Option<String>,
+    /// Later sessions of the same agent that started with nothing
+    /// changed since this session checkpoint: it is theirs too, instead
+    /// of an identical second one ([`create_session_start`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_before: Vec<Author>,
     pub files: Vec<CheckpointFile>,
 }
 
@@ -115,6 +120,12 @@ impl CheckpointManifest {
         self.automatic
             && matches!(self.author, Author::Ai { .. })
             && self.before_restoring.is_none()
+    }
+
+    /// Whether this is the "before the session" checkpoint of `author`,
+    /// its own or a shared one.
+    fn is_session_start_of(&self, author: &Author) -> bool {
+        self.is_session_start() && (&self.author == author || self.also_before.contains(author))
     }
 }
 
@@ -234,6 +245,96 @@ pub(crate) fn create_before_restoring(
     create_locked(history_dir, name, author, now, true, restored_id, files)
 }
 
+/// Whether the AI session `author` already has its "before the session"
+/// checkpoint.
+pub fn session_start_exists(history_dir: &Path, author: &Author) -> io::Result<bool> {
+    Ok(list(history_dir)?
+        .iter()
+        .any(|c| c.is_session_start_of(author)))
+}
+
+/// Creates the automatic "before the session" checkpoint of the AI
+/// session `author`, unless it would say nothing new:
+///
+/// - the session already has one (resumed, compacted, or its hook
+///   configured twice);
+/// - the latest session checkpoint is the same agent's and nothing
+///   changed since: that one becomes this session's too. Opening the
+///   agent, closing it and opening it again — with another account, say —
+///   gives two sessions and one checkpoint.
+///
+/// `None` when nothing was created. The check and the write share one
+/// lock, so two hooks running at once can't both create.
+pub fn create_session_start(
+    history_dir: &Path,
+    author: Author,
+    now: u64,
+    files: &[(String, Vec<u8>)],
+) -> io::Result<Option<CreatedCheckpoint>> {
+    let Author::Ai { agent, .. } = &author else {
+        return Ok(None);
+    };
+    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+
+    let manifests = list(history_dir)?;
+    if manifests.iter().any(|c| c.is_session_start_of(&author)) {
+        return Ok(None);
+    }
+    let latest = manifests.into_iter().rev().find(|c| c.is_session_start());
+    if let Some(mut latest) = latest
+        && matches!(&latest.author, Author::Ai { agent: other, .. } if other == agent)
+        && nothing_changed_since(history_dir, &latest, files)?
+    {
+        latest.also_before.push(author);
+        write_manifest(history_dir, &latest)?;
+        return Ok(None);
+    }
+
+    let name = format!("before the {agent} session");
+    create_locked(history_dir, &name, author, now, true, None, files).map(Some)
+}
+
+/// Whether `files` is exactly what `checkpoint` holds and nothing was
+/// recorded in between. The same content isn't enough: after a change
+/// that was undone, the review would still see the journal entries and
+/// the accept/reject marks made since `checkpoint`, and count them
+/// against the new session.
+fn nothing_changed_since(
+    history_dir: &Path,
+    checkpoint: &CheckpointManifest,
+    files: &[(String, Vec<u8>)],
+) -> io::Result<bool> {
+    let mut before: Vec<&CheckpointFile> = checkpoint.files.iter().collect();
+    before.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut now: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    now.sort_by(|a, b| a.0.cmp(&b.0));
+    let same_files = before.len() == now.len()
+        && before.iter().zip(&now).all(|(before, (path, content))| {
+            &before.path == path
+                && before.size == content.len()
+                && before.content_hash
+                    == excluded_reason(content)
+                        .is_none()
+                        .then(|| hash_bytes(content))
+        });
+    Ok(same_files
+        && crate::review::marks_for_checkpoint(history_dir, &checkpoint.id)?.is_empty()
+        && !read_entries(&journal_path(history_dir))?
+            .iter()
+            .any(|entry| entry.ts_end >= checkpoint.created_at))
+}
+
+/// Why `content` stays out of `objects/`, if it does.
+fn excluded_reason(content: &[u8]) -> Option<ExcludedReason> {
+    if content.len() > MAX_FILE_SIZE {
+        Some(ExcludedReason::TooLarge)
+    } else if std::str::from_utf8(content).is_err() {
+        Some(ExcludedReason::NotUtf8)
+    } else {
+        None
+    }
+}
+
 /// The work of [`create`]; the caller holds the history lock.
 fn create_locked(
     history_dir: &Path,
@@ -251,22 +352,10 @@ fn create_locked(
 
     for (path, content) in files {
         let size = content.len();
-        if size > MAX_FILE_SIZE {
+        if let Some(reason) = excluded_reason(content) {
             excluded.push(ExcludedFile {
                 path: path.clone(),
-                reason: ExcludedReason::TooLarge,
-            });
-            checkpoint_files.push(CheckpointFile {
-                path: path.clone(),
-                size,
-                content_hash: None,
-            });
-            continue;
-        }
-        if std::str::from_utf8(content).is_err() {
-            excluded.push(ExcludedFile {
-                path: path.clone(),
-                reason: ExcludedReason::NotUtf8,
+                reason,
             });
             checkpoint_files.push(CheckpointFile {
                 path: path.clone(),
@@ -284,10 +373,15 @@ fn create_locked(
         });
     }
 
-    let id = format!("{now}-{}", normalize_name(name));
-    let dir = checkpoints_dir(history_dir).join(&id);
-    fs::create_dir_all(&dir)?;
-
+    // Two checkpoints with one name in the same second: the second one
+    // must not overwrite the first.
+    let base = format!("{now}-{}", normalize_name(name));
+    let mut id = base.clone();
+    let mut copy = 2;
+    while checkpoints_dir(history_dir).join(&id).exists() {
+        id = format!("{base}-{copy}");
+        copy += 1;
+    }
     let manifest = CheckpointManifest {
         id: id.clone(),
         name: name.to_string(),
@@ -295,13 +389,20 @@ fn create_locked(
         author,
         automatic,
         before_restoring,
+        also_before: Vec::new(),
         files: checkpoint_files,
     };
-    let toml = toml::to_string_pretty(&manifest)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    crate::atomic::write_atomic(&dir.join("manifest.toml"), toml.as_bytes())?;
+    write_manifest(history_dir, &manifest)?;
 
     Ok(CreatedCheckpoint { manifest, excluded })
+}
+
+fn write_manifest(history_dir: &Path, manifest: &CheckpointManifest) -> io::Result<()> {
+    let dir = checkpoints_dir(history_dir).join(&manifest.id);
+    fs::create_dir_all(&dir)?;
+    let toml = toml::to_string_pretty(manifest)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    crate::atomic::write_atomic(&dir.join("manifest.toml"), toml.as_bytes())
 }
 
 /// Lê todos os manifestos em `checkpoints/`, em ordem cronológica
@@ -1332,5 +1433,139 @@ mod tests {
             let (tag, i) = manifest.name.split_once('-').expect("nome tag-i");
             assert_eq!(content, format!("conteudo-{tag}-{i}"));
         }
+    }
+
+    fn session(agent: &str, id: &str) -> Author {
+        Author::Ai {
+            agent: agent.to_string(),
+            session: id.to_string(),
+        }
+    }
+
+    fn one_file(content: &str) -> Vec<(String, Vec<u8>)> {
+        vec![file("/p/a.txt", content)]
+    }
+
+    /// Gabriel's case: the agent opened with one account, closed, and
+    /// opened with another 4 seconds later — two sessions, the same 85
+    /// files, two identical checkpoints in the list.
+    #[test]
+    fn a_session_starting_with_nothing_changed_shares_the_last_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s1, s2) = (session("claude-code", "s1"), session("claude-code", "s2"));
+        let start = |author: &Author, now, content: &str| {
+            create_session_start(dir.path(), author.clone(), now, &one_file(content)).unwrap()
+        };
+
+        assert!(start(&s1, 100, "v1").is_some());
+        assert!(start(&s2, 104, "v1").is_none());
+        assert_eq!(list(dir.path()).unwrap().len(), 1);
+        assert!(session_start_exists(dir.path(), &s2).unwrap());
+
+        // Both sessions have theirs: resuming or compacting either one
+        // mid-work, with the files already changed, creates nothing.
+        assert!(start(&s2, 200, "v2").is_none());
+        assert!(start(&s1, 201, "v2").is_none());
+        assert_eq!(list(dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_session_starting_after_a_change_gets_its_own_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |author: Author, now, content: &str| {
+            create_session_start(dir.path(), author, now, &one_file(content))
+                .unwrap()
+                .is_some()
+        };
+        assert!(start(session("claude-code", "s1"), 100, "v1"));
+        assert!(start(session("claude-code", "s2"), 200, "v2"));
+        // Another agent never shares: the label names the agent.
+        assert!(start(session("other", "s3"), 300, "v2"));
+        // A checkpoint of the user's in between isn't a session's.
+        create(
+            dir.path(),
+            "mine",
+            Author::User,
+            350,
+            false,
+            &one_file("v2"),
+        )
+        .unwrap();
+        assert!(start(session("claude-code", "s4"), 400, "v2"));
+        assert_eq!(list(dir.path()).unwrap().len(), 5);
+    }
+
+    /// A change made and undone leaves the same content, but also
+    /// journal entries and review marks the new session must not inherit.
+    #[test]
+    fn a_change_made_and_undone_still_counts_as_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |id: &str, now| {
+            create_session_start(dir.path(), session("claude-code", id), now, &one_file("v1"))
+                .unwrap()
+        };
+        let first = start("s1", 100).expect("first session").manifest;
+
+        let mut journal = crate::Journal::open(dir.path()).unwrap();
+        journal
+            .record(150, Author::User, "insert-char", "/p/a.txt", 0, 0, "", "x")
+            .unwrap();
+        journal.flush(150).unwrap();
+        let second = start("s2", 200).expect("the journal moved on").manifest;
+        assert_ne!(first.id, second.id);
+
+        crate::review::record_mark(
+            dir.path(),
+            &crate::ReviewMark {
+                ts: 250,
+                reviewer: Author::User,
+                from_checkpoint: second.id,
+                file: "/p/a.txt".to_string(),
+                hunk_hash: "h".to_string(),
+                decision: crate::ReviewDecision::Accepted,
+            },
+        )
+        .unwrap();
+        assert!(start("s3", 300).is_some(), "a hunk was reviewed");
+    }
+
+    #[test]
+    fn two_checkpoints_with_one_name_in_the_same_second_are_both_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for content in ["v1", "v2"] {
+            create(
+                dir.path(),
+                "same",
+                Author::User,
+                100,
+                false,
+                &one_file(content),
+            )
+            .unwrap();
+        }
+        let all = list(dir.path()).unwrap();
+        let ids: Vec<&str> = all.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["100-same", "100-same-2"]);
+    }
+
+    /// The same session's hook configured in two settings files: Claude
+    /// Code runs both at once.
+    #[test]
+    fn two_hooks_of_one_session_at_once_create_one_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    create_session_start(
+                        dir.path(),
+                        session("claude-code", "s1"),
+                        crate::now_unix(),
+                        &one_file("v1"),
+                    )
+                    .unwrap()
+                });
+            }
+        });
+        assert_eq!(list(dir.path()).unwrap().len(), 1);
     }
 }

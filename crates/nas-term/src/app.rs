@@ -14829,6 +14829,7 @@ mod tests {
             author,
             automatic,
             before_restoring: before_restoring.map(str::to_string),
+            also_before: Vec::new(),
             files: Vec::new(),
         }
     }

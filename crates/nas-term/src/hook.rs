@@ -149,10 +149,9 @@ struct ToolInput {
 
 /// `SessionStart`: cria o checkpoint "antes da sessão de claude-code"
 /// na hora (não há um "primeiro comando" pra interceptar, diferente
-/// do `nas-mcp` — ADR 0009 §5), idempotente por `session_id` — a
-/// mesma regra de `nas-commands::registry::session_checkpoint_exists`
-/// (ADR 0006 §6): um checkpoint automático já existe pra esta sessão?
-/// então não faz nada.
+/// do `nas-mcp` — ADR 0009 §5). One per session, and none when nothing
+/// changed since the last session's: `nas_history::create_session_start`,
+/// the rule `nas-commands` follows too (ADR 0006 §6).
 fn session_start(input: &str) -> Result<(), String> {
     let payload: SessionStartPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
@@ -176,25 +175,15 @@ fn session_start(input: &str) -> Result<(), String> {
         session: payload.session_id,
     };
 
-    let already_exists = nas_history::list_checkpoints(&history_dir)
-        .map_err(|e| e.to_string())?
-        .iter()
-        .any(|c| c.automatic && c.author == author);
-    if already_exists {
+    // Checked again, under the lock, by `create_session_start`: this
+    // only spares a resumed session from reading every tracked file.
+    if nas_history::session_start_exists(&history_dir, &author).map_err(|e| e.to_string())? {
         return Ok(());
     }
 
     let files = tracked_files_from_disk(&history_dir, project.root());
-    let name = format!("before the {AGENT} session");
-    nas_history::create_checkpoint(
-        &history_dir,
-        &name,
-        author,
-        nas_history::now_unix(),
-        true,
-        &files,
-    )
-    .map_err(|e| e.to_string())?;
+    nas_history::create_session_start(&history_dir, author, nas_history::now_unix(), &files)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 

@@ -134,7 +134,9 @@ desta etapa.
 - **`SessionStart`**: cria o checkpoint "before the claude-code
   session" — o mesmo que `@ v` usa como "antes" padrão na
   revisão (ADR 0008 §1). Idempotente por sessão: retomar a mesma
-  sessão não duplica o checkpoint. Também apaga, em `hook_pending/`,
+  sessão não duplica o checkpoint. A new session that starts with
+  nothing changed since the last one's checkpoint shares it instead of
+  creating an identical one (ADR 0009, 2026-12-15 amendment). Também apaga, em `hook_pending/`,
   todo registro pendente com mais de 24h (pela `mtime`) — o "antes" de
   um `PreToolUse` cujo `PostToolUse` nunca chegou a rodar (edição
   recusada ou negada pelo usuário, no Claude Code).
