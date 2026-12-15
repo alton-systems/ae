@@ -582,3 +582,15 @@ checkpoint first). `Alt+@ v` opens it from Insert. Everything else in
 this ADR stands; `@` also works from inside the review, which falls
 through to Visual for it (§4), and the start screen now reads "type
 @ v to review AI changes".
+
+## Amendment (2026-12-15, when nothing is left)
+
+Rejecting a hunk takes it out of the review (§3), so rejecting the only
+one left "Review — no files, no hunks" and "Nothing to review.", as if
+nothing had happened. The summary (§2) now says what this review session
+decided once nothing is left: "1 hunk rejected — nothing left to
+review". The counts are the session's own, kept apart from the hunk
+list; opening the review again later starts from zero.
+
+The persistent hint (§4) lists the hunk keys only while there is a hunk
+for them to act on; otherwise it is just "Esc exit the review".

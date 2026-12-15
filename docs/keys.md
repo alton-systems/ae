@@ -707,6 +707,12 @@ verbo/prefixo/unidade pendente (regra 8), que só aparece até a tecla
 seguinte. A barra de status mostra `[Revisão]` no lugar de `[Visual]`/
 `[Insert]`.
 
+**When nothing is left.** Once every hunk was dealt with in this review
+session, the summary says what was decided ("1 hunk accepted, 2
+rejected — nothing left to review") instead of counting what remains.
+Accepted hunks stay listed and can still be rejected; with no hunk
+listed at all, the hint offers only `Esc`.
+
 A paleta de comandos (§5.9) passa a filtrar pelo estado atual: os
 comandos que só existem em `[review]` (aceitar, navegar por trecho/
 arquivo) só aparecem na paleta dentro da revisão — fora dela não há

@@ -1697,7 +1697,11 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     // contrário das de cima, aparece mesmo sem nada pendente. `g h` e
     // `Esc` não vivem em `[review]` (o primeiro é global, em
     // `[prefixes.go]`; o segundo é universal), por isso entram à mão.
+    // With no hunk left, only the way out still applies.
     if let Some(hint) = app.modal.review_hint(app.catalog()) {
+        if !app.review_has_hunks() {
+            return vec![Line::from(tr!(app.catalog(), "review-footer-hint-empty"))];
+        }
         let mut lines = which_key_lines(hint, width);
         lines.push(Line::from(tr!(app.catalog(), "review-footer-hint")));
         return lines;
@@ -2288,6 +2292,63 @@ mod tests {
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 24), &project);
         insta::assert_snapshot!(rendered);
+    }
+
+    /// Opens the review of `files` and presses `keys` in it.
+    fn reviewed_screen(files: &[(&str, &str, &str)], language: &str, keys: &str) -> String {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let (project, _state, mut app) = setup_review_project(files);
+        app.attach_catalog(nas_i18n::Catalog::load(language, None).0);
+        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
+        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        // Only the review window: its summary needs the whole width.
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        for key in keys.chars() {
+            let code = match key {
+                '\n' => KeyCode::Enter,
+                other => KeyCode::Char(other),
+            };
+            app.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+        // Any key clears the last action's message, uncovering the hint.
+        app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT));
+        normalize_project_path(render_to_string(&mut app, 80, 12), &project)
+    }
+
+    /// Rejecting the only hunk used to leave "Review — no files, no
+    /// hunks" and "Nothing to review.", as if nothing had happened, with
+    /// the hunk keys still on offer.
+    #[test]
+    fn a_review_with_everything_rejected_says_so_and_offers_only_the_exit() {
+        let files = [("a.txt", "before\n", "after\n")];
+        insta::assert_snapshot!(reviewed_screen(&files, "en", "hku"));
+        let portuguese = reviewed_screen(&files, "pt-BR", "hku");
+        assert!(
+            portuguese.contains("1 trecho rejeitado — nada mais pra revisar"),
+            "{portuguese}"
+        );
+    }
+
+    /// Accepted hunks stay listed, so their keys stay on offer too.
+    #[test]
+    fn the_done_summary_counts_both_decisions_of_this_session() {
+        let files = [
+            ("a.txt", "a\n", "A\n"),
+            ("b.txt", "b\n", "B\n"),
+            ("c.txt", "c\n", "C\n"),
+        ];
+        // "h k" goes to the first hunk left; "u" rejects, Enter accepts.
+        let screen = reviewed_screen(&files, "en", "hku");
+        assert!(screen.contains("2 hunks"), "{screen}");
+        assert!(!screen.contains("nothing left"), "{screen}");
+
+        let screen = reviewed_screen(&files, "en", "hkuhkuhk\n");
+        assert!(
+            screen.contains("1 hunk accepted, 2 rejected — nothing left to review"),
+            "{screen}"
+        );
+        assert!(screen.contains("reject the hunk"), "{screen}");
     }
 
     #[test]
