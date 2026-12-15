@@ -1,6 +1,6 @@
-# MCP no nas
+# MCP no æ
 
-Referência de `nas --mcp` — a decisão está em
+Referência de `ae --mcp` — a decisão está em
 `docs/decisions/0006-ia-trabalha-pelo-nas.md` (§3, §5, §6, §8: etapas
 3c-3e); este documento é só como usar o que já existe, não as razões
 por trás.
@@ -8,10 +8,10 @@ por trás.
 **Limitações conhecidas desta etapa** (leia antes de testar, pra não
 confundir com defeito):
 
-- **Sem buffer compartilhado com o `nas-term` (até a etapa 3b).**
-  `nas --mcp` mantém seu próprio núcleo dentro do processo, igual ao
-  `nas-term` — os dois não compartilham memória. Uma edição da IA só
-  chega a um `nas-term` aberto no mesmo arquivo pelo disco, pela
+- **Sem buffer compartilhado com o `ae` (até a etapa 3b).**
+  `ae --mcp` mantém seu próprio núcleo dentro do processo, igual ao
+  `ae` — os dois não compartilham memória. Uma edição da IA só
+  chega a um `ae` aberto no mesmo arquivo pelo disco, pela
   mesma detecção de mudança externa de sempre (`docs/decisions/0005`
   §1): se o buffer dele estiver limpo, recarrega sozinho; se tiver
   alterações, avisa e espera `Ctrl+r`.
@@ -21,25 +21,30 @@ confundir com defeito):
   uma versão que suporte (e o cliente MCP também — o Claude Code
   suporta desde a versão `2.1.76`), o único jeito de liberar
   `WriteFile`/`Shell`/`Network` é de antemão, pelo arquivo de política
-  (`nas --permissions`, abaixo) — nunca uma pergunta no meio da
+  (`ae --permissions`, abaixo) — nunca uma pergunta no meio da
   sessão, nem "sempre nesta sessão" (ADR 0006 §5, revisão da etapa
   3d).
 
 ## Como registrar no Claude Code
 
-`nas --mcp` fala stdio — o transporte que o Claude Code espera,
+`ae --mcp` fala stdio — o transporte que o Claude Code espera,
 lançando o comando como subprocesso:
 
 ```sh
-claude mcp add nas -- /caminho/para/nas --mcp
+claude mcp add ae -- /caminho/para/ae --mcp
 ```
+
+A server registered before the rename still points to `nas --mcp`, and
+nothing updates it by itself: `claude mcp remove nas`, then the command
+above. Its tools become `mcp__ae__*`, so a permission rule that names
+`mcp__nas__*` has to change too.
 
 O servidor descobre a raiz do projeto do mesmo jeito que o histórico
 (`docs/decisions/0005` §6: raiz do Git, ou o diretório onde foi
 iniciado) — registre o comando a partir do diretório do projeto, ou
 confira que o Claude Code inicia o subprocesso lá.
 
-Confirme com `claude mcp list` — o nas deve aparecer como `connected`
+Confirme com `claude mcp list` — o æ deve aparecer como `connected`
 depois da primeira chamada.
 
 ## Permissões
@@ -63,11 +68,11 @@ sequência antes de salvar uma vez só, com `save_file` ou um último
 A aprovação, nesta etapa, vem só de um arquivo:
 
 ```sh
-nas --permissions
+ae --permissions
 ```
 
 Mostra o caminho de `permissions.toml` deste projeto (fora do
-repositório, em `~/.local/state/nas/history/<hash>/`, nunca dentro
+repositório, em `~/.local/state/ae/history/<hash>/`, nunca dentro
 dele — nada no projeto pode se autoaprovar) e a política atual; cria
 um modelo comentado, com tudo negado, se ainda não existir. Edite o
 arquivo à mão e marque `true` o que quiser liberar:
@@ -85,7 +90,7 @@ valor que não é booleano) nega **tudo**, com o motivo na própria
 mensagem — nunca aplica a metade que deu certo (mesma ideia de
 configuração recuperável da `docs/decisions/0007` §3). Cada pedido —
 negado ou aprovado — é registrado em
-`~/.local/state/nas/history/<hash>/permissions_log.jsonl`.
+`~/.local/state/ae/history/<hash>/permissions_log.jsonl`.
 
 Não existe ainda uma pergunta interativa no meio da sessão (ver a
 limitação no topo deste documento) — só o arquivo, lido de antemão.
@@ -98,7 +103,7 @@ outra chamada; depois dele, `notifications/initialized` (sem
 resposta) e então `tools/list`/`tools/call`:
 
 ```sh
-cat <<'EOF' | ./target/debug/nas --mcp
+cat <<'EOF' | ./target/debug/ae --mcp
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"manual","version":"0.0.1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
@@ -107,7 +112,7 @@ EOF
 
 Cada linha da entrada é uma mensagem JSON-RPC; cada linha da saída,
 uma resposta. Nada além do protocolo aparece na stdout — logs vão
-pro arquivo de sempre (`logging::init`, o mesmo do `nas-term`), nunca
+pro arquivo de sempre (`logging::init`, o mesmo do `ae`), nunca
 pra tela.
 
 Pra chamar uma ferramenta, acrescente uma linha `tools/call`:
@@ -118,7 +123,7 @@ Pra chamar uma ferramenta, acrescente uma linha `tools/call`:
 
 ## Ferramentas expostas
 
-Vêm do mesmo registro que `nas-commands` usa internamente
+Vêm do mesmo registro que `ae-commands` usa internamente
 (`Registry::specs()`), filtradas pela marcação `exposed_to_ai` de
 cada comando — não existe uma lista separada pra manter em dia. Today,
 thirteen commands: `open_file`, `read`, `search`, `list_files`, `edit`,
@@ -179,12 +184,12 @@ linhas.
 Toda mudança feita por aqui é journalada como `Author::Ai { agent,
 session }` (`docs/decisions/0005` §1): `agent` é o `clientInfo.name`
 que o cliente MCP declarou no `initialize`; `session` é gerado uma
-vez quando o processo `nas --mcp` sobe. `@ b` no `nas-term`
+vez quando o processo `ae --mcp` sobe. `@ b` no `ae`
 mostra essas edições como de qualquer outro autor — uma edição salva
 por aqui (`save_file`/`create_file`/restaurar um checkpoint) nunca
-aparece duplicada como `Author::External` quando um `nas-term` aberto
+aparece duplicada como `Author::External` quando um `ae` aberto
 no mesmo arquivo percebe a escrita no disco (issue #28): o hash do
-que foi gravado fica registrado por autor, e `nas-term` reconhece a
+que foi gravado fica registrado por autor, e `ae` reconhece a
 mudança como já journalada antes de gravar uma segunda entrada.
 
 ## Checkpoint automático de sessão
@@ -193,7 +198,7 @@ Na primeira chamada que de fato muda algo (`edit`, `create_file`,
 `save_file` ou `checkpoint_restore`), cada sessão ganha, automática e
 sozinha, um checkpoint chamado `before the <agent> session
 (<data e hora>)` — sem precisar chamar `checkpoint_create` à mão. Um
-só por sessão, nunca repetido. `@ @`, no `nas-term`, já identifica
+só por sessão, nunca repetido. `@ @`, no `ae`, já identifica
 o autor de cada checkpoint na própria linha, então esse checkpoint
 aparece reconhecível mesmo sem procurar pelo nome.
 

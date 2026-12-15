@@ -1,27 +1,27 @@
-# Configuração do nas
+# Configuração do æ
 
-Esta é a referência da configuração em camadas do nas — a decisão
+Esta é a referência da configuração em camadas do æ — a decisão
 está em `docs/decisions/0007-configuracao-em-camadas.md`; este
 documento é só a implementação em dados (camada 1: `config.toml` e
 `keymap.toml`), não as razões por trás dela.
 
-Sem nenhum arquivo de configuração, o nas se comporta exatamente como
+Sem nenhum arquivo de configuração, o æ se comporta exatamente como
 hoje — nada muda até você criar um dos arquivos abaixo.
 
 ## Onde os arquivos ficam
 
 ```
-$XDG_CONFIG_HOME/nas/config.toml    # opções de comportamento, usuário
-$XDG_CONFIG_HOME/nas/keymap.toml    # atalhos, usuário
-$XDG_CONFIG_HOME/nas/theme.toml     # destaque de sintaxe, usuário
-<raiz-do-projeto>/.nas/config.toml  # opções de comportamento, projeto (restrito)
+$XDG_CONFIG_HOME/ae/config.toml    # opções de comportamento, usuário
+$XDG_CONFIG_HOME/ae/keymap.toml    # atalhos, usuário
+$XDG_CONFIG_HOME/ae/theme.toml     # destaque de sintaxe, usuário
+<raiz-do-projeto>/.ae/config.toml  # opções de comportamento, projeto (restrito)
 ```
 
 `$XDG_CONFIG_HOME` é `~/.config` quando a variável não está definida
-— mesmo fallback manual que `NAS_KEYBOARD_LAYOUT` e o histórico
+— mesmo fallback manual que `AE_KEYBOARD_LAYOUT` e o histórico
 (`$XDG_STATE_HOME`) já usam. A raiz do projeto é a mesma que o
 histórico já identifica: a raiz do repositório Git, se houver um, ou
-o diretório onde o nas foi iniciado.
+o diretório onde o æ foi iniciado.
 
 **Não existe `keymap.toml` nem `theme.toml` de projeto.** Atalhos e
 destaque de sintaxe são seus, não do código que você está editando.
@@ -29,13 +29,13 @@ destaque de sintaxe são seus, não do código que você está editando.
 ## Ordem de prioridade
 
 ```
-padrão do nas  <  usuário  <  projeto  <  sessão (ainda não implementada)
+padrão do æ  <  usuário  <  projeto  <  sessão (ainda não implementada)
 ```
 
 Cada camada só sobrescreve as opções que ela declara; o resto
-continua valendo da camada anterior. Um `.nas/config.toml` com
+continua valendo da camada anterior. Um `.ae/config.toml` com
 `tab_width = 2` muda só o `tab_width` — qualquer outra opção que o
-seu `~/.config/nas/config.toml` tenha definido continua valendo.
+seu `~/.config/ae/config.toml` tenha definido continua valendo.
 
 ## Configuração recuperável
 
@@ -43,16 +43,16 @@ Cada camada é lida e validada **por inteiro e separadamente** antes
 de qualquer valor ser aplicado:
 
 - `config.toml`/`keymap.toml`/`theme.toml` do usuário são a única
-  camada de verdade que a abertura normal do nas tem. Se qualquer um
+  camada de verdade que a abertura normal do æ tem. Se qualquer um
   dos três tiver um erro, **nada** é aplicado — a configuração em uso
-  continua a mesma de antes (na abertura, o padrão embutido do nas) —
+  continua a mesma de antes (na abertura, o padrão embutido do æ) —
   e o(s) erro(s) aparece(m) na echo area, com arquivo, linha e coluna
   quando fizer sentido.
-- `.nas/config.toml` (projeto) é **isolado**: um erro nele nunca
+- `.ae/config.toml` (projeto) é **isolado**: um erro nele nunca
   descarta a configuração do usuário. Só a camada de projeto é
   ignorada (fica valendo padrão + usuário); o erro ainda aparece na
   echo area, pra você saber que ela não foi aplicada.
-- **O nas abre normalmente mesmo assim**, nos dois casos. Um erro de
+- **O æ abre normalmente mesmo assim**, nos dois casos. Um erro de
   configuração nunca é motivo pra recusar abrir.
 
 ## `config.toml`
@@ -61,26 +61,26 @@ de qualquer valor ser aplicado:
 
 | Opção | Tipo | Padrão | Vale no projeto? | O que faz |
 |---|---|---|---|---|
-| `keyboard_layout` | `"qwerty"` \| `"qwerty-abnt"` | `"qwerty"` | não | Layout físico do teclado — mesma opção que a variável de ambiente `NAS_KEYBOARD_LAYOUT` já controla. Se a variável estiver definida, ela vence (é uma troca rápida, só desta sessão); sem ela, vale o que `config.toml` disser. |
+| `keyboard_layout` | `"qwerty"` \| `"qwerty-abnt"` | `"qwerty"` | não | Layout físico do teclado — mesma opção que a variável de ambiente `AE_KEYBOARD_LAYOUT` já controla. Se a variável estiver definida, ela vence (é uma troca rápida, só desta sessão); sem ela, vale o que `config.toml` disser. |
 | `tab_width` | inteiro, 1 a 16 | `4` | **sim** | Quantas colunas `Tab` insere, quando `indent_with_spaces` for `true`. Com `indent_with_spaces = false` (o padrão), esta opção não tem efeito — `Tab` insere um caractere de tabulação, não espaços. |
-| `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o nas já fazia antes desta opção existir). |
+| `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o æ já fazia antes desta opção existir). |
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
-| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, nas reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
+| `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, æ reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
-| `start_screen` | boolean | `true` | no | Whether nas opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, nas opens straight on the empty buffer. |
+| `start_screen` | boolean | `true` | no | Whether æ opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, æ opens straight on the empty buffer. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows` e `start_screen` não valem em
-`.nas/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
+`.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
 ### Projeto é restrito
 
-`.nas/config.toml`, na raiz do projeto, é pra combinar convenções de
+`.ae/config.toml`, na raiz do projeto, é pra combinar convenções de
 formatação entre quem edita o mesmo código — nunca pra mudar como o
-nas se comporta como programa:
+æ se comporta como programa:
 
 - nunca executa código — é só dados, como o resto;
 - só aceita as opções marcadas "sim" na tabela acima; qualquer outra
@@ -95,19 +95,19 @@ Uma chave desconhecida ou um valor fora do esperado aponta o arquivo,
 a linha e a coluna, e sugere o nome certo quando for parecido:
 
 ```
-/home/alguem/.config/nas/config.toml:2:1: chave desconhecida: "tabwidth" (você quis dizer "tab_width"?)
+/home/alguem/.config/ae/config.toml:2:1: chave desconhecida: "tabwidth" (você quis dizer "tab_width"?)
 ```
 
-Uma opção fora do permitido em `.nas/config.toml`:
+Uma opção fora do permitido em `.ae/config.toml`:
 
 ```
-projeto/.nas/config.toml:1:1: a opção "line_numbers" só vale na configuração do usuário, não no projeto
+projeto/.ae/config.toml:1:1: a opção "line_numbers" só vale na configuração do usuário, não no projeto
 ```
 
 ### Exemplo
 
 ```toml
-# ~/.config/nas/config.toml
+# ~/.config/ae/config.toml
 keyboard_layout = "qwerty-abnt"
 tab_width = 2
 indent_with_spaces = true
@@ -116,14 +116,14 @@ wrap = "on"
 ```
 
 ```toml
-# <projeto>/.nas/config.toml — só as opções marcadas "sim" valem aqui
+# <projeto>/.ae/config.toml — só as opções marcadas "sim" valem aqui
 tab_width = 2
 indent_with_spaces = true
 ```
 
 ## `keymap.toml`
 
-Aplicado **por cima** de `crates/nas-keys/keymap/default.toml` —
+Aplicado **por cima** de `crates/ae-keys/keymap/default.toml` —
 você só escreve as diferenças, nunca o keymap inteiro. O merge é por
 tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[prefixes.time]`,
 `[universal]`, `[resize]` etc. se combinam uma a uma com a tabela
@@ -192,30 +192,30 @@ embutido já passa: toda tecla precisa ter um formato reconhecido
 prefixo) precisa existir. Um comando inexistente:
 
 ```
-/home/alguem/.config/nas/keymap.toml: ação desconhecida no keymap: "voar"
+/home/alguem/.config/ae/keymap.toml: ação desconhecida no keymap: "voar"
 ```
 
 Dois nomes de ação descontinuados ainda são aceitos, por
 compatibilidade — `prompt-goto-line`/`prompt-search`, renomeados pra
 `goto-line`/`search` (docs/decisions/0013-linha-de-comando.md) — mas
-`nas --check-config` (e a abertura normal) avisa, sem recusar:
+`ae --check-config` (e a abertura normal) avisa, sem recusar:
 
 ```
-/home/alguem/.config/nas/keymap.toml: nome antigo "prompt-goto-line", use "goto-line"
+/home/alguem/.config/ae/keymap.toml: nome antigo "prompt-goto-line", use "goto-line"
 ```
 
 ### `[commands]` não é mais lido daqui
 
 Até a ADR 0016, `[commands]` dava uma descrição curta pra cada nome
 de comando — hoje essa descrição vem do catálogo de interface
-(`~/.config/nas/i18n/<idioma>.ftl`, ver "Catálogos de interface
+(`~/.config/ae/i18n/<idioma>.ftl`, ver "Catálogos de interface
 (i18n)", abaixo), não mais do `keymap.toml`. Uma tabela `[commands]`
 deixada aqui por um `keymap.toml` antigo não tem efeito nenhum
 (não é mais lida ao montar o keymap) — só gera um aviso, nunca um
 erro:
 
 ```
-/home/alguem/.config/nas/keymap.toml: [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
+/home/alguem/.config/ae/keymap.toml: [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/ae/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
 ```
 
 ### `[system_prefixes]` is no longer read
@@ -225,7 +225,7 @@ The history keys moved from the `Ctrl+t` prefix to `@`
 left in an old `keymap.toml` has no effect, and only warns:
 
 ```
-/home/alguem/.config/nas/keymap.toml: [system_prefixes] is no longer read — the history keys moved from Ctrl+t to [prefixes.time], opened by "@" (docs/keys.md §5.14)
+/home/alguem/.config/ae/keymap.toml: [system_prefixes] is no longer read — the history keys moved from Ctrl+t to [prefixes.time], opened by "@" (docs/keys.md §5.14)
 ```
 
 To change a history key now, write it in `[prefixes.time]`.
@@ -255,13 +255,13 @@ existe (ficaria ambíguo); o alvo precisa ser um nome que exista.
 Removido com `chave = false`, como qualquer outro atalho:
 
 ```
-/home/alguem/.config/nas/keymap.toml: [aliases] não pode usar "search": já é o nome de um comando existente
+/home/alguem/.config/ae/keymap.toml: [aliases] não pode usar "search": já é o nome de um comando existente
 ```
 
 ### Exemplo
 
 ```toml
-# ~/.config/nas/keymap.toml
+# ~/.config/ae/keymap.toml
 [visual]
 j = false            # desliga "j" (mover à esquerda)
 z = "move-left"      # e liga no lugar dele
@@ -319,17 +319,17 @@ ignorado em silêncio.
 
 Azul `#6EA8FF` (IA), amarelo `#F2B705` (falta revisar) e vermelho
 `#FF6B5E` (alarme/negação) nunca aparecem no tema padrão. Um
-`theme.toml` seu pode usá-las — não é proibido — mas `nas
+`theme.toml` seu pode usá-las — não é proibido — mas `ae
 --check-config` e a abertura normal avisam (aviso, nunca erro):
 
 ```
-/home/alguem/.config/nas/theme.toml: o escopo "comment" do tema usa uma cor reservada pra estado (#6EA8FF) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
+/home/alguem/.config/ae/theme.toml: o escopo "comment" do tema usa uma cor reservada pra estado (#6EA8FF) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
 ```
 
 ### Exemplo
 
 ```toml
-# ~/.config/nas/theme.toml
+# ~/.config/ae/theme.toml
 [comment]
 fg = "#5C6370"   # só a cor muda — continua itálico, do padrão
 
@@ -349,13 +349,13 @@ pt-BR, hoje (docs/decisions/0016-i18n.md). Which one is used: the
 `language` option above; otherwise the system locale from `LC_ALL`,
 then `LC_MESSAGES`, then `LANG`; otherwise English.
 
-Pra sobrescrever uma mensagem individual sem esperar um PR no nas,
-`~/.config/nas/i18n/<idioma>.ftl` (mesma pasta de `config.toml`) some
+Pra sobrescrever uma mensagem individual sem esperar um PR no æ,
+`~/.config/ae/i18n/<idioma>.ftl` (mesma pasta de `config.toml`) some
 por cima do catálogo embutido daquele idioma — uma chave que o seu
 arquivo não mencionar continua vindo do catálogo embutido:
 
 ```ftl
-# ~/.config/nas/i18n/en.ftl
+# ~/.config/ae/i18n/en.ftl
 window-close-only-window = Nothing else to close.
 ```
 
@@ -365,46 +365,59 @@ comando (`command-desc-<nome>`, docs/keys.md regra 7, usada nas
 dicas which-key e na paleta) — o resto da interface ainda está em
 português, direto no código, migrando em PRs seguintes (ADR 0016).
 Pra sobrescrever a descrição de um comando (ex.: "delete" pra algo
-mais claro pra você), é aqui — `~/.config/nas/i18n/<idioma>.ftl` —
+mais claro pra você), é aqui — `~/.config/ae/i18n/<idioma>.ftl` —
 não mais em `keymap.toml`:
 
 ```ftl
-# ~/.config/nas/i18n/en.ftl
+# ~/.config/ae/i18n/en.ftl
 command-desc-delete = remove selection
 ```
 
 ## Recarregar
 
 Salvar `config.toml`, `keymap.toml` ou `theme.toml` de dentro do
-próprio nas recarrega as três camadas de dados automaticamente — a
+próprio æ recarrega as três camadas de dados automaticamente — a
 mesma regra de tudo ou nada: se o que você acabou de salvar (ou
 qualquer outra camada) tiver um erro, a configuração em uso **não
 muda**, e o erro aparece na echo area; sem erro, a configuração nova
 (keymap e/ou tema, o que tiver mudado) entra em vigor na hora, sem
-precisar reiniciar o nas.
+precisar reiniciar o æ.
 
-## `nas --check-config`
+## Coming from nas
+
+The editor was called nas until 2026-12-15. The first time `ae` runs,
+`~/.config/nas/`, `~/.local/state/nas/` and the project's `.nas/` are
+renamed to `~/.config/ae/`, `~/.local/state/ae/` and `.ae/`, and the
+echo area says so once. If both the old and the new exist, the new one
+is used, neither is touched, and it warns once. `ae hook`, `ae --mcp`
+and `--no-config` move only the history; what nobody saw happen is
+told the next time the editor opens.
+
+`NAS_KEYBOARD_LAYOUT` still works for now, with a one-time warning;
+the new name wins.
+
+## `ae --check-config`
 
 Valida `config.toml`/`keymap.toml`/`theme.toml` (usuário e, se você
-estiver numa raiz de projeto, `.nas/config.toml`) sem abrir nenhum
+estiver numa raiz de projeto, `.ae/config.toml`) sem abrir nenhum
 terminal — imprime os erros, se houver, e sai com um código
 diferente de zero. Avisos (como o de cor reservada, acima) aparecem
 mesmo numa configuração válida, sem mudar o código de saída:
 
 ```sh
-$ nas --check-config
+$ ae --check-config
 Configuração válida.
 $ echo $?
 0
 
-$ nas --check-config
-/home/alguem/.config/nas/config.toml:3:13: tab_width: esperava um número entre 1 e 16, recebeu 99
+$ ae --check-config
+/home/alguem/.config/ae/config.toml:3:13: tab_width: esperava um número entre 1 e 16, recebeu 99
 $ echo $?
 1
 
-$ nas --check-config
+$ ae --check-config
 Configuração válida.
-/home/alguem/.config/nas/theme.toml: o escopo "comment" do tema usa uma cor reservada pra estado (#6EA8FF) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
+/home/alguem/.config/ae/theme.toml: o escopo "comment" do tema usa uma cor reservada pra estado (#6EA8FF) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
 $ echo $?
 0
 ```
@@ -412,20 +425,20 @@ $ echo $?
 Útil pra checar antes de editar na mão (ou num hook de pre-commit,
 se você versiona sua configuração).
 
-## `nas --no-config`
+## `ae --no-config`
 
 Abre ignorando `config.toml`, `keymap.toml`, `theme.toml`,
-`.nas/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
-o padrão embutido do nas (inglês, no caso do catálogo de interface),
+`.ae/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
+o padrão embutido do æ (inglês, no caso do catálogo de interface),
 como se nenhum arquivo de configuração existisse. Nenhum deles é
 lido, nem validado.
 
-É a saída pra quando a própria configuração deixa o nas inutilizável
+É a saída pra quando a própria configuração deixa o æ inutilizável
 — um `keymap.toml` que desligou o atalho que você precisava pra
 corrigir o `keymap.toml`, por exemplo. Com `--no-config`, você abre
 no padrão, corrige o arquivo com os atalhos de sempre, e na próxima
 vez abre normalmente:
 
 ```sh
-nas --no-config ~/.config/nas/keymap.toml
+ae --no-config ~/.config/ae/keymap.toml
 ```

@@ -1,6 +1,6 @@
-# Observação de agentes no nas
+# Observação de agentes no æ
 
-Referência de `nas hook` — a decisão está em
+Referência de `ae hook` — a decisão está em
 `docs/decisions/0009-integracao-por-observacao.md` (§4, §5); este
 documento é só como configurar o que já existe e como conferir que
 está funcionando, não as razões por trás.
@@ -9,18 +9,18 @@ está funcionando, não as razões por trás.
 três eventos abaixo, e só os níveis de certeza "confirmada" e
 "desconhecida" (ADR 0009 §4 — "inferida" fica para depois).
 
-## Instalando com `nas hooks install`
+## Instalando com `ae hooks install`
 
 ```sh
-nas hooks install
+ae hooks install
 ```
 
 Descobre a raiz do projeto (a mesma lógica de `ProjectId::discover`
-usada pelo resto do nas) e grava os três eventos abaixo — sempre
+usada pelo resto do æ) e grava os três eventos abaixo — sempre
 juntos, nunca um sem o outro (ver "por que os três juntos" mais
 abaixo) — em `.claude/settings.local.json` (pessoal, fora do
 Git — o padrão). O comando gravado usa o caminho absoluto do binário
-atual (`std::env::current_exe`, canonicalizado), nunca só `nas` —
+atual (`std::env::current_exe`, canonicalizado), nunca só `ae` —
 não depende do `PATH` de quem rodar o hook depois. O caminho é
 escapado com aspas simples de shell, pra funcionar mesmo se tiver um
 espaço; instalações antigas (sem aspas) continuam reconhecidas, e
@@ -30,7 +30,7 @@ espaço; instalações antigas (sem aspas) continuam reconhecidas, e
   arquivo pessoal — só se você quiser que todo mundo que clonar o
   projeto tenha a observação, sabendo que o hook vai falhar
   silenciosamente (nunca bloqueando a edição, "falhar aberto" abaixo)
-  em qualquer máquina sem `nas` no mesmo caminho.
+  em qualquer máquina sem `ae` no mesmo caminho.
 - `--user` grava em `~/.claude/settings.json` (fora do projeto,
   "sempre, em todo projeto") em vez dos dois arquivos de projeto.
 - `--yes` pula a confirmação — sem ela, o comando mostra o diff do
@@ -44,33 +44,38 @@ Rodar `install` de novo é idempotente (não duplica nada); se os três
 hooks já existirem apontando pra outro caminho de binário (a máquina
 mudou, ou o binário foi movido), `install` atualiza o caminho gravado
 em vez de acrescentar uma segunda entrada. Se o `matcher` do grupo que
-já tem a entrada do nas divergir do esperado, `install` também o
+já tem a entrada do æ divergir do esperado, `install` também o
 corrige — só nesse grupo, nunca no de outra ferramenta, mesmo que
 compartilhe o mesmo evento. Um JSON já inválido no arquivo nunca é
 tocado — o comando explica o erro e sai com código diferente de zero.
 
-`nas hooks uninstall` (com as mesmas flags de escopo) remove só as
-entradas do nas, com o mesmo diff e confirmação — nunca os hooks de
+Entries that still call `nas hook`, from before the editor was renamed
+(`docs/decisions/0024-the-name.md`), show as outdated in `status`.
+`install` makes them call `ae hook` in all three files below, whatever
+scope was asked for, each with its own diff and confirmation.
+
+`ae hooks uninstall` (com as mesmas flags de escopo) remove só as
+entradas do æ, com o mesmo diff e confirmação — nunca os hooks de
 outra ferramenta no mesmo arquivo, mesmo que compartilhem o mesmo
 `matcher`.
 
-`nas hooks status` mostra, para os três arquivos possíveis
+`ae hooks status` mostra, para os três arquivos possíveis
 (`.claude/settings.local.json`, `.claude/settings.json`,
 `~/.claude/settings.json`), se cada um existe, se tem os hooks do
-nas, se o caminho gravado confere com o binário atual e se esse
+æ, se o caminho gravado confere com o binário atual e se esse
 binário ainda existe — e quantos registros pendentes (`hook_pending/`)
 um `PreToolUse` sem `PostToolUse` ainda deixou em aberto.
 
 **O Claude Code só lê os hooks no início da sessão** — depois de rodar
-`nas hooks install` (ou `uninstall`), abra uma sessão nova para que a
+`ae hooks install` (ou `uninstall`), abra uma sessão nova para que a
 mudança valha; uma sessão já aberta continua com a configuração de
 hooks de quando começou.
 
 ## Configurando os hooks à mão (referência)
 
-`nas hooks install` é a forma recomendada — o que segue é só
+`ae hooks install` é a forma recomendada — o que segue é só
 referência, pra quem quiser entender (ou reproduzir) o que o comando
-grava, ou configurar manualmente numa máquina sem `nas hooks install`
+grava, ou configurar manualmente numa máquina sem `ae hooks install`
 disponível (uma versão mais antiga do binário, por exemplo).
 
 Os hooks são configurados numa chave `hooks` dentro de
@@ -78,17 +83,17 @@ Os hooks são configurados numa chave `hooks` dentro de
 `.claude/settings.json` (versionado; só se você quiser que todo mundo
 que clonar o projeto tenha a observação, e souber que o hook vai
 falhar silenciosamente — nunca bloqueando a edição, ver "falhar
-aberto" abaixo — em qualquer máquina sem `nas` no mesmo caminho).
+aberto" abaixo — em qualquer máquina sem `ae` no mesmo caminho).
 
 Descubra o caminho absoluto do binário instalado nesta máquina:
 
 ```sh
-which nas
+which ae
 ```
 
 E grave os três eventos **juntos** em `.claude/settings.local.json`
 (crie o arquivo se ainda não existir), substituindo
-`/caminho/para/nas` pelo que `which nas` imprimiu:
+`/caminho/para/ae` pelo que `which ae` imprimiu:
 
 ```json
 {
@@ -96,7 +101,7 @@ E grave os três eventos **juntos** em `.claude/settings.local.json`
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "/caminho/para/nas hook session-start" }
+          { "type": "command", "command": "/caminho/para/ae hook session-start" }
         ]
       }
     ],
@@ -104,7 +109,7 @@ E grave os três eventos **juntos** em `.claude/settings.local.json`
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "/caminho/para/nas hook pre-tool-use" }
+          { "type": "command", "command": "/caminho/para/ae hook pre-tool-use" }
         ]
       }
     ],
@@ -112,7 +117,7 @@ E grave os três eventos **juntos** em `.claude/settings.local.json`
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "/caminho/para/nas hook post-tool-use" }
+          { "type": "command", "command": "/caminho/para/ae hook post-tool-use" }
         ]
       }
     ]
@@ -152,14 +157,14 @@ desta etapa.
 
 ## Chave de histórico: caminho canônico
 
-Toda chave de arquivo que o `nas hook` grava (journal, `last_save`,
+Toda chave de arquivo que o `ae hook` grava (journal, `last_save`,
 `originals`) é o caminho **canônico absoluto** — segue links
 simbólicos e normaliza `..`, mesmo pra um caminho que ainda não existe
-(o `Write` de um arquivo novo). O `nas-term` usa a mesma regra pra
+(o `Write` de um arquivo novo). O `ae` usa a mesma regra pra
 achar um buffer já aberto a partir dessa chave (revisar um trecho da
 IA, restaurar um checkpoint, ou reabrir o mesmo arquivo por outro
 caminho) — sem isto, abrir um arquivo por um caminho relativo ou que
-atravessa um link simbólico faria o `nas-term` não reconhecer o seu
+atravessa um link simbólico faria o `ae` não reconhecer o seu
 próprio buffer como o mesmo arquivo que o hook (ou um checkpoint)
 já conhecia.
 
@@ -176,16 +181,16 @@ distinto antes desta etapa.
 
 Uma chave relativa (do parágrafo acima) ou um caminho absoluto de um
 arquivo fora da raiz do projeto (um arquivo de outro projeto aberto na
-mesma sessão do `nas-term`) nunca é uma chave **válida** pra este
-projeto — `nas_history::is_valid_project_key` é a regra única: só um
+mesma sessão do `ae`) nunca é uma chave **válida** pra este
+projeto — `ae_history::is_valid_project_key` é a regra única: só um
 caminho absoluto dentro da raiz canônica do projeto conta. O
-checkpoint de sessão (`nas hook session-start`, e o equivalente em
-`nas-commands`), a revisão (`@ v`) e restaurar um checkpoint
+checkpoint de sessão (`ae hook session-start`, e o equivalente em
+`ae-commands`), a revisão (`@ v`) e restaurar um checkpoint
 (`@ r`) ignoram (nunca apagam) uma chave assim — sem isto, ela
 apareceria em toda revisão deste projeto como "arquivo removido", e
 aceitar ou rejeitar esse trecho recriaria um arquivo no lugar errado.
 
-`nas history prune-keys` lista as chaves inválidas já gravadas em
+`ae history prune-keys` lista as chaves inválidas já gravadas em
 `originals/`/`last_saves/` deste projeto, com o motivo (`relativa` ou
 `fora da raiz`), e remove (com confirmação `[s/N]`; `--yes` pula) só
 esses dois registros — nunca o `journal.jsonl` nem os objetos
@@ -197,25 +202,25 @@ a ser rastreado é quem roda o comando, editando-o de novo.
 
 ## Falhar aberto e rápido
 
-`nas hook` nunca impede uma edição do agente: sempre termina com
+`ae hook` nunca impede uma edição do agente: sempre termina com
 código de saída 0, nada no stdout, e espera a trava do histórico só
 por um tempo curto antes de desistir (a mudança cai para desconhecida
 nesse caso, como qualquer par incompleto). Erros só vão para o log de
-arquivo que `nas-term`/`nas --mcp` já usam (nunca para a tela, nunca
-para o stdout do hook) — ver o caminho impresso por `nas` ao abrir, ou
-`~/.local/state/nas/` se precisar achar o log fora de uma sessão
+arquivo que `ae`/`ae --mcp` já usam (nunca para a tela, nunca
+para o stdout do hook) — ver o caminho impresso por `ae` ao abrir, ou
+`~/.local/state/ae/` se precisar achar o log fora de uma sessão
 aberta.
 
 ## Lista de verificação manual (com uma sessão real do Claude Code)
 
-1. Com `nas` já compilado (`cargo build --release`), rode
-   `nas hooks install --yes` num projeto de teste — confira que
-   `nas hooks status` mostra os três eventos com "caminho confere" e
+1. Com `ae` já compilado (`cargo build --release`), rode
+   `ae hooks install --yes` num projeto de teste — confira que
+   `ae hooks status` mostra os três eventos com "caminho confere" e
    "binário existe".
 2. Abra uma sessão do Claude Code nesse projeto e peça para ele editar
    (ou criar) um arquivo de texto qualquer — qualquer pedido que use
    `Edit`/`Write` serve.
-3. Abra `nas` no mesmo projeto, abra o arquivo que o agente tocou, e
+3. Abra `ae` no mesmo projeto, abra o arquivo que o agente tocou, e
    pressione `@ b` — a edição do agente deve aparecer na lista,
    com o autor `IA (claude-code, sessão <algo>)` e o nível
    `[confirmada]` ao lado.
@@ -238,12 +243,12 @@ aberta.
 
 ## Revisão viva
 
-Enquanto `@ v`/`@ V` está aberta, o `nas-term` confere
+Enquanto `@ v`/`@ V` está aberta, o `ae` confere
 periodicamente (mesmo laço e intervalo de `check_external_changes`,
 `main.rs::EXTERNAL_CHANGE_CHECK_INTERVAL`) se `journal.jsonl` mudou
 desde a última vez que os trechos foram montados — um `stat`, barato;
 só remonta de verdade se `mtime`/tamanho mudaram. Isso cobre o caso
-comum desta ADR: uma sessão do Claude Code (via `nas hook`, rodando
+comum desta ADR: uma sessão do Claude Code (via `ae hook`, rodando
 num processo separado) continuar editando o projeto enquanto alguém
 revisa o que ela já fez. Sem isto, a revisão ficava presa no instante
 em que foi aberta — só um `@ x`/`@ v` de novo mostraria o

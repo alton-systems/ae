@@ -1,15 +1,19 @@
-# As teclas do nas
+# As teclas do æ
 
-Esta é a especificação do sistema de teclas do nas. A partir deste
+Esta é a especificação do sistema de teclas do æ. A partir deste
 documento, **a especificação vive aqui**, não no pacote de Emacs
 [nas-keys](https://github.com/2gab/nas-keys) — ver
 `docs/decisions/0004-especificacao-de-teclas-no-nas.md`. O nas-keys
 continua existindo, mas passa a ser atualizado a partir deste arquivo,
 não o contrário.
 
-A implementação em dados é `crates/nas-keys/keymap/default.toml`; a
+The key system itself is called **zigen** (字根, "character root", the
+term from the Wubi input method) and will move to its own repository
+(`docs/decisions/0024-the-name.md`).
+
+A implementação em dados é `crates/ae-keys/keymap/default.toml`; a
 mecânica de como um estado, prefixo, verbo e unidade funcionam é
-`crates/nas-keys/src/machine.rs`. Nenhuma tecla deveria estar
+`crates/ae-keys/src/machine.rs`. Nenhuma tecla deveria estar
 hardcoded em Rust — se você acha uma, é um bug nesta separação.
 
 ## 1. A ideia central
@@ -18,7 +22,7 @@ Na escrita chinesa, um ideograma é formado por **radicais**, partes
 pequenas com significado próprio. Quem conhece os radicais entende um
 ideograma que nunca viu.
 
-O nas aplica isso ao teclado:
+O æ aplica isso ao teclado:
 
 - **Cada tecla é um radical** com **um significado só**, que vale em
   qualquer contexto.
@@ -92,7 +96,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 7. **Tudo é um comando com nome e descrição.** Toda ação tem um nome
    (usado no keymap) e uma descrição curta (usada nas dicas) — a
    chave `command-desc-<nome>` dos catálogos de interface
-   (`crates/nas-i18n/catalogs/`, docs/decisions/0016-i18n.md §2), não
+   (`crates/ae-translations/catalogs/`, docs/decisions/0016-i18n.md §2), não
    mais uma tabela `[commands]` em `default.toml`.
 8. **Descobrível.** Depois de um verbo, de um prefixo ou de uma
    unidade, o editor mostra quais teclas podem vir em seguida e o que
@@ -167,8 +171,8 @@ Sem a quebra ligada, `k`/`l` continuam exatamente como antes desta
 ADR.
 
 `Page Down`/`Page Up` (sem modificador) movem o cursor por uma tela
-inteira, preservando a coluna — tratadas direto em `nas-term`
-(`App::handle_key`), nunca pelo `nas-keys`: o tamanho de "uma página"
+inteira, preservando a coluna — tratadas direto em `ae`
+(`App::handle_key`), nunca pelo `ae-keys`: o tamanho de "uma página"
 é o tamanho do terminal, que a máquina modal não tem como conhecer
 (ela é terminal-agnóstica de propósito, igual a Ctrl/`Shift+Espaço`,
 resolvidos antes dela pelo mesmo motivo). Funcionam em qualquer
@@ -295,9 +299,9 @@ caminho direto, como um `Ctrl+o` de digitar o caminho à mão sempre
 fez.
 
 `Ctrl+r` também resolve uma mudança externa detectada (o arquivo
-mudou no disco desde a última leitura/escrita do nas — `git
-checkout`, um formatador rodando fora do nas, outro programa editando
-o mesmo arquivo): o nas avisa na echo area (regra 8), sem recarregar
+mudou no disco desde a última leitura/escrita do æ — `git
+checkout`, um formatador rodando fora do æ, outro programa editando
+o mesmo arquivo): o æ avisa na echo area (regra 8), sem recarregar
 sozinho, e `Ctrl+r` é quem recarrega de propósito. `Ctrl+s` nunca
 sobrescreve uma mudança externa sem perguntar — pede a mesma
 confirmação (repetir a tecla) de `Ctrl+q`/`Ctrl+k`. Ver
@@ -305,9 +309,9 @@ docs/decisions/0005-historico-com-autoria.md §1.
 
 Esta tabela é dados: vive em `[system]`, em `default.toml`; a
 descrição de cada comando vem do catálogo de interface
-(`command-desc-<nome>`, docs/decisions/0016-i18n.md §2). `nas-term`
+(`command-desc-<nome>`, docs/decisions/0016-i18n.md §2). `ae`
 só sabe perguntar `Machine::system_action(tecla)` — nenhum atalho
-desta classe está escrito direto no código do nas-term.
+desta classe está escrito direto no código do ae.
 
 The history and checkpoint keys used to be a `Ctrl+t` prefix here.
 They moved to the `@` prefix (§5.14, 2026-12-14); `Ctrl+t` now does
@@ -465,7 +469,7 @@ ou a paleta mostrariam.
 
 **Buffers, Emacs-style.** Switching buffers is the alternate class
 (it was `Ctrl+b` until §10's open decision was settled; `Ctrl+b` is
-also tmux's default prefix, so inside tmux it never reached nas):
+also tmux's default prefix, so inside tmux it never reached æ):
 
 - `Alt+b` (`previous-buffer`) goes to the active window's previous
   buffer; pressing it again comes back. Each window remembers its own
@@ -507,7 +511,7 @@ movement, editing, selections (`|`), windows (Alt), buffers and files
 (Ctrl, and the Alt keys that switch buffers), history and review (`@`),
 system. Inside a section they are sorted by key, with the ones without
 a key last. Which area a command belongs to is data:
-`crates/nas-keys/keymap/groups.toml`. A search has no sections; the best
+`crates/ae-keys/keymap/groups.toml`. A search has no sections; the best
 match comes first.
 
 Com a paleta aberta: `↑`/`↓` movem a seleção na lista (dando a volta
@@ -535,7 +539,7 @@ existir pedem argumento assim: `goto-line` (ir para uma linha),
 (restaurar, pelo nome ou trecho dele) e `search` (buscar um texto).
 Since docs/decisions/0017-search-and-replace.md, `replace` takes one
 too: a sed-style expression (§5.11).
-Os comandos do registro de IA (`nas-commands` — `edit`, `open_file`,
+Os comandos do registro de IA (`ae-commands` — `edit`, `open_file`,
 `search` da ferramenta, não o `search` daqui...) nunca aparecem na
 linha de comando: os argumentos deles são pensados pra um agente, não
 pra quem digita.
@@ -677,7 +681,7 @@ bloqueada avisa na echo area, nunca falha em silêncio.
 | `g h` | manda o trecho sob o cursor pra janela irmã (arquivo real, na linha certa), sem sair da revisão | vive em `[prefixes.go]` (§5.5), não em `[review]` — compõe "ir para" (`g`) com "trecho" (`h`), por isso continua global, inclusive fora da janela de revisão |
 | `Esc` | sai da revisão, volta pro Visual | um degrau a mais na mesma cascata de `Esc` de sempre (cancela pendente; sem pendente, desfaz seleção; sem seleção, isto) |
 
-`h` fica fixado como um radical do nas **inteiro**, não só da
+`h` fica fixado como um radical do æ **inteiro**, não só da
 revisão — "trecho alterado" — mesmo que hoje só `[review]` de fato
 ligue algo a ele (ver §6). `H` não generaliza: "o próximo arquivo" só
 faz sentido com mais de um arquivo em jogo, o que só a revisão tem.
@@ -731,7 +735,7 @@ trecho nenhum pra agir sobre. `goto-hunk` (`g h`), por viver em
 **Relação com a issue #9** (modos: contexto + capacidades): o
 mecanismo de camada acima — `[review]` consultada primeiro, bloqueio
 por nome de ação, o resto cai no keymap resolvido — é o primeiro
-código real de "uma camada de teclas sobre outra" no nas, não só uma
+código real de "uma camada de teclas sobre outra" no æ, não só uma
 analogia. Não generaliza (só existe esta camada, o bloqueio é uma
 lista fixa em Rust, não há resolução de conflito) — isso fica pra
 quando a issue #9 chegar, trocando esta camada única por N camadas
@@ -769,7 +773,7 @@ step — and can be remapped in `keymap.toml` (docs/config.md).
 | `Alt+Enter` | step through the matches one by one (below) |
 | `Alt+x` | toggle regex (`$1`, `${name}`, `$$`, `\n` in the replacement) |
 | `Alt+c` | case: smart → exact → ignore |
-| `Alt+w` | toggle whole word — `w` is already nas's "word" unit |
+| `Alt+w` | toggle whole word — `w` is already æ's "word" unit |
 | `Up` / `Down` | past queries, per project |
 | `Esc` | cancel |
 
@@ -867,21 +871,21 @@ the review, `|` is blocked, like every key that edits the text.
 
 ### 5.13 Start screen
 
-When nas opens with no file, it opens on `*intro*`, a special
+When æ opens with no file, it opens on `*intro*`, a special
 read-only buffer (§5.8) with the start screen drawn over it, in the
 spirit of Vim's intro screen: line 1 with the cursor, `~` on the empty
 lines, the status line as usual (`*intro*`), and a block of plain text
 in the middle — no backgrounds, boxes or headings:
 
 ```
-                       nas
+              æ - author & editor
 
                   version 0.1.0
                      by 2gab
-          nas is free software, GPL-3.0
+          æ is free software, GPL-3.0
 
-             Sponsor nas development!
-   type  >sponsor<Enter>  to support nas
+             Sponsor æ development!
+   type  >sponsor<Enter>  to support æ
 
    type  Ctrl+o           to open a file
    type  Space p          for all commands
@@ -921,23 +925,23 @@ in the middle — no backgrounds, boxes or headings:
   already in Insert; a paste does the same, with the pasted text. Its
   history key is the unnamed buffer's, as before.
 - Never shown when a file is given on the command line, nor with the
-  `start_screen` option off (docs/config.md) — nas then opens on the
+  `start_screen` option off (docs/config.md) — æ then opens on the
   file, or on an empty `[no name]`.
 - **Back to it:** `intro` (palette or `>intro`, no key), like Vim's
   `:intro`, switches the window to `*intro*`, creating it if it was
   closed. It also comes back by itself when closing the last real
   buffer (`Ctrl+k`) leaves only special buffers, unless `start_screen`
   is off or it was `*intro*` itself being closed.
-- In a terminal too small for the block, only "nas" and the version
+- In a terminal too small for the block, only the title and the version
   show.
 
 `sponsor` (palette or `>sponsor`, no key) opens `*sponsor*`, a
-read-only page, "How to support nas": star the repository, report problems and
+read-only page, "How to support æ": star the repository, report problems and
 suggest ideas, contribute code, and "sponsorship is coming soon". Like
-every read-only buffer nas generates, it refuses edits ("This buffer
+every read-only buffer æ generates, it refuses edits ("This buffer
 is read-only"), never shows `[+]`, and is drawn as plain text — only
 the review buffer is drawn as a diff. Its
-URL lives in one constant (`SUPPORT_URL`, `crates/nas-term/src/
+URL lives in one constant (`SUPPORT_URL`, `crates/ae/src/
 sponsor.rs`), so it can later point to GitHub Sponsors.
 
 ### 5.14 Time (prefix `@`)
@@ -946,7 +950,7 @@ sponsor.rs`), so it can later point to GitHub Sponsors.
 review (docs/decisions/0005-historico-com-autoria.md,
 0008-modo-de-revisao.md). It reads as "at a point in time", the
 meaning it has in git's reflog syntax (`HEAD@{1}`, `@{yesterday}`),
-and it joins nas's symbol family: `/` split, `|` cursors, `>` command
+and it joins æ's symbol family: `/` split, `|` cursors, `>` command
 line, `@` time.
 
 `@` opens it in Visual and Review; `Alt+@` (`[universal]`) opens the
@@ -978,12 +982,12 @@ outside the table cancels, like any prefix (§3, rule 4).
 **How `@` arrives.** On US and ABNT2 alike `@` is Shift+2, on the
 number row, outside the layout diagrams: the qwerty-abnt translation
 leaves it alone. A bare `@` is plain text under every encoding. For
-`Alt+@`, nas asks the Kitty keyboard protocol for
+`Alt+@`, æ asks the Kitty keyboard protocol for
 `REPORT_ALTERNATE_KEYS` as well as `DISAMBIGUATE_ESCAPE_CODES`: an
 Alt+Shift combo then comes with the layout's shifted character, so
 `Alt+Shift+2` is `Alt+@`, not `Alt+2`. A legacy terminal (tmux without
 the protocol) sends `ESC @`, which is `Alt+@` too. The terminal tests
-are in `crates/nas-term/src/key_encoding_tests.rs`.
+are in `crates/ae/src/key_encoding_tests.rs`.
 
 ## 6. Teclas reservadas (não implementadas)
 
@@ -1043,28 +1047,28 @@ are in `crates/nas-term/src/key_encoding_tests.rs`.
 1. **Mude primeiro este documento (`docs/keys.md`).** Se a mudança
    quebra uma regra da §3, pare e pense de novo — as regras existem
    pra manter o sistema previsível.
-2. **Depois, `crates/nas-keys/keymap/default.toml`** — a tecla, o
+2. **Depois, `crates/ae-keys/keymap/default.toml`** — a tecla, o
    objeto ou o prefixo novo. Um movimento horizontal ou vertical novo
    só precisa de uma linha em `[visual]`: o objeto correspondente é
    derivado dali (§5.3), não se declara separado.
 3. Se a mudança precisar de lógica nova (não só de dados), ela vai em
-   `crates/nas-keys/src/machine.rs` — só se for genérica (vale pra
+   `crates/ae-keys/src/machine.rs` — só se for genérica (vale pra
    qualquer verbo/unidade/prefixo), nunca uma tecla específica
    hardcoded. Um nome de ação/verbo/unidade/objeto/comando de sistema
    novo entra na lista de `all_command_names` (ADR 0016 §2), com a
    descrição em inglês na chave `command-desc-<nome>` de
-   `crates/nas-i18n/catalogs/en.ftl` (pt-BR fica a cargo de quem
+   `crates/ae-translations/catalogs/en.ftl` (pt-BR fica a cargo de quem
    traduzir, não bloqueia o PR).
    A command that runs on its own also goes in one group of
-   `crates/nas-keys/keymap/groups.toml`, the palette's section (§5.9).
-4. **Mantenha os testes passando** (`cargo test -p nas-keys`) e cubra
+   `crates/ae-keys/keymap/groups.toml`, the palette's section (§5.9).
+4. **Mantenha os testes passando** (`cargo test -p ae-keys`) e cubra
    o comportamento novo com um teste. Se o comportamento de uma tecla
    existente mudar, ajuste o teste correspondente e explique por quê
    no commit.
-5. Se a mudança afeta `nas-term` (uma ação nova que precisa de um
+5. Se a mudança afeta `ae` (uma ação nova que precisa de um
    método do `Document`, por exemplo), ela só deveria mexer em
-   `crates/nas-term/src/app.rs` — nunca direto em `nas-keys` nem em
-   `nas-editor`, que não se conhecem.
+   `crates/ae/src/app.rs` — nunca direto em `ae-keys` nem em
+   `ae-text`, que não se conhecem.
 
 ## 10. Decisões em aberto
 
@@ -1072,5 +1076,5 @@ are in `crates/nas-term/src/key_encoding_tests.rs`.
   alternar.**~~ Decided (2026-12-14): it does. `Alt+b` goes to the
   window's previous buffer, `Alt+Shift+B` opens the buffer list, and
   `Ctrl+b` is gone — it is also tmux's default prefix, so inside tmux
-  it never reached nas. See §5.8, "Buffers, Emacs-style", and
+  it never reached æ. See §5.8, "Buffers, Emacs-style", and
   docs/decisions/0015-windows.md, buffers amendment.

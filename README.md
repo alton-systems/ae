@@ -1,8 +1,12 @@
-# nas
+# æ (pronounced *ash*) — author & editor
 
-nas is the editor where you can trust the AI's work, because you see,
+**Nothing Acts Silently.**
+
+*(formerly nas)*
+
+æ is the editor where you can trust the AI's work, because you see,
 understand and undo everything it does. In other editors the AI edits
-files; in nas it works through the editor, with a contract, a
+files; in æ it works through the editor, with a contract, a
 permission and an undo. The keys follow a system of radicals and
 compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
 
@@ -12,10 +16,10 @@ compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
    description and a declared effect (`pure`, `read-file`,
    `write-buffer`, `write-history`, `write-file`, …). Argument
    validation and the JSON Schema the AI receives come from it
-   (`nas-commands`).
+   (`ae-commands`).
 2. **Permission by effect.** What a command may do follows from its
    effect; anything that writes asks first, under a per-project policy
-   (`nas --permissions`).
+   (`ae --permissions`).
 3. **Every change is reversible.** An authored history records who
    changed what (you or an agent), with named checkpoints and a review
    mode to accept or reject an agent's changes hunk by hunk.
@@ -28,14 +32,14 @@ compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
 - **Milestone 1 — a usable editor** with the modal key system: done.
 - **Phase 2 — authored history**, journal and named checkpoints
   ([ADR 0005](docs/decisions/0005-historico-com-autoria.md)): done.
-- **Phase 3 — "the AI works through nas"**
+- **Phase 3 — "the AI works through æ"**
   ([ADR 0006](docs/decisions/0006-ia-trabalha-pelo-nas.md)): done. It
   ended where the ADR planned to decide, and the main integration
-  became **observation**: `nas hook` records authorship and session
+  became **observation**: `ae hook` records authorship and session
   checkpoints from Claude Code's hooks, without the agent changing
   tools ([ADR 0009](docs/decisions/0009-integracao-por-observacao.md),
   [`docs/observacao.md`](docs/observacao.md)). The MCP server
-  (`nas --mcp`, [`docs/mcp.md`](docs/mcp.md)) remains, off by default.
+  (`ae --mcp`, [`docs/mcp.md`](docs/mcp.md)) remains, off by default.
 - **Daily-use block** — done:
   - syntax highlighting with Tree-sitter ([ADR 0010](docs/decisions/0010-destaque-de-sintaxe.md))
   - soft wrap ([ADR 0011](docs/decisions/0011-quebra-de-linha.md))
@@ -56,15 +60,15 @@ An embedded Lisp for user scripting is postponed, not cancelled
 
 ```
 crates/
-  nas-term/      # the binary: ratatui/crossterm interface, event loop, nas hook
-  nas-editor/    # editor state: documents, cursors, transactions (on helix-core)
-  nas-keys/      # the modal state machine and keyboard layout translation
-  nas-history/   # authored history, journal, checkpoints
-  nas-commands/  # the typed command registry: name, arguments, effect
-  nas-config/    # layered configuration: config.toml, keymap.toml, theme.toml
-  nas-i18n/      # interface catalogs (Project Fluent) and locale
-  nas-mcp/       # the MCP adapter over nas-commands (nas --mcp)
-  nas-syntax/    # Tree-sitter: syntax highlighting and symbols
+  ae/              # the binary: ratatui/crossterm interface, event loop, ae hook
+  ae-text/         # editor state: documents, cursors, transactions (on helix-core)
+  ae-keys/         # the modal state machine and keyboard layout translation
+  ae-history/      # authored history, journal, checkpoints
+  ae-commands/     # the typed command registry: name, arguments, effect
+  ae-config/       # layered configuration: config.toml, keymap.toml, theme.toml
+  ae-translations/ # interface catalogs (Project Fluent) and locale
+  ae-mcp/          # the MCP adapter over ae-commands (ae --mcp)
+  ae-syntax/       # Tree-sitter: syntax highlighting and symbols
 docs/decisions/  # ADRs, one short note per important decision
 ```
 
@@ -76,32 +80,32 @@ Rules for people and agents working in this repository are in
 Rust 1.96 or newer:
 
 ```sh
-cargo install --path crates/nas-term --locked
+cargo install --path crates/ae --locked
 ```
 
-This installs the `nas` binary.
+This installs the `ae` binary.
 
 ## Usage
 
 ```sh
-nas path/to/file.txt
+ae path/to/file.txt
 ```
 
 While developing, without installing:
 
 ```sh
-cargo run -p nas-term -- path/to/file.txt
+cargo run -p ae -- path/to/file.txt
 ```
 
 Other entry points:
 
 | Command | What it does |
 |---|---|
-| `nas hooks install` | registers `nas hook` in Claude Code's hooks ([`docs/observacao.md`](docs/observacao.md)) |
-| `nas --check-config` | checks the configuration files and exits |
-| `nas --no-config` | starts with the built-in defaults only |
-| `nas --permissions` | shows (or creates) this project's permission policy |
-| `nas --mcp` | runs the MCP server over stdio ([`docs/mcp.md`](docs/mcp.md)) |
+| `ae hooks install` | registers `ae hook` in Claude Code's hooks ([`docs/observacao.md`](docs/observacao.md)) |
+| `ae --check-config` | checks the configuration files and exits |
+| `ae --no-config` | starts with the built-in defaults only |
+| `ae --permissions` | shows (or creates) this project's permission policy |
+| `ae --mcp` | runs the MCP server over stdio ([`docs/mcp.md`](docs/mcp.md)) |
 
 ## Keys in short
 
@@ -127,19 +131,19 @@ Every key can be changed in `keymap.toml` ([`docs/config.md`](docs/config.md)).
 ### Keyboard layout
 
 Keys are declared by their physical position on a US qwerty keyboard.
-On another layout, set `NAS_KEYBOARD_LAYOUT` so they stay in place:
+On another layout, set `AE_KEYBOARD_LAYOUT` so they stay in place:
 
 ```sh
-export NAS_KEYBOARD_LAYOUT=qwerty-abnt  # ABNT2: where qwerty has ';', ABNT2 has 'ç'
+export AE_KEYBOARD_LAYOUT=qwerty-abnt  # ABNT2: where qwerty has ';', ABNT2 has 'ç'
 ```
 
-Unset or unknown, nas uses `qwerty`. Available: `qwerty`,
+Unset or unknown, æ uses `qwerty`. Available: `qwerty`,
 `qwerty-abnt`. The same setting exists as `keyboard_layout` in
 `config.toml`.
 
 ### Language
 
-The interface is in English or Brazilian Portuguese. nas picks the
+The interface is in English or Brazilian Portuguese. æ picks the
 `language` option in `config.toml` (`"en"` or `"pt-BR"`) if set;
 otherwise the system locale, from `LC_ALL`, then `LC_MESSAGES`, then
 `LANG`; otherwise English. See [`docs/config.md`](docs/config.md) and
@@ -148,14 +152,14 @@ otherwise the system locale, from `LC_ALL`, then `LC_MESSAGES`, then
 ## Configuration
 
 Everything works without a configuration file. Options, key bindings
-and the theme live in `~/.config/nas/` (`config.toml`, `keymap.toml`,
-`theme.toml`), with a restricted per-project `.nas/config.toml`; see
+and the theme live in `~/.config/ae/` (`config.toml`, `keymap.toml`,
+`theme.toml`), with a restricted per-project `.ae/config.toml`; see
 [`docs/config.md`](docs/config.md).
 
 ## Licence
 
 GPL-3.0-or-later (see [`LICENSE`](LICENSE)). Permissive dependencies
 (MIT, Apache-2.0, BSD, MPL-2.0) are compatible; anything that runs
-inside the nas process must be GPL-compatible
+inside the æ process must be GPL-compatible
 ([ADR 0012](docs/decisions/0012-licenca-gpl.md)). To contribute, see
 [`CONTRIBUTING.md`](CONTRIBUTING.md) (DCO, no CLA).
