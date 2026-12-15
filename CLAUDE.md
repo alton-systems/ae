@@ -1,8 +1,13 @@
-# CLAUDE.md — nas
+# CLAUDE.md — æ
 
 Instruções para agentes (humanos ou IA) trabalhando neste repositório.
 
-## O que é o nas
+## O que é o æ
+
+æ (pronounced "ash"), "author & editor": the name to read; `ae` is the
+command, and what anything typed uses. The name is always lowercase,
+even at the start of a sentence. It was called nas until
+2026-12-15, and the older ADRs still say so.
 
 Editor de texto de terminal em que a IA é um usuário de primeira classe: ela
 entende, usa e reescreve o próprio editor, com cada mudança tipada, permitida
@@ -10,17 +15,17 @@ e reversível. Ver `README.md` para os quatro pilares e o roadmap completo.
 
 **Marco atual: "observação de agentes"
 (`docs/decisions/0009-integracao-por-observacao.md`).** A fase 3 — "a IA
-trabalha pelo nas" (`docs/decisions/0006-ia-trabalha-pelo-nas.md`), etapas
+trabalha pelo æ" (`docs/decisions/0006-ia-trabalha-pelo-nas.md`), etapas
 3a-3f — terminou no ponto de decisão que a própria ADR 0006 §7 previa: o
-benchmark comparativo não justificou o `nas-mcp` como caminho obrigatório de
+benchmark comparativo não justificou o `ae-mcp` como caminho obrigatório de
 edição da IA (ADR 0009, "Contexto"). A ADR 0009 pivota a integração
-principal pra **observação**: `nas hook` (`nas-term`, mais
-`nas_history::Evidence`/`hook_pending` em `nas-history`) registra autoria,
+principal pra **observação**: `ae hook` (`ae`, mais
+`ae_history::Evidence`/`hook_pending` em `ae-history`) registra autoria,
 checkpoint de sessão e alimenta a revisão a partir dos hooks do Claude Code,
 sem exigir que o agente troque de ferramenta — ver `docs/observacao.md`. O
-`nas-mcp` continua existindo, desligado por padrão, como capacidade opcional
+`ae-mcp` continua existindo, desligado por padrão, como capacidade opcional
 (ADR 0009 §3); não é trabalho perdido, mas deixa de ser o que este projeto
-investe em melhorar a seguir. Marco 1 (editor básico + modal do nas-keys) e
+investe em melhorar a seguir. Marco 1 (editor básico + modal do ae-keys) e
 fase 2 (histórico com autoria, `docs/decisions/0005`) continuam prontos. Não
 adiante trabalho de Lisp embutido ou ACP (ambos adiados, não cancelados,
 pela ADR 0006, revisão da própria urgência deles na ADR 0009) a menos que
@@ -36,7 +41,7 @@ uma ADR própria decida o contrário.
   `helix-view`. Isolar o uso dessas crates atrás dos nossos módulos — a API
   delas não é estável. Ver `docs/decisions/0001-helix-como-biblioteca.md`.
   `helix-stdx` (same tag) is also a direct dependency, only inside
-  `nas-editor`: it carries `regex-cursor`, the regex engine that matches
+  `ae-text`: it carries `regex-cursor`, the regex engine that matches
   straight over the rope, used by search and replace
   (`docs/decisions/0017-search-and-replace.md` §9).
 - **Terminal:** `ratatui` + `crossterm`, com o protocolo de teclado do Kitty
@@ -45,40 +50,45 @@ uma ADR própria decida o contrário.
   do TUI. **Testes:** `cargo test` + `insta` para snapshots de tela.
 - **Licença:** GPL-3.0-or-later no projeto inteiro. Dependências
   permissivas (MIT, Apache-2.0, BSD, MPL-2.0) são compatíveis;
-  qualquer pacote que rode dentro do processo do nas precisa ser
+  qualquer pacote que rode dentro do processo do æ precisa ser
   GPL-compatível — `cargo deny check licenses` (CI) falha se entrar
   uma dependência fora da lista permitida em `deny.toml`. Ver
   `docs/decisions/0012-licenca-gpl.md` (substitui a 0002) e
   `CONTRIBUTING.md` (DCO, sem CLA).
-- **A especificação das teclas é `docs/keys.md`**, no próprio nas — a
+- **A especificação das teclas é `docs/keys.md`**, no próprio æ — a
   ideia dos radicais e compostos (verbo + objeto, unidades, classes
   por modificador), as regras, a tabela completa e o que falta. O
   pacote de Emacs [nas-keys](https://github.com/2gab/nas-keys) deixou
   de ser a fonte da verdade (ver
   `docs/decisions/0004-especificacao-de-teclas-no-nas.md`); ele
   continua existindo e será atualizado a partir de `docs/keys.md`,
-  não o contrário. Antes de tocar em `nas-keys` (crate), leia
+  não o contrário. Antes de tocar em `ae-keys` (crate), leia
   `docs/keys.md`. Atalhos, estados, prefixos, verbos, unidades e
   objetos vivem como **dados declarativos** (ex.:
-  `crates/nas-keys/keymap/default.toml`), nunca espalhados pelo
+  `crates/ae-keys/keymap/default.toml`), nunca espalhados pelo
   código Rust — a lógica em `machine.rs` só pode ser genérica (válida
   pra qualquer verbo/unidade/prefixo), nunca uma tecla específica
   hardcoded. Ver `docs/decisions/0003-nas-keys-como-keymap.md` e
   `0004-especificacao-de-teclas-no-nas.md`.
+- **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
+  what it does, or has a proper name of its own; it never carries the
+  editor's name. The `ae-` prefix on a crate means "internal part of
+  the core", nothing else — `ae-syntax` and `ae-mcp` lose it when they
+  become pieces. Every crate is `publish = false` for now.
 
 ## Estrutura do workspace
 
 ```
 crates/
-  nas-term/      # binário: interface ratatui/crossterm, loop de eventos; nas hook (ADR 0009 §5)
-  nas-editor/    # estado do editor: documentos, cursores, transações (usa helix-core)
-  nas-keys/      # máquina de estados modal e tradução de layout
-  nas-history/   # histórico com autoria, journal, checkpoints (ADR 0005); nível de evidência (ADR 0009 §4)
-  nas-commands/  # registro de comandos tipados — nome, args, efeito (ADR 0006 §1)
-  nas-config/    # configuração em camadas: config.toml, keymap.toml (ADR 0007)
-  nas-i18n/      # catálogos de interface (Project Fluent), locale (ADR 0016)
-  nas-mcp/       # adaptador MCP (rmcp isolado) sobre nas-commands; nas --mcp (ADR 0006 §3)
-  nas-syntax/    # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
+  ae/              # binário: interface ratatui/crossterm, loop de eventos; ae hook (ADR 0009 §5)
+  ae-text/         # estado do editor: documentos, cursores, transações (usa helix-core)
+  ae-keys/         # máquina de estados modal e tradução de layout
+  ae-history/      # histórico com autoria, journal, checkpoints (ADR 0005); nível de evidência (ADR 0009 §4)
+  ae-commands/     # registro de comandos tipados — nome, args, efeito (ADR 0006 §1)
+  ae-config/       # configuração em camadas: config.toml, keymap.toml (ADR 0007)
+  ae-translations/ # catálogos de interface (Project Fluent), locale (ADR 0016)
+  ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
+  ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
 ```
@@ -88,7 +98,7 @@ a ADR 0006 adiou o Lisp embutido, não cancelou.
 
 ## Platform of pieces (`docs/decisions/0019-platform-of-pieces.md`)
 
-nas is a minimal core (text and buffers, authored history, permission
+æ is a minimal core (text and buffers, authored history, permission
 by effect, command registry, key machine) plus pieces; everything
 beyond the core is meant to become a package. From now on:
 
