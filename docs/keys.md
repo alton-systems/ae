@@ -594,6 +594,9 @@ Era `/` antes da emenda da tecla de divisão (docs/decisions/
 (Shift+`.` nos dois, nenhuma tradução envolvida) — sem a história de
 duas teclas físicas que `/` tinha (ver §5.8 agora).
 
+The line is drawn with a space after the prompt (`> buffer`, `> (`,
+`> !`, `> ?`). It is display only: not typed, not stored in the history.
+
 O primeiro caractere digitado, com a linha ainda vazia, decide entre
 quatro sinais:
 
