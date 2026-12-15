@@ -40,12 +40,36 @@ pub struct StartScreen {
     pub(crate) journal_stat: (Option<SystemTime>, Option<u64>),
 }
 
-/// Unreviewed AI hunks since the review checkpoint — what `@ v`
-/// would open on.
+/// Unreviewed hunks since the review checkpoint — what `@ v` would
+/// open on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingReview {
     pub agent: String,
     pub hunks: usize,
+    /// How many of `hunks` are known to be the agent's. The rest have
+    /// unknown or mixed authorship (a `git pull`, another program), and
+    /// the live line never presents those as the agent's.
+    pub by_agent: usize,
+}
+
+impl PendingReview {
+    fn text(&self, catalog: &nas_i18n::Catalog) -> String {
+        let key = if self.by_agent == 0 {
+            "start-screen-pending-unknown"
+        } else if self.by_agent < self.hunks {
+            "start-screen-pending-partly"
+        } else {
+            "start-screen-pending"
+        };
+        catalog.get_args(
+            key,
+            Some(&nas_i18n::args_from(vec![
+                ("agent", self.agent.clone().into()),
+                ("count", self.hunks.into()),
+                ("by_agent", self.by_agent.into()),
+            ])),
+        )
+    }
 }
 
 /// One "type <key> <description>" row: the key as styled spans (bold,
@@ -227,14 +251,12 @@ fn full_lines(
     }
     if let Some(pending) = pending {
         lines.push(Line::default());
-        let text = tr!(
-            catalog,
-            "start-screen-pending",
-            "agent" => pending.agent.clone(),
-            "count" => pending.hunks
-        );
         push(
-            plain_centered(text, Style::default().fg(NEEDS_YOU_COLOR), area_width),
+            plain_centered(
+                pending.text(catalog),
+                Style::default().fg(NEEDS_YOU_COLOR),
+                area_width,
+            ),
             &mut lines,
         );
     }
@@ -312,11 +334,16 @@ mod tests {
         app
     }
 
-    fn with_pending(app: &mut App, hunks: usize) {
-        app.start_screen.as_mut().expect("start screen").pending = Some(PendingReview {
+    fn pending(hunks: usize, by_agent: usize) -> PendingReview {
+        PendingReview {
             agent: "claude-code".to_string(),
             hunks,
-        });
+            by_agent,
+        }
+    }
+
+    fn with_pending(app: &mut App, hunks: usize, by_agent: usize) {
+        app.start_screen.as_mut().expect("start screen").pending = Some(pending(hunks, by_agent));
     }
 
     fn pt_br(app: &mut App) {
@@ -332,7 +359,7 @@ mod tests {
     #[test]
     fn screen_in_english_with_the_live_line() {
         let mut app = app_with_start_screen(Layout::QwertyAbnt);
-        with_pending(&mut app, 3);
+        with_pending(&mut app, 394, 12);
         insta::assert_snapshot!(render(&mut app, 80, 26));
     }
 
@@ -347,7 +374,7 @@ mod tests {
     fn screen_in_portuguese_with_the_live_line() {
         let mut app = app_with_start_screen(Layout::QwertyAbnt);
         pt_br(&mut app);
-        with_pending(&mut app, 1);
+        with_pending(&mut app, 394, 12);
         insta::assert_snapshot!(render(&mut app, 80, 26));
     }
 
@@ -381,7 +408,7 @@ mod tests {
     #[test]
     fn keys_are_bold_enter_is_dim_and_the_live_line_is_amber() {
         let mut app = app_with_start_screen(Layout::Qwerty);
-        with_pending(&mut app, 2);
+        with_pending(&mut app, 2, 1);
         let backend = TestBackend::new(80, 26);
         let mut terminal = Terminal::new(backend).expect("test terminal");
         terminal
@@ -406,11 +433,32 @@ mod tests {
     }
 
     #[test]
-    fn the_hunk_count_reads_in_the_plural_forms() {
-        let catalog = nas_i18n::Catalog::load("en", None).0;
-        let line = |count: usize| tr!(catalog, "start-screen-pending", "agent" => "claude-code", "count" => count);
-        assert_eq!(line(1), "● claude-code · 1 hunk to review");
-        assert_eq!(line(3), "● claude-code · 3 hunks to review");
+    fn the_live_line_names_the_agent_only_for_its_own_hunks() {
+        let lines = |language: &str| {
+            let catalog = nas_i18n::Catalog::load(language, None).0;
+            [(1, 1), (3, 3), (394, 12), (1, 0), (394, 0)]
+                .map(|(hunks, by_agent)| pending(hunks, by_agent).text(&catalog))
+        };
+        assert_eq!(
+            lines("en"),
+            [
+                "● claude-code · 1 hunk to review",
+                "● claude-code · 3 hunks to review",
+                "● 394 hunks to review · 12 by claude-code",
+                "● 1 hunk to review",
+                "● 394 hunks to review",
+            ]
+        );
+        assert_eq!(
+            lines("pt-BR"),
+            [
+                "● claude-code · 1 trecho para revisar",
+                "● claude-code · 3 trechos para revisar",
+                "● 394 trechos para revisar · 12 de claude-code",
+                "● 1 trecho para revisar",
+                "● 394 trechos para revisar",
+            ]
+        );
     }
 
     #[test]

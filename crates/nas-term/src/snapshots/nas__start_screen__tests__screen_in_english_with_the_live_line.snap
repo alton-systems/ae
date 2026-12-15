@@ -21,7 +21,7 @@ expression: "render(&mut app, 80, 26)"
 ~                  type  @ v              to review AI changes                  
 ~                  type  Ctrl+q           to quit                               
 ~                                                                               
-~                       ● claude-code · 3 hunks to review                       
+~                   ● 394 hunks to review · 12 by claude-code                   
 ~                                                                               
 ~                                                                               
 ~                                                                               
