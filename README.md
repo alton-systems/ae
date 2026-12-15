@@ -1,7 +1,5 @@
 # æ (pronounced *ash*) — Artificial Editing
 
-**Nothing Acts Silently.**
-
 *(formerly nas)*
 
 ae is the editor where you can trust the AI's work, because you see,
