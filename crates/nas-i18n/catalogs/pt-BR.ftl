@@ -377,11 +377,29 @@ review-removed-count = { $count ->
        *[other] { $count } removidos
     }
 review-empty = Nenhuma diferença pra revisar.
+# Once this review session decided every hunk. The counts are this
+# session's, not the checkpoint's.
+review-done-accepted = { $accepted ->
+        [one] 1 trecho aceito
+       *[other] { $accepted } trechos aceitos
+    } — nada mais pra revisar
+review-done-rejected = { $rejected ->
+        [one] 1 trecho rejeitado
+       *[other] { $rejected } trechos rejeitados
+    } — nada mais pra revisar
+review-done-both = { $accepted ->
+        [one] 1 trecho aceito
+       *[other] { $accepted } trechos aceitos
+    }, { $rejected ->
+        [one] 1 rejeitado
+       *[other] { $rejected } rejeitados
+    } — nada mais pra revisar
 review-hunk-removed-file = { $file }  arquivo removido  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
 review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+review-footer-hint-empty = Esc sair da revisão
 review-action-blocked = Ação não disponível na revisão.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one

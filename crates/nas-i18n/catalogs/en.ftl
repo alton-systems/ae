@@ -401,11 +401,26 @@ review-removed-count = { $count ->
        *[other] { $count } removed
     }
 review-empty = Nothing to review.
+# Once this review session decided every hunk. The counts are this
+# session's, not the checkpoint's.
+review-done-accepted = { $accepted ->
+        [one] 1 hunk accepted
+       *[other] { $accepted } hunks accepted
+    } — nothing left to review
+review-done-rejected = { $rejected ->
+        [one] 1 hunk rejected
+       *[other] { $rejected } hunks rejected
+    } — nothing left to review
+review-done-both = { $accepted ->
+        [one] 1 hunk accepted
+       *[other] { $accepted } hunks accepted
+    }, { $rejected } rejected — nothing left to review
 review-hunk-removed-file = { $file }  removed file  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
 review-footer-hint = g h go there  ·  Esc exit the review
+review-footer-hint-empty = Esc exit the review
 review-action-blocked = Action not available during the review.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one

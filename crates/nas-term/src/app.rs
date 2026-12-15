@@ -459,6 +459,11 @@ struct ReviewSession {
     total_hunks: usize,
     accepted: usize,
     rejected: usize,
+    /// Every decision made in this session, by file and hunk hash — a
+    /// rejected hunk is gone from `hunks` once the review is rebuilt, so
+    /// the summary counts from here. A hunk decided twice counts once,
+    /// as its last decision.
+    decisions: HashMap<(String, String), nas_history::ReviewDecision>,
     /// `mtime`/tamanho de `journal.jsonl` no momento em que os
     /// trechos foram montados por último — revisão viva (dogfood da
     /// revisão, achado 2): mesmo padrão barato de
@@ -466,6 +471,17 @@ struct ReviewSession {
     /// `App::check_review_live_update` pra saber se vale a pena
     /// remontar os trechos sem precisar relê-los a cada tick.
     journal_stat: (Option<SystemTime>, Option<u64>),
+}
+
+impl ReviewSession {
+    /// How many hunks this session accepted and rejected.
+    fn decided_counts(&self) -> (usize, usize) {
+        let count = |wanted| self.decisions.values().filter(|&&d| d == wanted).count();
+        (
+            count(nas_history::ReviewDecision::Accepted),
+            count(nas_history::ReviewDecision::Rejected),
+        )
+    }
 }
 
 /// A lista selecionável de `@ V` — mesma ideia de seleção da
@@ -5065,7 +5081,13 @@ impl App {
         history_dir: &Path,
     ) -> (Vec<ReviewHunk>, String, usize, usize, usize) {
         let mut hunks = self.gather_review_hunks(checkpoint, history_dir);
-        let text = render_review_buffer(&self.catalog, &mut hunks);
+        let decided = self
+            .review
+            .as_ref()
+            .filter(|session| session.from_checkpoint == checkpoint.id)
+            .map(ReviewSession::decided_counts)
+            .unwrap_or_default();
+        let text = render_review_buffer(&self.catalog, &mut hunks, decided);
         let total_hunks = hunks.len();
         let accepted = hunks
             .iter()
@@ -5114,6 +5136,9 @@ impl App {
             self.compute_review_contents(checkpoint, &history_dir);
 
         if let Some(session) = &mut self.review {
+            if session.from_checkpoint != checkpoint_id {
+                session.decisions.clear();
+            }
             session.from_checkpoint = checkpoint_id;
             session.hunks = hunks;
             session.total_hunks = total_hunks;
@@ -5163,6 +5188,7 @@ impl App {
             total_hunks,
             accepted,
             rejected,
+            decisions: HashMap::new(),
             journal_stat,
         });
         self.set_active_window(window_id);
@@ -5545,6 +5571,22 @@ impl App {
         }
     }
 
+    fn note_review_decision(&mut self, hunk: &ReviewHunk, decision: nas_history::ReviewDecision) {
+        if let Some(session) = &mut self.review {
+            session
+                .decisions
+                .insert((hunk.file.clone(), hunk.hash.clone()), decision);
+        }
+    }
+
+    /// Whether the open review still lists a hunk — with none, its keys
+    /// have nothing to act on and the echo area doesn't offer them.
+    pub(crate) fn review_has_hunks(&self) -> bool {
+        self.review
+            .as_ref()
+            .is_some_and(|session| !session.hunks.is_empty())
+    }
+
     /// O trecho sob o cursor na revisão, se houver um — sempre a
     /// partir do cursor da própria janela de revisão
     /// (`ReviewSession::window_id`), nunca da janela ativa: as duas
@@ -5621,6 +5663,13 @@ impl App {
             let _ = nas_history::record_mark(&history_dir, &mark);
         }
         let grouped = session.hunks[idx].group.is_some();
+        let accepted: Vec<ReviewHunk> = members
+            .iter()
+            .map(|&member| session.hunks[member].clone())
+            .collect();
+        for hunk in &accepted {
+            self.note_review_decision(hunk, nas_history::ReviewDecision::Accepted);
+        }
         self.rebuild_review();
         let message = if grouped {
             tr!(self.catalog, "review-group-accepted", "count" => members.len())
@@ -5747,6 +5796,7 @@ impl App {
             };
             let _ = nas_history::record_mark(&history_dir, &mark);
         }
+        self.note_review_decision(&hunk, nas_history::ReviewDecision::Rejected);
 
         self.rebuild_review();
         self.set_status_message(review_reject_message(&self.catalog, already_open));
@@ -5837,6 +5887,9 @@ impl App {
                 let _ = nas_history::record_mark(&history_dir, &mark);
             }
         }
+        for hunk in &members {
+            self.note_review_decision(hunk, nas_history::ReviewDecision::Rejected);
+        }
 
         self.rebuild_review();
         let message = if already_open {
@@ -5918,6 +5971,7 @@ impl App {
             };
             let _ = nas_history::record_mark(&history_dir, &mark);
         }
+        self.note_review_decision(&hunk, nas_history::ReviewDecision::Rejected);
 
         self.rebuild_review();
         self.set_status_message(review_reject_message(&self.catalog, already_open));
@@ -7089,7 +7143,15 @@ fn char_offset_of_line(text: &str, line: usize) -> usize {
 /// cada `ReviewHunk` (0-indexados, como `Document::cursor_position`)
 /// com a posição que ele ocupa no texto gerado — é assim que o cursor
 /// na revisão volta a apontar pra um trecho.
-fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -> String {
+///
+/// `decided` is how many hunks this session accepted and rejected. Once
+/// it decided something and nothing is left, the summary says that
+/// instead of counting what remains.
+fn render_review_buffer(
+    catalog: &nas_i18n::Catalog,
+    hunks: &mut [ReviewHunk],
+    decided: (usize, usize),
+) -> String {
     let total = hunks.len();
     let reviewed = hunks.iter().filter(|h| h.decision.is_some()).count();
     let files = hunks
@@ -7112,7 +7174,25 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
         String::new()
     };
 
-    let mut lines: Vec<String> = vec![
+    // A rejected hunk still listed is back (its rejection was undone in
+    // the file), so only accepted ones count as dealt with.
+    let nothing_left = hunks
+        .iter()
+        .all(|h| h.decision == Some(nas_history::ReviewDecision::Accepted));
+    let done = match decided {
+        _ if !nothing_left => None,
+        (0, 0) => None,
+        (accepted, 0) => Some(tr!(catalog, "review-done-accepted", "accepted" => accepted)),
+        (0, rejected) => Some(tr!(catalog, "review-done-rejected", "rejected" => rejected)),
+        (accepted, rejected) => Some(tr!(
+            catalog,
+            "review-done-both",
+            "accepted" => accepted,
+            "rejected" => rejected
+        )),
+    };
+    let is_done = done.is_some();
+    let summary = done.unwrap_or_else(|| {
         tr!(
             catalog,
             "review-summary",
@@ -7120,9 +7200,9 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
             "removed_note" => removed_note,
             "total" => total,
             "reviewed" => reviewed
-        ),
-        String::new(),
-    ];
+        )
+    });
+    let mut lines: Vec<String> = vec![summary, String::new()];
 
     let reviewed_marker = tr!(catalog, "review-marker-reviewed");
     let rejected_marker = tr!(catalog, "review-marker-rejected");
@@ -7218,7 +7298,7 @@ fn render_review_buffer(catalog: &nas_i18n::Catalog, hunks: &mut [ReviewHunk]) -
         hunk.body_end_line = lines.len() - 1;
     }
 
-    if hunks.is_empty() {
+    if hunks.is_empty() && !is_done {
         lines.push(tr!(catalog, "review-empty"));
     }
 
