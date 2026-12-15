@@ -24,7 +24,7 @@ struct EventSpec {
     /// O nome do evento na chave de `hooks` do Claude Code.
     name: &'static str,
     /// O subcomando de `nas hook <evento>` — também é o que
-    /// identifica uma entrada como sendo do nas (`is_nas_command`).
+    /// identifica uma entrada como sendo do nas (`is_ae_command`).
     suffix: &'static str,
     /// `None` pra `SessionStart` (sem matcher, docs/observacao.md).
     matcher: Option<&'static str>,
@@ -61,6 +61,8 @@ enum Scope {
 }
 
 impl Scope {
+    const ALL: [Scope; 3] = [Scope::Personal, Scope::Shared, Scope::User];
+
     fn path(self, project_root: &Path) -> io::Result<PathBuf> {
         match self {
             Scope::Personal => Ok(project_root.join(".claude").join("settings.local.json")),
@@ -163,6 +165,14 @@ fn install(catalog: &ae_translations::Catalog, options: &Options) -> io::Result<
 
     install_at(catalog, &path, &exe, options.yes)?;
 
+    // Entries from before the rename call a program that is gone: they
+    // are replaced wherever `status` looks, not only in the chosen file.
+    for scope in Scope::ALL {
+        if scope != options.scope {
+            replace_outdated_at(catalog, &scope.path(project.root())?, &exe, options.yes)?;
+        }
+    }
+
     if options.scope == Scope::Personal {
         warn_if_not_gitignored(catalog, project.root());
     }
@@ -179,7 +189,7 @@ fn status(catalog: &ae_translations::Catalog) -> io::Result<()> {
     let project = current_project()?;
     let exe = exe_path()?;
 
-    for scope in [Scope::Personal, Scope::Shared, Scope::User] {
+    for scope in Scope::ALL {
         let path = scope.path(project.root())?;
         println!(
             "{}",
@@ -226,13 +236,23 @@ fn report_status(catalog: &ae_translations::Catalog, path: &Path, exe: &str) {
         }
     };
 
-    let commands = find_nas_commands(&root);
+    let commands = find_ae_commands(&root);
     if commands.is_empty() {
-        println!("  {}", tr!(catalog, "hooks-status-no-nas-hooks"));
+        println!("  {}", tr!(catalog, "hooks-status-no-ae-hooks"));
         return;
     }
 
     for spec in &EVENTS {
+        let outdated = commands
+            .iter()
+            .any(|(name, command)| *name == spec.name && is_outdated(command, spec.suffix));
+        if outdated {
+            println!(
+                "  {}",
+                tr!(catalog, "hooks-status-event-outdated", "name" => spec.name)
+            );
+            continue;
+        }
         match commands.iter().find(|(name, _)| *name == spec.name) {
             Some((_, command)) => {
                 let binario = recorded_binary(command, spec.suffix);
@@ -282,8 +302,19 @@ fn recorded_binary(command: &str, suffix: &str) -> Option<String> {
 /// (com ou sem aspas de shell ao redor do caminho) — identifica uma
 /// entrada como sendo do nas pelo próprio comando gravado
 /// (docs/observacao.md), não por quem a criou.
-fn is_nas_command(command: &str, suffix: &str) -> bool {
+fn is_ae_command(command: &str, suffix: &str) -> bool {
     recorded_binary(command, suffix).is_some()
+}
+
+/// Whether `command` calls the editor by the name it had before the
+/// rename (`nas hook ...`, docs/decisions/0024-the-name.md).
+fn is_outdated(command: &str, suffix: &str) -> bool {
+    recorded_binary(command, suffix)
+        .is_some_and(|binary| Path::new(&binary).file_name().is_some_and(|f| f == "nas"))
+}
+
+fn hook_command(exe: &str, suffix: &str) -> String {
+    format!("{} hook {suffix}", quote_shell(exe))
 }
 
 /// Escapa `path` como um argumento de shell seguro — aspas simples ao
@@ -309,10 +340,10 @@ fn unquote_shell(s: &str) -> String {
 fn hook_command_matches(hook: &Value, suffix: &str) -> bool {
     hook.get("command")
         .and_then(Value::as_str)
-        .is_some_and(|c| is_nas_command(c, suffix))
+        .is_some_and(|c| is_ae_command(c, suffix))
 }
 
-fn find_nas_commands(root: &Map<String, Value>) -> Vec<(&'static str, String)> {
+fn find_ae_commands(root: &Map<String, Value>) -> Vec<(&'static str, String)> {
     let mut found = Vec::new();
     let Some(hooks_obj) = root.get("hooks").and_then(Value::as_object) else {
         return found;
@@ -327,7 +358,7 @@ fn find_nas_commands(root: &Map<String, Value>) -> Vec<(&'static str, String)> {
             };
             for hook in hook_list {
                 if let Some(command) = hook.get("command").and_then(Value::as_str)
-                    && is_nas_command(command, spec.suffix)
+                    && is_ae_command(command, spec.suffix)
                 {
                     found.push((spec.name, command.to_string()));
                 }
@@ -389,7 +420,7 @@ fn apply_install(
 
     let mut changed = false;
     for spec in &EVENTS {
-        let command = format!("{} hook {}", quote_shell(exe), spec.suffix);
+        let command = hook_command(exe, spec.suffix);
         let array = hooks_obj
             .entry(spec.name)
             .or_insert_with(|| Value::Array(Vec::new()))
@@ -578,6 +609,49 @@ fn install_at(
     confirm_and_write(catalog, path, &before_text, &Value::Object(root), yes)
 }
 
+/// Makes the outdated entries of `path` call `exe`, and changes
+/// nothing else: a file without any is left alone, and so is one that
+/// can't be understood — it wasn't the file asked for.
+fn replace_outdated_at(
+    catalog: &ae_translations::Catalog,
+    path: &Path,
+    exe: &str,
+    yes: bool,
+) -> io::Result<()> {
+    let Ok(Some(mut value)) = read_settings(catalog, path) else {
+        return Ok(());
+    };
+    let before_text = pretty(&value);
+    if replace_outdated(&mut value, exe) {
+        confirm_and_write(catalog, path, &before_text, &value, yes)?;
+    }
+    Ok(())
+}
+
+fn replace_outdated(root: &mut Value, exe: &str) -> bool {
+    let mut changed = false;
+    for spec in &EVENTS {
+        let groups = root
+            .get_mut("hooks")
+            .and_then(|hooks| hooks.get_mut(spec.name))
+            .and_then(Value::as_array_mut);
+        let hooks = groups
+            .into_iter()
+            .flatten()
+            .filter_map(|group| group.get_mut("hooks")?.as_array_mut())
+            .flatten();
+        for hook in hooks {
+            if let Some(Value::String(command)) = hook.get_mut("command")
+                && is_outdated(command, spec.suffix)
+            {
+                *command = hook_command(exe, spec.suffix);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 fn uninstall_at(catalog: &ae_translations::Catalog, path: &Path, yes: bool) -> io::Result<()> {
     let Some(before_value) = read_settings(catalog, path)? else {
         println!(
@@ -615,7 +689,7 @@ fn uninstall_at(catalog: &ae_translations::Catalog, path: &Path, yes: bool) -> i
     if !changed {
         println!(
             "{}",
-            tr!(catalog, "hooks-uninstall-no-nas-hooks", "path" => path.display().to_string())
+            tr!(catalog, "hooks-uninstall-no-ae-hooks", "path" => path.display().to_string())
         );
         return Ok(());
     }
@@ -778,14 +852,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".claude").join("settings.local.json");
 
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
 
         let value = read_json(&path);
-        let commands = find_nas_commands(value.as_object().unwrap());
+        let commands = find_ae_commands(value.as_object().unwrap());
         assert_eq!(commands.len(), 3);
         assert!(
             commands.iter().any(|(name, cmd)| *name == "SessionStart"
-                && cmd == "'/opt/nas/bin/nas' hook session-start")
+                && cmd == "'/opt/ae/bin/ae' hook session-start")
         );
         let pre = value["hooks"]["PreToolUse"][0].as_object().unwrap();
         assert_eq!(pre["matcher"], WATCHED_MATCHER);
@@ -809,7 +883,7 @@ mod tests {
         )
         .unwrap();
 
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
 
         let value = read_json(&path);
         assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
@@ -817,7 +891,7 @@ mod tests {
             value["hooks"]["Stop"][0]["hooks"][0]["command"],
             "outro-programa"
         );
-        assert_eq!(find_nas_commands(value.as_object().unwrap()).len(), 3);
+        assert_eq!(find_ae_commands(value.as_object().unwrap()).len(), 3);
     }
 
     #[test]
@@ -825,9 +899,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
         let first = fs::read_to_string(&path).unwrap();
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
         let second = fs::read_to_string(&path).unwrap();
 
         assert_eq!(
@@ -841,38 +915,106 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        install_at(&test_catalog(), &path, "/caminho/velho/nas", true).unwrap();
-        install_at(&test_catalog(), &path, "/caminho/novo/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/caminho/velho/ae", true).unwrap();
+        install_at(&test_catalog(), &path, "/caminho/novo/ae", true).unwrap();
 
         let value = read_json(&path);
-        let commands = find_nas_commands(value.as_object().unwrap());
+        let commands = find_ae_commands(value.as_object().unwrap());
         assert_eq!(commands.len(), 3, "não deveria duplicar entradas");
         assert!(
             commands
                 .iter()
-                .all(|(_, cmd)| cmd.starts_with("'/caminho/novo/nas' "))
+                .all(|(_, cmd)| cmd.starts_with("'/caminho/novo/ae' "))
+        );
+    }
+
+    fn old_name_settings() -> Value {
+        let entry = |command: &str| serde_json::json!({"type": "command", "command": command});
+        serde_json::json!({
+            "hooks": {
+                "SessionStart": [{"hooks": [entry("'/home/a/.cargo/bin/nas' hook session-start")]}],
+                "PreToolUse": [
+                    {"matcher": "Bash", "hooks": [entry("linter hook pre-tool-use-ish")]},
+                    {"matcher": "Edit", "hooks": [entry("nas hook pre-tool-use")]}
+                ]
+            }
+        })
+    }
+
+    #[test]
+    fn install_replaces_entries_that_call_the_old_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.local.json");
+        fs::write(&path, old_name_settings().to_string()).unwrap();
+
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
+
+        let value = read_json(&path);
+        let commands = find_ae_commands(value.as_object().unwrap());
+        assert_eq!(
+            commands.len(),
+            3,
+            "replaced, not added beside: {commands:?}"
+        );
+        assert!(
+            commands
+                .iter()
+                .all(|(_, command)| command.starts_with("'/opt/ae/bin/ae' hook "))
         );
     }
 
     #[test]
+    fn replacing_outdated_entries_changes_only_their_command() {
+        let mut value = old_name_settings();
+
+        assert!(replace_outdated(&mut value, "/opt/ae/bin/ae"));
+
+        let hooks = &value["hooks"];
+        assert_eq!(
+            hooks["SessionStart"][0]["hooks"][0]["command"],
+            "'/opt/ae/bin/ae' hook session-start"
+        );
+        assert_eq!(
+            hooks["PreToolUse"][0]["hooks"][0]["command"],
+            "linter hook pre-tool-use-ish"
+        );
+        assert_eq!(hooks["PreToolUse"][1]["matcher"], "Edit");
+        assert!(hooks.get("PostToolUse").is_none(), "nothing is added");
+        assert!(!replace_outdated(&mut value, "/opt/ae/bin/ae"));
+    }
+
+    #[test]
+    fn only_the_old_program_name_is_outdated() {
+        for (command, outdated) in [
+            ("nas hook session-start", true),
+            ("'/my bin/nas' hook session-start", true),
+            ("'/src/nas/target/ae' hook session-start", false),
+            ("'/bin/ae' hook session-start", false),
+            ("nas hook other", false),
+        ] {
+            assert_eq!(is_outdated(command, "session-start"), outdated, "{command}");
+        }
+    }
+
+    #[test]
     fn quote_e_unquote_shell_ida_e_volta() {
-        let path = "/caminho com espaço/e 'aspas'/nas";
+        let path = "/caminho com espaço/e 'aspas'/ae";
         assert_eq!(unquote_shell(&quote_shell(path)), path);
     }
 
     #[test]
     fn recorded_binary_reconhece_forma_com_aspas_e_sem_aspas() {
         assert_eq!(
-            recorded_binary("/opt/nas/bin/nas hook session-start", "session-start"),
-            Some("/opt/nas/bin/nas".to_string()),
+            recorded_binary("/opt/ae/bin/ae hook session-start", "session-start"),
+            Some("/opt/ae/bin/ae".to_string()),
             "forma antiga, sem aspas"
         );
         assert_eq!(
             recorded_binary(
-                "'/caminho com espaço/nas' hook session-start",
+                "'/caminho com espaço/ae' hook session-start",
                 "session-start"
             ),
-            Some("/caminho com espaço/nas".to_string()),
+            Some("/caminho com espaço/ae".to_string()),
             "forma atual, com aspas"
         );
     }
@@ -881,18 +1023,18 @@ mod tests {
     fn install_escapa_caminho_do_binario_com_espaco() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        let exe = "/caminho com espaço/nas";
+        let exe = "/caminho com espaço/ae";
 
         install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let value = read_json(&path);
-        let commands = find_nas_commands(value.as_object().unwrap());
+        let commands = find_ae_commands(value.as_object().unwrap());
         assert_eq!(commands.len(), 3);
         let (_, command) = commands
             .iter()
             .find(|(name, _)| *name == "SessionStart")
             .unwrap();
-        assert_eq!(command, "'/caminho com espaço/nas' hook session-start");
+        assert_eq!(command, "'/caminho com espaço/ae' hook session-start");
         assert_eq!(
             recorded_binary(command, "session-start"),
             Some(exe.to_string())
@@ -908,18 +1050,18 @@ mod tests {
             serde_json::to_string_pretty(&serde_json::json!({
                 "hooks": {
                     "SessionStart": [
-                        {"hooks": [{"type": "command", "command": "/opt/nas/bin/nas hook session-start"}]}
+                        {"hooks": [{"type": "command", "command": "/opt/ae/bin/ae hook session-start"}]}
                     ],
                     "PreToolUse": [
                         {
                             "matcher": WATCHED_MATCHER,
-                            "hooks": [{"type": "command", "command": "/opt/nas/bin/nas hook pre-tool-use"}]
+                            "hooks": [{"type": "command", "command": "/opt/ae/bin/ae hook pre-tool-use"}]
                         }
                     ],
                     "PostToolUse": [
                         {
                             "matcher": WATCHED_MATCHER,
-                            "hooks": [{"type": "command", "command": "/opt/nas/bin/nas hook post-tool-use"}]
+                            "hooks": [{"type": "command", "command": "/opt/ae/bin/ae hook post-tool-use"}]
                         }
                     ]
                 }
@@ -928,15 +1070,15 @@ mod tests {
         )
         .unwrap();
 
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
 
         let value = read_json(&path);
-        let commands = find_nas_commands(value.as_object().unwrap());
+        let commands = find_ae_commands(value.as_object().unwrap());
         assert_eq!(commands.len(), 3, "não deveria duplicar entradas");
         assert!(
             commands
                 .iter()
-                .all(|(_, cmd)| cmd.starts_with("'/opt/nas/bin/nas' hook ")),
+                .all(|(_, cmd)| cmd.starts_with("'/opt/ae/bin/ae' hook ")),
             "forma antiga deveria ter sido atualizada pra forma com aspas"
         );
     }
@@ -945,7 +1087,7 @@ mod tests {
     fn install_corrige_matcher_divergente_so_do_grupo_do_nas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        let exe = "/opt/nas/bin/nas";
+        let exe = "/opt/ae/bin/ae";
         install_at(&test_catalog(), &path, exe, true).unwrap();
 
         // Diverge o matcher do grupo do nas, e acrescenta um grupo de
@@ -976,7 +1118,7 @@ mod tests {
     fn install_remove_matcher_indevido_do_grupo_session_start() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        let exe = "/opt/nas/bin/nas";
+        let exe = "/opt/ae/bin/ae";
         install_at(&test_catalog(), &path, exe, true).unwrap();
 
         let mut value = read_json(&path);
@@ -996,7 +1138,7 @@ mod tests {
     fn uninstall_remove_so_as_entradas_do_nas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
-        install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true).unwrap();
+        install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true).unwrap();
 
         // Entrada de outra ferramenta no mesmo matcher que o nas usa.
         let mut value = read_json(&path);
@@ -1012,7 +1154,7 @@ mod tests {
         uninstall_at(&test_catalog(), &path, true).unwrap();
 
         let after = read_json(&path);
-        assert!(find_nas_commands(after.as_object().unwrap()).is_empty());
+        assert!(find_ae_commands(after.as_object().unwrap()).is_empty());
         assert!(
             after.get("hooks").unwrap().get("SessionStart").is_none(),
             "SessionStart só tinha o nas — devia ter sido removido por inteiro"
@@ -1038,7 +1180,7 @@ mod tests {
         let path = dir.path().join("settings.local.json");
         fs::write(&path, "{ isto não é json").unwrap();
 
-        let err = install_at(&test_catalog(), &path, "/opt/nas/bin/nas", true);
+        let err = install_at(&test_catalog(), &path, "/opt/ae/bin/ae", true);
         assert!(err.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ isto não é json");
     }
@@ -1048,7 +1190,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.local.json");
 
-        let err = install_at(&test_catalog(), &path, "/opt/nas/bin/nas", false);
+        let err = install_at(&test_catalog(), &path, "/opt/ae/bin/ae", false);
         assert!(err.is_err(), "sem TTY e sem --yes deveria recusar gravar");
         assert!(!path.exists());
     }
