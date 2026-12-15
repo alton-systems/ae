@@ -647,7 +647,7 @@ arg-name-expression = expression
 # Start screen (docs/keys.md, "Start screen") — drawn over the empty
 # buffer when ae opens with no file. The "type" lines read their keys
 # from the keymap; only the words around them live here.
-start-screen-title = ae - author & editor
+start-screen-title = ae
 start-screen-version = version { $version }
 start-screen-author = by 2gab
 start-screen-license = ae is free software, GPL-3.0

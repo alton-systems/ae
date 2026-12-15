@@ -4,7 +4,7 @@ expression: "render(&mut app, 30, 8)"
 ---
 1                             
 ~                             
-~     ae - author & editor    
+~              ae             
 ~        version 0.1.0        
 ~                             
 ~                             
