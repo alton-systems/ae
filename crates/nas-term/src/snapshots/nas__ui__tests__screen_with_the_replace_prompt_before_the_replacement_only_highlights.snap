@@ -1,9 +1,0 @@
----
-source: crates/nas-term/src/ui.rs
-expression: "render_to_string(&mut app, 60, 5)"
----
-1 foo bar foo                                               
-                                                            
-[V] [no name] [+]                                        1:1
-replace  foo  →                                       1 of 2
-M-x regex  ·  M-c case: smart  ·  M-w word  ·  RET replaceme

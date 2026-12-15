@@ -1,0 +1,48 @@
+[package]
+name = "ae"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ae"
+path = "src/main.rs"
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false }
+base64 = "0.23.1"
+ignore = "0.4.35"
+ae-commands = { path = "../ae-commands" }
+ae-config = { path = "../ae-config" }
+ae-text = { path = "../ae-text" }
+ae-history = { path = "../ae-history" }
+ae-translations = { path = "../ae-translations" }
+ae-keys = { path = "../ae-keys" }
+ae-mcp = { path = "../ae-mcp" }
+ae-syntax = { path = "../ae-syntax" }
+nucleo = "0.5.0"
+ratatui = "0.29.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+similar = "2.7.0"
+tokio = { version = "1.54.1", features = ["rt", "macros"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+unicode-segmentation = "1.13"
+# Travado na mesma versão exata que `helix-core` usa (ver o Cargo.toml
+# dele: "unicode-width is changing width definitions") — ae
+# precisa medir grapheme por grapheme do mesmo jeito que
+# `ae_text::Document` (sobre `helix_core::graphemes::grapheme_width`)
+# já mede pro cursor, senão o cursor podia cair numa coluna que a
+# quebra de linha (docs/decisions/0011-quebra-de-linha.md) já tinha
+# decidido que era de outra linha visual.
+unicode-width = "=0.1.12"
+
+[dev-dependencies]
+insta = "1.49.0"
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

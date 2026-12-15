@@ -1,0 +1,17 @@
+---
+source: crates/ae/src/app.rs
+expression: text
+---
+Review — 1 file, 3 hunks, none already reviewed
+
+=== <project>/a.txt ===
+replace 'foo' → 'bar' · 3 matches · AI (claude-code, session s1) [confirmed]
+  · line 1
+-foo 1
++bar 1
+  · line 3
+-foo 2
++bar 2
+  · line 5
+-foo 3
++bar 3

@@ -1,0 +1,16 @@
+---
+source: crates/ae/src/ui.rs
+expression: rendered
+---
+1 ola mundo                                                                     
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+[V] [no name] [+]                                                           1:10
+@  time (checkpoints and history)                                               
+= diff between checkpoints           @ list checkpoints                         
+V review — choose the checkpoint     b authorship (file history)                
+m message history                    n new checkpoint                           
+r restore checkpoint                 v review the most recent AI session        
+z delete project history

@@ -1,6 +1,0 @@
----
-source: crates/nas-term/src/ui.rs
-expression: rendered
----
-Command palette  »  delete project history                  
-@ z  ! delete project history

@@ -1,0 +1,654 @@
+# pt-BR catalog — docs/decisions/0016-i18n.md. Every key here also
+# exists in en.ftl (the reference catalog); a key missing here falls
+# back to English at runtime (`Catalog::get`). The messages below
+# stay in Portuguese — only this header comment is English.
+
+window-split-review-refused = Não é possível dividir a janela de revisão.
+window-close-only-window = Só há uma janela — nada para fechar.
+window-close-no-window = Não há janela ali.
+window-toggle-axis-only-window = Só há uma janela — nada para inverter.
+window-resize-no-border = Não há borda pra mover nesse eixo.
+
+# Command descriptions (docs/decisions/0016-i18n.md §2) — same keys
+# as en.ftl's own `command-desc-*` block; see that file's comment for
+# what they're for.
+command-desc-move-left = caractere anterior
+command-desc-move-right = próximo caractere
+command-desc-move-down = linha abaixo
+command-desc-move-up = linha acima
+command-desc-move-line-start = início da linha
+command-desc-move-line-end = fim da linha
+command-desc-move-buffer-start = início do arquivo
+command-desc-move-buffer-end = fim do arquivo
+command-desc-move-word-backward = palavra anterior
+command-desc-move-word-forward = próxima palavra
+command-desc-move-paragraph-forward = próximo parágrafo
+command-desc-move-paragraph-backward = parágrafo anterior
+command-desc-undo = desfazer
+command-desc-start-selection = marcar seleção
+command-desc-select-all = selecionar tudo
+command-desc-paste = colar
+command-desc-repeat = repetir o último comando que alterou o texto
+command-desc-search = buscar
+command-desc-goto-line = ir para uma linha
+command-desc-replace = buscar e substituir
+command-desc-replace-next-field = próximo campo
+command-desc-replace-previous-field = campo anterior
+command-desc-replace-confirm = próximo campo, ou substituir tudo
+command-desc-replace-step = confirmar um por um
+command-desc-replace-toggle-regex = regex
+command-desc-replace-cycle-case = maiúsculas
+command-desc-replace-toggle-whole-word = palavra inteira
+command-desc-replace-history-older = busca anterior
+command-desc-replace-history-newer = busca seguinte
+command-desc-replace-accept = substituir esta ocorrência
+command-desc-replace-skip = pular esta ocorrência
+command-desc-replace-next-match = próxima ocorrência
+command-desc-replace-previous-match = ocorrência anterior
+command-desc-replace-accept-rest = substituir todas as restantes
+command-desc-replace-skip-rest = pular todas as restantes
+command-desc-replace-back = voltar aos campos
+command-desc-enter-insert = entrar no modo de inserção
+command-desc-enter-visual = entrar no modo visual
+command-desc-enter-sequential = modo sequencial
+command-desc-open-command-palette = paleta de comandos
+command-desc-open-command-line = linha de comando
+command-desc-delete = apagar
+command-desc-copy = copiar
+command-desc-cut = recortar
+command-desc-word = palavra
+command-desc-paragraph = parágrafo
+command-desc-go = ir para
+command-desc-leader = líder
+command-desc-split = dividir
+command-desc-close = fechar uma janela
+command-desc-char-left = até aqui, pra trás
+command-desc-char-right = até aqui
+command-desc-line-start = até o início da linha
+command-desc-line-end = até o fim da linha
+command-desc-line-down = a linha atual e a de baixo
+command-desc-line-up = a linha atual e a de cima
+command-desc-buffer-end = até o fim do arquivo
+command-desc-buffer-start = até o início do arquivo
+command-desc-word-backward = até a palavra anterior
+command-desc-word-forward = até a próxima palavra
+command-desc-paragraph-forward = até o próximo parágrafo
+command-desc-paragraph-backward = até o parágrafo anterior
+command-desc-current-line = a linha atual
+command-desc-whole-buffer = o arquivo inteiro
+command-desc-save = salvar
+command-desc-quit = sair do editor
+command-desc-open-file = abrir arquivo
+command-desc-switch-buffer = lista de buffers
+command-desc-previous-buffer = buffer anterior (desta janela)
+command-desc-close-buffer = fechar o buffer atual
+command-desc-reload-buffer = recarregar o buffer a partir do disco
+command-desc-time = tempo (checkpoints e histórico)
+command-desc-checkpoint-new = novo checkpoint
+command-desc-checkpoint-list = listar checkpoints
+command-desc-checkpoint-diff = diff entre checkpoints
+command-desc-checkpoint-restore = restaurar checkpoint
+command-desc-checkpoint-blame = autoria (histórico do arquivo)
+command-desc-history-delete = apagar histórico do projeto
+command-desc-message-history = histórico de mensagens
+command-desc-review-open = revisar a sessão de IA mais recente
+command-desc-review-open-picker = revisar — escolher o checkpoint
+command-desc-sponsor = como apoiar o nas
+command-desc-intro = mostrar a tela inicial
+command-desc-review = revisão
+command-desc-review-accept = aceitar o trecho
+command-desc-review-reject = rejeitar o trecho
+command-desc-review-next-hunk = próximo trecho
+command-desc-review-prev-hunk = trecho anterior
+command-desc-review-next-file = próximo arquivo
+command-desc-review-prev-file = arquivo anterior
+command-desc-hunk = trecho
+command-desc-file = arquivo
+command-desc-hunk-forward = até o próximo trecho
+command-desc-hunk-backward = até o trecho anterior
+command-desc-file-forward = até o próximo arquivo
+command-desc-file-backward = até o arquivo anterior
+command-desc-goto-hunk = ir até o trecho atual
+command-desc-toggle-wrap = ligar/desligar a quebra de linha visual
+command-desc-janela = janela (dividir, fechar, redimensionar)
+command-desc-split-left = dividir à esquerda
+command-desc-split-right = dividir à direita
+command-desc-split-below = dividir embaixo
+command-desc-split-above = dividir acima
+command-desc-close-window = fechar esta janela
+command-desc-close-window-left = fechar a janela à esquerda
+command-desc-close-window-right = fechar a janela à direita
+command-desc-close-window-down = fechar a janela abaixo
+command-desc-close-window-up = fechar a janela acima
+command-desc-close-window-1 = fechar a janela 1
+command-desc-close-window-2 = fechar a janela 2
+command-desc-close-window-3 = fechar a janela 3
+command-desc-close-window-4 = fechar a janela 4
+command-desc-close-window-5 = fechar a janela 5
+command-desc-close-window-6 = fechar a janela 6
+command-desc-close-window-7 = fechar a janela 7
+command-desc-close-window-8 = fechar a janela 8
+command-desc-close-window-9 = fechar a janela 9
+command-desc-only-window = manter só esta janela
+command-desc-equalize-windows = igualar os tamanhos das janelas
+command-desc-grow-window = aumentar esta janela
+command-desc-shrink-window = diminuir esta janela
+command-desc-zoom-window = ampliar esta janela (tela cheia)
+command-desc-toggle-split-axis = inverter esta divisão entre lado a lado e empilhada
+command-desc-enter-resize = modo de redimensionar
+command-desc-resize = redimensionar
+command-desc-resize-shrink-width = diminuir a largura
+command-desc-resize-grow-width = aumentar a largura
+command-desc-resize-grow-height = aumentar a altura
+command-desc-resize-shrink-height = diminuir a altura
+command-desc-selections = seleções
+command-desc-add-cursor-below = adicionar um cursor abaixo
+command-desc-add-cursor-above = adicionar um cursor acima
+command-desc-select-next-occurrence = selecionar a próxima ocorrência
+command-desc-rotate-primary-forward = próxima seleção vira a principal
+command-desc-rotate-primary-backward = seleção anterior vira a principal
+command-desc-remove-primary-selection = remover a seleção principal
+command-desc-keep-primary-selection = manter só a seleção principal
+command-desc-select-matches = selecionar as ocorrências de um padrão
+command-desc-keep-matching-selections = manter as seleções que casam com um padrão
+command-desc-remove-matching-selections = remover as seleções que casam com um padrão
+command-desc-select-all-occurrences = selecionar todas as ocorrências
+command-desc-split-selections-into-lines = dividir as seleções em linhas
+command-desc-focus-window-left = ir para a janela à esquerda
+command-desc-focus-window-right = ir para a janela à direita
+command-desc-focus-window-down = ir para a janela abaixo
+command-desc-focus-window-up = ir para a janela acima
+
+# ae-keys::KeymapError — same keys as en.ftl's own block; see that
+# file's comment for what they're for.
+keymap-error-toml = keymap malformado: { $details }
+keymap-error-invalid-key = tecla inválida no keymap: { $key }
+keymap-error-unknown-action = ação desconhecida no keymap: { $name }
+keymap-error-unknown-object = objeto desconhecido no keymap: { $name }
+keymap-error-unknown-command = [aliases] aponta pra um comando que não existe: { $name }
+keymap-error-alias-shadows-command = [aliases] não pode usar { $name }: já é o nome de um comando existente
+
+# ae_config::ConfigErrorKind — same keys as en.ftl's own block; see
+# that file's comment for what they're for.
+config-error-invalid-toml = TOML inválido: { $details }
+config-error-unknown-key = chave desconhecida: { $key }
+config-error-project-only-option = a opção { $key } só vale na configuração do usuário, não no projeto
+config-error-read-failed = não foi possível ler: { $details }
+config-error-internal-merge-error = erro interno ao combinar o keymap: { $details }
+config-error-system-prefixes-table-leftover = [system_prefixes] não é mais lido — as teclas de histórico saíram de Ctrl+t pra [prefixes.time], aberto por "@" (docs/keys.md §5.14)
+config-error-commands-table-leftover = [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/nas/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
+config-error-renamed-action = nome antigo { $old }, use { $new }
+config-error-expected-table-at-root = esperava uma tabela na raiz
+config-error-unknown-theme-scope = escopo de tema desconhecido: { $scope } (veja docs/decisions/0010-destaque-de-sintaxe.md)
+config-error-expected-style-table = { $scope }: esperava uma tabela de estilo (fg/bg/bold/italic/underline/reverse)
+config-error-unknown-style-field = { $scope }.{ $field }: campo de estilo desconhecido (use fg, bg, bold, italic, underline ou reverse)
+config-error-expected-color-text = { $scope }.{ $field }: esperava um texto
+config-error-expected-style-bool = { $scope }.{ $field }: esperava um booleano
+config-error-invalid-hex-color = { $scope }.{ $field }: esperava uma cor no formato "#RRGGBB", recebeu { $value }
+config-error-reserved-color = o escopo { $scope } do tema usa uma cor reservada pra estado (#{ $hex }) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
+config-error-suggestion = (você quis dizer { $name }?)
+
+# ae_config::OptionProblem — mesmas chaves do bloco de en.ftl.
+config-error-expected-bool = { $key }: esperava um booleano (true ou false)
+config-error-expected-int = { $key }: esperava um número inteiro
+config-error-int-out-of-range = { $key }: esperava um número entre { $min } e { $max }, recebeu { $value }
+config-error-expected-string = { $key }: esperava um texto
+config-error-unknown-keyboard-layout = { $key }: layout de teclado desconhecido { $value } — use "qwerty" ou "qwerty-abnt"
+config-error-unknown-wrap-value = { $key }: valor desconhecido { $value } — use "auto", "on" ou "off"
+config-error-unknown-language = { $key }: idioma desconhecido { $value } — use { $supported }
+
+# Mesmas chaves do bloco de en.ftl — paleta & linha de comando
+# direta (PR 4a).
+command-line-steel-not-implemented = avaliar expressões chega com o Steel
+command-line-shell-not-implemented = o executor de comandos com proveniência ainda não existe
+command-line-ai-not-implemented = a IA ainda não existe
+command-line-unknown-command = comando desconhecido: "{ $typed }"
+
+goto-invalid-line-number = Número de linha inválido.
+
+arg-kind-path = caminho
+arg-kind-checkpoint = checkpoint existente
+arg-kind-number = número
+arg-kind-free-text = texto
+arg-kind-enum = um destes valores
+
+arg-name-line = linha
+arg-name-name = nome
+arg-name-checkpoint = checkpoint
+arg-name-pattern = padrão
+
+# Mesmas chaves do bloco de en.ftl — buffers e arquivos (PR 4a).
+buffer-no-file-given = Nenhum arquivo informado.
+buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
+buffer-open-error = Erro ao abrir '{ $path }': { $error }
+buffer-selector-no-file-found = Nenhum arquivo encontrado.
+buffer-no-previous = Nenhum buffer anterior nesta janela.
+buffer-list-prompt = Buffer
+buffer-list-empty = nenhum buffer bate
+buffer-close-unsaved-confirm = { $name } tem alterações não salvas — Ctrl+K de novo fecha sem salvar.
+buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — Ctrl+Q de novo sai sem salvar, Ctrl+S salva o buffer atual
+buffer-read-only = Buffer somente leitura.
+buffer-save-overwrite-confirm = { $name } mudou no disco desde a última leitura — Ctrl+S de novo sobrescreve, Ctrl+R recarrega.
+buffer-save-ok = Salvo.
+buffer-save-no-name = Sem nome de arquivo; nada para salvar.
+buffer-save-error = Erro ao salvar: { $error }
+buffer-reload-confirm = { $name } tem alterações não salvas — Ctrl+R de novo descarta e recarrega.
+buffer-reload-ok = Recarregado.
+buffer-reload-already-synced = Já estava sincronizado com o disco.
+buffer-reload-error = Erro ao recarregar: { $error }
+buffer-external-change-pending = { $file } mudou no disco — Ctrl+R recarrega
+buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
+buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
+buffer-undo-none = Nada para desfazer.
+buffer-confirm-delete-whole = Apagar o arquivo inteiro? Repita para confirmar.
+buffer-confirm-cut-whole = Recortar o arquivo inteiro? Repita para confirmar.
+config-saved-and-reloaded = Salvo e configuração recarregada.
+config-saved-and-reloaded-with-warnings = Salvo e configuração recarregada. Aviso(s) — { $warnings }
+config-saved-not-reloaded = Salvo, mas a configuração não foi recarregada — { $errors }
+state-label-review = Revisão
+state-label-resize = Redimensionar
+buffer-unnamed = [sem nome]
+selections-only-one = Só uma seleção — nada a remover.
+selections-no-line-below = Não há linha abaixo pra pôr um cursor.
+selections-no-line-above = Não há linha acima pra pôr um cursor.
+selections-no-word = Nenhuma palavra sob o cursor.
+selections-all-occurrences = Todas as ocorrências já estão selecionadas.
+status-selections = { $count } sel
+selections-too-many = Mais de { $limit } seleções — estreite a seleção antes.
+selections-no-match = Nenhuma ocorrência — as seleções não mudaram.
+selections-none-left = Não sobraria nenhuma seleção.
+selections-none = Não há seleções para usar.
+selections-prompt-select = selecionar
+selections-prompt-keep = manter
+selections-prompt-remove = remover
+selections-prompt-select-count = { $count ->
+    [one] 1 seleção
+   *[other] { $count } seleções
+}
+selections-prompt-keep-count = mantém { $kept } de { $total }
+selections-prompt-remove-count = remove { $removed } de { $total }
+
+# Checkpoints e histórico (@ n/@/=/b/r/z) — PR 4b.
+history-not-available = Histórico não disponível.
+checkpoint-pre-restore-name = antes de restaurar { $name }
+checkpoint-pre-restore-unknown = antes de restaurar um checkpoint
+checkpoint-session-name = antes da sessão de { $agent }
+checkpoint-label-with-time = { $label } ({ $timestamp })
+history-error-no-file-name-to-write = O caminho não tem nome de arquivo para gravar.
+history-error-no-file-name-to-trash = O caminho não tem nome de arquivo, então não pode ir para a lixeira.
+history-error-checkpoint-not-found = Não há checkpoint { $id }.
+history-error-home-not-set = A variável de ambiente HOME não está definida.
+history-error-unresolvable-path = Não foi possível resolver o caminho.
+checkpoint-no-name-given = Nenhum nome informado.
+checkpoint-no-tracked-files = Nenhum arquivo rastreado ainda.
+checkpoint-create-error = Erro ao criar checkpoint: { $error }
+checkpoint-created = Checkpoint "{ $name }" criado com { $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    }.
+checkpoint-created-excluded = Ficaram de fora do conteúdo: { $excluded }.
+checkpoint-excluded-too-large = grande demais
+checkpoint-excluded-not-utf8 = não-UTF8
+
+checkpoint-list-empty = Nenhum checkpoint ainda.
+checkpoint-list-error = Erro ao listar checkpoints: { $error }
+checkpoint-list-title = Checkpoints (mais recente primeiro) — qualquer tecla fecha
+checkpoint-kind-automatic = automático
+checkpoint-kind-named = nomeado
+checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    })
+
+checkpoint-diff-need-two = É preciso pelo menos dois checkpoints pra comparar.
+checkpoint-diff-empty = Nenhuma diferença.
+checkpoint-diff-error = Erro ao gerar diff: { $error }
+checkpoint-diff-title = Diff: { $from } → { $to } — qualquer tecla fecha
+
+checkpoint-blame-empty = Nenhuma edição registrada para { $file }.
+checkpoint-blame-error = Erro ao ler histórico: { $error }
+checkpoint-blame-title = Autoria: { $file } — qualquer tecla fecha
+
+checkpoint-not-found-by-id = Checkpoint não encontrado: { $id }
+checkpoint-no-checkpoint-given = Nenhum checkpoint informado.
+checkpoint-not-found-by-query = Nenhum checkpoint encontrado para "{ $query }".
+checkpoint-restore-confirm-unsaved = Sem salvar: { $files }.
+checkpoint-restore-confirm-untracked = Não rastreados por este checkpoint, vão pro original ou pra lixeira: { $files }.
+checkpoint-restore-confirm-suffix = { $key } de novo com o mesmo nome confirma.
+checkpoint-restore-done = Restaurado o checkpoint "{ $name }" ({ $count ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $count } arquivos
+    }).
+checkpoint-restore-trashed = Pra lixeira (não faziam parte deste checkpoint): { $files }.
+checkpoint-restore-skipped = Ficaram de fora (sem conteúdo guardado): { $files }.
+checkpoint-restore-failed = FALHARAM: { $details }.
+
+history-deleted = Histórico apagado.
+history-delete-wrong-confirmation = Confirmação incorreta — histórico não foi apagado.
+
+# Rótulos de autor/evidência (checkpoints, autoria, cabeçalhos da
+# revisão) — chaves pequenas, encaixadas na frase de quem chama
+# direto no Rust, não como placeable do Fluent, porque a lista de
+# autores de um trecho tem tamanho variável em tempo de execução
+# (ADR 0016 §2, padrão 3).
+author-you = você
+author-ai = IA ({ $agent })
+author-ai-with-session = IA ({ $agent }, sessão { $session })
+author-extension = extensão ({ $name })
+author-external = externo
+author-unknown = autoria desconhecida
+authors-mixed = misto ({ $parts })
+evidence-confirmed = confirmada
+evidence-unknown = desconhecida
+
+# Revisão (@ v/V, g h, Esc, u) — PR 4b.
+review-no-ai-session = Nenhuma sessão de IA pra revisar ainda.
+review-live-update = revisão atualizada: { $sign }{ $count ->
+        [one] { $count } trecho
+       *[other] { $count } trechos
+    }
+review-no-hunk-under-cursor = Nenhum trecho sob o cursor.
+review-hunk-accepted = Trecho aceito.
+review-file-gone = '{ $file }' não existe mais.
+review-file-changed-since-review = '{ $file }' já mudou desde a revisão — rejeitar recusado.
+review-save-error = Erro ao gravar '{ $file }': { $error }
+review-reject-unsaved = Trecho rejeitado; arquivo com alterações não salvas.
+review-reject-saved = Trecho rejeitado e salvo.
+review-removed-file-no-destination = Arquivo removido — não há onde ir; rejeitar recria o arquivo.
+review-picker-title = Revisar — escolha um checkpoint  »  ↑/↓ escolhe, Enter confirma, Esc cancela
+review-summary = Revisão — { $files ->
+        [0] nenhum arquivo
+        [one] 1 arquivo
+       *[other] { $files } arquivos
+    }{ $removed_note }, { $total ->
+        [0] nenhum trecho
+        [one] 1 trecho
+       *[other] { $total } trechos
+    }, { $reviewed ->
+        [0] nenhum já revisado
+        [one] 1 já revisado
+       *[other] { $reviewed } já revisados
+    }
+review-removed-count = { $count ->
+        [one] 1 removido
+       *[other] { $count } removidos
+    }
+review-empty = Nenhuma diferença pra revisar.
+# Once this review session decided every hunk. The counts are this
+# session's, not the checkpoint's.
+review-done-accepted = { $accepted ->
+        [one] 1 trecho aceito
+       *[other] { $accepted } trechos aceitos
+    } — nada mais pra revisar
+review-done-rejected = { $rejected ->
+        [one] 1 trecho rejeitado
+       *[other] { $rejected } trechos rejeitados
+    } — nada mais pra revisar
+review-done-both = { $accepted ->
+        [one] 1 trecho aceito
+       *[other] { $accepted } trechos aceitos
+    }, { $rejected ->
+        [one] 1 rejeitado
+       *[other] { $rejected } rejeitados
+    } — nada mais pra revisar
+review-hunk-removed-file = { $file }  arquivo removido  { $authors }
+review-hunk-at = { $file }:{ $line }  { $authors }
+review-marker-reviewed = [revisado]
+review-marker-rejected = [rejeitado]
+review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+review-footer-hint-empty = Esc sair da revisão
+review-action-blocked = Ação não disponível na revisão.
+
+# Review groups (docs/decisions/0017-search-and-replace.md §7): one
+# header for every hunk of one journal group — a replace, an undo of one.
+review-group-replace = substituir '{ $removed }' → '{ $inserted }' · { $count ->
+        [0] nenhuma ocorrência
+        [one] 1 ocorrência
+       *[other] { $count } ocorrências
+    } · { $authors }
+review-group-replace-varied = substituir · { $count ->
+        [0] nenhuma ocorrência
+        [one] 1 ocorrência
+       *[other] { $count } ocorrências
+    } · { $authors }
+review-group-other = { $command } · { $count ->
+        [0] nenhuma mudança
+        [one] 1 mudança
+       *[other] { $count } mudanças
+    } · { $authors }
+review-group-mixed = vários cursores · { $count ->
+        [0] nenhuma mudança
+        [one] 1 mudança
+       *[other] { $count } mudanças
+    } · { $authors }
+review-group-hunk-at = · linha { $line }
+review-group-accepted = { $count ->
+        [one] 1 trecho aceito.
+       *[other] { $count } trechos aceitos.
+    }
+review-group-reject-saved = { $count ->
+        [one] 1 trecho rejeitado e salvo.
+       *[other] { $count } trechos rejeitados e salvos, como uma mudança só.
+    }
+review-group-reject-unsaved = { $count ->
+        [one] 1 trecho rejeitado; arquivo com alterações não salvas.
+       *[other] { $count } trechos rejeitados como uma mudança só; arquivo com alterações não salvas.
+    }
+resize-footer-hint = Esc/Enter concluído
+
+# Rótulos de prompt pra checkpoints/histórico (@ n/r/z) — PR 4b.
+# history-delete-confirm-word é a palavra de onde o prompt e a
+# conferência em `App::confirm_delete_history` resolvem as duas,
+# então nunca ficam fora de sincronia (revisão da PR 7); "delete"
+# também é sempre aceito, em qualquer idioma, pra quem já está com a
+# interface em inglês nunca precisar digitar uma palavra de outra
+# língua.
+prompt-checkpoint-name = Nome do checkpoint
+prompt-restore-checkpoint = Restaurar checkpoint (nome ou id)
+prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digite "{ $word }" para confirmar
+history-delete-confirm-word = apagar
+
+message-history-empty = Nenhuma mensagem ainda.
+
+# Dicas which-key, acabamento da paleta/linha de comando e do
+# seletor de arquivos (ui.rs — PR 5). O separador "  »  " fica em
+# Rust, não aqui: um espaço à direita dentro de uma mensagem Fluent é
+# cortado, e a posição do cursor depois do rótulo depende da
+# contagem exata de caracteres (`palette_prompt`/
+# `file_selector_prompt`).
+palette-prompt = Paleta de comandos
+palette-empty = nenhum comando encontrado
+# The palette's sections: the commands used lately, then one per group
+# of `crates/ae-keys/keymap/groups.toml`.
+palette-group-recent = recentes
+palette-group-movement = movimento
+palette-group-editing = edição
+palette-group-selections = seleções
+palette-group-windows = janelas
+palette-group-buffers = buffers e arquivos
+palette-group-history = histórico e revisão
+palette-group-system = sistema
+file-selector-prompt = Abrir arquivo
+file-selector-scanning = procurando…
+file-selector-empty = nenhum arquivo encontrado
+
+# Os `prompt_label` que faltavam (ui.rs — PR 5); o resto já passou
+# pelo catálogo na PR 4b, acima.
+prompt-search = Buscar
+prompt-goto-line = Ir para linha
+
+# `nas history <subcomando>` (history_cli.rs — PR 6). "originals"/
+# "last_saves" (o placeable `source`) são os nomes das pastas no
+# disco, nunca traduzidos — mesmo motivo de nomes de evento como
+# "SessionStart" abaixo não serem.
+history-unknown-subcommand = nas history: subcomando desconhecido: { $name }
+history-prune-keys-usage = uso: nas history prune-keys [--yes]
+history-prune-keys-unknown-option = nas history prune-keys: opção desconhecida: { $name }
+history-prune-reason-relative = relativa
+history-prune-reason-outside-root = fora da raiz
+history-prune-keys-none-invalid = nenhuma chave inválida pra este projeto ({ $root }) em originals/ ou last_saves/.
+history-prune-keys-invalid-header = chaves de histórico inválidas pra este projeto ({ $root }):
+history-prune-keys-row =   [{ $source }] { $path } ({ $reason })
+history-prune-keys-would-remove = { $count ->
+        [one] 1 registro seria removido de originals/ ou last_saves/ — journal.jsonl e os objetos guardados continuam intactos; nenhuma edição é desfeita.
+       *[other] { $count } registros seriam removidos de originals/ ou last_saves/ — journal.jsonl e os objetos guardados continuam intactos; nenhuma edição é desfeita.
+    }
+history-prune-keys-no-tty = sem terminal interativo e sem --yes: nada removido.
+history-prune-keys-confirm-prompt = remover estes registros? [s/N]
+history-prune-keys-cancelled = cancelado — nada removido.
+history-prune-keys-removed = { $count ->
+        [one] 1 registro removido.
+       *[other] { $count } registros removidos.
+    }
+
+# `nas --check-config` (main.rs — PR 6); os próprios erros/avisos já
+# passam pela `ConfigError::catalog_key` via `config_render`
+# (docs/decisions/0016-i18n.md §2) — isto aqui é só a moldura ao
+# redor.
+check-config-valid = Configuração válida.
+config-warnings-prefix = Aviso(s) na configuração — { $details }
+config-invalid-using-default = Configuração inválida, usando o padrão — { $details }
+catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
+
+# `nas --permissions` (main.rs — PR 6). "write-file"/"shell"/
+# "network", os próprios campos da política, ficam sem tradução — são
+# ecoados na mesma sintaxe `chave = valor` que permissions.toml usa,
+# pra poder ser colado de volta no arquivo.
+permissions-project-not-identified = não foi possível identificar o projeto (sem $HOME definido?)
+permissions-file-path = Arquivo de política: { $path }
+permissions-file-created = Criado agora — tudo negado até você liberar algo nele.
+permissions-file-invalid = arquivo inválido, tudo negado até ser corrigido: { $error }
+
+# `nas hooks <subcomando>` (hooks_install.rs — PR 6). Nomes de evento
+# (`SessionStart`/`PreToolUse`/`PostToolUse`, o placeable `$name` nas
+# duas chaves `hooks-status-event-*`) nunca são traduzidos, mesmo
+# motivo de "originals"/"last_saves" acima — é o próprio vocabulário
+# dos hooks do Claude Code, não moldura de interface.
+hooks-scope-personal = pessoal
+hooks-scope-shared = compartilhado
+hooks-scope-user = usuário
+hooks-unknown-subcommand = nas hooks: subcomando desconhecido: { $name }
+hooks-usage = uso: nas hooks <install|uninstall|status> [--shared|--user] [--yes]
+hooks-unknown-option = nas hooks: opção desconhecida: { $name }
+hooks-status-header = { $scope } ({ $path }):
+hooks-status-pending = hook_pending/: { $count ->
+        [0] nenhum pendente
+        [one] 1 pendente
+       *[other] { $count } pendentes
+    }
+hooks-status-not-found =   não existe
+hooks-status-unexpected-structure =   estrutura inesperada (esperava um objeto no topo)
+hooks-status-invalid-json =   JSON inválido
+hooks-status-no-nas-hooks =   sem hooks do nas
+hooks-status-path-matches = confere
+hooks-status-path-differs = diferente
+hooks-status-binary-exists = existe
+hooks-status-binary-not-found = não encontrado
+hooks-status-event-row =   { $name }: caminho do binário { $path_status } ao atual, binário { $binary_status }
+hooks-status-event-missing =   { $name }: faltando
+hooks-invalid-json-untouched = { $path }: JSON inválido, arquivo não tocado — { $error }
+hooks-error-hooks-not-object = "hooks" não é um objeto
+hooks-error-event-not-array = "hooks.{ $event }" não é uma lista
+hooks-error-group-not-object = uma entrada de "hooks.{ $event }" não é um objeto
+hooks-error-group-hooks-not-array = "hooks" dentro de "hooks.{ $event }" não é uma lista
+hooks-unexpected-top-level = { $path }: esperava um objeto JSON no topo, arquivo não tocado
+hooks-structural-error = { $path }: { $error }, arquivo não tocado
+hooks-install-no-changes = já instalado em { $path } — sem mudanças.
+hooks-uninstall-not-found = { $path } não existe — nada a remover.
+hooks-uninstall-no-nas-hooks = sem hooks do nas em { $path } — nada a remover.
+hooks-written = gravado em { $path }.
+hooks-diff-current = { $path } (atual)
+hooks-diff-proposed = { $path } (proposto)
+hooks-no-tty = sem terminal interativo e sem --yes: nada gravado em { $path }.
+hooks-confirm-write-prompt = gravar em { $path }? [s/N]
+hooks-cancelled = cancelado — nada gravado.
+hooks-gitignore-warning = aviso: { $path } não parece estar no .gitignore deste projeto — considere adicioná-lo, pra não acabar versionando um caminho de binário específico desta máquina.
+
+# Search and replace (docs/decisions/0017-search-and-replace.md).
+replace-error-empty-pattern = nada pra buscar
+replace-error-invalid-regex = regex inválida: { $detail }
+replace-error-unknown-group = a substituição usa o grupo { $group }, que o padrão não tem
+
+# O prompt de substituir (`Espaço r`, `>replace`) — docs/decisions/
+# 0017-search-and-replace.md §1/§4.
+replace-prompt-label = substituir
+replace-option-regex = regex
+replace-option-case = maiúsculas: { $mode }
+replace-case-smart = auto
+replace-case-sensitive = exatas
+replace-case-insensitive = ignorar
+replace-option-word = palavra
+replace-option-in-selection = na seleção
+replace-option-in-selections = em { $count } seleções
+replace-option-next-field = substituição
+replace-option-all = tudo
+replace-option-step = um por um
+replace-count = { $current } de { $total }
+replace-count-capped = { $current } de { $total }+
+replace-no-matches = nenhuma ocorrência
+replace-step-progress = { $accepted ->
+        [0] nenhuma aceita
+        [one] 1 aceita
+       *[other] { $accepted } aceitas
+    }, { $skipped ->
+        [0] nenhuma pulada
+        [one] 1 pulada
+       *[other] { $skipped } puladas
+    }
+replace-done = { $count ->
+        [0] Nada foi substituído.
+        [one] 1 ocorrência substituída.
+       *[other] { $count } ocorrências substituídas.
+    }
+replace-done-step = { $count ->
+        [0] Nada foi substituído ({ $total } puladas).
+        [one] 1 de { $total } ocorrências substituída.
+       *[other] { $count } de { $total } ocorrências substituídas.
+    }
+replace-read-only = Este buffer é somente leitura — nada pra substituir aqui.
+buffer-read-only = Este buffer é somente leitura.
+replace-sed-bad-delimiter = comece com um delimitador, como /padrão/substituição/flags
+replace-sed-unknown-flag = flag desconhecida "{ $flag }" — r regex, c maiúsculas exatas, i ignorar maiúsculas, w palavra inteira
+arg-name-expression = expressão
+
+# Start screen (docs/keys.md, "Start screen").
+start-screen-title = nas
+start-screen-version = versão { $version }
+start-screen-author = por 2gab
+start-screen-license = o nas é software livre, GPL-3.0
+start-screen-sponsor-heading = Patrocine o desenvolvimento do nas!
+start-screen-type = digite
+start-screen-enter = <Enter>
+start-screen-sponsor = para apoiar o nas
+start-screen-open-file = para abrir um arquivo
+start-screen-palette = para todos os comandos
+start-screen-command-line = para a linha de comando
+start-screen-split = para dividir a janela
+start-screen-review = para revisar as mudanças da IA
+start-screen-quit = para sair
+# The live line: every hunk is the agent's; only some are; none is known
+# to be.
+start-screen-pending = ● { $agent } · { $count ->
+        [0] nenhum trecho para revisar
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    }
+start-screen-pending-partly = ● { $count ->
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    } · { $by_agent } de { $agent }
+start-screen-pending-unknown = ● { $count ->
+        [one] 1 trecho para revisar
+       *[other] { $count } trechos para revisar
+    }
+
+# The `sponsor` command's read-only page.
+sponsor-title = Como apoiar o nas
+sponsor-intro = O nas é software livre, feito em público. Qualquer uma destas ajuda:
+sponsor-star = Dê uma estrela no repositório: { $url }
+sponsor-issues = Relate problemas e sugira ideias: { $url }/issues
+sponsor-contribute = Contribua com código: leia o CONTRIBUTING.md do repositório e abra um pull request.
+sponsor-coming-soon = O patrocínio chega em breve: { $url }

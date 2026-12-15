@@ -1,0 +1,9 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, 70, 5)"
+---
+1 foo                                                                 
+                                                                      
+[V] [no name] [+]                                                  1:1
+replace  (  →                            invalid regex: unclosed group
+M-x regex  ·  M-c case: smart  ·  M-w word  ·  RET replacement  ·  M-R

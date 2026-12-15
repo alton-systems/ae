@@ -3,6 +3,129 @@
 version = 4
 
 [[package]]
+name = "ae"
+version = "0.1.0"
+dependencies = [
+ "ae-commands",
+ "ae-config",
+ "ae-history",
+ "ae-keys",
+ "ae-mcp",
+ "ae-syntax",
+ "ae-text",
+ "ae-translations",
+ "arboard",
+ "base64",
+ "ignore",
+ "insta",
+ "libc",
+ "nucleo",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-segmentation",
+ "unicode-width 0.1.12",
+]
+
+[[package]]
+name = "ae-commands"
+version = "0.1.0"
+dependencies = [
+ "ae-history",
+ "ae-syntax",
+ "ae-text",
+ "ignore",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "ae-config"
+version = "0.1.0"
+dependencies = [
+ "ae-keys",
+ "ae-translations",
+ "tempfile",
+ "toml 1.2.1+spec-1.1.0",
+ "toml_edit",
+]
+
+[[package]]
+name = "ae-history"
+version = "0.1.0"
+dependencies = [
+ "ae-translations",
+ "jiff",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "similar",
+ "tempfile",
+ "toml 1.2.1+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "ae-keys"
+version = "0.1.0"
+dependencies = [
+ "ae-translations",
+ "serde",
+ "toml 1.2.1+spec-1.1.0",
+]
+
+[[package]]
+name = "ae-mcp"
+version = "0.1.0"
+dependencies = [
+ "ae-commands",
+ "ae-history",
+ "rmcp",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "ae-syntax"
+version = "0.1.0"
+dependencies = [
+ "tree-house-bindings",
+ "tree-sitter-rust",
+ "tree-sitter-toml-ng",
+]
+
+[[package]]
+name = "ae-text"
+version = "0.1.0"
+dependencies = [
+ "ae-translations",
+ "helix-core",
+ "helix-stdx",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "ae-translations"
+version = "0.1.0"
+dependencies = [
+ "fluent-bundle",
+ "tempfile",
+ "unic-langid",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1156,129 +1279,6 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
-name = "nas-commands"
-version = "0.1.0"
-dependencies = [
- "ignore",
- "nas-editor",
- "nas-history",
- "nas-syntax",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "nas-config"
-version = "0.1.0"
-dependencies = [
- "nas-i18n",
- "nas-keys",
- "tempfile",
- "toml 1.2.1+spec-1.1.0",
- "toml_edit",
-]
-
-[[package]]
-name = "nas-editor"
-version = "0.1.0"
-dependencies = [
- "helix-core",
- "helix-stdx",
- "nas-i18n",
- "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "nas-history"
-version = "0.1.0"
-dependencies = [
- "jiff",
- "libc",
- "nas-i18n",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "similar",
- "tempfile",
- "toml 1.2.1+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
-name = "nas-i18n"
-version = "0.1.0"
-dependencies = [
- "fluent-bundle",
- "tempfile",
- "unic-langid",
-]
-
-[[package]]
-name = "nas-keys"
-version = "0.1.0"
-dependencies = [
- "nas-i18n",
- "serde",
- "toml 1.2.1+spec-1.1.0",
-]
-
-[[package]]
-name = "nas-mcp"
-version = "0.1.0"
-dependencies = [
- "nas-commands",
- "nas-history",
- "rmcp",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nas-syntax"
-version = "0.1.0"
-dependencies = [
- "tree-house-bindings",
- "tree-sitter-rust",
- "tree-sitter-toml-ng",
-]
-
-[[package]]
-name = "nas-term"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "base64",
- "ignore",
- "insta",
- "libc",
- "nas-commands",
- "nas-config",
- "nas-editor",
- "nas-history",
- "nas-i18n",
- "nas-keys",
- "nas-mcp",
- "nas-syntax",
- "nucleo",
- "ratatui",
- "serde",
- "serde_json",
- "similar",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "unicode-segmentation",
- "unicode-width 0.1.12",
-]
 
 [[package]]
 name = "nu-ansi-term"
