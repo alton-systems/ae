@@ -16,6 +16,10 @@ RET = "enter-insert"
 p = "open-command-palette"
 ">" = "open-command-line"
 
+[universal]
+"<pagedown>" = "page-down"
+"<pageup>" = "page-up"
+
 [system]
 s = "save"
 q = "quit"

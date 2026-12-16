@@ -319,10 +319,7 @@ pub enum Action {
     /// verbo/prefixo/unidade pendente (docs/keys.md §3, "Esc
     /// cancela").
     ClearSelection,
-    /// Abre a paleta de comandos (`* Espaço`, ou `Shift+Espaço` — este
-    /// último tratado à parte em `ae`, nunca aqui: `Key` não
-    /// modela Shift, então não há como diferenciar `Shift+Espaço` de
-    /// `Espaço` dentro do vocabulário do ae-keys). Quem chama decide
+    /// Abre a paleta de comandos (`* Espaço`). Quem chama decide
     /// como mostrar e executar a paleta — a máquina só sabe que foi
     /// pedida.
     OpenCommandPalette,
@@ -484,6 +481,42 @@ pub enum Action {
     SelectAllOccurrences,
     /// `| /`: each selection split into its lines.
     SplitSelectionsIntoLines,
+    /// `U`: undo every edit made since the last save or load.
+    UndoToSaved,
+    /// `! u`: bring back the edit the last undo took away.
+    Redo,
+    /// `! U`: bring back every undone edit.
+    RedoAll,
+    /// `Tab`: the next match of the last search.
+    SearchNext,
+    /// `Shift+Tab`: the previous match of the last search.
+    SearchPrevious,
+    /// `- k`: the current line, or the lines the selections touch, one
+    /// line down.
+    MoveLineDown,
+    /// `- l`: the same, one line up.
+    MoveLineUp,
+    /// `- Enter`: a new line below, and Insert. The caller enters Insert
+    /// ([`Machine::dispatch`]) once the line is there: a read-only
+    /// buffer refuses it.
+    OpenLineBelow,
+    /// `- Shift+Enter`: a new line above, and Insert.
+    OpenLineAbove,
+    /// `p k`: scroll half a screen down. How tall a screen is only the
+    /// caller knows.
+    HalfPageDown,
+    /// `p l`: scroll half a screen up.
+    HalfPageUp,
+    /// `P k`, `Page Down`: scroll a full screen down.
+    PageDown,
+    /// `P l`, `Page Up`: scroll a full screen up.
+    PageUp,
+    /// `a` in `Review`: accept every hunk still undecided.
+    ReviewAcceptRest,
+    /// `U` in `Review`: reject every hunk still undecided.
+    ReviewRejectRest,
+    /// `| !`: select what the selections leave out.
+    InvertSelections,
     /// A system command (`checkpoint-new`, `review-open`, ...) bound in a
     /// modal table — the history keys live in the "time" prefix (`@`,
     /// `M-@`), a modal prefix, while staying system commands. `ae`
@@ -492,6 +525,22 @@ pub enum Action {
 }
 
 impl Action {
+    /// The actions that change the text and have keys of their own,
+    /// apart from the verbs and paste: refused in the read-only review,
+    /// where nothing they act on is there to change.
+    pub fn is_edit(&self) -> bool {
+        matches!(
+            self,
+            Action::UndoToSaved
+                | Action::Redo
+                | Action::RedoAll
+                | Action::MoveLineDown
+                | Action::MoveLineUp
+                | Action::OpenLineBelow
+                | Action::OpenLineAbove
+        )
+    }
+
     /// The actions that create, drop or rearrange selections
     /// (docs/decisions/0018-multiple-selections.md) — refused in the
     /// read-only review, like the other selection actions.
@@ -510,6 +559,7 @@ impl Action {
                 | Action::RemoveMatchingSelections
                 | Action::SelectAllOccurrences
                 | Action::SplitSelectionsIntoLines
+                | Action::InvertSelections
         )
     }
 
@@ -597,6 +647,22 @@ impl Action {
             Action::RemoveMatchingSelections => "remove-matching-selections",
             Action::SelectAllOccurrences => "select-all-occurrences",
             Action::SplitSelectionsIntoLines => "split-selections-into-lines",
+            Action::UndoToSaved => "undo-to-saved",
+            Action::Redo => "redo",
+            Action::RedoAll => "redo-all",
+            Action::SearchNext => "search-next",
+            Action::SearchPrevious => "search-previous",
+            Action::MoveLineDown => "move-line-down",
+            Action::MoveLineUp => "move-line-up",
+            Action::OpenLineBelow => "open-line-below",
+            Action::OpenLineAbove => "open-line-above",
+            Action::HalfPageDown => "half-page-down",
+            Action::HalfPageUp => "half-page-up",
+            Action::PageDown => "page-down",
+            Action::PageUp => "page-up",
+            Action::ReviewAcceptRest => "review-accept-rest",
+            Action::ReviewRejectRest => "review-reject-rest",
+            Action::InvertSelections => "invert-selections",
             Action::System(action) => action.command_name(),
             Action::DeleteForward
             | Action::DeleteBackward
@@ -726,6 +792,22 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::RemoveMatchingSelections,
     Action::SelectAllOccurrences,
     Action::SplitSelectionsIntoLines,
+    Action::UndoToSaved,
+    Action::Redo,
+    Action::RedoAll,
+    Action::SearchNext,
+    Action::SearchPrevious,
+    Action::MoveLineDown,
+    Action::MoveLineUp,
+    Action::OpenLineBelow,
+    Action::OpenLineAbove,
+    Action::HalfPageDown,
+    Action::HalfPageUp,
+    Action::PageDown,
+    Action::PageUp,
+    Action::ReviewAcceptRest,
+    Action::ReviewRejectRest,
+    Action::InvertSelections,
 ];
 
 /// The command names of `Action::CloseWindowNumber(1..=9)`, in order
@@ -782,6 +864,10 @@ enum Pending {
     /// it claims runs and re-arms it again; any other key disarms it
     /// and is handled as if nothing were pending.
     RepeatPrefix(String),
+    /// A prefix declared with an `action`, opened: the action already
+    /// ran, so a key the prefix doesn't hold isn't a mistake. It closes
+    /// the prefix and is handled as if nothing were pending.
+    ActedPrefix(String),
     /// Um verbo esperando o primeiro objeto (docs/keys.md §4.3).
     /// Tecla inválida **persiste**: o verbo continua pendente.
     Verb(Verb),
@@ -814,7 +900,7 @@ pub struct PendingHint {
     pub entries: Vec<(Key, String, bool)>,
 }
 
-/// Um comando do catálogo da paleta de comandos (`* Espaço`/`Shift+Espaço`,
+/// Um comando do catálogo da paleta de comandos (`* Espaço`,
 /// docs/keys.md "paleta de comandos") — **todo** nome de `[commands]`
 /// do keymap, menos os próprios prefixos (`go`, `leader`, `time`), já
 /// com o keymap do usuário aplicado. Produzido por
@@ -965,6 +1051,11 @@ impl Machine {
         self.pending = None;
     }
 
+    /// Whether something is pending: a verb, a unit or a prefix.
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// Whether the pending prefix binds any key to a window number
     /// (`Action::CloseWindowNumber`) — then every window shows its
     /// number until the prefix resolves (docs/keys.md §5.8, the close
@@ -972,9 +1063,9 @@ impl Machine {
     /// labels, whatever its name or key.
     pub fn pending_window_labels(&self) -> bool {
         match &self.pending {
-            Some(Pending::Prefix(name) | Pending::RepeatPrefix(name)) => {
-                self.keymap.prefix_binds_window_number(name)
-            }
+            Some(
+                Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name),
+            ) => self.keymap.prefix_binds_window_number(name),
             _ => false,
         }
     }
@@ -1002,30 +1093,32 @@ impl Machine {
     /// declares them.
     fn pending_hint_qwerty(&self, catalog: &ae_translations::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
-            Pending::Prefix(name) | Pending::RepeatPrefix(name) => Some(PendingHint {
-                keys: self.key_text_for_prefix(name),
-                label: self.keymap.describe(name, catalog),
-                // The window numbers are labelled on the windows
-                // themselves (`pending_window_labels`), not listed;
-                // re-armed, only the keys that stay in the prefix are.
-                entries: self.with_destructive(
-                    name,
-                    self.keymap
-                        .hint_for_prefix(name, catalog)
-                        .into_iter()
-                        .filter(|(key, _)| {
-                            !matches!(
-                                self.keymap.prefix_action(name, *key),
-                                Some(Action::CloseWindowNumber(_))
-                            )
-                        })
-                        .filter(|(key, _)| {
-                            !matches!(self.pending, Some(Pending::RepeatPrefix(_)))
-                                || self.keymap.rearms(name, *key)
-                        })
-                        .collect(),
-                ),
-            }),
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name) => {
+                Some(PendingHint {
+                    keys: self.key_text_for_prefix(name),
+                    label: self.keymap.describe(name, catalog),
+                    // The window numbers are labelled on the windows
+                    // themselves (`pending_window_labels`), not listed;
+                    // re-armed, only the keys that stay in the prefix are.
+                    entries: self.with_destructive(
+                        name,
+                        self.keymap
+                            .hint_for_prefix(name, catalog)
+                            .into_iter()
+                            .filter(|(key, _)| {
+                                !matches!(
+                                    self.keymap.prefix_action(name, *key),
+                                    Some(Action::CloseWindowNumber(_))
+                                )
+                            })
+                            .filter(|(key, _)| {
+                                !matches!(self.pending, Some(Pending::RepeatPrefix(_)))
+                                    || self.keymap.rearms(name, *key)
+                            })
+                            .collect(),
+                    ),
+                })
+            }
             Pending::Verb(verb) => Some(PendingHint {
                 keys: self.key_text_for_verb(*verb),
                 label: self.keymap.describe(verb.command_name(), catalog),
@@ -1191,7 +1284,16 @@ impl Machine {
         } else {
             &self.keymap.replace
         };
-        table.get(&key).copied()
+        let found = table.get(&key).copied();
+        // Shift+Enter is a plain Enter unless the table says otherwise.
+        if found.is_none() && key.code == KeyCode::ShiftEnter {
+            let plain = Key {
+                code: KeyCode::Enter,
+                ..key
+            };
+            return table.get(&plain).copied();
+        }
+        found
     }
 
     /// The key bound to `action` in its table, as the user's physical
@@ -1310,8 +1412,38 @@ impl Machine {
     /// tecla é traduzida do layout físico configurado para o qwerty
     /// canônico antes de qualquer outra coisa.
     pub fn handle_key(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
-        let key = layout::to_qwerty(&self.layout_table, key);
+        let mut key = layout::to_qwerty(&self.layout_table, key);
+        if key.code == KeyCode::ShiftEnter && !self.binds_now(&key) {
+            key.code = KeyCode::Enter;
+        }
         self.dispatch_key(key, has_selection)
+    }
+
+    /// Whether the table the next key is looked up in has `key`. Only
+    /// for Shift+Enter, which is a plain Enter wherever it isn't bound.
+    fn binds_now(&self, key: &Key) -> bool {
+        let keymap = &self.keymap;
+        match &self.pending {
+            Some(
+                Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name),
+            ) => keymap
+                .prefixes
+                .get(name)
+                .is_some_and(|bindings| bindings.contains_key(key)),
+            Some(_) => false,
+            None => {
+                let state_table = match self.state {
+                    ModalState::Insert => keymap.insert.contains_key(key),
+                    ModalState::Visual => keymap.visual.contains_key(key),
+                    ModalState::Review => {
+                        keymap.review.contains_key(key) || keymap.visual.contains_key(key)
+                    }
+                    // Enter runs the phrase, with Shift or without.
+                    ModalState::Sequential => return false,
+                };
+                state_table || keymap.universal.contains_key(key)
+            }
+        }
     }
 
     /// [`Machine::handle_key`] for a key already in qwerty positions —
@@ -1528,10 +1660,16 @@ impl Machine {
                 self.enter_sequential();
                 Vec::new()
             }
-            Binding::Prefix(name) => {
-                self.pending = Some(Pending::Prefix(name));
-                Vec::new()
-            }
+            Binding::Prefix(name) => match self.keymap.opening_action(&name) {
+                Some(action) => {
+                    self.pending = Some(Pending::ActedPrefix(name));
+                    vec![action]
+                }
+                None => {
+                    self.pending = Some(Pending::Prefix(name));
+                    Vec::new()
+                }
+            },
             Binding::Verb(verb) => {
                 // Só chega aqui fora do Visual (ex.: Sequential, que
                 // reprocessa cada tecla por handle_visual — então na
@@ -1552,8 +1690,9 @@ impl Machine {
 
     fn resolve_pending(&mut self, pending: Pending, key: Key, has_selection: bool) -> Vec<Action> {
         let rearmed = matches!(pending, Pending::RepeatPrefix(_));
+        let hands_on = rearmed || matches!(pending, Pending::ActedPrefix(_));
         match pending {
-            Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name) => {
                 // Tecla inválida cancela (consome e não faz nada) —
                 // comportamento de antes do redesenho, que docs/keys.md
                 // não pede mudar pra prefixos. A re-armed prefix keeps
@@ -1582,7 +1721,7 @@ impl Machine {
                         }
                         actions
                     }
-                    None if rearmed => self.dispatch_key(key, has_selection),
+                    None if hands_on => self.dispatch_key(key, has_selection),
                     None => Vec::new(),
                 }
             }
@@ -1926,7 +2065,23 @@ mod tests {
                 | Action::KeepMatchingSelections
                 | Action::RemoveMatchingSelections
                 | Action::SelectAllOccurrences
-                | Action::SplitSelectionsIntoLines => true,
+                | Action::SplitSelectionsIntoLines
+                | Action::UndoToSaved
+                | Action::Redo
+                | Action::RedoAll
+                | Action::SearchNext
+                | Action::SearchPrevious
+                | Action::MoveLineDown
+                | Action::MoveLineUp
+                | Action::OpenLineBelow
+                | Action::OpenLineAbove
+                | Action::HalfPageDown
+                | Action::HalfPageUp
+                | Action::PageDown
+                | Action::PageUp
+                | Action::ReviewAcceptRest
+                | Action::ReviewRejectRest
+                | Action::InvertSelections => true,
                 // Named through `SystemAction::ALL` instead.
                 Action::System(_) => false,
                 Action::DeleteForward
@@ -1948,7 +2103,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 75);
+        assert_eq!(NAMED_ACTIONS.len(), 91);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -2383,23 +2538,100 @@ mod tests {
         );
     }
 
+    /// "p" is the page, not the paragraph ("W"): half a screen, armed
+    /// until another key. "P" is the full screen, one key at a time.
     #[test]
-    fn p_sozinho_nao_faz_nada() {
-        // A unidade parágrafo é "W" (Shift+w) agora, não "p" — regra 3
-        // (Shift intensifica), que passa a valer pra unidades também:
-        // w = palavra, W = parágrafo, uma escala maior. "p" sozinho
-        // fica reservado, sem binding em [visual].
+    fn p_is_the_page() {
         let mut machine = zigen();
-        assert_eq!(run(&mut machine, "p"), Vec::<Action>::new());
-        assert!(machine.pending_hint(&english_catalog()).is_none());
-        assert_eq!(machine.state(), ModalState::Visual);
-
-        // nem mesmo entra em espera: a tecla seguinte é um comando
-        // normal, não uma direção de unidade.
         assert_eq!(
-            machine.handle_key(Key::char(';'), false),
-            vec![Action::MoveRight]
+            press(&mut machine, "p k k l ;"),
+            vec![
+                Action::HalfPageDown,
+                Action::HalfPageDown,
+                Action::HalfPageUp,
+                Action::MoveRight
+            ]
         );
+        assert_eq!(
+            press(&mut machine, "P k k"),
+            vec![Action::PageDown, Action::MoveDown]
+        );
+    }
+
+    #[test]
+    fn invert_runs_at_once_and_leaves_its_prefix_open_for_enter() {
+        let mut machine = zigen();
+        assert_eq!(press(&mut machine, "| !"), vec![Action::InvertSelections]);
+        assert!(machine.has_pending());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
+        // Any other key closes it and runs as usual.
+        assert_eq!(press(&mut machine, "k"), vec![Action::MoveDown]);
+        assert!(!machine.has_pending());
+        // Esc only closes it.
+        press(&mut machine, "| !");
+        machine.handle_key(Key::escape(), true);
+        assert!(!machine.has_pending());
+    }
+
+    #[test]
+    fn a_moved_line_stays_armed_and_an_opened_one_does_not() {
+        let mut machine = zigen();
+        assert_eq!(
+            press(&mut machine, "- k k l"),
+            vec![
+                Action::MoveLineDown,
+                Action::MoveLineDown,
+                Action::MoveLineUp
+            ]
+        );
+        assert!(machine.has_pending());
+        press(&mut machine, "ESC");
+        press(&mut machine, "- RET");
+        assert!(!machine.has_pending());
+    }
+
+    /// Shift+Enter means something only where a table binds it.
+    #[test]
+    fn shift_enter_is_a_plain_enter_where_it_is_not_bound() {
+        let mut machine = zigen();
+        assert_eq!(press(&mut machine, "- S-RET"), vec![Action::OpenLineAbove]);
+        assert_eq!(
+            press(&mut machine, "| S-RET"),
+            vec![Action::KeepMatchingSelections]
+        );
+        press(&mut machine, "S-RET");
+        assert_eq!(machine.state(), ModalState::Insert);
+        let shifted = press(&mut machine, "S-RET");
+        assert_eq!(shifted, press(&mut machine, "RET"));
+        assert!(!shifted.is_empty());
+        for plain in ["RET", "S-RET"] {
+            let key: Key = plain.parse().unwrap();
+            assert_eq!(key.to_string(), plain);
+        }
+        assert_eq!(
+            machine.replace_action("S-RET".parse().unwrap(), true),
+            machine.replace_action(Key::enter(), true)
+        );
+    }
+
+    #[test]
+    fn the_review_decides_the_rest_and_refuses_edits() {
+        let mut machine = zigen();
+        machine.enter_review();
+        assert_eq!(press(&mut machine, "a"), vec![Action::ReviewAcceptRest]);
+        assert_eq!(press(&mut machine, "U"), vec![Action::ReviewRejectRest]);
+        for keys in ["! u", "! U", "- k", "- RET", "| !"] {
+            assert!(
+                press(&mut machine, keys)
+                    .iter()
+                    .all(|action| !action.is_edit() && *action != Action::InvertSelections),
+                "{keys}"
+            );
+            press(&mut machine, "ESC");
+            machine.enter_review();
+        }
+        // Scrolling is fine.
+        assert_eq!(press(&mut machine, "p k"), vec![Action::HalfPageDown]);
     }
 
     #[test]
@@ -2605,7 +2837,6 @@ mod tests {
             ("| TAB", Action::SelectNextOccurrence),
             ("| a", Action::SelectAllOccurrences),
             ("| u", Action::RemovePrimarySelection),
-            ("| ! RET", Action::RemoveMatchingSelections),
             ("| RET", Action::KeepMatchingSelections),
             ("# RET", Action::ZoomWindow),
             ("# Q", Action::OnlyWindow),
@@ -2621,6 +2852,23 @@ mod tests {
             ("# -", Action::ShrinkWindow),
             ("M-+", Action::GrowWindow),
             ("M--", Action::ShrinkWindow),
+            ("u", Action::Undo),
+            ("U", Action::UndoToSaved),
+            ("! u", Action::Redo),
+            ("! U", Action::RedoAll),
+            ("| !", Action::InvertSelections),
+            ("TAB", Action::SearchNext),
+            ("<backtab>", Action::SearchPrevious),
+            ("- k", Action::MoveLineDown),
+            ("- l", Action::MoveLineUp),
+            ("- RET", Action::OpenLineBelow),
+            ("- S-RET", Action::OpenLineAbove),
+            ("p k", Action::HalfPageDown),
+            ("p l", Action::HalfPageUp),
+            ("P k", Action::PageDown),
+            ("P l", Action::PageUp),
+            ("<pagedown>", Action::PageDown),
+            ("<pageup>", Action::PageUp),
         ];
         for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
             for (keys, expected) in cases {
@@ -2631,6 +2879,11 @@ mod tests {
                     "{layout:?}: {keys}"
                 );
             }
+            let mut machine = zigen_on(layout);
+            assert_eq!(
+                press(&mut machine, "| ! RET"),
+                vec![Action::InvertSelections, Action::RemoveMatchingSelections]
+            );
             let right = match layout {
                 Layout::Qwerty => "# q ;",
                 Layout::QwertyAbnt => "# q ç",

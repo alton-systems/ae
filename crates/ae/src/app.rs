@@ -109,6 +109,10 @@ pub struct Buffer {
     /// só pra esta sessão (nunca persiste). `None` até a primeira
     /// vez que a tecla for usada: segue a configuração normalmente.
     pub wrap_override: Option<bool>,
+    /// Who made each edit that isn't the user's, by undo revision
+    /// (`Document::undo_revision`): what a reload brought in from the
+    /// disk. Redoing it journals the same author.
+    undo_authors: HashMap<usize, Author>,
     /// Destaque de sintaxe deste buffer
     /// (docs/decisions/0010-destaque-de-sintaxe.md) — sempre
     /// construído e mantido em sincronia (`Buffer::sync_highlighter`,
@@ -164,6 +168,7 @@ impl Buffer {
             uid: BufferUid(next_stamp()),
             last_used: next_stamp(),
             wrap_override: None,
+            undo_authors: HashMap::new(),
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -190,6 +195,7 @@ impl Buffer {
             uid: BufferUid(next_stamp()),
             last_used: next_stamp(),
             wrap_override: None,
+            undo_authors: HashMap::new(),
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -562,6 +568,12 @@ pub struct App {
     /// versão cortada; limitado a `MESSAGE_HISTORY_LIMIT` entradas.
     message_history: Vec<String>,
     pub prompt: Option<Prompt>,
+    /// The last text searched for (`Space f`, `>search`), which `Tab`
+    /// and `Shift+Tab` go on looking for.
+    last_search: Option<String>,
+    /// The selections `| !` inverted, while its prefix is still open:
+    /// `| ! Enter` filters these, not the inverted ones.
+    before_invert: Option<ae_text::Cursors>,
     /// The `Space r` prompt (docs/decisions/0017-search-and-replace.md
     /// §1), if open — like `prompt`, no key reaches the modal machine
     /// while it is. Always comes with `replace_preview`.
@@ -621,7 +633,7 @@ pub struct App {
     /// Uma visualização somente-leitura ativa (diff, lista de
     /// checkpoints, autoria) — ver [`Overlay`].
     pub overlay: Option<Overlay>,
-    /// A paleta de comandos ativa (`* Espaço`/`Shift+Espaço`), se
+    /// A paleta de comandos ativa (`* Espaço`), se
     /// houver uma — ver [`crate::palette::Palette`]. Só abre no
     /// Visual (docs/keys.md); igual a `overlay`/`prompt`, nenhuma
     /// tecla chega à máquina modal enquanto ativa.
@@ -763,6 +775,8 @@ impl App {
             status_message_set_at: None,
             message_history: Vec::new(),
             prompt: None,
+            last_search: None,
+            before_invert: None,
             replace_prompt: None,
             replace_preview: None,
             replace_history: Vec::new(),
@@ -1835,46 +1849,6 @@ impl App {
             return;
         }
 
-        // `Shift+Espaço` abre a paleta, só no Visual (docs/keys.md,
-        // "paleta de comandos") — tratado aqui, antes da máquina
-        // modal, porque `ae_keys::Key` não modela Shift: não há como
-        // representar "Shift+Espaço" diferente de "Espaço" dentro do
-        // vocabulário do ae-keys, então a distinção só existe aqui,
-        // no `KeyEvent` do crossterm. Sem o protocolo de teclado do
-        // Kitty (`DISAMBIGUATE_ESCAPE_CODES`, main.rs), o terminal
-        // nunca reporta o modificador Shift num espaço — a tecla cai
-        // no caminho normal abaixo e continua sendo só "Espaço" (o
-        // prefixo líder). `* Espaço` (via o keymap) é o jeito que
-        // funciona em qualquer terminal.
-        if self.modal.state() == ModalState::Visual
-            && key.code == KeyCode::Char(' ')
-            && key.modifiers.contains(KeyModifiers::SHIFT)
-            && !key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
-            self.open_command_palette();
-            return;
-        }
-
-        // `Page Down`/`Page Up` (item 5 do roadmap da etapa
-        // 0011-quebra-de-linha) — nunca chegam ao `ae-keys`: o
-        // tamanho de uma "página" é o tamanho da tela, que só
-        // `ae` conhece (`Machine` não sabe de terminal nenhum).
-        if key.modifiers.is_empty() {
-            match key.code {
-                KeyCode::PageDown => {
-                    self.page_vertical(true);
-                    return;
-                }
-                KeyCode::PageUp => {
-                    self.page_vertical(false);
-                    return;
-                }
-                _ => {}
-            }
-        }
-
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             self.handle_system_key(key);
             return;
@@ -1897,6 +1871,9 @@ impl App {
             && self.active_buffer_special() == Some(INTRO)
         {
             self.start_new_text();
+        }
+        if !self.modal.has_pending() {
+            self.before_invert = None;
         }
         self.end_session_if_single_cursor();
     }
@@ -2068,6 +2045,19 @@ impl App {
                 self.record_cursor_edit("delete-backward", changes, was_multi);
             }
             Action::Undo => self.undo(),
+            Action::UndoToSaved => self.undo_to_saved(),
+            Action::Redo => self.redo(false),
+            Action::RedoAll => self.redo(true),
+            Action::MoveLineDown => self.move_lines(true),
+            Action::MoveLineUp => self.move_lines(false),
+            Action::OpenLineBelow => self.open_line(false),
+            Action::OpenLineAbove => self.open_line(true),
+            Action::HalfPageDown => self.scroll_screen(true, true),
+            Action::HalfPageUp => self.scroll_screen(false, true),
+            Action::PageDown => self.scroll_screen(true, false),
+            Action::PageUp => self.scroll_screen(false, false),
+            Action::SearchNext => self.search_again(true),
+            Action::SearchPrevious => self.search_again(false),
             Action::InsertChar(c) => {
                 // ADR 0007-configuracao-em-camadas.md, Parte 2:
                 // `tab_width`/`indent_with_spaces` parametrizam o que
@@ -2117,6 +2107,8 @@ impl App {
             }
             Action::ReviewAccept => self.review_accept(),
             Action::ReviewReject => self.review_reject(),
+            Action::ReviewAcceptRest => self.review_accept_rest(),
+            Action::ReviewRejectRest => self.review_reject_rest(),
             Action::ReviewNextHunk => self.review_move_hunk(1),
             Action::ReviewPrevHunk => self.review_move_hunk(-1),
             Action::ReviewNextFile => self.review_move_file(1),
@@ -2172,12 +2164,22 @@ impl App {
             Action::SelectMatches => self.open_pattern_prompt(PromptPurpose::SelectMatches),
             Action::KeepMatchingSelections => self.open_pattern_prompt(PromptPurpose::KeepMatching),
             Action::RemoveMatchingSelections => {
+                if let Some(cursors) = self.before_invert.take() {
+                    *self.document_and_cursors_mut().1 = cursors;
+                }
                 self.open_pattern_prompt(PromptPurpose::RemoveMatching)
             }
             Action::SelectAllOccurrences => {
                 let result = self
                     .document()
                     .select_all_occurrences(self.cursors(), ae_text::MAX_SELECTIONS);
+                self.set_selections(result);
+            }
+            Action::InvertSelections => {
+                let result = self
+                    .document()
+                    .invert_selections(self.cursors(), ae_text::MAX_SELECTIONS);
+                self.before_invert = Some(self.cursors().clone());
                 self.set_selections(result);
             }
             Action::SplitSelectionsIntoLines => {
@@ -2206,22 +2208,56 @@ impl App {
         self.set_status_message(message.to_string());
     }
 
-    /// `Page Down`/`Page Up` — rola o buffer ativo uma tela inteira
-    /// (altura da área de conteúdo no último desenho,
-    /// docs/decisions/0011-quebra-de-linha.md §5) e move o cursor pra
-    /// acompanhar, preservando a coluna de tela (mesma ideia de
-    /// `move_vertical_visual`). Sem nenhum desenho ainda (`height ==
-    /// 0` — nunca aconteceu nos testes deste módulo a menos que
-    /// chamem `ensure_cursor_visible` antes), não faz nada: não há
-    /// tamanho de tela conhecido pra definir "uma página". Tratada
-    /// fora do `ae-keys` (não em `apply_action`/`Action`) porque o
-    /// tamanho da tela é um conceito só de `ae` — `Machine` não
-    /// sabe de terminal nenhum (ver `App::handle_key`).
-    fn page_vertical(&mut self, forward: bool) {
+    /// `p k`/`p l` (`half`) and `P k`/`P l`/`Page Down`/`Page Up`:
+    /// scrolls the active window and moves its cursor along, by the same
+    /// number of rows, keeping the screen column. The view stops when the
+    /// last line is at the bottom; the cursor goes on to the edge of the
+    /// text. How tall a screen is comes from the last draw
+    /// (docs/decisions/0011-quebra-de-linha.md §5): before the first one
+    /// there is nothing to scroll by.
+    fn scroll_screen(&mut self, forward: bool, half: bool) {
         let (width, height) = self.last_viewport;
         if height == 0 {
             return;
         }
+        let rows = if half { (height / 2).max(1) } else { height };
+        let wrap = self.effective_wrap();
+        let (doc, window) = self.document_and_window_mut();
+        let top = window.scroll;
+        window.scroll = if forward {
+            let last_line = doc.len_lines() - 1;
+            let last_sub = crate::wrap::segments_for_line(doc, wrap, width, last_line).len() - 1;
+            let lowest =
+                crate::wrap::backward_anchor(doc, wrap, width, last_line, last_sub, height);
+            let moved = crate::wrap::forward_rows(doc, wrap, width, top, rows + 1);
+            let wanted = match moved.last() {
+                Some(row) => crate::wrap::ScrollAnchor {
+                    line: row.logical_line,
+                    sub: crate::wrap::segments_for_line(doc, wrap, width, row.logical_line)
+                        .iter()
+                        .position(|segment| *segment == row.segment)
+                        .unwrap_or(0),
+                },
+                None => top,
+            };
+            let key = |anchor: crate::wrap::ScrollAnchor| (anchor.line, anchor.sub);
+            if key(wanted) <= key(lowest) {
+                wanted
+            } else if key(lowest) > key(top) {
+                lowest
+            } else {
+                top
+            }
+        } else {
+            crate::wrap::backward_anchor(doc, wrap, width, top.line, top.sub, rows + 1)
+        };
+        self.move_cursor_by_rows(forward, rows);
+    }
+
+    /// Moves the active window's cursor `rows` screen rows down
+    /// (`forward`) or up, keeping its screen column.
+    fn move_cursor_by_rows(&mut self, forward: bool, rows: usize) {
+        let (width, _) = self.last_viewport;
         let wrap = self.effective_wrap();
         let (doc, cursor) = self.document_and_cursor_mut();
 
@@ -2240,14 +2276,14 @@ impl App {
                 line: position.line,
                 sub: cur_idx,
             };
-            let rows = crate::wrap::forward_rows(doc, wrap, width, anchor, height + 1);
-            match rows.last() {
+            let reached = crate::wrap::forward_rows(doc, wrap, width, anchor, rows + 1);
+            match reached.last() {
                 Some(row) => (row.logical_line, row.segment),
                 None => (position.line, seg),
             }
         } else {
             let back =
-                crate::wrap::backward_anchor(doc, wrap, width, position.line, cur_idx, height + 1);
+                crate::wrap::backward_anchor(doc, wrap, width, position.line, cur_idx, rows + 1);
             let target_segments = crate::wrap::segments_for_line(doc, wrap, width, back.line);
             let idx = back.sub.min(target_segments.len() - 1);
             (back.line, target_segments[idx])
@@ -2741,7 +2777,7 @@ impl App {
             // já atualizado incrementalmente, tecla a tecla, por
             // `update_command_line_search` — `Enter` só confirma a
             // posição onde o cursor já está.
-            "search" => {}
+            "search" => self.remember_search(args.arg_input()),
             _ => {}
         }
     }
@@ -2928,6 +2964,39 @@ impl App {
         } else {
             self.journal_changes(command, changes);
         }
+    }
+
+    /// `- k`/`- l`: the lines the cursors or selections touch, one line
+    /// down or up, as one edit.
+    fn move_lines(&mut self, down: bool) {
+        let was_multi = self.cursors().is_multi();
+        let (doc, cursors) = self.document_and_cursors_mut();
+        let changes = doc.move_lines(cursors, down);
+        if changes.is_empty() {
+            self.set_status_message(tr!(self.catalog, "buffer-move-line-edge"));
+            return;
+        }
+        let command = if down {
+            "move-line-down"
+        } else {
+            "move-line-up"
+        };
+        self.record_cursor_edit(command, changes, was_multi);
+    }
+
+    /// `- Enter`/`- Shift+Enter`: a new line below or above each
+    /// cursor's, and Insert.
+    fn open_line(&mut self, above: bool) {
+        let was_multi = self.cursors().is_multi();
+        let (doc, cursors) = self.document_and_cursors_mut();
+        let changes = doc.open_line_at_cursors(cursors, above);
+        let command = if above {
+            "open-line-above"
+        } else {
+            "open-line-below"
+        };
+        self.record_cursor_edit(command, changes, was_multi);
+        self.modal.dispatch(ae_keys::Binding::EnterInsert);
     }
 
     /// Journals one multi-cursor edit of the active window into its
@@ -3165,28 +3234,11 @@ impl App {
         });
     }
 
-    /// Registra uma mudança no journal de histórico do projeto, com
-    /// `Author::User` — toda transação que o `ae-text` aplica passa
-    /// por aqui, incluindo o desfazer (docs/decisions/0005 §1). Não
-    /// faz nada se não houver journal ligado (`attach_history` nunca
-    /// chamado, como em todos os testes deste módulo) ou se a mudança
-    /// não alterou nada (`from == to` e nada removido/inserido).
-    fn journal_record(
-        &mut self,
-        command: &str,
-        from: usize,
-        to: usize,
-        removed: String,
-        inserted: String,
-    ) {
-        let file = history_key(self.document());
-        self.journal_record_for(file, command, from, to, removed, inserted);
-    }
-
-    /// Como `journal_record`, mas pro arquivo `file` em vez do buffer
-    /// ativo — usado por `restore_file`, que pode afetar um arquivo
-    /// que não é o buffer atual (e, pros arquivos restaurados que não
-    /// estão abertos, nem é um buffer de verdade).
+    /// Journals a change the user made to `file`, which may not be the
+    /// active buffer (`restore_file`: a restored file that isn't open
+    /// has no buffer at all). Does nothing with no journal attached
+    /// (`attach_history` never called, as in most tests here) or when
+    /// the change changed nothing.
     ///
     /// Também é aqui que um arquivo passa a ser **rastreado**
     /// (`ae_history::ensure_tracked`): na primeira vez que `file`
@@ -3204,6 +3256,28 @@ impl App {
         removed: String,
         inserted: String,
     ) {
+        let change = ae_text::TextChange {
+            from,
+            to,
+            removed,
+            inserted,
+        };
+        self.journal_record_by(Author::User, file, command, change);
+    }
+
+    fn journal_record_by(
+        &mut self,
+        author: Author,
+        file: String,
+        command: &str,
+        change: ae_text::TextChange,
+    ) {
+        let ae_text::TextChange {
+            from,
+            to,
+            removed,
+            inserted,
+        } = change;
         if from == to && removed.is_empty() && inserted.is_empty() {
             return;
         }
@@ -3222,7 +3296,7 @@ impl App {
         let now = ae_history::now_unix();
         let _ = journal.record(
             now,
-            Author::User,
+            author,
             command.to_string(),
             file,
             from,
@@ -3411,6 +3485,36 @@ impl App {
         }
     }
 
+    /// Keeps a confirmed search for `Tab`/`Shift+Tab`. An empty one
+    /// searched nothing, and leaves the last one in place.
+    fn remember_search(&mut self, query: &str) {
+        if !query.is_empty() {
+            self.last_search = Some(query.to_string());
+        }
+    }
+
+    /// `Tab`/`Shift+Tab` in Visual: the next (`forward`) or previous
+    /// match of the last search, wrapping around.
+    fn search_again(&mut self, forward: bool) {
+        let Some(query) = self.last_search.clone() else {
+            self.set_status_message(tr!(self.catalog, "search-none-yet"));
+            return;
+        };
+        let here = self.cursor().position;
+        let found = if forward {
+            self.document().find_from(here + 1, &query)
+        } else {
+            self.document().find_before(here, &query)
+        };
+        match found {
+            Some(pos) => {
+                let (doc, cursor) = self.document_and_cursor_mut();
+                doc.set_cursor(cursor, pos);
+            }
+            None => self.set_status_message(tr!(self.catalog, "search-no-match", "query" => query)),
+        }
+    }
+
     fn confirm_prompt(&mut self) {
         let Some(prompt) = self.prompt.take() else {
             return;
@@ -3418,7 +3522,7 @@ impl App {
         match prompt.kind {
             // O cursor já está no último match encontrado (ou de volta
             // na posição original, se nada bateu) — só sair do prompt.
-            PromptKind::Search => {}
+            PromptKind::Search => self.remember_search(&prompt.input),
             PromptKind::GotoLine => self.goto_line(&prompt.input),
             PromptKind::CheckpointName => self.checkpoint_new(&prompt.input),
             PromptKind::RestoreCheckpoint => self.restore_checkpoint(&prompt.input),
@@ -4714,6 +4818,9 @@ impl App {
             .document
             .check_external_change()
             .ok()??;
+        let author = self
+            .last_save_author(&key, &change.inserted)
+            .unwrap_or(Author::External);
         self.journal_record_external(key, change);
 
         if self.buffers[index].document.is_modified() {
@@ -4732,7 +4839,12 @@ impl App {
         // memória com o que `check_external_change` já confirmou que
         // o disco tem.
         match self.buffers[index].document.reload() {
-            Ok(_) => {
+            Ok(reloaded) => {
+                if reloaded.is_some() {
+                    let buffer = &mut self.buffers[index];
+                    let revision = buffer.document.undo_revision();
+                    buffer.undo_authors.insert(revision, author);
+                }
                 self.clamp_windows_on_buffer(index);
                 Some(tr!(
                     self.catalog,
@@ -4749,7 +4861,7 @@ impl App {
         }
     }
 
-    /// Registra uma mudança externa no journal — como `journal_record`,
+    /// Registra uma mudança externa no journal — como `journal_record_for`,
     /// mas com `Author::External` em vez de `Author::User`, e sem
     /// marcar `file` como rastreado (`ae_history::ensure_tracked`):
     /// uma mudança externa não é uma edição do ae, então não deveria
@@ -4768,7 +4880,7 @@ impl App {
         // outro autor — não duplica a autoria de uma única edição.
         // Continua recarregando/avisando normalmente (acima e abaixo
         // deste método), só não grava uma segunda entrada no journal.
-        if self.matches_last_known_save(&file, &change.inserted) {
+        if self.last_save_author(&file, &change.inserted).is_some() {
             return;
         }
         let Ok(mut guard) = self.history.lock() else {
@@ -4793,17 +4905,12 @@ impl App {
     /// O conteúdo novo de uma mudança externa (`change.inserted`,
     /// sempre o arquivo inteiro — ver `Document::check_external_change`)
     /// bate com o último `save` que o histórico compartilhado conhece
-    /// pra `file` (issue #28)? Sem histórico, ou sem nenhum `save`
-    /// conhecido ainda pra este arquivo, devolve `false` — trata como
-    /// externa de verdade (comportamento de antes desta etapa).
-    fn matches_last_known_save(&self, file: &str, new_content: &str) -> bool {
-        let Some(history_dir) = self.history_dir() else {
-            return false;
-        };
-        match ae_history::get_last_save(&history_dir, file) {
-            Ok(Some(last)) => last.hash == ae_history::hash_content(new_content.as_bytes()),
-            _ => false,
-        }
+    /// pra `file` (issue #28)? Then this is who made it. Without a
+    /// history, or with no save known for the file, `None`: the change
+    /// is taken as really external.
+    fn last_save_author(&self, file: &str, new_content: &str) -> Option<Author> {
+        let last = ae_history::get_last_save(&self.history_dir()?, file).ok()??;
+        (last.hash == ae_history::hash_content(new_content.as_bytes())).then_some(last.author)
     }
 
     /// Undoes the last edit of the active buffer and puts back the
@@ -4815,35 +4922,86 @@ impl App {
     fn undo(&mut self) {
         let (doc, cursors) = self.document_and_cursors_mut();
         match doc.undo_cursors(cursors) {
-            Some(changes) => {
-                self.propagate_active_edits(&changes);
-                self.journal_changes("undo", changes);
-                if let Some(window) = self.windows.get_mut(self.active_window) {
-                    window.session_group = None;
-                }
-            }
+            Some(changes) => self.record_history_travel(Author::User, "undo", changes),
             None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
         }
     }
 
+    /// `U`: every edit since the last save or load undone, as one
+    /// change in the journal. `! U` brings them back.
+    fn undo_to_saved(&mut self) {
+        let (doc, cursors) = self.document_and_cursors_mut();
+        match doc.undo_to_saved(cursors) {
+            Some(changes) => self.record_history_travel(Author::User, "undo", changes),
+            None => self.set_status_message(tr!(self.catalog, "buffer-undo-to-saved-none")),
+        }
+    }
+
+    /// `! u`, or `! U` (`all`): brings back one undone edit, or every
+    /// one. Each is journaled as its own change by the author of the
+    /// edit it brings back; `all` journals a run of edits by the same
+    /// author as one.
+    fn redo(&mut self, all: bool) {
+        let authors = self.buffers[self.active_buffer_index()]
+            .undo_authors
+            .clone();
+        let author_of = |revision| authors.get(&revision).cloned().unwrap_or(Author::User);
+        let mut redone = false;
+        while let Some(next) = self.document_mut().redo_revision() {
+            let author = author_of(next);
+            let (doc, cursors) = self.document_and_cursors_mut();
+            let Some(changes) =
+                doc.redo_while(cursors, |revision| all && author_of(revision) == author)
+            else {
+                break;
+            };
+            self.record_history_travel(author, "redo", changes);
+            redone = true;
+            if !all {
+                break;
+            }
+        }
+        if !redone {
+            self.set_status_message(tr!(self.catalog, "buffer-redo-none"));
+        }
+    }
+
+    /// After an undo or a redo of the active buffer: the other windows
+    /// follow it, the journal records it, and the window's multi-cursor
+    /// session ends.
+    fn record_history_travel(
+        &mut self,
+        author: Author,
+        command: &str,
+        changes: Vec<ae_text::TextChange>,
+    ) {
+        self.propagate_active_edits(&changes);
+        self.journal_changes_by(author, command, changes);
+        if let Some(window) = self.windows.get_mut(self.active_window) {
+            window.session_group = None;
+        }
+    }
+
     /// Journals what one edit of the active buffer did: a single region
-    /// the usual way (`journal_record`, which may merge it with
+    /// the usual way (`journal_record_by`, which may merge it with
     /// contiguous typing), several regions — undoing a replace-all — as
     /// one group (docs/decisions/0017-search-and-replace.md §6).
-    fn journal_changes(&mut self, command: &str, mut changes: Vec<ae_text::TextChange>) {
-        if changes.len() <= 1 {
-            if let Some(change) = changes.pop() {
-                self.journal_record(
-                    command,
-                    change.from,
-                    change.to,
-                    change.removed,
-                    change.inserted,
-                );
-            }
-            return;
+    fn journal_changes(&mut self, command: &str, changes: Vec<ae_text::TextChange>) {
+        self.journal_changes_by(Author::User, command, changes);
+    }
+
+    fn journal_changes_by(
+        &mut self,
+        author: Author,
+        command: &str,
+        mut changes: Vec<ae_text::TextChange>,
+    ) {
+        let file = history_key(self.document());
+        if changes.len() > 1 {
+            self.journal_group_by(author, file, command, changes);
+        } else if let Some(change) = changes.pop() {
+            self.journal_record_by(author, file, command, change);
         }
-        self.journal_group(command, changes);
     }
 
     /// Journals every region of one edit of the active buffer as one
@@ -4859,6 +5017,16 @@ impl App {
     /// group reject edits a buffer that may not be the active one.
     fn journal_group_for(
         &mut self,
+        file: String,
+        command: &str,
+        changes: Vec<ae_text::TextChange>,
+    ) {
+        self.journal_group_by(Author::User, file, command, changes);
+    }
+
+    fn journal_group_by(
+        &mut self,
+        author: Author,
         file: String,
         command: &str,
         changes: Vec<ae_text::TextChange>,
@@ -4887,13 +5055,7 @@ impl App {
                 inserted: change.inserted,
             })
             .collect();
-        let _ = journal.record_group(
-            ae_history::now_unix(),
-            Author::User,
-            command,
-            file,
-            &grouped,
-        );
+        let _ = journal.record_group(ae_history::now_unix(), author, command, file, &grouped);
     }
 
     /// `@ n`: cria um checkpoint nomeado com o estado atual de
@@ -5700,12 +5862,187 @@ impl App {
         self.set_status_message(message);
     }
 
+    /// The hunks of the review not dealt with yet. A rejected one that
+    /// is still listed is back (its rejection was undone in the file),
+    /// so it counts.
+    fn review_hunks_left(&self) -> Vec<ReviewHunk> {
+        self.review
+            .iter()
+            .flat_map(|session| &session.hunks)
+            .filter(|hunk| hunk.decision != Some(ae_history::ReviewDecision::Accepted))
+            .cloned()
+            .collect()
+    }
+
+    /// Records `decision` for `hunks`: the persisted mark, and this
+    /// session's count.
+    fn mark_review_hunks(&mut self, hunks: &[ReviewHunk], decision: ae_history::ReviewDecision) {
+        let (Some(history_dir), Some(session)) = (self.history_dir(), &self.review) else {
+            return;
+        };
+        let from_checkpoint = session.from_checkpoint.clone();
+        for hunk in hunks {
+            let mark = ae_history::ReviewMark {
+                ts: ae_history::now_unix(),
+                reviewer: Author::User,
+                from_checkpoint: from_checkpoint.clone(),
+                file: hunk.file.clone(),
+                hunk_hash: hunk.hash.clone(),
+                decision,
+            };
+            let _ = ae_history::record_mark(&history_dir, &mark);
+            self.note_review_decision(hunk, decision);
+        }
+    }
+
+    /// `a` in the review: accepts every hunk left, like `a` in the
+    /// replace prompt's confirm step.
+    fn review_accept_rest(&mut self) {
+        let left = self.review_hunks_left();
+        if left.is_empty() {
+            self.set_status_message(tr!(self.catalog, "review-nothing-left"));
+            return;
+        }
+        self.mark_review_hunks(&left, ae_history::ReviewDecision::Accepted);
+        self.rebuild_review();
+        self.set_status_message(tr!(self.catalog, "review-rest-accepted", "count" => left.len()));
+    }
+
+    /// `U` in the review: rejects every hunk left. Each file gets one
+    /// change (one undo step, one journal group), with the same checks as
+    /// `u`: a hunk whose text isn't exactly what was left is refused,
+    /// with its whole group, and the others go on. The message says how
+    /// many were rejected, which files have it unsaved, and what was
+    /// refused.
+    fn review_reject_rest(&mut self) {
+        let left = self.review_hunks_left();
+        if left.is_empty() {
+            self.set_status_message(tr!(self.catalog, "review-nothing-left"));
+            return;
+        }
+        let mut rejected = 0;
+        let mut refused = 0;
+        let mut unsaved = Vec::new();
+        let mut refused_files = Vec::new();
+        // The hunks of one file are next to each other.
+        for hunks in left.chunk_by(|a, b| a.file == b.file) {
+            let file = &hunks[0].file;
+            let result = if hunks[0].removed_file {
+                self.recreate_removed_file(&hunks[0]).map(|open| (1, open))
+            } else {
+                let intact = self.review_hunks_intact(hunks);
+                if intact.is_empty() {
+                    Ok((0, false))
+                } else {
+                    self.restore_review_hunks(&intact)
+                        .map(|open| (intact.len(), open))
+                }
+            };
+            let done = match result {
+                Ok((count, already_open)) => {
+                    if already_open {
+                        unsaved.push(self.review_file_name(file));
+                    }
+                    count
+                }
+                Err(_) => 0,
+            };
+            rejected += done;
+            if done < hunks.len() {
+                refused += hunks.len() - done;
+                refused_files.push(self.review_file_name(file));
+            }
+        }
+
+        self.rebuild_review();
+        let mut message = vec![tr!(self.catalog, "review-rest-rejected", "count" => rejected)];
+        if !unsaved.is_empty() {
+            message.push(tr!(
+                self.catalog,
+                "review-rest-unsaved",
+                "files" => unsaved.join(", ")
+            ));
+        }
+        if refused > 0 {
+            message.push(tr!(
+                self.catalog,
+                "review-rest-refused",
+                "count" => refused,
+                "files" => refused_files.join(", ")
+            ));
+        }
+        self.set_status_message(message.join(" "));
+    }
+
+    /// The hunks a review of the same checkpoint would list now.
+    fn fresh_review_hunks(&self) -> Vec<ReviewHunk> {
+        let (Some(history_dir), Some(session)) = (self.history_dir(), &self.review) else {
+            return Vec::new();
+        };
+        ae_history::list_checkpoints(&history_dir)
+            .unwrap_or_default()
+            .iter()
+            .find(|checkpoint| checkpoint.id == session.from_checkpoint)
+            .map(|checkpoint| self.compute_review_contents(checkpoint, &history_dir).0)
+            .unwrap_or_default()
+    }
+
+    /// A reviewed file as a message names it: from the project's root.
+    fn review_file_name(&self, file: &str) -> String {
+        let path = Path::new(file);
+        self.project_root()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+
+    /// The hunks of one file whose text is still exactly where the
+    /// review found it. A group with one that isn't is left out whole.
+    /// A deletion left no text to compare, so a new diff has to show it
+    /// in the same place: put back blindly, it could land anywhere.
+    fn review_hunks_intact(&self, hunks: &[ReviewHunk]) -> Vec<ReviewHunk> {
+        let Some(bytes) = self.current_content_for(&hunks[0].file) else {
+            return Vec::new();
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let chars: Vec<char> = text.chars().collect();
+        let fresh = if hunks.iter().any(|hunk| hunk.after.is_empty()) {
+            self.fresh_review_hunks()
+        } else {
+            Vec::new()
+        };
+        let intact = |hunk: &ReviewHunk| {
+            if hunk.after.is_empty() {
+                fresh.iter().any(|now| {
+                    now.file == hunk.file
+                        && now.hash == hunk.hash
+                        && now.after_start_line == hunk.after_start_line
+                })
+            } else {
+                review_replacement(&text, &chars, hunk).is_some()
+            }
+        };
+        hunks
+            .iter()
+            .filter(|hunk| {
+                intact(hunk)
+                    && hunks
+                        .iter()
+                        .all(|other| !hunk.same_group(other) || intact(other))
+            })
+            .cloned()
+            .collect()
+    }
+
     /// `u`, dentro da revisão: rejeita o trecho sob o cursor — desfaz
     /// aquela mudança no arquivo real (como uma edição do usuário),
     /// só se o texto atual ainda for exatamente o que a IA deixou
-    /// (mesma semântica de `edit`, ADR 0006 §3/0008 §3): busca o texto
-    /// "depois" exato no conteúdo atual do arquivo, recusa se não
-    /// achar ou achar mais de uma vez. Um trecho "arquivo removido"
+    /// (ADR 0006 §3/0008 §3), where the review found it or, if edits
+    /// elsewhere moved it, in the one place that has it. The file's
+    /// buffer stays open, so `u` outside the review undoes this; a file
+    /// that wasn't open is also saved, since nobody would know there was
+    /// a buffer to save. Um trecho "arquivo removido"
     /// (ADR 0008, revisão do PR) vai por [`Self::review_reject_removed_file`]
     /// — recriar um arquivo não é "achar o texto depois e substituir".
     fn review_reject(&mut self) {
@@ -5717,10 +6054,9 @@ impl App {
             return;
         };
         let hunk = session.hunks[idx].clone();
-        let from_checkpoint = session.from_checkpoint.clone();
 
         if hunk.removed_file {
-            self.review_reject_removed_file(hunk, from_checkpoint);
+            self.review_reject_removed_file(hunk);
             return;
         }
         if hunk.group.is_some() {
@@ -5728,17 +6064,19 @@ impl App {
                 .into_iter()
                 .map(|member| session.hunks[member].clone())
                 .collect();
-            self.review_reject_group(members, from_checkpoint);
+            self.review_reject_group(members);
             return;
         }
 
-        let Some(current_bytes) = self.current_content_for(&hunk.file) else {
+        let hunk = self.follow_moved_hunk(hunk);
+        if self.current_content_for(&hunk.file).is_none() {
             self.set_status_message(tr!(self.catalog, "review-file-gone", "file" => hunk.file));
             return;
-        };
-        let current_text = String::from_utf8_lossy(&current_bytes).into_owned();
-        let occurrences = current_text.matches(hunk.after.as_str()).count();
-        if occurrences != 1 {
+        }
+        if self
+            .review_hunks_intact(std::slice::from_ref(&hunk))
+            .is_empty()
+        {
             self.set_status_message(tr!(
                 self.catalog,
                 "review-file-changed-since-review",
@@ -5746,81 +6084,38 @@ impl App {
             ));
             return;
         }
-        let byte_pos = current_text
-            .find(hunk.after.as_str())
-            .expect("já contado acima");
-        let from = current_text[..byte_pos].chars().count();
-        let to = from + hunk.after.chars().count();
-
-        // Se já há um buffer aberto pra este arquivo, edita ali —
-        // mantém o histórico de desfazer dele (ADR 0008 §3: "essa
-        // rejeição é desfazível com u no arquivo real"). Sem buffer
-        // aberto, abre um — e, como ninguém mais tem como salvá-lo
-        // por fora (o buffer nem aparecia antes desta rejeição), grava
-        // no disco na hora: senão o arquivo real nunca mudaria, só um
-        // buffer que o usuário não sabia que existia. O buffer
-        // continua aberto depois (mesmo ponto: `u`, fora da revisão,
-        // continua desfazendo esta mesma transação).
-        let already_open = self.find_buffer_by_key(&hunk.file).is_some();
-        let buffer_index = match self.find_buffer_by_key(&hunk.file) {
-            Some(index) => index,
-            None => match Document::open(&hunk.file) {
-                Ok(document) => {
-                    self.buffers.push(Buffer::new(document));
-                    self.buffers.len() - 1
-                }
-                Err(err) => {
-                    self.set_status_message(open_error_text(&self.catalog, &hunk.file, &err));
-                    return;
-                }
-            },
-        };
-        let change = {
-            let mut scratch = ae_text::Cursor::at_start();
-            self.buffers[buffer_index]
-                .document
-                .replace_region(&mut scratch, from, to, &hunk.before)
-        };
-        // A bounded edit (not a whole-buffer swap) on a background
-        // buffer — no real window's cursor was touched directly
-        // (unlike an interactive edit), so every window on it,
-        // including the active one if it happens to show this file,
-        // needs the generic mapping (docs/decisions/0015-windows.md
-        // §1).
-        self.propagate_change(buffer_index, &change, None);
-        if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
-            self.set_status_message(tr!(
-                self.catalog,
-                "review-save-error",
-                "file" => hunk.file.clone(),
-                "error" => error_text(&self.catalog, &err)
-            ));
-            return;
+        match self.restore_review_hunks(&[hunk]) {
+            Ok(already_open) => {
+                self.rebuild_review();
+                self.set_status_message(review_reject_message(&self.catalog, already_open));
+            }
+            Err(message) => self.set_status_message(message),
         }
-        self.journal_record_for(
-            hunk.file.clone(),
-            "review-reject",
-            change.from,
-            change.to,
-            change.removed,
-            change.inserted,
-        );
+    }
 
-        if let Some(history_dir) = self.history_dir() {
-            let mark = ae_history::ReviewMark {
-                ts: ae_history::now_unix(),
-                reviewer: Author::User,
-                from_checkpoint,
-                file: hunk.file.clone(),
-                hunk_hash: hunk.hash.clone(),
-                decision: ae_history::ReviewDecision::Rejected,
-            };
-            let _ = ae_history::record_mark(&history_dir, &mark);
+    /// `hunk` where its lines are now, if edits elsewhere in the file
+    /// moved them since the review was built: only when the same lines
+    /// are in exactly one place.
+    fn follow_moved_hunk(&self, mut hunk: ReviewHunk) -> ReviewHunk {
+        if hunk.after.is_empty() {
+            return hunk;
         }
-        self.note_review_decision(&hunk, ae_history::ReviewDecision::Rejected);
-
-        self.rebuild_review();
-        self.set_status_message(review_reject_message(&self.catalog, already_open));
+        let Some(bytes) = self.current_content_for(&hunk.file) else {
+            return hunk;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let chars: Vec<char> = text.chars().collect();
+        if review_replacement(&text, &chars, &hunk).is_some() {
+            return hunk;
+        }
+        let mut places = text
+            .match_indices(hunk.after.as_str())
+            .map(|(at, _)| at)
+            .filter(|&at| at == 0 || text[..at].ends_with('\n'));
+        if let (Some(at), None) = (places.next(), places.next()) {
+            hunk.after_start_line = text[..at].matches('\n').count() + 1;
+        }
+        hunk
     }
 
     /// `u` on a grouped hunk (docs/decisions/0017-search-and-replace.md
@@ -5831,48 +6126,59 @@ impl App {
     /// the review found it — by position, not by searching for it, since
     /// a replace leaves many identical lines that a search can't tell
     /// apart. Any one failing refuses the whole group; nothing changes.
-    fn review_reject_group(&mut self, members: Vec<ReviewHunk>, from_checkpoint: String) {
+    fn review_reject_group(&mut self, members: Vec<ReviewHunk>) {
+        if self.current_content_for(&members[0].file).is_some()
+            && self.review_hunks_intact(&members).len() < members.len()
+        {
+            self.set_status_message(tr!(
+                self.catalog,
+                "review-file-changed-since-review",
+                "file" => members[0].file.clone()
+            ));
+            return;
+        }
+        let already_open = match self.restore_review_hunks(&members) {
+            Ok(already_open) => already_open,
+            Err(message) => {
+                self.set_status_message(message);
+                return;
+            }
+        };
+        self.rebuild_review();
+        let message = if already_open {
+            tr!(self.catalog, "review-group-reject-unsaved", "count" => members.len())
+        } else {
+            tr!(self.catalog, "review-group-reject-saved", "count" => members.len())
+        };
+        self.set_status_message(message);
+    }
+
+    /// Puts back what `members`, hunks of one file, replaced, as one
+    /// change, and marks them rejected. Whether the file was already open
+    /// (then it is left unsaved), or why nothing was done.
+    fn restore_review_hunks(&mut self, members: &[ReviewHunk]) -> Result<bool, String> {
         let file = members[0].file.clone();
         let Some(current_bytes) = self.current_content_for(&file) else {
-            self.set_status_message(tr!(self.catalog, "review-file-gone", "file" => file));
-            return;
+            return Err(tr!(self.catalog, "review-file-gone", "file" => file));
         };
         let current_text = String::from_utf8_lossy(&current_bytes).into_owned();
         let current_chars: Vec<char> = current_text.chars().collect();
 
         let mut replacements = Vec::with_capacity(members.len());
-        for hunk in &members {
-            let from = char_offset_of_line(&current_text, hunk.after_start_line);
-            let to = from + hunk.after.chars().count();
-            let still_there = to <= current_chars.len()
-                && current_chars[from..to]
-                    .iter()
-                    .copied()
-                    .eq(hunk.after.chars());
-            if !still_there {
-                self.set_status_message(tr!(
+        for hunk in members {
+            let Some(replacement) = review_replacement(&current_text, &current_chars, hunk) else {
+                return Err(tr!(
                     self.catalog,
                     "review-file-changed-since-review",
                     "file" => file
                 ));
-                return;
-            }
-            replacements.push(ae_text::Replacement {
-                from,
-                to,
-                text: hunk.before.clone(),
-            });
+            };
+            replacements.push(replacement);
         }
         replacements.sort_by_key(|r| r.from);
 
         let already_open = self.find_buffer_by_key(&file).is_some();
-        let buffer_index = match self.resolve_or_open_buffer(&file) {
-            Ok(index) => index,
-            Err(err) => {
-                self.set_status_message(err);
-                return;
-            }
-        };
+        let buffer_index = self.resolve_or_open_buffer(&file)?;
         let changes = {
             let mut scratch = ae_text::Cursor::at_start();
             self.buffers[buffer_index]
@@ -5885,40 +6191,22 @@ impl App {
             self.propagate_change(buffer_index, change, None);
         }
         if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
-            self.set_status_message(tr!(
+            return Err(tr!(
                 self.catalog,
                 "review-save-error",
-                "file" => file.clone(),
+                "file" => file,
                 "error" => error_text(&self.catalog, &err)
             ));
-            return;
         }
-        self.journal_group_for(file.clone(), "review-reject", changes);
-
-        if let Some(history_dir) = self.history_dir() {
-            for hunk in &members {
-                let mark = ae_history::ReviewMark {
-                    ts: ae_history::now_unix(),
-                    reviewer: Author::User,
-                    from_checkpoint: from_checkpoint.clone(),
-                    file: file.clone(),
-                    hunk_hash: hunk.hash.clone(),
-                    decision: ae_history::ReviewDecision::Rejected,
-                };
-                let _ = ae_history::record_mark(&history_dir, &mark);
+        if members.len() == 1 && members[0].group.is_none() {
+            for change in changes {
+                self.journal_record_by(Author::User, file.clone(), "review-reject", change);
             }
-        }
-        for hunk in &members {
-            self.note_review_decision(hunk, ae_history::ReviewDecision::Rejected);
-        }
-
-        self.rebuild_review();
-        let message = if already_open {
-            tr!(self.catalog, "review-group-reject-unsaved", "count" => members.len())
         } else {
-            tr!(self.catalog, "review-group-reject-saved", "count" => members.len())
-        };
-        self.set_status_message(message);
+            self.journal_group_for(file, "review-reject", changes);
+        }
+        self.mark_review_hunks(members, ae_history::ReviewDecision::Rejected);
+        Ok(already_open)
     }
 
     /// Rejeitar um trecho "arquivo removido" (ADR 0008, revisão do
@@ -5929,29 +6217,37 @@ impl App {
     /// o recriou com outro conteúdo desde que a revisão foi montada) —
     /// mesma cautela de `review_reject`, só que a condição é "ainda
     /// está removido", não "o texto ainda bate".
-    fn review_reject_removed_file(&mut self, hunk: ReviewHunk, from_checkpoint: String) {
+    fn review_reject_removed_file(&mut self, hunk: ReviewHunk) {
+        match self.recreate_removed_file(&hunk) {
+            Ok(already_open) => {
+                self.rebuild_review();
+                self.set_status_message(review_reject_message(&self.catalog, already_open));
+            }
+            Err(message) => self.set_status_message(message),
+        }
+    }
+
+    /// The work of [`Self::review_reject_removed_file`]: whether the file
+    /// was already open (then it is left unsaved), or why nothing was
+    /// done.
+    fn recreate_removed_file(&mut self, hunk: &ReviewHunk) -> Result<bool, String> {
         if self.current_content_for(&hunk.file).is_some() {
-            self.set_status_message(tr!(
+            return Err(tr!(
                 self.catalog,
                 "review-file-changed-since-review",
-                "file" => hunk.file
+                "file" => hunk.file.clone()
             ));
-            return;
         }
 
         let already_open = self.find_buffer_by_key(&hunk.file).is_some();
         let buffer_index = match self.find_buffer_by_key(&hunk.file) {
             Some(index) => index,
-            None => match Document::open(&hunk.file) {
-                Ok(document) => {
-                    self.buffers.push(Buffer::new(document));
-                    self.buffers.len() - 1
-                }
-                Err(err) => {
-                    self.set_status_message(open_error_text(&self.catalog, &hunk.file, &err));
-                    return;
-                }
-            },
+            None => {
+                let document = Document::open(&hunk.file)
+                    .map_err(|err| open_error_text(&self.catalog, &hunk.file, &err))?;
+                self.buffers.push(Buffer::new(document));
+                self.buffers.len() - 1
+            }
         };
         let change = {
             let mut scratch = ae_text::Cursor::at_start();
@@ -5964,38 +6260,19 @@ impl App {
         // same reasoning as `clamp_windows_on_buffer`'s doc comment.
         self.clamp_windows_on_buffer(buffer_index);
         if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
-            self.set_status_message(tr!(
+            return Err(tr!(
                 self.catalog,
                 "review-save-error",
                 "file" => hunk.file.clone(),
                 "error" => error_text(&self.catalog, &err)
             ));
-            return;
         }
-        self.journal_record_for(
-            hunk.file.clone(),
-            "review-reject",
-            change.from,
-            change.to,
-            change.removed,
-            change.inserted,
+        self.journal_record_by(Author::User, hunk.file.clone(), "review-reject", change);
+        self.mark_review_hunks(
+            std::slice::from_ref(hunk),
+            ae_history::ReviewDecision::Rejected,
         );
-
-        if let Some(history_dir) = self.history_dir() {
-            let mark = ae_history::ReviewMark {
-                ts: ae_history::now_unix(),
-                reviewer: Author::User,
-                from_checkpoint,
-                file: hunk.file.clone(),
-                hunk_hash: hunk.hash.clone(),
-                decision: ae_history::ReviewDecision::Rejected,
-            };
-            let _ = ae_history::record_mark(&history_dir, &mark);
-        }
-        self.note_review_decision(&hunk, ae_history::ReviewDecision::Rejected);
-
-        self.rebuild_review();
-        self.set_status_message(review_reject_message(&self.catalog, already_open));
+        Ok(already_open)
     }
 
     /// `g h`, dentro da revisão: manda o trecho sob o cursor pra
@@ -6334,7 +6611,7 @@ impl App {
             | Action::Cut
             | Action::DeleteSelection => true,
             Action::VerbObject(verb, _) => matches!(verb, Verb::Delete | Verb::Cut),
-            _ => false,
+            _ => action.is_edit(),
         }
     }
 
@@ -7342,6 +7619,26 @@ fn render_review_buffer(
     lines.join("\n")
 }
 
+/// The replacement that puts back what `hunk` replaced, if its "after"
+/// text is still exactly where the review found it — by position, since
+/// many lines can be identical. `chars` is `text`'s characters.
+fn review_replacement(
+    text: &str,
+    chars: &[char],
+    hunk: &ReviewHunk,
+) -> Option<ae_text::Replacement> {
+    let from = char_offset_of_line(text, hunk.after_start_line);
+    let to = from + hunk.after.chars().count();
+    let still_there = chars
+        .get(from..to)
+        .is_some_and(|here| here.iter().copied().eq(hunk.after.chars()));
+    still_there.then(|| ae_text::Replacement {
+        from,
+        to,
+        text: hunk.before.clone(),
+    })
+}
+
 /// The indices of every hunk in `index`'s journal group, `index`
 /// included, in order — just `[index]` for an ungrouped hunk.
 fn review_group_members(hunks: &[ReviewHunk], index: usize) -> Vec<usize> {
@@ -7522,7 +7819,7 @@ pub fn history_key(document: &Document) -> String {
 
 /// Traduz um `KeyEvent` do crossterm para a tecla neutra do ae-keys.
 /// `None` para teclas que o ae-keys não precisa conhecer (F-keys,
-/// PageUp/Down, modificadores sozinhos, etc.).
+/// modificadores sozinhos, etc.).
 ///
 /// `ae_keys::Key` has no Shift field: Shift is in the character
 /// itself (`J`, `@`). Under the Kitty keyboard protocol ae asks for
@@ -7549,6 +7846,9 @@ pub(crate) fn translate_key(key: KeyEvent) -> Option<Key> {
             };
             AeKeyCode::Char(c)
         }
+        KeyCode::Enter if shift && !alt && !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            AeKeyCode::ShiftEnter
+        }
         KeyCode::Enter => AeKeyCode::Enter,
         KeyCode::Esc => AeKeyCode::Escape,
         KeyCode::Backspace => AeKeyCode::Backspace,
@@ -7559,6 +7859,8 @@ pub(crate) fn translate_key(key: KeyEvent) -> Option<Key> {
         KeyCode::Right => AeKeyCode::Right,
         KeyCode::Up => AeKeyCode::Up,
         KeyCode::Down => AeKeyCode::Down,
+        KeyCode::PageUp => AeKeyCode::PageUp,
+        KeyCode::PageDown => AeKeyCode::PageDown,
         _ => return None,
     };
     Some(Key { code, alt })
@@ -7575,7 +7877,7 @@ pub(crate) fn translate_key(key: KeyEvent) -> Option<Key> {
 fn synthesize_key_event(key: Key, ctrl: bool) -> KeyEvent {
     let code = match key.code {
         AeKeyCode::Char(c) => KeyCode::Char(c),
-        AeKeyCode::Enter => KeyCode::Enter,
+        AeKeyCode::Enter | AeKeyCode::ShiftEnter => KeyCode::Enter,
         AeKeyCode::Escape => KeyCode::Esc,
         AeKeyCode::Backspace => KeyCode::Backspace,
         AeKeyCode::Delete => KeyCode::Delete,
@@ -7585,8 +7887,13 @@ fn synthesize_key_event(key: Key, ctrl: bool) -> KeyEvent {
         AeKeyCode::Right => KeyCode::Right,
         AeKeyCode::Up => KeyCode::Up,
         AeKeyCode::Down => KeyCode::Down,
+        AeKeyCode::PageUp => KeyCode::PageUp,
+        AeKeyCode::PageDown => KeyCode::PageDown,
     };
     let mut modifiers = KeyModifiers::NONE;
+    if key.code == AeKeyCode::ShiftEnter {
+        modifiers |= KeyModifiers::SHIFT;
+    }
     if key.alt {
         modifiers |= KeyModifiers::ALT;
     }
@@ -7866,19 +8173,16 @@ mod tests {
         assert!(app.file_selector.is_none());
     }
 
+    /// Shift+Space was the palette's key; Kitty sends it as a plain
+    /// space, so it is one.
     #[test]
-    fn shift_espaco_abre_a_paleta_so_no_visual() {
+    fn shift_space_is_a_plain_space() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
-        assert!(app.palette.is_some());
-    }
-
-    #[test]
-    fn shift_espaco_no_insert_continua_inserindo_espaco() {
-        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(key(KeyCode::Enter)); // Visual -> Insert
         app.handle_key(shift_key(KeyCode::Char(' ')));
         assert!(app.palette.is_none());
+        app.handle_key(key(KeyCode::Esc));
+        app.handle_key(key(KeyCode::Enter)); // Visual -> Insert
+        app.handle_key(shift_key(KeyCode::Char(' ')));
         assert_eq!(text(&app), " ");
     }
 
@@ -7892,7 +8196,7 @@ mod tests {
     #[test]
     fn esc_fecha_a_paleta_sem_executar_nada() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         app.handle_key(key(KeyCode::Esc));
         assert!(app.palette.is_none());
         assert_eq!(app.modal.state(), ae_keys::ModalState::Visual);
@@ -7901,7 +8205,7 @@ mod tests {
     #[test]
     fn digitar_na_paleta_nunca_chega_na_maquina_modal() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         app.handle_key(key(KeyCode::Char('j'))); // 'j' seria mover o cursor no Visual
         assert!(app.palette.is_some());
         assert_eq!(app.cursor().position, 0);
@@ -7915,7 +8219,7 @@ mod tests {
         type_text(&mut app, "abc");
         assert_eq!(text(&app), "abc");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         for c in "undo".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
@@ -7940,7 +8244,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres"); // já termina no Visual
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         for c in "go to a line".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
@@ -7963,7 +8267,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-li");
         assert_eq!(
             app.palette.as_ref().unwrap().selected_entry().unwrap().name,
@@ -7989,7 +8293,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-line abc");
         app.handle_key(key(KeyCode::Enter));
 
@@ -8010,7 +8314,7 @@ mod tests {
     #[test]
     fn parenteses_no_primeiro_caractere_da_paleta_vazia_avisa_sem_entrar_na_busca() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         app.handle_key(key(KeyCode::Char('(')));
 
         assert_eq!(app.palette.as_ref().unwrap().query, "");
@@ -8023,7 +8327,7 @@ mod tests {
     #[test]
     fn parenteses_no_meio_do_nome_e_um_caractere_normal_da_busca() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "go");
         app.handle_key(key(KeyCode::Char('(')));
 
@@ -8037,7 +8341,7 @@ mod tests {
     #[test]
     fn parenteses_dentro_de_um_argumento_e_um_caractere_normal() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "checkpoint-new ");
         type_str(&mut app, "antes (v2)");
 
@@ -8065,7 +8369,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola mundo");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "checkpoint-new ");
         assert_eq!(
             app.palette.as_ref().and_then(Palette::argument_state),
@@ -8098,11 +8402,11 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "versao 1");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "checkpoint-new primeira-versao");
         app.handle_key(key(KeyCode::Enter));
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "checkpoint-restore ");
         app.handle_key(key(KeyCode::Tab));
 
@@ -8119,7 +8423,7 @@ mod tests {
             .expect("keymap com apelido deveria ser válido");
         app.modal.set_keymap(keymap);
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "w");
 
         let palette = app.palette.as_ref().unwrap();
@@ -8139,11 +8443,11 @@ mod tests {
         attached_full_history(&mut app, project_dir.path(), state_home.path());
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-line 2");
         app.handle_key(key(KeyCode::Enter));
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-line 3");
         app.handle_key(key(KeyCode::Enter));
 
@@ -8159,7 +8463,7 @@ mod tests {
         attached_full_history(&mut reopened, project_dir.path(), state_home.path());
         assert_eq!(reopened.command_line_history, app.command_line_history);
 
-        reopened.handle_key(shift_key(KeyCode::Char(' ')));
+        reopened.press_keys("* SPC");
         type_str(&mut reopened, "goto-line ");
         reopened.handle_key(key(KeyCode::Up));
         assert_eq!(
@@ -8183,13 +8487,13 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "abc"); // já termina no Visual
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         for c in "undo".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
         app.handle_key(key(KeyCode::Enter)); // executa "undo"
 
-        app.handle_key(shift_key(KeyCode::Char(' '))); // abre de novo, busca vazia
+        app.press_keys("* SPC"); // abre de novo, busca vazia
         let first = app
             .palette
             .as_ref()
@@ -8204,7 +8508,7 @@ mod tests {
     #[test]
     fn the_palette_lists_runnable_commands_only() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         let palette = app.palette.as_ref().unwrap();
         let listed: Vec<&str> = palette
             .visible_entries()
@@ -8241,7 +8545,7 @@ mod tests {
         .expect("keymap válido sem o 'z' de history-delete");
         app.modal.set_keymap(keymap);
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         for c in "delete project history".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
@@ -8275,7 +8579,7 @@ mod tests {
         type_text(&mut app, "abc"); // já termina no Visual, cursor no fim
         app.handle_key(key(KeyCode::Char('L'))); // move pro início do buffer
 
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         for c in "delete".chars() {
             app.handle_key(key(KeyCode::Char(c)));
         }
@@ -8449,7 +8753,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         // Recupera pela paleta.
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-line ");
         app.handle_key(key(KeyCode::Up));
         assert_eq!(
@@ -8459,7 +8763,7 @@ mod tests {
         app.handle_key(key(KeyCode::Esc));
 
         // Grava "goto-line 3" pela paleta.
-        app.handle_key(shift_key(KeyCode::Char(' ')));
+        app.press_keys("* SPC");
         type_str(&mut app, "goto-line 3");
         app.handle_key(key(KeyCode::Enter));
 
@@ -9111,24 +9415,6 @@ mod tests {
         app.handle_key(key(KeyCode::Char('W')));
         app.handle_key(key(KeyCode::Char('l'))); // W l: parágrafo anterior
         assert_eq!(app.document().cursor_position(app.cursor()).line, 0);
-    }
-
-    #[test]
-    fn p_sozinho_nao_faz_nada() {
-        // A unidade parágrafo virou "W" (Shift+w); "p" fica reservado.
-        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        type_text(&mut app, "abc");
-        app.handle_key(key(KeyCode::Char('g')));
-        app.handle_key(key(KeyCode::Char('g')));
-        let position_before = app.document().cursor_position(app.cursor());
-
-        app.handle_key(key(KeyCode::Char('p')));
-
-        assert_eq!(
-            app.document().cursor_position(app.cursor()),
-            position_before
-        );
-        assert!(app.status_message.is_none());
     }
 
     #[test]
@@ -11832,28 +12118,181 @@ mod tests {
         assert_eq!(app.document().cursor_position(app.cursor()).line, 1);
     }
 
-    #[test]
-    fn page_down_e_up_movem_o_cursor_por_uma_tela() {
+    fn app_with_text(content: &str) -> App {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        let mut content = String::new();
-        for i in 0..30 {
-            content.push_str(&format!("linha {i}\n"));
-        }
-        {
-            let (doc, cursor) = app.document_and_cursor_mut();
-            doc.replace_all(cursor, &content);
-        }
-        {
-            let (doc, cursor) = app.document_and_cursor_mut();
-            doc.move_to_buffer_start(cursor);
-        }
-        app.ensure_cursor_visible_for_window(app.active_window, 20, 10); // tela de 10 linhas, sem quebra.
+        let (doc, cursor) = app.document_and_cursor_mut();
+        doc.replace_all(cursor, content);
+        doc.move_to_buffer_start(cursor);
+        app
+    }
 
+    /// The first line on screen and the cursor's, after drawing.
+    fn top_and_cursor_line(app: &mut App) -> (usize, usize) {
+        app.ensure_cursor_visible_for_window(app.active_window, 20, 10);
+        let top = app.windows.get(app.active_window).unwrap().scroll.line;
+        (top, app.document().cursor_position(app.cursor()).line)
+    }
+
+    #[test]
+    fn half_and_full_pages_scroll_the_view_and_the_cursor_together() {
+        let lines: Vec<String> = (0..40).map(|i| format!("line {i}")).collect();
+        let mut app = app_with_text(&lines.join("\n"));
+        app.press_keys("k k k");
+        assert_eq!(top_and_cursor_line(&mut app), (0, 3));
+        app.press_keys("p k");
+        assert_eq!(top_and_cursor_line(&mut app), (5, 8));
+        app.press_keys("k"); // still armed
+        assert_eq!(top_and_cursor_line(&mut app), (10, 13));
+        app.press_keys("l ESC");
+        assert_eq!(top_and_cursor_line(&mut app), (5, 8));
+        app.press_keys("P k");
+        assert_eq!(top_and_cursor_line(&mut app), (15, 18));
         app.handle_key(key(KeyCode::PageDown));
-        assert_eq!(app.document().cursor_position(app.cursor()).line, 10);
+        assert_eq!(top_and_cursor_line(&mut app), (25, 28));
+        app.handle_key(key(KeyCode::PageDown));
+        assert_eq!(
+            top_and_cursor_line(&mut app),
+            (30, 38),
+            "the last line stays at the bottom"
+        );
+        app.press_keys("P k");
+        assert_eq!(top_and_cursor_line(&mut app), (30, 39));
+        for _ in 0..5 {
+            app.handle_key(key(KeyCode::PageUp));
+            top_and_cursor_line(&mut app);
+        }
+        assert_eq!(top_and_cursor_line(&mut app), (0, 0));
+    }
 
-        app.handle_key(key(KeyCode::PageUp));
-        assert_eq!(app.document().cursor_position(app.cursor()).line, 0);
+    #[test]
+    fn redo_and_undo_to_the_last_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        app.press_keys("! u");
+        assert_eq!(app.status_message(), Some("Nothing to redo."));
+        app.press_keys("U");
+        assert_eq!(
+            app.status_message(),
+            Some("Nothing to undo back to the last save.")
+        );
+        type_text(&mut app, "abc");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        type_text(&mut app, "def");
+        assert!(app.document().is_modified());
+        app.press_keys("U");
+        assert_eq!(text(&app), "abc");
+        assert!(!app.document().is_modified(), "[+] is gone");
+        app.press_keys("! u");
+        assert_eq!(text(&app), "abcd");
+        app.press_keys("! U");
+        assert_eq!(text(&app), "abcdef");
+        app.press_keys("U u");
+        assert_eq!(text(&app), "ab");
+        assert!(app.document().is_modified(), "the save itself was undone");
+        app.press_keys("! u");
+        assert!(!app.document().is_modified());
+        type_text(&mut app, "X");
+        app.press_keys("! u");
+        assert_eq!(app.status_message(), Some("Nothing to redo."));
+    }
+
+    #[test]
+    fn a_redo_is_journaled_by_the_author_of_the_edit() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = app_with_history(Layout::Qwerty, project.path(), state_home.path());
+        let path = project.path().join("notes.txt");
+        // Someone else changes the open file, and it reloads.
+        fs::write(&path, "theirs\n").unwrap();
+        app.check_external_changes();
+        assert_eq!(text(&app), "theirs\n");
+        type_text(&mut app, "mine");
+        for _ in 0..5 {
+            app.press_keys("u");
+        }
+        assert_eq!(text(&app), "hello");
+        app.press_keys("! U");
+        assert_eq!(text(&app).len(), "theirs\nmine".len());
+        app.flush_history();
+        let redone: Vec<_> = journal_entries(&app.history_dir().unwrap())
+            .into_iter()
+            .filter(|entry| entry.command == "redo")
+            .map(|entry| entry.author)
+            .collect();
+        assert_eq!(redone.last(), Some(&Author::User));
+        assert_eq!(redone.first(), Some(&Author::External));
+    }
+
+    #[test]
+    fn tab_goes_through_the_matches_of_the_last_search() {
+        let mut app = app_with_text("ab x ab x ab");
+        app.press_keys("TAB");
+        assert_eq!(app.status_message(), Some("Nothing searched yet."));
+        assert_eq!(text(&app), "ab x ab x ab", "Tab types nothing");
+        app.press_keys("SPC f a b RET");
+        let first = app.cursor().position;
+        app.press_keys("TAB");
+        let second = app.cursor().position;
+        assert_ne!(first, second);
+        app.press_keys("TAB TAB");
+        assert_eq!(app.cursor().position, first, "wraps around");
+        app.handle_key(shift_key(KeyCode::BackTab));
+        app.handle_key(shift_key(KeyCode::BackTab));
+        assert_eq!(app.cursor().position, second);
+    }
+
+    #[test]
+    fn moving_and_opening_lines() {
+        let mut app = app_with_text("a\nb\nc");
+        app.press_keys("- k k");
+        assert_eq!(text(&app), "b\nc\na");
+        app.press_keys("k");
+        assert_eq!(
+            app.status_message(),
+            Some("The line is already at the edge.")
+        );
+        app.press_keys("l ESC - RET x M-SPC");
+        assert_eq!(text(&app), "b\na\nx\nc");
+        app.handle_key(key(KeyCode::Char('-')));
+        app.handle_key(shift_key(KeyCode::Enter));
+        assert_eq!(app.modal.state(), ModalState::Insert);
+        type_str(&mut app, "y");
+        assert_eq!(text(&app), "b\na\ny\nx\nc");
+        app.handle_key(shift_key(KeyCode::Enter));
+        assert_eq!(text(&app), "b\na\ny\n\nx\nc", "a plain Enter here");
+    }
+
+    #[test]
+    fn inverting_the_selections_and_removing_matches_from_the_old_ones() {
+        let mut app = app_with_text("a1b1");
+        app.press_keys("| !");
+        assert!(app.status_message().is_some(), "nothing selected");
+        app.press_keys("ESC");
+        let selected = |app: &App| app.document().selected_texts(app.cursors());
+        let select_ones = |app: &mut App| {
+            let (doc, cursors) = app.document_and_cursors_mut();
+            let spans = [(1, 2), (3, 4)];
+            let ranges = spans
+                .iter()
+                .map(|&(from, to)| ae_text::Cursor {
+                    position: to,
+                    selection_anchor: Some(from),
+                })
+                .collect();
+            *cursors = ae_text::Cursors::from_ranges(ranges, 0);
+            cursors.clamp(doc.len_chars());
+        };
+        select_ones(&mut app);
+        app.press_keys("| !");
+        assert_eq!(selected(&app), ["a", "b"]);
+        app.press_keys("| !");
+        assert_eq!(selected(&app), ["1", "1"], "the prefix closed by itself");
+        // Enter filters what was selected before the inversion.
+        app.press_keys("RET a RET");
+        assert_eq!(selected(&app), ["b"]);
+        assert!(app.before_invert.is_none());
     }
 
     #[test]
@@ -13559,6 +13998,123 @@ mod tests {
         assert_eq!(rejects.len(), 2);
         assert!(rejects[0].group.is_some());
         assert_eq!(rejects[0].group, rejects[1].group, "journaled as one group");
+    }
+
+    /// One AI edit, one AI deletion and one inserted line, all apart.
+    fn review_with_three_hunks() -> (App, PathBuf, tempfile::TempDir, tempfile::TempDir) {
+        review_with_journal(
+            "a\nm\nm\ngone\nm\nm\nz\n",
+            "A\nm\nm\nm\nm\nz\nnew\n",
+            |_, _| {},
+        )
+    }
+
+    #[test]
+    fn accepting_the_rest_marks_every_hunk_left() {
+        let (mut app, path, _project_dir, _state) = review_with_three_hunks();
+        assert_eq!(app.review.as_ref().unwrap().hunks.len(), 3);
+        move_cursor_to_hunk(&mut app, 0);
+        app.handle_key(key(KeyCode::Enter));
+        app.press_keys("a");
+        assert_eq!(app.status_message(), Some("2 hunks accepted."));
+        assert!(app.review_hunks_left().is_empty());
+        app.press_keys("a");
+        assert_eq!(app.status_message(), Some("No hunk left to decide."));
+        app.press_keys("U");
+        assert_eq!(app.status_message(), Some("No hunk left to decide."));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "A\nm\nm\nm\nm\nz\nnew\n",
+            "accepting changes nothing, and U leaves the accepted alone"
+        );
+    }
+
+    #[test]
+    fn rejecting_the_rest_restores_each_file_in_one_change() {
+        let (mut app, path, _project_dir, _state) = review_with_three_hunks();
+        move_cursor_to_hunk(&mut app, 0);
+        app.handle_key(key(KeyCode::Enter)); // keep "A"
+        app.press_keys("U");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "A\nm\nm\ngone\nm\nm\nz\n"
+        );
+        assert_eq!(app.status_message(), Some("2 hunks rejected."));
+
+        let index = app.find_buffer_by_key(&path.to_string_lossy()).unwrap();
+        let mut scratch = ae_text::Cursor::at_start();
+        app.buffers[index].document.undo(&mut scratch).unwrap();
+        assert_eq!(
+            app.buffers[index].document.full_text(),
+            "A\nm\nm\nm\nm\nz\nnew\n",
+            "one undo step"
+        );
+        app.flush_history();
+        let groups: std::collections::HashSet<_> = journal_entries(&app.history_dir().unwrap())
+            .into_iter()
+            .filter(|e| e.command == "review-reject")
+            .map(|e| e.group.expect("a group"))
+            .collect();
+        assert_eq!(groups.len(), 1);
+    }
+
+    #[test]
+    fn rejecting_the_rest_refuses_what_changed_and_restores_the_others() {
+        let (mut app, path, _project_dir, _state) = review_with_a_replace_group();
+        // One hunk of the group changed: the group stays, the AI's own
+        // hunk is still rejected.
+        fs::write(&path, "bar a\nm\nZZZ\nm\nbaz b\n").unwrap();
+        app.press_keys("U");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "bar a\nm\nzzz\nm\nbaz b\n"
+        );
+        let message = app.status_message().unwrap();
+        assert!(message.starts_with("1 hunk rejected."), "{message}");
+        assert!(message.contains("2 hunks refused"), "{message}");
+        assert!(message.contains("a.txt"), "{message}");
+    }
+
+    #[test]
+    fn rejecting_the_rest_leaves_an_open_file_unsaved_and_recreates_a_removed_one() {
+        let (mut app, path, _project_dir, _state) = review_with_three_hunks();
+        app.resolve_or_open_buffer(&path.to_string_lossy()).unwrap();
+        app.press_keys("U");
+        assert_eq!(
+            app.status_message(),
+            Some("3 hunks rejected. Unsaved changes in a.txt.")
+        );
+        assert!(fs::read_to_string(&path).unwrap().contains("new"));
+
+        let (mut app, path, _project_dir, _state) =
+            review_with_journal("a\nb\n", "a\nB\n", |_, _| {});
+        fs::remove_file(&path).unwrap();
+        app.press_keys("M-@ h");
+        app.rebuild_review();
+        app.press_keys("U");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\nb\n");
+    }
+
+    /// A deletion leaves no text to look for: `u` restores it by place,
+    /// and refuses when a new diff doesn't show it there any more.
+    #[test]
+    fn rejecting_a_deletion_restores_it_and_is_refused_once_the_file_changed() {
+        let before = "a\nb\nc\n";
+        let (mut app, path, _project_dir, _state) =
+            review_with_journal(before, "a\nc\n", |_, _| {});
+        move_cursor_to_hunk(&mut app, 0);
+        app.press_keys("u");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        for keys in ["u", "U"] {
+            let (mut app, path, _project_dir, _state) =
+                review_with_journal(before, "a\nc\n", |_, _| {});
+            move_cursor_to_hunk(&mut app, 0);
+            fs::write(&path, "x\ny\na\nc\n").unwrap();
+            app.press_keys(keys);
+            assert_eq!(fs::read_to_string(&path).unwrap(), "x\ny\na\nc\n");
+            assert!(app.status_message().unwrap().contains("refused"));
+        }
     }
 
     #[test]

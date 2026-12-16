@@ -19,7 +19,8 @@ commands = [
     "move-buffer-start", "move-buffer-end",
     "word", "move-word-backward", "move-word-forward",
     "paragraph", "move-paragraph-backward", "move-paragraph-forward",
-    "goto-line", "search",
+    "half-page-down", "half-page-up", "page-down", "page-up",
+    "goto-line", "search", "search-next", "search-previous",
 ]
 
 [[group]]
@@ -27,13 +28,15 @@ name = "editing"
 commands = [
     "enter-insert", "enter-visual", "enter-sequential",
     "delete", "copy", "cut", "paste",
-    "undo", "repeat", "replace",
+    "undo", "undo-to-saved", "redo", "redo-all",
+    "move-line-down", "move-line-up", "open-line-below", "open-line-above",
+    "repeat", "replace",
 ]
 
 [[group]]
 name = "selections"
 commands = [
-    "start-selection", "select-all",
+    "start-selection", "select-all", "invert-selections",
     "add-cursor-below", "add-cursor-above",
     "select-next-occurrence", "select-all-occurrences",
     "rotate-primary-backward", "rotate-primary-forward",
@@ -74,6 +77,7 @@ commands = [
     "message-history", "history-delete",
     "review-open", "review-open-picker",
     "review-accept", "review-reject",
+    "review-accept-rest", "review-reject-rest",
     "hunk", "review-next-hunk", "review-prev-hunk",
     "file", "review-next-file", "review-prev-file",
     "goto-hunk",

@@ -25,6 +25,26 @@ command-desc-move-word-forward = próxima palavra
 command-desc-move-paragraph-forward = próximo parágrafo
 command-desc-move-paragraph-backward = parágrafo anterior
 command-desc-undo = desfazer
+command-desc-line = linha
+command-desc-page = página (meia tela)
+command-desc-full-page = página (tela inteira)
+command-desc-visual-opposite = o contrário
+command-desc-undo-to-saved = desfazer até o último salvamento
+command-desc-redo = refazer
+command-desc-redo-all = refazer tudo o que foi desfeito
+command-desc-search-next = próxima ocorrência da última busca
+command-desc-search-previous = ocorrência anterior da última busca
+command-desc-move-line-down = mover a linha pra baixo
+command-desc-move-line-up = mover a linha pra cima
+command-desc-open-line-below = abrir uma linha abaixo
+command-desc-open-line-above = abrir uma linha acima
+command-desc-half-page-down = meia tela abaixo
+command-desc-half-page-up = meia tela acima
+command-desc-page-down = uma tela abaixo
+command-desc-page-up = uma tela acima
+command-desc-review-accept-rest = aceitar todos os trechos restantes
+command-desc-review-reject-rest = rejeitar todos os trechos restantes
+command-desc-invert-selections = inverter as seleções
 command-desc-start-selection = marcar seleção
 command-desc-select-all = selecionar tudo
 command-desc-paste = colar
@@ -243,6 +263,11 @@ buffer-external-change-pending = { $file } mudou no disco — { $reload } recarr
 buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
 buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
 buffer-undo-none = Nada para desfazer.
+buffer-undo-to-saved-none = Nada para desfazer até o último salvamento.
+buffer-redo-none = Nada para refazer.
+buffer-move-line-edge = A linha já está na ponta.
+search-none-yet = Nenhuma busca feita ainda.
+search-no-match = Nenhuma ocorrência de "{ $query }".
 buffer-confirm-delete-whole = Apagar o arquivo inteiro? Repita para confirmar.
 buffer-confirm-cut-whole = Recortar o arquivo inteiro? Repita para confirmar.
 config-saved-and-reloaded = Salvo e configuração recarregada.
@@ -354,6 +379,20 @@ review-live-update = revisão atualizada: { $sign }{ $count ->
     }
 review-no-hunk-under-cursor = Nenhum trecho sob o cursor.
 review-hunk-accepted = Trecho aceito.
+review-nothing-left = Nenhum trecho restante pra decidir.
+review-rest-accepted = { $count ->
+        [one] 1 trecho aceito.
+       *[other] { $count } trechos aceitos.
+    }
+review-rest-rejected = { $count ->
+        [one] 1 trecho rejeitado.
+       *[other] { $count } trechos rejeitados.
+    }
+review-rest-unsaved = Alterações não salvas em { $files }.
+review-rest-refused = { $count ->
+        [one] 1 trecho recusado
+       *[other] { $count } trechos recusados
+    }, mudou desde a revisão ou não deu pra gravar: { $files }.
 review-file-gone = '{ $file }' não existe mais.
 review-file-changed-since-review = '{ $file }' já mudou desde a revisão — rejeitar recusado.
 review-save-error = Erro ao gravar '{ $file }': { $error }

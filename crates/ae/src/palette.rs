@@ -1,4 +1,4 @@
-//! A paleta de comandos (`* Espaço` / `Shift+Espaço`, docs/keys.md
+//! A paleta de comandos (`* Espaço`, docs/keys.md
 //! "paleta de comandos") — uma sobreposição de busca sobre o catálogo
 //! de comandos do keymap (`ae_keys::Machine::command_catalog`), sem
 //! mexer no buffer (`App::palette`, `ui::draw_palette`). Separado de
@@ -264,8 +264,11 @@ fn rank(all: &[CatalogEntry], query: &str, recent: &[String], matcher: &mut Matc
         }
     }
     scored.sort_by(|&(a, score_a), &(b, score_b)| {
-        score_b
-            .cmp(&score_a)
+        // A name typed in full is that command, whatever else it is a
+        // piece of ("undo" is in "redo everything undone" too).
+        (all[b].name == query)
+            .cmp(&(all[a].name == query))
+            .then_with(|| score_b.cmp(&score_a))
             .then_with(|| all[a].name.cmp(&all[b].name))
     });
     scored.into_iter().map(|(idx, _)| idx).collect()
