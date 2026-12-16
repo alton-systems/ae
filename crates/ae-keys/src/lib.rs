@@ -9,19 +9,21 @@
 //! specified in `crates/zigen/SPEC.md`). The only keymap built in here
 //! is the emergency one, for when no key system loads.
 
+mod explain;
 mod groups;
 mod key;
 mod key_system;
 mod keymap;
 mod layout;
 mod machine;
+mod radicals;
 
 pub use groups::CommandGroup;
 pub use key::{Key, KeyCode};
-pub use key_system::KeySystem;
+pub use key_system::{KeySystem, KeySystemFiles};
 pub use keymap::{Binding, Keymap, KeymapError, ReplaceAction};
 pub use layout::Layout;
 pub use machine::{
-    Action, CatalogEntry, CommandTarget, Machine, ModalState, Object, PendingHint, SystemAction,
-    Unit, Verb,
+    Action, CatalogEntry, CommandTarget, ExplainedKey, Explanation, Machine, ModalState, Object,
+    PendingHint, SystemAction, Unit, Verb,
 };

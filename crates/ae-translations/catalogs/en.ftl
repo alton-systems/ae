@@ -160,6 +160,20 @@ command-desc-close-window-6 = close window 6
 command-desc-close-window-7 = close window 7
 command-desc-close-window-8 = close window 8
 command-desc-close-window-9 = close window 9
+command-desc-focus-window-1 = go to window 1
+command-desc-focus-window-2 = go to window 2
+command-desc-focus-window-3 = go to window 3
+command-desc-focus-window-4 = go to window 4
+command-desc-focus-window-5 = go to window 5
+command-desc-focus-window-6 = go to window 6
+command-desc-focus-window-7 = go to window 7
+command-desc-focus-window-8 = go to window 8
+command-desc-focus-window-9 = go to window 9
+command-desc-list-lists = the lists
+command-desc-list-windows = window list
+command-desc-explain-keys = explain keys
+command-desc-help = the manual of the keys
+command-desc-help-command = explain a command
 command-desc-only-window = keep only this window
 command-desc-equalize-windows = equalize window sizes
 command-desc-grow-window = grow this window
@@ -271,6 +285,10 @@ buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
 buffer-list-prompt = Buffer
 buffer-list-empty = no buffer matches
+window-list-prompt = Window
+window-list-empty = no window matches
+list-list-prompt = List
+list-list-empty = no list matches
 buffer-close-unsaved-confirm = { $name } has unsaved changes — { $close } again closes without saving.
 buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — { $quit } again quits without saving, { $save } saves the current buffer
 buffer-read-only = Read-only buffer.
@@ -520,6 +538,8 @@ message-history-empty = No messages yet.
 # position after the prompt depends on its exact character count
 # (`palette_prompt`/`file_selector_prompt`).
 palette-prompt = Command palette
+# The palette that only says what a command does (? Space).
+palette-explain-prompt = What does it do?
 palette-empty = no command found
 # The palette's sections: the commands used lately, then one per group
 # of `crates/zigen/keymap/groups.toml`.
@@ -724,3 +744,78 @@ sponsor-star = Star the repository: { $url }
 sponsor-issues = Report problems and suggest ideas: { $url }/issues
 sponsor-contribute = Contribute code: read CONTRIBUTING.md in the repository and open a pull request.
 sponsor-coming-soon = Sponsorship is coming soon: { $url }
+
+# What each key means on its own (crates/zigen/keymap/radicals.toml), for
+# "? d -". The last five wrap a meaning: Shift, Alt and Ctrl are told by
+# what they do to a key, and a verb and a unit wait for more keys.
+radical-left = left
+radical-right = right
+radical-down = down
+radical-up = up
+radical-far-right = the end to the right
+radical-word = word
+radical-paragraph = paragraph
+radical-hunk = changed hunk
+radical-file = file
+radical-line = line
+radical-page = page
+radical-all = all
+radical-number = that number
+radical-delete = delete
+radical-copy = copy
+radical-cut = cut
+radical-select = select
+radical-paste = paste
+radical-undo = undo
+radical-repeat = repeat
+radical-enter = go ahead
+radical-shift-enter = go ahead, the other way
+radical-next = next
+radical-previous = previous
+radical-find = find
+radical-bring-back = bring back
+radical-replace = replace
+radical-close = close
+radical-open = open
+radical-save = save
+radical-new = new
+radical-end = erase for good
+radical-buffer = buffer
+radical-this = this one
+radical-go = go to
+radical-command = command
+radical-split = split
+radical-list = list
+radical-windows = windows
+radical-time = a point in time
+radical-selections = selections
+radical-opposite = the opposite
+radical-command-line = the command line
+radical-ask = ask
+radical-equal = equal
+radical-more = more
+radical-less = less
+radical-screen-down = a screen down
+radical-screen-up = a screen up
+radical-erase-before = erase the character before
+radical-erase-after = erase the character after
+radical-with-shift = { $meaning }, taken to the extreme
+radical-with-alt = { $meaning } (Alt: from any mode)
+radical-with-ctrl = { $meaning } (Ctrl: the editor itself)
+radical-verb = { $meaning } (verb)
+radical-unit = { $meaning } (unit)
+
+# Help (docs/keys.md §5.16). An effect completes "effect: ...": what the
+# command touches, as declared in crates/ae/src/command_effects.rs.
+explain-nothing = nothing
+explain-effect = effect: { $effect }
+help-not-available = The keys in use have no manual.
+effect-pure = changes no text and no file
+effect-read-file = reads files
+effect-write-buffer = changes the text, not the file
+effect-write-history = writes to the project's history
+effect-write-file = writes files
+effect-shell = runs another program
+effect-network = uses the network
+# How the Delete key is called in a message.
+key-delete = Delete

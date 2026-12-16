@@ -64,6 +64,15 @@ windows
 # +                       grow this window                              
 # -                       shrink this window                            
 # /                       flip this split between side-by-side and stack
+# 1                       go to window 1                                
+# 2                       go to window 2                                
+# 3                       go to window 3                                
+# 4                       go to window 4                                
+# 5                       go to window 5                                
+# 6                       go to window 6                                
+# 7                       go to window 7                                
+# 8                       go to window 8                                
+# 9                       go to window 9                                
 # =                       equalize window sizes                         
 # q 1                     close window 1                                
 # q 2                     close window 2                                
@@ -81,6 +90,7 @@ windows
 # q q                     close this window                             
 # Q                       keep only this window                         
 # RET                     zoom this window (fullscreen)                 
+* #                       window list                                   
 / -                       toggle visual line wrap                       
 / ;                       split to the right                            
 / j                       split to the left                             
@@ -113,8 +123,12 @@ history and review
 @ z                       ! delete project history                      
 g h                       go to the current hunk                        
 system                                                                  
+* *                       the lists                                     
 * SPC                     command palette                               
+<f1>                      the manual of the keys                        
 >                         command line                                  
+?                         explain keys                                  
+? SPC                     explain a command                             
 Ctrl+q                    quit the editor                               
 > intro                   show the start screen                         
 > sponsor                 how to support ae

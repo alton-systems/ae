@@ -55,6 +55,10 @@ commands = [
     "close-window-1", "close-window-2", "close-window-3",
     "close-window-4", "close-window-5", "close-window-6",
     "close-window-7", "close-window-8", "close-window-9",
+    "list-windows",
+    "focus-window-1", "focus-window-2", "focus-window-3",
+    "focus-window-4", "focus-window-5", "focus-window-6",
+    "focus-window-7", "focus-window-8", "focus-window-9",
     "only-window", "equalize-windows", "zoom-window", "toggle-split-axis",
     "grow-window", "shrink-window",
     "resize-shrink-width", "resize-grow-width",
@@ -86,7 +90,8 @@ commands = [
 [[group]]
 name = "system"
 commands = [
-    "open-command-palette", "open-command-line",
+    "open-command-palette", "open-command-line", "list-lists",
+    "explain-keys", "help", "help-command",
     "intro", "sponsor",
     "quit",
 ]

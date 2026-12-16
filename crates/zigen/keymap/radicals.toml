@@ -1,0 +1,189 @@
+# The radicals: what each key means, wherever it appears (SPEC.md §1,
+# §3 rule 1). "? d -" explains a composition with this table.
+#
+# One entry per meaning. `keys` are written as in default.toml, in
+# qwerty positions. The text is the catalog key `radical-<name>`.
+# `in` limits an entry to some places, and wins there over the general
+# one: a prefix by its name in default.toml, "verb" (the key after d, c
+# or x), "system" (with Ctrl) or "universal" (with Alt).
+#
+# Shift needs no entry: "J" is "j" taken to the extreme (rule 3). Only a
+# Shift that changes the meaning has one (W, H, ":"). Alt and Ctrl never
+# do: they are the class (SPEC.md §4), and the text says so.
+
+# Directions.
+[[radical]]
+name = "left"
+keys = ["j", "<left>"]
+[[radical]]
+name = "right"
+keys = [";", "<right>"]
+[[radical]]
+name = "down"
+keys = ["k", "<down>"]
+[[radical]]
+name = "up"
+keys = ["l", "<up>"]
+[[radical]]
+name = "far-right"
+keys = [":"]
+
+# Units.
+[[radical]]
+name = "word"
+keys = ["w"]
+[[radical]]
+name = "paragraph"
+keys = ["W"]
+[[radical]]
+name = "hunk"
+keys = ["h"]
+[[radical]]
+name = "file"
+keys = ["H"]
+[[radical]]
+name = "line"
+keys = ["-"]
+[[radical]]
+name = "page"
+keys = ["p"]
+[[radical]]
+name = "all"
+keys = ["a"]
+[[radical]]
+name = "number"
+keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+# Verbs and actions.
+[[radical]]
+name = "delete"
+keys = ["d"]
+[[radical]]
+name = "copy"
+keys = ["c"]
+[[radical]]
+name = "cut"
+keys = ["x"]
+[[radical]]
+name = "select"
+keys = ["s"]
+[[radical]]
+name = "paste"
+keys = ["y"]
+[[radical]]
+name = "undo"
+keys = ["u"]
+[[radical]]
+name = "repeat"
+keys = ["."]
+[[radical]]
+name = "enter"
+keys = ["RET"]
+[[radical]]
+name = "shift-enter"
+keys = ["S-RET"]
+[[radical]]
+name = "next"
+keys = ["TAB"]
+[[radical]]
+name = "previous"
+keys = ["<backtab>"]
+[[radical]]
+name = "find"
+keys = ["f"]
+[[radical]]
+name = "bring-back"
+keys = ["r"]
+[[radical]]
+name = "replace"
+keys = ["r"]
+in = ["leader"]
+[[radical]]
+name = "close"
+keys = ["q"]
+[[radical]]
+name = "open"
+keys = ["o"]
+[[radical]]
+name = "save"
+keys = ["s"]
+in = ["system"]
+[[radical]]
+name = "new"
+keys = ["n"]
+[[radical]]
+name = "end"
+keys = ["z"]
+[[radical]]
+name = "buffer"
+keys = ["b"]
+
+# A doubled key means "this" (SPEC.md §3).
+[[radical]]
+name = "this"
+keys = ["d", "c", "x"]
+in = ["verb"]
+[[radical]]
+name = "this"
+keys = ["g"]
+in = ["go"]
+[[radical]]
+name = "this"
+keys = ["q"]
+in = ["close"]
+
+# Symbols and the keys that open a class.
+[[radical]]
+name = "go"
+keys = ["g"]
+[[radical]]
+name = "command"
+keys = ["SPC"]
+[[radical]]
+name = "split"
+keys = ["/"]
+[[radical]]
+name = "list"
+keys = ["*"]
+[[radical]]
+name = "windows"
+keys = ["#"]
+[[radical]]
+name = "time"
+keys = ["@"]
+[[radical]]
+name = "selections"
+keys = ["|"]
+[[radical]]
+name = "opposite"
+keys = ["!"]
+[[radical]]
+name = "command-line"
+keys = [">"]
+[[radical]]
+name = "ask"
+keys = ["?", "<f1>"]
+[[radical]]
+name = "equal"
+keys = ["="]
+[[radical]]
+name = "more"
+keys = ["+"]
+# Next to "+", "-" is "less", not the line (SPEC.md §4).
+[[radical]]
+name = "less"
+keys = ["-"]
+in = ["windows", "universal"]
+[[radical]]
+name = "screen-down"
+keys = ["<pagedown>"]
+[[radical]]
+name = "screen-up"
+keys = ["<pageup>"]
+# Plain typing: these two aren't commands, but can be asked about.
+[[radical]]
+name = "erase-before"
+keys = ["DEL"]
+[[radical]]
+name = "erase-after"
+keys = ["<delete>"]

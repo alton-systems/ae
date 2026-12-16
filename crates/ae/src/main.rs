@@ -1,6 +1,7 @@
 //! Binário do ae: interface ratatui/crossterm e loop de eventos.
 
 mod app;
+mod command_effects;
 mod command_line;
 mod config_render;
 mod file_selector;
@@ -24,7 +25,7 @@ use std::io::{self, Write as _};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ae_keys::{KeySystem, Layout, ModalState};
+use ae_keys::{KeySystem, KeySystemFiles, Layout, ModalState};
 use ae_text::{Document, OpenError};
 use ae_translations::tr;
 use base64::Engine as _;
@@ -352,10 +353,18 @@ fn check_config() -> io::Result<()> {
     }
 }
 
+/// The key system ae comes with.
+pub(crate) const ZIGEN: KeySystemFiles = KeySystemFiles {
+    keymap: zigen::KEYMAP,
+    groups: zigen::GROUPS,
+    radicals: zigen::RADICALS,
+    manual: zigen::SPEC,
+};
+
 /// The key system ae runs on: zigen, or the core's emergency keys if
 /// zigen doesn't load.
 pub(crate) fn load_key_system() -> KeySystem {
-    let key_system = KeySystem::load(zigen::KEYMAP, zigen::GROUPS);
+    let key_system = KeySystem::load(ZIGEN);
     if let Some(error) = key_system.error() {
         tracing::error!(%error, "the key system didn't load; using the emergency keys");
     }
@@ -933,7 +942,10 @@ mod tests {
 
     #[test]
     fn the_emergency_message_names_the_keys_only_when_they_are_in_use() {
-        let broken = KeySystem::load("not a keymap", zigen::GROUPS);
+        let broken = KeySystem::load(KeySystemFiles {
+            keymap: "not a keymap",
+            ..ZIGEN
+        });
         for (language, palette) in [("en", "p palette"), ("pt-BR", "p paleta")] {
             let (catalog, _) = load_catalog(Some(language), None);
             assert_eq!(emergency_message(&catalog, &load_key_system()), None);

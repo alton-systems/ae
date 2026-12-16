@@ -14,11 +14,15 @@
 
 use std::collections::HashMap;
 
+use ae_translations::tr;
+
+use crate::explain::{self, AskedKey, Outcome, Reading, Role};
 use crate::groups::Groups;
 use crate::key::{Key, KeyCode};
 use crate::key_system::KeySystem;
 use crate::keymap::{Binding, KeyResolution, Keymap};
 use crate::layout::{self, Layout};
+use crate::radicals::Radicals;
 
 /// Which of the four states the machine is in. `Review`
 /// (docs/decisions/0008-modo-de-revisao.md §4) is a read-only
@@ -215,12 +219,21 @@ pub enum SystemAction {
     /// Palette and command line only, no key, like Vim's `:intro`:
     /// shows the start screen again over an empty unnamed buffer.
     Intro,
+    /// `? ?`, `F1`: opens the key system's manual, read-only.
+    Help,
+    /// `? Space`: picks a command and tells what it does.
+    HelpCommand,
+    /// `* *`: the other commands of the prefix this one is in
+    /// ([`Machine::commands_beside`]).
+    ListLists,
+    /// `* #`: the open windows; choosing one goes to it.
+    ListWindows,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 16] = [
+    pub(crate) const ALL: [SystemAction; 20] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -237,6 +250,10 @@ impl SystemAction {
         SystemAction::ReviewOpenPicker,
         SystemAction::Sponsor,
         SystemAction::Intro,
+        SystemAction::Help,
+        SystemAction::HelpCommand,
+        SystemAction::ListLists,
+        SystemAction::ListWindows,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -259,6 +276,10 @@ impl SystemAction {
             SystemAction::ReviewOpenPicker => "review-open-picker",
             SystemAction::Sponsor => "sponsor",
             SystemAction::Intro => "intro",
+            SystemAction::Help => "help",
+            SystemAction::HelpCommand => "help-command",
+            SystemAction::ListLists => "list-lists",
+            SystemAction::ListWindows => "list-windows",
         }
     }
 }
@@ -420,6 +441,11 @@ pub enum Action {
     /// pending; the active window's own number closes it, like
     /// `CloseWindow`.
     CloseWindowNumber(u8),
+    /// `# 1` ... `# 9`: goes to the window showing that number.
+    FocusWindowNumber(u8),
+    /// The keys asked about (`explain-keys`) resolved, or can't:
+    /// [`Machine::explanation`] has the answer.
+    ShowExplanation,
     /// `# Q` — keeps only the active window, closing every other
     /// one (buffers stay open).
     OnlyWindow,
@@ -563,6 +589,15 @@ impl Action {
         )
     }
 
+    /// Whether it acts on the window showing a number: a prefix that
+    /// binds one labels the windows while it is pending.
+    pub(crate) fn is_window_number(&self) -> bool {
+        matches!(
+            self,
+            Action::CloseWindowNumber(_) | Action::FocusWindowNumber(_)
+        )
+    }
+
     /// O nome usado como comando (também a chave `command-desc-<nome>`
     /// do catálogo de interface, docs/decisions/0016-i18n.md §2), para
     /// as ações que podem aparecer como alvo nomeado de uma tecla
@@ -625,6 +660,11 @@ impl Action {
                     .get(usize::from(*n).checked_sub(1)?)
                     .copied();
             }
+            Action::FocusWindowNumber(n) => {
+                return FOCUS_WINDOW_NUMBER_NAMES
+                    .get(usize::from(*n).checked_sub(1)?)
+                    .copied();
+            }
             Action::OnlyWindow => "only-window",
             Action::EqualizeWindows => "equalize-windows",
             Action::GrowWindow => "grow-window",
@@ -674,7 +714,8 @@ impl Action {
             | Action::VerbObject(_, _)
             | Action::ClearSelection
             | Action::ReviewExit
-            | Action::ReviewActionBlocked => return None,
+            | Action::ReviewActionBlocked
+            | Action::ShowExplanation => return None,
         })
     }
 
@@ -770,6 +811,15 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::CloseWindowNumber(7),
     Action::CloseWindowNumber(8),
     Action::CloseWindowNumber(9),
+    Action::FocusWindowNumber(1),
+    Action::FocusWindowNumber(2),
+    Action::FocusWindowNumber(3),
+    Action::FocusWindowNumber(4),
+    Action::FocusWindowNumber(5),
+    Action::FocusWindowNumber(6),
+    Action::FocusWindowNumber(7),
+    Action::FocusWindowNumber(8),
+    Action::FocusWindowNumber(9),
     Action::OnlyWindow,
     Action::EqualizeWindows,
     Action::GrowWindow,
@@ -824,11 +874,29 @@ pub(crate) const CLOSE_WINDOW_NUMBER_NAMES: [&str; 9] = [
     "close-window-9",
 ];
 
+/// The same for `Action::FocusWindowNumber(1..=9)`.
+pub(crate) const FOCUS_WINDOW_NUMBER_NAMES: [&str; 9] = [
+    "focus-window-1",
+    "focus-window-2",
+    "focus-window-3",
+    "focus-window-4",
+    "focus-window-5",
+    "focus-window-6",
+    "focus-window-7",
+    "focus-window-8",
+    "focus-window-9",
+];
+
 /// Special bindings that aren't an `Action` (see [`Binding`] in
 /// `keymap.rs`), but are still a command name — each has its own
 /// `command-desc-<name>` key in the interface catalog.
-const SPECIAL_BINDING_NAMES: &[&str] =
-    &["enter-insert", "enter-visual", "enter-sequential", "repeat"];
+const SPECIAL_BINDING_NAMES: &[&str] = &[
+    "enter-insert",
+    "enter-visual",
+    "enter-sequential",
+    "repeat",
+    "explain-keys",
+];
 
 /// Every command name that exists (docs/decisions/0016-i18n.md §2) —
 /// the source of truth for "which commands exist" for
@@ -854,7 +922,7 @@ pub(crate) fn all_command_names() -> Vec<&'static str> {
 
 /// Prefixo, verbo ou unidade aguardando a(s) próxima(s) tecla(s).
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Pending {
+pub(crate) enum Pending {
     /// `g`, líder: espera uma tecla do prefixo nomeado. Tecla inválida
     /// cancela (volta pro Visual sem ação) — igual a antes do
     /// redesenho; ver docs/keys.md §4.5/§4.6, que não pedem persistir.
@@ -876,6 +944,28 @@ enum Pending {
     /// movimento puro. Tecla inválida cancela, como um prefixo (não
     /// está envolvida num verbo, então §4.3 não se aplica).
     Unit(Unit),
+    /// `explain-keys`: the keys so far, read but not run, waiting for
+    /// the one that completes them.
+    Explain(Vec<AskedKey>),
+}
+
+/// The answer to "explain these keys", for the interface to write out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explanation {
+    /// What the keys do together. `None`: nothing.
+    pub does: Option<String>,
+    /// Each key asked about, as the user's layout shows it.
+    pub keys: Vec<ExplainedKey>,
+}
+
+/// One key of an [`Explanation`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplainedKey {
+    pub key: Key,
+    pub ctrl: bool,
+    /// What the key means on its own. `None` when the key system
+    /// doesn't say (a key only the user's keymap binds).
+    pub meaning: Option<String>,
 }
 
 /// Rótulo e teclas válidas para a dica mostrada enquanto algo está
@@ -978,6 +1068,8 @@ pub struct Machine {
     /// The palette's areas. Apart from the keymap: remapping a key
     /// doesn't change what a command is about.
     groups: Groups,
+    radicals: Radicals,
+    manual: Option<String>,
     layout_table: HashMap<char, char>,
     state: ModalState,
     pending: Option<Pending>,
@@ -991,6 +1083,9 @@ pub struct Machine {
     /// before each key, so `Esc` can collapse them before clearing a
     /// selection (docs/decisions/0018-multiple-selections.md §2).
     multiple_cursors: bool,
+    /// The last keys asked about, already resolved
+    /// ([`Machine::explanation`]).
+    explained: Option<Reading>,
 }
 
 impl Machine {
@@ -1001,12 +1096,15 @@ impl Machine {
         Self {
             keymap: system.keymap.clone(),
             groups: system.groups.clone(),
+            radicals: system.radicals.clone(),
+            manual: system.manual.clone(),
             layout_table: layout.translation_table(),
             state: ModalState::Visual,
             pending: None,
             sequence: Vec::new(),
             last_altering_compound: None,
             multiple_cursors: false,
+            explained: None,
         }
     }
 
@@ -1048,15 +1146,23 @@ impl Machine {
     }
 
     /// Whether the pending prefix binds any key to a window number
-    /// (`Action::CloseWindowNumber`) — then every window shows its
-    /// number until the prefix resolves (docs/keys.md §5.8, the close
-    /// prefix). Generic: any prefix that binds a number gets the
-    /// labels, whatever its name or key.
+    /// ([`Action::is_window_number`]) — then every window shows its
+    /// number until the prefix resolves (docs/keys.md §5.8). Generic:
+    /// any prefix that binds a number gets the labels, whatever its
+    /// name or key. Not while re-armed: only the keys that re-arm mean
+    /// anything then.
     pub fn pending_window_labels(&self) -> bool {
-        match &self.pending {
-            Some(Pending::Prefix(name) | Pending::RepeatPrefix(name)) => {
-                self.keymap.prefix_binds_window_number(name)
+        let waiting = match &self.pending {
+            Some(Pending::Explain(asked)) => {
+                match explain::read(&self.keymap, self.state, asked).outcome {
+                    Outcome::Waits(pending) => Some(pending),
+                    _ => None,
+                }
             }
+            pending => pending.clone(),
+        };
+        match waiting {
+            Some(Pending::Prefix(name)) => self.keymap.prefix_binds_window_number(&name),
             _ => false,
         }
     }
@@ -1084,26 +1190,72 @@ impl Machine {
     /// declares them.
     fn pending_hint_qwerty(&self, catalog: &ae_translations::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
+            Pending::Explain(asked) => Some(self.explain_hint(asked, catalog)),
+            pending => self.hint_for(pending, catalog),
+        }
+    }
+
+    /// The hint while keys are asked about: what can follow them, under
+    /// the keys as pressed.
+    fn explain_hint(&self, asked: &[AskedKey], catalog: &ae_translations::Catalog) -> PendingHint {
+        let asking = self.keymap.describe("explain-keys", catalog);
+        let mut keys: Vec<String> = self
+            .keymap
+            .key_for_explain()
+            .map(|key| self.shown_key(key).to_string())
+            .into_iter()
+            .collect();
+        keys.extend(asked.iter().map(|k| self.shown_key(k.key).to_string()));
+        let keys = keys.join(" ");
+        let next = match explain::read(&self.keymap, self.state, asked).outcome {
+            Outcome::Waits(pending) => self.hint_for(&pending, catalog),
+            _ => None,
+        };
+        match next {
+            Some(hint) => PendingHint {
+                keys,
+                label: format!("{asking}: {}", hint.label),
+                entries: hint.entries,
+            },
+            None => PendingHint {
+                keys,
+                label: asking,
+                entries: without_destructive(self.keymap.hint_for_explain(catalog)),
+            },
+        }
+    }
+
+    /// What can follow `pending`, in qwerty.
+    fn hint_for(
+        &self,
+        pending: &Pending,
+        catalog: &ae_translations::Catalog,
+    ) -> Option<PendingHint> {
+        // The window numbers are labelled on the windows themselves
+        // (`pending_window_labels`), not listed.
+        let labelled = self.pending_window_labels();
+        match pending {
+            Pending::Explain(_) => None,
             Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
                 Some(PendingHint {
                     keys: self.key_text_for_prefix(name),
                     label: self.keymap.describe(name, catalog),
-                    // The window numbers are labelled on the windows
-                    // themselves (`pending_window_labels`), not listed;
-                    // re-armed, only the keys that stay in the prefix are.
+                    // Re-armed, only the keys that stay in the prefix
+                    // are listed.
                     entries: self.with_destructive(
                         name,
                         self.keymap
                             .hint_for_prefix(name, catalog)
                             .into_iter()
                             .filter(|(key, _)| {
-                                !matches!(
-                                    self.keymap.prefix_action(name, *key),
-                                    Some(Action::CloseWindowNumber(_))
-                                )
+                                !labelled
+                                    || !self
+                                        .keymap
+                                        .prefix_action(name, *key)
+                                        .is_some_and(|action| action.is_window_number())
                             })
                             .filter(|(key, _)| {
-                                !matches!(self.pending, Some(Pending::RepeatPrefix(_)))
+                                !matches!(pending, Pending::RepeatPrefix(_))
                                     || self.keymap.rearms(name, *key)
                             })
                             .collect(),
@@ -1175,6 +1327,126 @@ impl Machine {
                 entry
             })
             .collect()
+    }
+
+    /// The other commands of the prefix that binds `command`, as
+    /// [`Machine::command_catalog`] gives them, but with their keys
+    /// inside that prefix, sorted by them.
+    pub fn commands_beside(
+        &self,
+        command: &str,
+        catalog: &ae_translations::Catalog,
+    ) -> Vec<CatalogEntry> {
+        let entries = self.command_catalog(catalog);
+        self.keymap
+            .commands_beside(command)
+            .into_iter()
+            .filter_map(|(name, keys)| {
+                let mut entry = entries.iter().find(|entry| entry.name == name)?.clone();
+                entry.keys = keys.into_iter().map(|key| self.shown_key(key)).collect();
+                entry.ctrl = false;
+                Some(entry)
+            })
+            .collect()
+    }
+
+    /// Every way the keys reach `command` from the current state, as
+    /// the user's layout shows them, and whether the first key of each
+    /// takes Ctrl.
+    pub fn shortcuts_of(&self, command: &str) -> Vec<(Vec<Key>, bool)> {
+        self.keymap
+            .shortcuts_of(command, self.state)
+            .into_iter()
+            .map(|(keys, ctrl)| {
+                let keys = keys.into_iter().map(|key| self.shown_key(key)).collect();
+                (keys, ctrl)
+            })
+            .collect()
+    }
+
+    /// The key system's manual, or `None` on the emergency keys.
+    pub fn manual(&self) -> Option<&str> {
+        self.manual.as_deref()
+    }
+
+    /// Whether the next key is asked about instead of run — then a Ctrl
+    /// key goes to [`Machine::explain_ctrl`], not to the system class.
+    pub fn is_explaining(&self) -> bool {
+        matches!(self.pending, Some(Pending::Explain(_)))
+    }
+
+    /// Ctrl + `key` while [`Machine::is_explaining`].
+    pub fn explain_ctrl(&mut self, key: Key) -> Vec<Action> {
+        let key = layout::to_qwerty(&self.layout_table, key);
+        match self.pending.take() {
+            Some(Pending::Explain(asked)) => self.explain_next(asked, AskedKey { key, ctrl: true }),
+            other => {
+                self.pending = other;
+                Vec::new()
+            }
+        }
+    }
+
+    /// The answer to the last keys asked about, after
+    /// [`Action::ShowExplanation`].
+    pub fn explanation(&self, catalog: &ae_translations::Catalog) -> Option<Explanation> {
+        let reading = self.explained.as_ref()?;
+        let meaning = |step: &explain::Step| {
+            let AskedKey { key, ctrl } = step.asked;
+            let meaning = self
+                .radicals
+                .explain(key, ctrl, step.place.as_deref(), catalog)?;
+            Some(match step.role {
+                Some(Role::Verb) => tr!(catalog, "radical-verb", "meaning" => meaning),
+                Some(Role::Unit) => tr!(catalog, "radical-unit", "meaning" => meaning),
+                None => meaning,
+            })
+        };
+        let keys: Vec<ExplainedKey> = reading
+            .steps
+            .iter()
+            .map(|step| ExplainedKey {
+                key: self.shown_key(step.asked.key),
+                ctrl: step.asked.ctrl,
+                meaning: meaning(step),
+            })
+            .collect();
+        let does = match &reading.outcome {
+            Outcome::Runs(names) => {
+                let described: Vec<_> = names
+                    .iter()
+                    .map(|name| self.keymap.describe(name, catalog))
+                    .collect();
+                Some(described.join(" "))
+            }
+            // Plain typing: the key's own meaning says it all.
+            Outcome::Types => reading.steps.last().and_then(meaning),
+            _ => None,
+        };
+        Some(Explanation { does, keys })
+    }
+
+    /// Takes one more key to explain: answers once they resolve, or
+    /// can't.
+    fn explain_next(&mut self, mut asked: Vec<AskedKey>, key: AskedKey) -> Vec<Action> {
+        self.pending = None;
+        if key.key == Key::escape() && !key.ctrl {
+            return Vec::new();
+        }
+        if asked.is_empty()
+            && !key.ctrl
+            && let Some(action) = self.keymap.explain_action(&key.key)
+        {
+            return vec![Action::System(action)];
+        }
+        asked.push(key);
+        let reading = explain::read(&self.keymap, self.state, &asked);
+        if matches!(reading.outcome, Outcome::Waits(_)) {
+            self.pending = Some(Pending::Explain(asked));
+            return Vec::new();
+        }
+        self.explained = Some(reading);
+        vec![Action::ShowExplanation]
     }
 
     /// The key to show for `physical` (a key as `command_catalog`
@@ -1419,6 +1691,8 @@ impl Machine {
                 .prefixes
                 .get(name)
                 .is_some_and(|bindings| bindings.contains_key(key)),
+            // Decided when the key is read (`explain::read`).
+            Some(Pending::Explain(_)) => true,
             Some(_) => false,
             None => {
                 let state_table = match self.state {
@@ -1492,6 +1766,11 @@ impl Machine {
     /// looks at `self.pending`, so it would never resolve otherwise.
     fn handle_insert(&mut self, key: Key) -> Vec<Action> {
         if let Some(pending) = self.pending.clone() {
+            // Only Esc leaves a verb, which the palette can start here.
+            if key == Key::escape() {
+                self.pending = None;
+                return Vec::new();
+            }
             return self.resolve_pending(pending, key, false);
         }
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
@@ -1601,19 +1880,7 @@ impl Machine {
         if let Some(binding) = self.keymap.universal.get(&key).cloned() {
             return self.run_binding(binding);
         }
-        if key.alt {
-            return Vec::new();
-        }
-        match key.code {
-            KeyCode::Backspace => vec![Action::DeleteBackward],
-            KeyCode::Delete => vec![Action::DeleteForward],
-            KeyCode::Left => vec![Action::MoveLeft],
-            KeyCode::Right => vec![Action::MoveRight],
-            KeyCode::Up => vec![Action::MoveUp],
-            KeyCode::Down => vec![Action::MoveDown],
-            KeyCode::Tab => vec![Action::InsertChar('\t')],
-            _ => Vec::new(),
-        }
+        base_key(key).into_iter().collect()
     }
 
     /// `d`/`c`/`x`: com seleção ativa, age na hora; senão, começa a
@@ -1662,6 +1929,10 @@ impl Machine {
             }
             Binding::Unit(unit) => {
                 self.pending = Some(Pending::Unit(unit));
+                Vec::new()
+            }
+            Binding::ExplainKeys => {
+                self.pending = Some(Pending::Explain(Vec::new()));
                 Vec::new()
             }
             Binding::Repeat => self
@@ -1718,6 +1989,7 @@ impl Machine {
                     None => Vec::new(),
                 }
             }
+            Pending::Explain(asked) => self.explain_next(asked, AskedKey { key, ctrl: false }),
             Pending::Verb(verb) => self.resolve_verb(verb, key),
             Pending::VerbUnit(verb, unit) => {
                 match self.keymap.objects_for_unit(unit).get(&key).copied() {
@@ -1743,14 +2015,7 @@ impl Machine {
     /// (linha atual) ou uma unidade (que passa a esperar a direção).
     /// Tecla inválida: persiste, sem executar nada.
     fn resolve_verb(&mut self, verb: Verb, key: Key) -> Vec<Action> {
-        if let Some(&object) = self
-            .keymap
-            .objects_horizontal()
-            .get(&key)
-            .or_else(|| self.keymap.objects_vertical().get(&key))
-            .or_else(|| self.keymap.objects_whole().get(&key))
-            .or_else(|| self.keymap.objects_line().get(&key))
-        {
+        if let Some(object) = self.keymap.plain_object(&key) {
             self.pending = None;
             self.remember_if_altering(verb, object);
             return vec![Action::VerbObject(verb, object)];
@@ -1822,6 +2087,24 @@ impl Machine {
     }
 }
 
+/// The keys of the base text editor, fixed in every state where
+/// nothing in the keymap claims them (`Machine::universal`).
+pub(crate) fn base_key(key: Key) -> Option<Action> {
+    if key.alt {
+        return None;
+    }
+    Some(match key.code {
+        KeyCode::Backspace => Action::DeleteBackward,
+        KeyCode::Delete => Action::DeleteForward,
+        KeyCode::Left => Action::MoveLeft,
+        KeyCode::Right => Action::MoveRight,
+        KeyCode::Up => Action::MoveUp,
+        KeyCode::Down => Action::MoveDown,
+        KeyCode::Tab => Action::InsertChar('\t'),
+        _ => return None,
+    })
+}
+
 /// Traduz um objeto de unidade (palavra/parágrafo) num movimento puro,
 /// pra quando a unidade é usada sozinha (sem verbo). As demais
 /// variantes de [`Object`] nunca aparecem aqui — só palavra e
@@ -1861,6 +2144,7 @@ pub(crate) fn plain_motion_for(object: Object) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::radicals;
 
     /// A machine running zigen, on qwerty.
     fn zigen() -> Machine {
@@ -1868,7 +2152,7 @@ mod tests {
     }
 
     fn zigen_on(layout: Layout) -> Machine {
-        Machine::new(&KeySystem::load(zigen::KEYMAP, zigen::GROUPS), layout)
+        Machine::new(&KeySystem::load(crate::key_system::ZIGEN), layout)
     }
 
     /// The embedded English catalog, no override — every test that
@@ -1963,13 +2247,17 @@ mod tests {
                 | SystemAction::ReviewOpen
                 | SystemAction::ReviewOpenPicker
                 | SystemAction::Sponsor
-                | SystemAction::Intro => {}
+                | SystemAction::Intro
+                | SystemAction::Help
+                | SystemAction::HelpCommand
+                | SystemAction::ListLists
+                | SystemAction::ListWindows => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 16);
+        assert_eq!(SystemAction::ALL.len(), 20);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -2026,6 +2314,7 @@ mod tests {
                 | Action::CloseWindowDown
                 | Action::CloseWindowUp
                 | Action::CloseWindowNumber(_)
+                | Action::FocusWindowNumber(_)
                 | Action::OnlyWindow
                 | Action::EqualizeWindows
                 | Action::GrowWindow
@@ -2076,7 +2365,8 @@ mod tests {
                 | Action::VerbObject(_, _)
                 | Action::ClearSelection
                 | Action::ReviewExit
-                | Action::ReviewActionBlocked => false,
+                | Action::ReviewActionBlocked
+                | Action::ShowExplanation => false,
             }
         }
         for action in NAMED_ACTIONS {
@@ -2085,7 +2375,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 91);
+        assert_eq!(NAMED_ACTIONS.len(), 100);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -3953,5 +4243,360 @@ z = { verb = "delete" }
             let key = format!("command-desc-{}", action.command_name());
             assert_ne!(catalog.get(&key), key, "missing english entry {key:?}");
         }
+    }
+
+    fn catalog_in(language: &str) -> ae_translations::Catalog {
+        ae_translations::Catalog::load(language, None).0
+    }
+
+    /// `? <keys>` in English, as "does | key meaning | ...".
+    fn explained(machine: &mut Machine, keys: &str) -> String {
+        machine.handle_key(Key::char('?'), false);
+        let mut actions = Vec::new();
+        for key in keys.split(' ') {
+            actions = machine.handle_key(key.parse().unwrap(), false);
+        }
+        assert_eq!(actions, vec![Action::ShowExplanation], "{keys}");
+        assert!(!machine.is_explaining());
+        rendered(machine)
+    }
+
+    fn rendered(machine: &Machine) -> String {
+        let answer = machine.explanation(&catalog_in("en")).unwrap();
+        let mut parts = vec![answer.does.unwrap_or("nothing".to_string())];
+        parts.extend(answer.keys.iter().map(|k| {
+            let meaning = k.meaning.clone().unwrap_or("-".to_string());
+            format!("{} {meaning}", k.key)
+        }));
+        parts.join(" | ")
+    }
+
+    #[test]
+    fn question_mark_explains_the_keys_radical_by_radical() {
+        let mut machine = zigen();
+        for (keys, expected) in [
+            ("d -", "delete the current line | d delete (verb) | - line"),
+            (
+                "d w ;",
+                "delete to the next word | d delete (verb) | w word (unit) | ; right",
+            ),
+            (
+                "d d",
+                "delete the current line | d delete (verb) | d this one",
+            ),
+            ("J", "start of line | J left, taken to the extreme"),
+            ("# -", "shrink this window | # windows | - less"),
+            ("M--", "shrink this window | M-- less (Alt: from any mode)"),
+            (
+                "# q 2",
+                "close window 2 | # windows | q close | 2 that number",
+            ),
+            ("# 2", "go to window 2 | # windows | 2 that number"),
+            ("RET", "enter insert mode | RET go ahead"),
+            // Plain typing has no command of its own.
+            (
+                "DEL",
+                "erase the character before | DEL erase the character before",
+            ),
+            // Nothing there: each key still says what it means.
+            ("z", "nothing | z erase for good"),
+            ("d z", "nothing | d delete (verb) | z erase for good"),
+            ("g d", "nothing | g go to | d delete"),
+        ] {
+            assert_eq!(explained(&mut machine, keys), expected, "? {keys}");
+        }
+        assert_eq!(machine.state(), ModalState::Visual);
+    }
+
+    #[test]
+    fn explaining_shift_enter_falls_back_to_enter_like_running_it() {
+        let mut machine = zigen();
+        let bound = explained(&mut machine, "- S-RET");
+        assert!(bound.starts_with("open a line above"), "{bound}");
+        let plain = explained(&mut machine, "S-RET");
+        assert!(plain.starts_with("enter insert mode | RET"), "{plain}");
+    }
+
+    #[test]
+    fn a_ctrl_key_is_explained_by_the_system_class() {
+        let mut machine = zigen();
+        machine.handle_key(Key::char('?'), false);
+        assert!(machine.is_explaining());
+        assert_eq!(
+            machine.explain_ctrl(Key::char('s')),
+            vec![Action::ShowExplanation]
+        );
+        assert_eq!(
+            rendered(&machine),
+            "save | s save (Ctrl: the editor itself)"
+        );
+        assert!(!machine.is_explaining());
+    }
+
+    #[test]
+    fn the_first_key_after_question_mark_can_open_the_help_itself() {
+        let mut machine = zigen();
+        for (key, action) in [(' ', SystemAction::HelpCommand), ('?', SystemAction::Help)] {
+            machine.handle_key(Key::char('?'), false);
+            assert_eq!(
+                machine.handle_key(Key::char(key), false),
+                vec![Action::System(action)]
+            );
+            assert!(!machine.is_explaining());
+        }
+        // Only the first one: Space after "g" is a key to explain.
+        assert!(explained(&mut machine, "g SPC").starts_with("nothing"));
+    }
+
+    #[test]
+    fn esc_stops_asking_and_the_hint_says_what_can_follow() {
+        let mut machine = zigen();
+        let catalog = catalog_in("en");
+        machine.handle_key(Key::char('?'), false);
+        let hint = machine.pending_hint(&catalog).unwrap();
+        assert_eq!(
+            (hint.keys.as_str(), hint.label.as_str()),
+            ("?", "explain keys")
+        );
+        assert_eq!(hint.entries.len(), 2);
+        machine.handle_key(Key::char('#'), false);
+        let hint = machine.pending_hint(&catalog).unwrap();
+        assert_eq!(hint.keys, "? #");
+        // The windows show their numbers here too, so the hint doesn't.
+        assert!(machine.pending_window_labels());
+        assert!(!hint.entries.iter().any(|(key, ..)| *key == Key::char('1')));
+        assert_eq!(machine.handle_key(Key::escape(), false), vec![]);
+        assert_eq!(machine.pending_hint(&catalog), None);
+        assert_eq!(
+            machine.handle_key(Key::char('j'), false),
+            vec![Action::MoveLeft]
+        );
+    }
+
+    #[test]
+    fn explaining_shows_the_users_layout() {
+        let mut machine = zigen_on(Layout::QwertyAbnt);
+        let answer = explained(&mut machine, "d w ç");
+        assert!(answer.ends_with("| ç right"), "{answer}");
+    }
+
+    #[test]
+    fn a_verb_the_review_refuses_explains_as_nothing_there() {
+        let mut machine = zigen();
+        machine.enter_review();
+        assert!(explained(&mut machine, "d").starts_with("nothing"));
+        assert!(explained(&mut machine, "u").starts_with("reject the hunk"));
+        assert_eq!(machine.state(), ModalState::Review);
+    }
+
+    /// `explain::read` is a second reading of the tables; this holds it
+    /// to what the keys really do, for every path in the catalog and
+    /// every verb with every object.
+    #[test]
+    fn explaining_agrees_with_running_the_keys() {
+        for state in [ModalState::Visual, ModalState::Review] {
+            let mut machine = zigen();
+            let keymap = machine.keymap.clone();
+            let mut paths: Vec<Vec<Key>> = Vec::new();
+            // Breadth first over every key any table knows.
+            let mut every_key: Vec<Key> = [&keymap.visual, &keymap.review, &keymap.universal]
+                .into_iter()
+                .chain(keymap.prefixes.values())
+                .flat_map(|table| table.keys().copied())
+                .collect();
+            every_key.sort_by_key(Key::to_string);
+            every_key.dedup();
+            let mut open = vec![Vec::new()];
+            while let Some(path) = open.pop() {
+                for key in &every_key {
+                    let path = [path.as_slice(), &[*key]].concat();
+                    let asked: Vec<_> = path
+                        .iter()
+                        .map(|key| AskedKey {
+                            key: *key,
+                            ctrl: false,
+                        })
+                        .collect();
+                    if let Outcome::Waits(_) = explain::read(&keymap, state, &asked).outcome {
+                        open.push(path.clone());
+                    }
+                    paths.push(path);
+                }
+            }
+            assert!(paths.len() > 500);
+            for path in paths {
+                let asked: Vec<_> = path
+                    .iter()
+                    .map(|key| AskedKey {
+                        key: *key,
+                        ctrl: false,
+                    })
+                    .collect();
+                let outcome = explain::read(&keymap, state, &asked).outcome;
+                machine.state = state;
+                machine.pending = None;
+                machine.last_altering_compound = None;
+                let mut actions = Vec::new();
+                for key in &path {
+                    actions = machine.handle_key(*key, false);
+                }
+                let ran = match (&machine.pending, actions.as_slice()) {
+                    (_, [Action::VerbObject(verb, object)]) => {
+                        Outcome::Runs(vec![verb.command_name(), object.command_name()])
+                    }
+                    (_, [Action::ReviewActionBlocked]) => Outcome::Nothing,
+                    (_, [action]) => match action.command_name() {
+                        Some(name) => Outcome::Runs(vec![name]),
+                        None => Outcome::Types,
+                    },
+                    (Some(Pending::Explain(_)), _) => Outcome::Runs(vec!["explain-keys"]),
+                    // An invalid object leaves the verb waiting.
+                    (Some(pending), _) => match &outcome {
+                        Outcome::Nothing
+                            if matches!(pending, Pending::Verb(_) | Pending::VerbUnit(..)) =>
+                        {
+                            Outcome::Nothing
+                        }
+                        _ => Outcome::Waits(pending.clone()),
+                    },
+                    (None, _) => match machine.state() {
+                        ModalState::Insert => Outcome::Runs(vec!["enter-insert"]),
+                        ModalState::Sequential => Outcome::Runs(vec!["enter-sequential"]),
+                        // "." with nothing to repeat yet.
+                        _ if path == [Key::char('.')] && state == ModalState::Visual => {
+                            Outcome::Runs(vec!["repeat"])
+                        }
+                        _ => Outcome::Nothing,
+                    },
+                };
+                assert_eq!(outcome, ran, "{path:?} in {state:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_of_zigen_has_a_meaning_in_both_languages() {
+        let machine = zigen();
+        let keymap = &machine.keymap;
+        let mut used: Vec<(Option<&str>, Key, bool)> = Vec::new();
+        for table in [&keymap.insert, &keymap.visual, &keymap.review] {
+            used.extend(table.keys().map(|key| (None, *key, false)));
+        }
+        let universal = keymap.universal.keys();
+        used.extend(universal.map(|key| (key.alt.then_some(radicals::UNIVERSAL), *key, false)));
+        for (name, table) in &keymap.prefixes {
+            used.extend(table.keys().map(|key| (Some(name.as_str()), *key, false)));
+        }
+        for unit in Unit::ALL {
+            let after_verb = Some(radicals::AFTER_VERB);
+            let keys = keymap.objects_for_unit(unit).keys();
+            used.extend(keys.map(|key| (after_verb, *key, false)));
+        }
+        for action in SystemAction::ALL {
+            let name = action.command_name();
+            for (keys, ctrl) in keymap.shortcuts_of(name, ModalState::Visual) {
+                used.extend(
+                    keys.iter()
+                        .filter(|_| ctrl)
+                        .map(|key| (Some(radicals::SYSTEM), *key, true)),
+                );
+            }
+        }
+        for language in ["en", "pt-BR"] {
+            let catalog = catalog_in(language);
+            for (place, key, ctrl) in &used {
+                let meaning = machine.radicals.explain(*key, *ctrl, *place, &catalog);
+                assert!(meaning.is_some(), "{key} in {place:?} has no radical");
+            }
+            for name in machine.radicals.names() {
+                let key = format!("radical-{name}");
+                assert_ne!(catalog.get(&key), key, "{language}");
+            }
+        }
+        // A misspelt place would never apply.
+        for place in machine.radicals.places() {
+            let known = keymap.prefixes.contains_key(place)
+                || [radicals::AFTER_VERB, radicals::SYSTEM, radicals::UNIVERSAL]
+                    .contains(&place.as_str());
+            assert!(known, "{place}");
+        }
+    }
+
+    #[test]
+    fn digits_after_the_windows_prefix_focus_a_window() {
+        for opening in ["#", "M-#"] {
+            let mut machine = zigen();
+            machine.handle_key(opening.parse().unwrap(), false);
+            assert!(machine.pending_window_labels());
+            assert_eq!(
+                machine.handle_key(Key::char('3'), false),
+                vec![Action::FocusWindowNumber(3)]
+            );
+            assert!(!machine.pending_window_labels());
+        }
+        // Re-armed, the digits mean nothing, so the labels are gone.
+        let mut machine = zigen();
+        machine.handle_key(Key::char('#'), false);
+        machine.handle_key(Key::char('+'), false);
+        assert!(!machine.pending_window_labels());
+    }
+
+    #[test]
+    fn alt_star_opens_the_lists_and_f1_the_manual_from_insert() {
+        let mut machine = zigen();
+        machine.handle_key(Key::enter(), false);
+        assert_eq!(
+            machine.handle_key("<f1>".parse().unwrap(), false),
+            vec![Action::System(SystemAction::Help)]
+        );
+        assert_eq!(machine.handle_key(Key::alt_char('*'), false), vec![]);
+        assert_eq!(
+            machine.handle_key(Key::char('b'), false),
+            vec![Action::SwitchBuffer]
+        );
+        assert_eq!(machine.state(), ModalState::Insert);
+        assert!(machine.manual().unwrap().contains("### 5.16 Help"));
+    }
+
+    #[test]
+    fn the_list_of_lists_is_the_rest_of_its_prefix() {
+        let machine = zigen();
+        let lists = machine.commands_beside("list-lists", &catalog_in("en"));
+        let shown: Vec<String> = lists
+            .iter()
+            .map(|entry| {
+                let keys: Vec<_> = entry.keys.iter().map(Key::to_string).collect();
+                format!("{}: {}", keys.join(" "), entry.name)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "* #: list-windows",
+                "* >: message-history",
+                "* @: checkpoint-list",
+                "* SPC: open-command-palette",
+                "* b: switch-buffer",
+                "* h: review-open-picker",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_way_to_a_command_is_found() {
+        let machine = zigen_on(Layout::QwertyAbnt);
+        let shown = |command: &str| -> Vec<String> {
+            machine
+                .shortcuts_of(command)
+                .iter()
+                .map(|(keys, ctrl)| {
+                    let keys: Vec<_> = keys.iter().map(Key::to_string).collect();
+                    format!("{}{}", if *ctrl { "C-" } else { "" }, keys.join(" "))
+                })
+                .collect()
+        };
+        assert_eq!(shown("help"), ["<f1>", "? ?"]);
+        assert_eq!(shown("save"), ["C-RET", "C-s"]);
+        assert_eq!(shown("split-right"), ["/ ç", "M-/ ç"]);
     }
 }

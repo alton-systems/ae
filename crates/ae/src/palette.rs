@@ -35,7 +35,17 @@ pub enum PaletteMode {
     Arguments(CommandArgs),
 }
 
+/// What `Enter` does with the chosen command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PalettePurpose {
+    Run,
+    /// `? Space`: says what it does, never runs it, so there are no
+    /// arguments to type either.
+    Explain,
+}
+
 pub struct Palette {
+    pub purpose: PalettePurpose,
     pub query: String,
     pub selected: usize,
     mode: PaletteMode,
@@ -78,10 +88,11 @@ impl Palette {
     ///
     /// Pure objects ("the current line") are left out: they only
     /// complete a pending verb, so there's nothing for `Enter` to run.
-    pub fn new(mut all: Vec<CatalogEntry>, recent: &[String]) -> Self {
+    pub fn new(purpose: PalettePurpose, mut all: Vec<CatalogEntry>, recent: &[String]) -> Self {
         all.retain(|entry| entry.target.is_some());
         all.sort_by_cached_key(|entry| (entry.group.clone(), key_order(entry)));
         let mut palette = Palette {
+            purpose,
             all,
             matcher: Matcher::new(Config::DEFAULT),
             query: String::new(),
@@ -325,7 +336,11 @@ mod tests {
         let catalog = ae_translations::Catalog::load("en", None).0;
         let recent: Vec<String> = recent.iter().map(|name| name.to_string()).collect();
         let machine = ae_keys::Machine::new(&crate::load_key_system(), ae_keys::Layout::Qwerty);
-        Palette::new(machine.command_catalog(&catalog), &recent)
+        Palette::new(
+            PalettePurpose::Run,
+            machine.command_catalog(&catalog),
+            &recent,
+        )
     }
 
     /// Each section's title and the commands under it.
@@ -406,7 +421,7 @@ mod tests {
             entry("undo", "desfazer"),
         ];
         let recent = vec!["undo".to_string(), "quit".to_string()];
-        let palette = Palette::new(catalog, &recent);
+        let palette = Palette::new(PalettePurpose::Run, catalog, &recent);
         let names: Vec<&str> = palette
             .visible_entries()
             .map(|entry| entry.name.as_str())
@@ -420,7 +435,7 @@ mod tests {
             entry("checkpoint-blame", "autoria (histórico do arquivo)"),
             entry("quit", "sair do editor"),
         ];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         palette.push_char('H', &[]);
         palette.push_char('I', &[]);
         palette.push_char('S', &[]);
@@ -440,7 +455,7 @@ mod tests {
     #[test]
     fn backspace_refaz_a_busca_a_partir_da_consulta_menor() {
         let catalog = vec![entry("save", "salvar"), entry("quit", "sair do editor")];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         for c in "savz".chars() {
             palette.push_char(c, &[]); // "savz" não bate em nada
         }
@@ -456,7 +471,7 @@ mod tests {
     #[test]
     fn mover_selecao_da_a_volta_nas_duas_pontas() {
         let catalog = vec![entry("a", "a"), entry("b", "b"), entry("c", "c")];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         assert_eq!(palette.selected, 0);
         palette.move_selection(-1);
         assert_eq!(palette.selected, 2);
@@ -467,7 +482,7 @@ mod tests {
     #[test]
     fn selected_entry_acompanha_a_selecao() {
         let catalog = vec![entry("a", "a"), entry("b", "b")];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         assert_eq!(palette.selected_entry().unwrap().name, "a");
         palette.move_selection(1);
         assert_eq!(palette.selected_entry().unwrap().name, "b");
@@ -479,7 +494,7 @@ mod tests {
             entry_with_aliases("save", "salvar", &["w"]),
             entry("quit", "sair do editor"),
         ];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         palette.push_char('w', &[]);
         let names: Vec<&str> = palette
             .visible_entries()
@@ -490,7 +505,11 @@ mod tests {
 
     #[test]
     fn entrar_em_modo_de_argumentos_guarda_nome_e_argumento() {
-        let mut palette = Palette::new(vec![entry("goto-line", "ir para uma linha")], &[]);
+        let mut palette = Palette::new(
+            PalettePurpose::Run,
+            vec![entry("goto-line", "ir para uma linha")],
+            &[],
+        );
         assert_eq!(palette.mode(), &PaletteMode::Search);
 
         palette.enter_arguments("goto-line".to_string(), "4".to_string());
@@ -506,7 +525,7 @@ mod tests {
             entry("goto-line", "ir para uma linha"),
             entry("save", "salvar"),
         ];
-        let mut palette = Palette::new(catalog, &[]);
+        let mut palette = Palette::new(PalettePurpose::Run, catalog, &[]);
         palette.enter_arguments("goto-line".to_string(), String::new());
 
         palette.backspace(&[]); // nada no argumento pra apagar — sai do modo

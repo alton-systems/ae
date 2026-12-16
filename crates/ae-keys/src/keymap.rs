@@ -119,6 +119,8 @@ pub enum Binding {
     Verb(Verb),
     Unit(Unit),
     Repeat,
+    /// `explain-keys`: the keys that follow are explained, not run.
+    ExplainKeys,
 }
 
 /// What a key does inside the search-and-replace prompt — the two
@@ -290,6 +292,9 @@ pub struct Keymap {
     /// (`Keymap::catalog`, `CatalogEntry::aliases`).
     aliases: HashMap<String, String>,
     system: HashMap<Key, SystemAction>,
+    /// `[explain]`: what the first key after `explain-keys` runs,
+    /// instead of being explained.
+    explain: HashMap<Key, SystemAction>,
     /// The keys of each prefix declared `{ action = ..., destructive =
     /// true }` (today only `@ z`, `history-delete`): the which-key hint
     /// and the palette show them apart, in the alarm colour. Keys in
@@ -416,6 +421,68 @@ impl Keymap {
             .collect()
     }
 
+    /// The command `key` runs right after `explain-keys`, from
+    /// `[explain]`.
+    pub(crate) fn explain_action(&self, key: &Key) -> Option<SystemAction> {
+        self.explain.get(key).copied()
+    }
+
+    /// The keys and descriptions of `[explain]`.
+    pub(crate) fn hint_for_explain(
+        &self,
+        catalog: &ae_translations::Catalog,
+    ) -> Vec<(Key, String)> {
+        self.explain
+            .iter()
+            .map(|(key, action)| (*key, self.describe(action.command_name(), catalog)))
+            .collect()
+    }
+
+    /// The key that starts explaining, for the hint's title.
+    pub(crate) fn key_for_explain(&self) -> Option<Key> {
+        [&self.visual, &self.universal]
+            .into_iter()
+            .flatten()
+            .filter(|(_, binding)| **binding == Binding::ExplainKeys)
+            .map(|(key, _)| *key)
+            .min_by_key(Key::to_string)
+    }
+
+    /// The object `key` is on its own after a verb: a move, the whole
+    /// file or the line. A unit isn't one yet, and the verb doubled is
+    /// grammar, not data.
+    pub(crate) fn plain_object(&self, key: &Key) -> Option<Object> {
+        self.objects_horizontal
+            .get(key)
+            .or_else(|| self.objects_vertical.get(key))
+            .or_else(|| self.objects_whole.get(key))
+            .or_else(|| self.objects_line.get(key))
+            .copied()
+    }
+
+    /// The other commands of the prefix that binds `command`, each with
+    /// its whole path of keys, sorted by it.
+    pub(crate) fn commands_beside(&self, command: &str) -> Vec<(&'static str, Vec<Key>)> {
+        let name_of = |binding: &Binding| match binding {
+            Binding::Action(action) => action.command_name(),
+            _ => None,
+        };
+        let mut beside: Vec<_> = self
+            .prefixes
+            .iter()
+            .filter(|(_, bindings)| bindings.values().any(|b| name_of(b) == Some(command)))
+            .filter_map(|(prefix, bindings)| Some((self.keys_for_prefix(prefix)?, bindings)))
+            .flat_map(|(path, bindings)| {
+                bindings.iter().filter_map(move |(key, binding)| {
+                    let name = name_of(binding).filter(|name| *name != command)?;
+                    Some((name, [path.as_slice(), &[*key]].concat()))
+                })
+            })
+            .collect();
+        beside.sort_by_key(|(_, keys)| render_keys(keys));
+        beside
+    }
+
     /// O comando da classe sistema (Ctrl + tecla) ligado a `key`, se
     /// houver um em `[system]` que resolva direto (não um prefixo).
     pub(crate) fn system_action(&self, key: &Key) -> Option<SystemAction> {
@@ -506,9 +573,9 @@ impl Keymap {
     /// Whether prefix `name` binds any key to a window number.
     pub(crate) fn prefix_binds_window_number(&self, name: &str) -> bool {
         self.prefixes.get(name).is_some_and(|bindings| {
-            bindings
-                .values()
-                .any(|binding| matches!(binding, Binding::Action(Action::CloseWindowNumber(_))))
+            bindings.values().any(
+                |binding| matches!(binding, Binding::Action(action) if action.is_window_number()),
+            )
         })
     }
 
@@ -573,6 +640,7 @@ impl Keymap {
             Binding::Verb(verb) => self.describe(verb.command_name(), catalog),
             Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
             Binding::Repeat => self.describe("repeat", catalog),
+            Binding::ExplainKeys => self.describe("explain-keys", catalog),
         }
     }
 
@@ -611,16 +679,10 @@ impl Keymap {
         state: ModalState,
         catalog: &ae_translations::Catalog,
     ) -> Vec<CatalogEntry> {
-        let mut raw = Vec::new();
-        collect_modal_catalog(&self.visual, &[], self, &mut raw);
-        collect_object_catalog(self, &mut raw);
-        collect_system_catalog(self, &mut raw);
-        collect_modal_catalog(&self.universal, &[], self, &mut raw);
+        let mut raw = self.global_shortcuts();
         let global_names: HashSet<String> = raw.iter().map(|entry| entry.0.clone()).collect();
 
-        let mut review_raw = Vec::new();
-        collect_modal_catalog(&self.review, &[], self, &mut review_raw);
-        collect_review_object_catalog(self, &mut review_raw);
+        let review_raw = self.review_shortcuts();
         let review_only_names: HashSet<String> = review_raw
             .iter()
             .map(|entry| entry.0.clone())
@@ -652,6 +714,42 @@ impl Keymap {
                 }
             })
             .collect()
+    }
+
+    /// Every way to reach a command outside `[review]`.
+    fn global_shortcuts(&self) -> Vec<RawCatalogEntry> {
+        let mut raw = Vec::new();
+        collect_modal_catalog(&self.visual, &[], self, &mut raw);
+        collect_object_catalog(self, &mut raw);
+        collect_system_catalog(self, &mut raw);
+        collect_modal_catalog(&self.universal, &[], self, &mut raw);
+        raw
+    }
+
+    /// Every way to reach a command through `[review]`.
+    fn review_shortcuts(&self) -> Vec<RawCatalogEntry> {
+        let mut raw = Vec::new();
+        collect_modal_catalog(&self.review, &[], self, &mut raw);
+        collect_review_object_catalog(self, &mut raw);
+        raw
+    }
+
+    /// Every way the keys reach `command` from `state`, sorted, and
+    /// whether the first key takes Ctrl. [`Keymap::catalog`] keeps only
+    /// one of them.
+    pub(crate) fn shortcuts_of(&self, command: &str, state: ModalState) -> Vec<(Vec<Key>, bool)> {
+        let mut raw = self.global_shortcuts();
+        if state == ModalState::Review {
+            raw.extend(self.review_shortcuts());
+        }
+        let mut found: Vec<_> = raw
+            .into_iter()
+            .filter(|(name, ..)| name == command)
+            .map(|(_, keys, ctrl, _)| (keys, ctrl))
+            .collect();
+        found.sort_by_key(|(keys, ctrl)| (*ctrl, render_keys(keys)));
+        found.dedup();
+        found
     }
 
     /// Resolve um apelido de `[aliases]` pro nome real — devolve
@@ -726,6 +824,13 @@ fn collect_modal_catalog_in(
                 out.push(("enter-sequential".to_string(), keys, false, false))
             }
             Binding::Repeat => out.push(("repeat".to_string(), keys, false, false)),
+            Binding::ExplainKeys => {
+                for (first, action) in &keymap.explain {
+                    let path = [keys.as_slice(), &[*first]].concat();
+                    out.push((action.command_name().to_string(), path, false, false));
+                }
+                out.push(("explain-keys".to_string(), keys, false, false));
+            }
             // Só existe em [insert] (M-SPC -> enter-visual) no keymap
             // padrão — nunca alcançável a partir de [visual]/
             // [prefixes.*], que é tudo que esta função percorre; fica
@@ -876,6 +981,7 @@ pub(crate) fn command_target(name: &str) -> Option<CommandTarget> {
         "enter-visual" => Some(CommandTarget::Modal(Binding::EnterVisual)),
         "enter-sequential" => Some(CommandTarget::Modal(Binding::EnterSequential)),
         "repeat" => Some(CommandTarget::Modal(Binding::Repeat)),
+        "explain-keys" => Some(CommandTarget::Modal(Binding::ExplainKeys)),
         _ => None,
     }
 }
@@ -948,6 +1054,10 @@ struct RawKeymap {
     /// and warned about by `ae-config`.)
     #[serde(default)]
     system: HashMap<String, String>,
+    /// `[explain]`: the first key after `explain-keys`, straight to a
+    /// command name of the system class.
+    #[serde(default)]
+    explain: HashMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1008,6 +1118,7 @@ impl RawKeymap {
             .collect::<Result<_, KeymapError>>()?;
         refuse_prefix_loops(&prefixes)?;
         let system = resolve_system(self.system)?;
+        let explain = resolve_system(self.explain)?;
         validate_aliases(&self.aliases)?;
         Ok(Keymap {
             insert: resolve_bindings(self.insert)?,
@@ -1027,6 +1138,7 @@ impl RawKeymap {
             objects_file: resolve_objects(self.objects.file)?,
             aliases: self.aliases,
             system,
+            explain,
             destructive_keys,
             rearm_keys,
         })
@@ -1122,6 +1234,7 @@ fn resolve_bindings(
                     "enter-visual" => Binding::EnterVisual,
                     "enter-sequential" => Binding::EnterSequential,
                     "repeat" => Binding::Repeat,
+                    "explain-keys" => Binding::ExplainKeys,
                     _ => Binding::Action(parse_modal_or_system_action(&name)?),
                 },
                 RawBinding::Detailed { action, .. } => {
@@ -1161,7 +1274,7 @@ fn resolve_objects(raw: HashMap<String, String>) -> Result<HashMap<Key, Object>,
         .collect()
 }
 
-/// `[system]`: each Ctrl key straight to a [`SystemAction`].
+/// `[system]` and `[explain]`: each key straight to a [`SystemAction`].
 fn resolve_system(raw: HashMap<String, String>) -> Result<HashMap<Key, SystemAction>, KeymapError> {
     raw.into_iter()
         .map(|(key_spec, name)| Ok((parse_key(&key_spec)?, parse_system_action(&name)?)))
@@ -1211,6 +1324,10 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "review-open-picker" => SystemAction::ReviewOpenPicker,
         "sponsor" => SystemAction::Sponsor,
         "intro" => SystemAction::Intro,
+        "help" => SystemAction::Help,
+        "help-command" => SystemAction::HelpCommand,
+        "list-lists" => SystemAction::ListLists,
+        "list-windows" => SystemAction::ListWindows,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -1332,13 +1449,19 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "review-accept-rest" => Action::ReviewAcceptRest,
         "review-reject-rest" => Action::ReviewRejectRest,
         "invert-selections" => Action::InvertSelections,
-        _ => match crate::machine::CLOSE_WINDOW_NUMBER_NAMES
-            .iter()
-            .position(|candidate| *candidate == name)
-        {
-            Some(index) => Action::CloseWindowNumber(index as u8 + 1),
-            None => return Err(KeymapError::UnknownAction(name.to_string())),
-        },
+        _ => {
+            let number = |names: &[&str]| {
+                let index = names.iter().position(|candidate| *candidate == name)?;
+                Some(index as u8 + 1)
+            };
+            if let Some(n) = number(&crate::machine::CLOSE_WINDOW_NUMBER_NAMES) {
+                Action::CloseWindowNumber(n)
+            } else if let Some(n) = number(&crate::machine::FOCUS_WINDOW_NUMBER_NAMES) {
+                Action::FocusWindowNumber(n)
+            } else {
+                return Err(KeymapError::UnknownAction(name.to_string()));
+            }
+        }
     })
 }
 

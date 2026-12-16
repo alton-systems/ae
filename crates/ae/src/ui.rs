@@ -11,10 +11,10 @@ use ratatui::widgets::Paragraph;
 use ae_keys::{CatalogEntry, Key, PendingHint};
 use ae_translations::tr;
 
-use crate::app::{App, PromptKind, checkpoint_row};
+use crate::app::{AnswerPart, App, PromptKind, checkpoint_row};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::list::{self, ListKind, ListRow, ListView, PickList, Place, Tone};
-use crate::palette::Palette;
+use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 
 /// Cor das letras das opções numa dica which-key — provisória, até
@@ -277,6 +277,14 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
             tr!(catalog, "buffer-list-prompt"),
             tr!(catalog, "buffer-list-empty"),
         ),
+        ListKind::Windows => (
+            tr!(catalog, "window-list-prompt"),
+            tr!(catalog, "window-list-empty"),
+        ),
+        ListKind::Lists => (
+            tr!(catalog, "list-list-prompt"),
+            tr!(catalog, "list-list-empty"),
+        ),
     };
     let row = |n: usize| {
         let Some(item) = picked.item(n) else {
@@ -313,7 +321,10 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
 /// (docs/decisions/0013-linha-de-comando.md).
 fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
     let catalog = app.catalog();
-    let title = tr!(catalog, "palette-prompt");
+    let title = match palette.purpose {
+        PalettePurpose::Run => tr!(catalog, "palette-prompt"),
+        PalettePurpose::Explain => tr!(catalog, "palette-explain-prompt"),
+    };
     let message = app.status_message();
     if let Some((command_name, argument)) = palette.argument_state() {
         let view = ListView {
@@ -401,19 +412,25 @@ fn shortcut_label(entry: &CatalogEntry) -> String {
     if entry.keys.is_empty() {
         return format!("{COMMAND_LINE_PROMPT}{}", entry.name);
     }
-    entry
-        .keys
-        .iter()
+    keys_text(&entry.keys, entry.ctrl)
+}
+
+/// A sequence of keys as the lists and the answers write it. `ctrl`
+/// says whether the first one takes Ctrl.
+pub(crate) fn keys_text(keys: &[Key], ctrl: bool) -> String {
+    keys.iter()
         .enumerate()
-        .map(|(i, key)| {
-            if i == 0 && entry.ctrl {
-                format!("Ctrl+{key}")
-            } else {
-                key.to_string()
-            }
-        })
+        .map(|(i, key)| key_text(*key, i == 0 && ctrl))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+pub(crate) fn key_text(key: Key, ctrl: bool) -> String {
+    if ctrl {
+        format!("Ctrl+{key}")
+    } else {
+        key.to_string()
+    }
 }
 
 /// Cor do marcador de continuação (`↪`) na régua — provisória, mesma
@@ -1538,6 +1555,10 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         return vec![Line::from(truncate_right(message, width))];
     }
 
+    if let Some(answer) = app.answer() {
+        return answer_lines(answer, width);
+    }
+
     if let Some(hint) = app.modal.pending_hint(app.catalog()) {
         return which_key_lines(hint, width);
     }
@@ -1571,6 +1592,53 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
 /// area é conteúdo passageiro, não estado fixo — ver `draw_status`.
 fn draw_echo_area(frame: &mut Frame, area: Rect, lines: &[Line<'static>]) {
     frame.render_widget(Paragraph::new(lines.to_vec()), area);
+}
+
+/// The answer to "what is this?" (docs/keys.md §5.16): its parts in a
+/// row, the keys in the which-key's colour, on as many lines as it
+/// takes. A part that doesn't fit goes to the next line whole, so a key
+/// stays with its meaning; only one wider than the screen breaks.
+fn answer_lines(answer: &[AnswerPart], width: usize) -> Vec<Line<'static>> {
+    const BETWEEN: &str = " · ";
+    let length = |text: &str| text.chars().count();
+    let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut used = 0;
+    for part in answer {
+        let space = usize::from(!part.keys.is_empty() && !part.text.is_empty());
+        let part_width = length(&part.keys) + space + length(&part.text);
+        if used > 0 {
+            if used + length(BETWEEN) + part_width <= width {
+                push_span(&mut lines, Span::raw(BETWEEN));
+                used += length(BETWEEN);
+            } else {
+                lines.push(Vec::new());
+                used = 0;
+            }
+        }
+        let keys = Style::default().fg(HINT_KEY_COLOR);
+        push_span(&mut lines, Span::styled(part.keys.clone(), keys));
+        used += length(&part.keys);
+        for (i, word) in part.text.split(' ').enumerate() {
+            if i > 0 || space > 0 {
+                if used + 1 + length(word) > width {
+                    lines.push(Vec::new());
+                    used = 0;
+                } else {
+                    push_span(&mut lines, Span::raw(" "));
+                    used += 1;
+                }
+            }
+            push_span(&mut lines, Span::raw(word.to_string()));
+            used += length(word);
+        }
+    }
+    lines.into_iter().map(Line::from).collect()
+}
+
+fn push_span(lines: &mut [Vec<Span<'static>>], span: Span<'static>) {
+    if let Some(line) = lines.last_mut() {
+        line.push(span);
+    }
 }
 
 /// Uma opção da dica, com a letra em destaque (`HINT_KEY_COLOR`) — o
@@ -2893,7 +2961,7 @@ mod tests {
     fn the_whole_palette_by_section() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.press_keys("* SPC");
-        let rendered = render_to_string(&mut app, 72, 124);
+        let rendered = render_to_string(&mut app, 72, 139);
         insta::assert_snapshot!(rendered);
     }
 
@@ -3706,6 +3774,96 @@ mod tests {
 
         app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(!render_to_string(&mut app, 60, 20).contains('█'));
+    }
+
+    /// `#` alone labels them too: the digits go to a window. Not once it
+    /// is re-armed, when a digit is no longer read there.
+    #[test]
+    fn window_number_labels_while_the_windows_prefix_is_pending() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.run_command("split-right");
+        app.run_command("split-below");
+        app.press_keys("#");
+        insta::assert_snapshot!(render_to_string(&mut app, 60, 20));
+        app.press_keys("+");
+        assert!(!render_to_string(&mut app, 60, 20).contains('█'));
+    }
+
+    #[test]
+    fn screen_with_an_explanation() {
+        for (name, width, keys) in [
+            ("wide", 70, "? d w ;"),
+            ("narrow", 34, "? d w ;"),
+            ("abnt", 70, "? M-/ ç"),
+            ("nothing", 70, "? d z"),
+            ("asking", 70, "? #"),
+        ] {
+            let layout = if name == "abnt" {
+                Layout::QwertyAbnt
+            } else {
+                Layout::Qwerty
+            };
+            let mut app = App::with_layout(Document::empty(), layout);
+            app.press_keys(keys);
+            insta::assert_snapshot!(
+                format!("screen_with_an_explanation_{name}"),
+                render_to_string(&mut app, width, 14)
+            );
+        }
+    }
+
+    #[test]
+    fn screen_with_a_command_explained() {
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("? SPC");
+        for c in "history-delete".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        insta::assert_snapshot!(
+            "screen_choosing_a_command_to_explain",
+            render_to_string(&mut app, 70, 6)
+        );
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        insta::assert_snapshot!(render_to_string(&mut app, 70, 6));
+    }
+
+    #[test]
+    fn screens_with_the_list_of_lists_and_the_windows() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.run_command("split-right");
+        render_to_string(&mut app, 60, 10);
+        app.press_keys("* *");
+        insta::assert_snapshot!(
+            "screen_with_the_list_of_lists",
+            render_to_string(&mut app, 60, 10)
+        );
+        app.press_keys("ESC * #");
+        insta::assert_snapshot!(
+            "screen_with_the_window_list",
+            render_to_string(&mut app, 60, 6)
+        );
+    }
+
+    /// The question about unsaved changes shows under the list.
+    #[test]
+    fn screen_asking_before_closing_from_the_buffer_list() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("RET a M-SPC * b <delete>");
+        insta::assert_snapshot!(render_to_string(&mut app, 80, 6));
+    }
+
+    /// A list longer than the screen keeps both the highlighted row and
+    /// the message in view.
+    #[test]
+    fn a_long_list_leaves_room_for_its_message() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("* SPC <up>");
+        app.set_status_message("a message");
+        let drawn = render_to_string(&mut app, 60, 8);
+        let rows: Vec<&str> = drawn.lines().collect();
+        assert!(rows[6].contains("> sponsor"), "{drawn}");
+        assert!(rows[7].contains("a message"), "{drawn}");
     }
 
     /// The palette lists the new keys: the close prefix's (`# q j`,
