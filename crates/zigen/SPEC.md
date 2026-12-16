@@ -152,7 +152,7 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 | `-` | the line | `- k`, `- Enter`, `d -`, `g -`, `/ -`, `@ -` |
 | `p` | the page, what fits on the screen | `p k`, `P k` (§5.1) |
 | `*` | a list | `* Space`, `* b`, … (§5.15) |
-| `!` | the opposite of the key after it | `! u`, `! U` (§5.2), `\| ! Enter` (§5.12) |
+| `!` | the opposite: of the key after it, or of the selections | `! u`, `! U` (§5.2); `\| !` (§5.12) |
 | `#` | windows (a screen cut into panes) | §5.8 |
 | `/` | split | §5.8, `\| /` |
 | `\|` | cursors and selections | §5.12 |
@@ -178,7 +178,7 @@ comportamento é o que `default.toml` implementa.
 | `w j` / `w ;` | palavra anterior / próxima palavra |
 | `W k` / `W l` | próximo parágrafo / parágrafo anterior |
 | `p k` / `p l` | half a screen down / up; the prefix re-arms (`p k k`) |
-| `P k` / `P l`, `Page Down` / `Page Up` | a full screen down / up |
+| `P k` / `P l`, `Page Down` / `Page Up` | a full screen down / up; `P` re-arms too |
 | `Tab` / `Shift+Tab` | the next / previous match of the last search (`Space f`, `>search`) |
 
 `w` é um radical de unidade: sozinho, não faz nada e espera uma
@@ -198,10 +198,10 @@ Sem a quebra ligada, `k`/`l` continuam exatamente como antes desta
 ADR.
 
 **Pages.** `p` is the page, and Shift takes it to the full screen
-(rule 3). `p` re-arms after `k` and `l`, as `# +` does (§5.8): `p k k k`
-goes down a screen and a half, and any other key leaves the prefix and
-runs as usual. `P` doesn't: `P k` is one screen. The view and the cursor
-move together, by the same number of rows on the screen, keeping the
+(rule 3). Both re-arm after `k` and `l`, as `# +` does (§5.8): `p k k k`
+goes down a screen and a half, `P k k` two screens, and any other key
+leaves the prefix and runs as usual. The view and the cursor move
+together, by the same number of rows on the screen, keeping the
 column; the view stops when the last line is at the bottom, and the
 cursor goes on to the end of the text. `Page Down` and `Page Up` are the
 same full-screen actions, in `[universal]`, so they work from every
@@ -891,16 +891,11 @@ the primary only right after `|`. `Esc` only disarms it.
 | `\| f` | a prompt for a pattern: every match inside the selections (with none, in the whole buffer) becomes a selection; empty matches are left out |
 | `\| /` | each selection becomes one selection per line it covers, line endings left out; lines it only crosses with nothing on them give none |
 | `\| !` | inverts: everything the selections leave out becomes the selections |
-| `\| Enter` / `\| ! Enter` | a prompt for a pattern: keep / remove the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
+| `\| Enter` / `\| U` | a prompt for a pattern: keep / discard the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
 
-`| !` acts at once, and the prefix stays open for `Enter`: then
-`| ! Enter` filters the selections there were before inverting. Any
-other key leaves the prefix and runs as usual (`| ! d` deletes what
-wasn't selected), and `Esc` only leaves it. In the keymap:
-`"!" = { prefix = "opposite", action = "invert-selections" }`. Needs
-selections, and refuses when they cover the whole text.
+`| !` needs selections, and refuses when they cover the whole text.
 
-The prompts of `| f`, `| Enter` and `| ! Enter` are the `Space r` prompt
+The prompts of `| f`, `| Enter` and `| U` are the `Space r` prompt
 (§5.11) with only the search field: the same `Alt+r` / `Alt+c` /
 `Alt+w` options, the same history (`↑`/`↓`), and the matches
 highlighted as the pattern is typed. The first line says what
@@ -912,10 +907,10 @@ changes, and the echo area asks to narrow the selection first;
 
 `k`/`l` keep their meaning (down/up), `;`/`j` theirs (forward/back),
 `Tab` goes to the next one, `a` is "all" as in `d a`, and `u` rejects,
-as in the review. `!` is the opposite of the key after it, its own
-prefix (`[prefixes.opposite]`): `Enter` keeps the matching selections,
-so `! Enter` removes them. The primary is the one the view follows and
-the terminal cursor shows; the others draw with
+as in the review: `| u` drops one selection, and Shift takes it to every
+one that matches, `| U`. `!` is the opposite: what isn't selected. The
+primary is the one the view follows and the terminal cursor shows; the
+others draw with
 `ui.selection.secondary` (a muted background, not an underline —
 underline means a link, and later a diagnostic) and
 `ui.cursor.secondary`. The status line shows `N sel` while there is

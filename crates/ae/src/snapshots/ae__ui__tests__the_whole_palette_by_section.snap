@@ -48,7 +48,6 @@ selections
 s                         mark selection                                
 S                         select all                                    
 | !                       invert the selections                         
-| ! RET                   remove the selections matching a pattern      
 | /                       split the selections into lines               
 | ;                       next selection becomes primary                
 | a                       select every occurrence                       
@@ -59,6 +58,7 @@ S                         select all
 | RET                     keep the selections matching a pattern        
 | TAB                     select the next occurrence                    
 | u                       remove the primary selection                  
+| U                       remove the selections matching a pattern      
 > keep-primary-selection  keep only the primary selection               
 windows                                                                 
 # +                       grow this window                              

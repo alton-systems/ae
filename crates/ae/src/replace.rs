@@ -42,7 +42,7 @@ pub struct ReplacePreview {
     pub window: WindowId,
     /// The cursors as they were before the preview — every selection —
     /// restored by `Esc`, and what a pattern prompt (`| f`, `| Enter`,
-    /// `| ! Enter`) works from.
+    /// `| U`) works from.
     pub origin: Cursors,
     pub matches: Vec<Replacement>,
     pub truncated: bool,
@@ -354,7 +354,7 @@ pub enum PromptPurpose {
     SelectMatches,
     /// `| Enter`: keep the selections containing a match.
     KeepMatching,
-    /// `| ! Enter`: remove the selections containing a match.
+    /// `| U`: remove the selections containing a match.
     RemoveMatching,
 }
 

@@ -19,9 +19,7 @@
 #     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat";
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
 #     tecla — ver a tabela [prefixes.NOME]. A prefix may live inside
-#     another one ("# q", "| !"), but never open itself. With
-#     `action = "..."` it also runs that action as soon as it opens, and
-#     a key it doesn't hold then closes it and runs as usual;
+#     another one ("# q"), but never open itself;
 #   - { verb = "delete" | "copy" | "cut" }: entra no verbo, que espera
 #     um objeto (ver [objects.*] abaixo) — SPEC.md §4.2 e §4.3;
 #   - { unit = "word" | "paragraph" }: entra na unidade, que espera uma
@@ -86,7 +84,7 @@ K = "move-buffer-end"
 # of the key after it: "! u" redoes one edit, "! U" all of them.
 u = "undo"
 U = "undo-to-saved"
-"!" = { prefix = "visual-opposite" }
+"!" = { prefix = "opposite" }
 
 # The matches of the last search ("Space f").
 TAB = "search-next"
@@ -122,7 +120,7 @@ g = { prefix = "go" }
 # "p" is the page: half a screen, and it stays armed ("p k k"). Shift
 # intensifies it to a full one.
 p = { prefix = "page", rearm = ["k", "l"] }
-P = { prefix = "full-page" }
+P = { prefix = "full-page", rearm = ["k", "l"] }
 SPC = { prefix = "leader" }
 # "/" reads as "split" (docs/decisions/0015-windows.md, split-key
 # amendment) — the same prefix "M-/" opens in [universal], so it
@@ -188,7 +186,7 @@ k = "file-forward"
 l = "file-backward"
 
 # "!" in [visual]: the opposite of the undo keys (SPEC.md §5.2).
-[prefixes.visual-opposite]
+[prefixes.opposite]
 u = "redo"
 U = "redo-all"
 
@@ -222,7 +220,7 @@ r = "replace"
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2):
 # the direction radicals add a cursor below/above (k/l) or rotate the
 # primary (j/;), Tab adds the next occurrence, "u" rejects the primary
-# selection (never text).
+# selection (never text), and Shift takes it to every one that matches.
 [prefixes.selections]
 k = "add-cursor-below"
 l = "add-cursor-above"
@@ -230,21 +228,17 @@ TAB = "select-next-occurrence"
 j = "rotate-primary-backward"
 ";" = "rotate-primary-forward"
 u = "remove-primary-selection"
+U = "remove-matching-selections"
 # From the text: "a" is all, as in "d a"; f searches, as in "Space f";
 # "/" divides, as in the split prefix; RET keeps, as in review and the
-# replace step, and "! RET" is its opposite. f, RET and "! RET" open a
+# replace step, and U discards. f, RET and U open a
 # pattern prompt that reads [replace]'s option keys.
 a = "select-all-occurrences"
 f = "select-matches"
 "/" = "split-selections-into-lines"
 RET = "keep-matching-selections"
-# "| !" inverts the selections at once, and stays open for RET.
-"!" = { prefix = "opposite", action = "invert-selections" }
-
-# "!" is the opposite of the key that follows it (SPEC.md §5.12): of
-# "| RET" here.
-[prefixes.opposite]
-RET = "remove-matching-selections"
+# The opposite of the selections: what they leave out.
+"!" = "invert-selections"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
 # 0015-windows.md, split-key amendment) — the same direction
