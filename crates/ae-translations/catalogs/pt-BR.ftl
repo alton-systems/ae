@@ -462,7 +462,7 @@ message-history-empty = Nenhuma mensagem ainda.
 palette-prompt = Paleta de comandos
 palette-empty = nenhum comando encontrado
 # The palette's sections: the commands used lately, then one per group
-# of `crates/ae-keys/keymap/groups.toml`.
+# of `crates/zigen/keymap/groups.toml`.
 palette-group-recent = recentes
 palette-group-movement = movimento
 palette-group-editing = edição
@@ -511,6 +511,7 @@ history-prune-keys-removed = { $count ->
 check-config-valid = Configuração válida.
 config-warnings-prefix = Aviso(s) na configuração — { $details }
 config-invalid-using-default = Configuração inválida, usando o padrão — { $details }
+key-system-emergency = Teclas de emergência: Enter escreve, Esc para, p paleta, > linha de comando, Ctrl+S salva, Ctrl+Q sai — o sistema de teclas não carregou: { $details }
 catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,

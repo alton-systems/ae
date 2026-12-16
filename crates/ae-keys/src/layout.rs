@@ -1,7 +1,7 @@
 //! Tradução de layout físico de teclado.
 //!
 //! Os atalhos do ae-keys são declarados por posição física num teclado
-//! US qwerty (ver `keymap/default.toml`): `"j"` sempre significa "a
+//! US qwerty (ver `crates/zigen/keymap/default.toml`): `"j"` sempre significa "a
 //! tecla onde um teclado qwerty tem j", não o caractere `j` em si. Num
 //! layout físico diferente — o do autor é ABNT2, onde essa mesma posição
 //! produz `ç` — a tecla realmente digitada precisa ser traduzida de

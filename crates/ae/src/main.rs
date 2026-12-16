@@ -24,7 +24,7 @@ use std::io::{self, Write as _};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ae_keys::{Layout, ModalState};
+use ae_keys::{KeySystem, Layout, ModalState};
 use ae_text::{Document, OpenError};
 use ae_translations::tr;
 use base64::Engine as _;
@@ -158,8 +158,14 @@ async fn main() -> io::Result<()> {
     // error must show up translated here just like `ae
     // --check-config` (docs/decisions/0016-i18n.md §2), not in
     // `ConfigError`'s own English-only `Display`.
-    let config_result =
-        (!no_config).then(|| ae_config::load(user_config_dir.as_deref(), project_root.as_deref()));
+    let key_system = load_key_system();
+    let config_result = (!no_config).then(|| {
+        ae_config::load(
+            user_config_dir.as_deref(),
+            project_root.as_deref(),
+            key_system.keymap_source(),
+        )
+    });
 
     // Interface catalog (docs/decisions/0016-i18n.md): the
     // `language` option, unless `--no-config` already dropped it
@@ -188,9 +194,13 @@ async fn main() -> io::Result<()> {
             ae_config::Theme::default(),
             None,
         ),
-        Some(Ok(loaded)) => (loaded.config, loaded.theme, Some(loaded.keymap)),
+        Some(Ok(loaded)) => (loaded.config, loaded.theme, loaded.keymap),
     };
     let startup_message = merge_catalog_warnings(&catalog, startup_message, &catalog_warnings);
+    let startup_message = match (emergency_message(&catalog, &key_system), startup_message) {
+        (Some(emergency), Some(message)) => Some(format!("{emergency} · {message}")),
+        (emergency, message) => emergency.or(message),
+    };
     let renamed = rename::text(&catalog, &rename::take_untold(renamed));
     let startup_message = match (renamed, startup_message) {
         (Some(renamed), Some(message)) => Some(format!("{renamed} · {message}")),
@@ -199,7 +209,7 @@ async fn main() -> io::Result<()> {
 
     let layout = keyboard_layout(config.keyboard_layout);
     let start_screen = wants_start_screen(file_argument().is_some(), &config);
-    let mut app = App::with_layout(open_document_from_args()?, layout);
+    let mut app = App::new(open_document_from_args()?, layout, key_system);
     app.attach_history(history);
     app.attach_theme(theme);
     app.attach_catalog(catalog);
@@ -298,13 +308,21 @@ fn check_config() -> io::Result<()> {
     let renamed = rename::migrate(rename::Scope::Everything);
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
-    let config_result = ae_config::load(user_config_dir.as_deref(), project_root.as_deref());
+    let key_system = load_key_system();
+    let config_result = ae_config::load(
+        user_config_dir.as_deref(),
+        project_root.as_deref(),
+        key_system.keymap_source(),
+    );
     let language = config_result
         .as_ref()
         .ok()
         .and_then(|loaded| loaded.config.language.clone());
     let (catalog, catalog_warnings) = load_catalog(language.as_deref(), user_config_dir.as_deref());
     print_notices(&catalog, renamed);
+    if let Some(message) = emergency_message(&catalog, &key_system) {
+        eprintln!("{message}");
+    }
 
     match config_result {
         Ok(loaded) => {
@@ -332,6 +350,27 @@ fn check_config() -> io::Result<()> {
             Err(io::Error::other("configuração inválida"))
         }
     }
+}
+
+/// The key system ae runs on: zigen, or the core's emergency keys if
+/// zigen doesn't load.
+pub(crate) fn load_key_system() -> KeySystem {
+    let key_system = KeySystem::load(zigen::KEYMAP, zigen::GROUPS);
+    if let Some(error) = key_system.error() {
+        tracing::error!(%error, "the key system didn't load; using the emergency keys");
+    }
+    key_system
+}
+
+/// What the emergency keys are and why they are in use; `None` when
+/// they aren't. The keys come first: the echo area cuts a long message.
+fn emergency_message(catalog: &ae_translations::Catalog, key_system: &KeySystem) -> Option<String> {
+    let error = key_system.error()?;
+    let details = catalog.get_args(
+        error.catalog_key(),
+        Some(&ae_translations::args_from(error.catalog_args())),
+    );
+    Some(tr!(catalog, "key-system-emergency", "details" => details))
 }
 
 /// The startup echo-area message for `config_result`
@@ -455,9 +494,13 @@ async fn run_mcp() -> io::Result<()> {
 fn cli_catalog() -> ae_translations::Catalog {
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
-    let language = ae_config::load(user_config_dir.as_deref(), project_root.as_deref())
-        .ok()
-        .and_then(|loaded| loaded.config.language);
+    let language = ae_config::load(
+        user_config_dir.as_deref(),
+        project_root.as_deref(),
+        load_key_system().keymap_source(),
+    )
+    .ok()
+    .and_then(|loaded| loaded.config.language);
     load_catalog(language.as_deref(), user_config_dir.as_deref()).0
 }
 
@@ -872,7 +915,7 @@ mod tests {
         let with_warning: Result<ae_config::Loaded, Vec<ae_config::ConfigError>> =
             Ok(ae_config::Loaded {
                 config: ae_config::Config::default(),
-                keymap: ae_keys::Keymap::default_keymap(),
+                keymap: None,
                 theme: ae_config::Theme::default(),
                 warnings: vec![ae_config::ConfigError::new(
                     "theme.toml",
@@ -890,5 +933,17 @@ mod tests {
             startup_config_message(&catalog, &with_warning).expect("aviso deveria ter mensagem");
         assert!(message.contains("Aviso(s) na configuração"), "{message:?}");
         assert!(message.contains("cor reservada pra estado"), "{message:?}");
+    }
+
+    #[test]
+    fn the_emergency_message_names_the_keys_only_when_they_are_in_use() {
+        let broken = KeySystem::load("not a keymap", zigen::GROUPS);
+        for (language, palette) in [("en", "p palette"), ("pt-BR", "p paleta")] {
+            let (catalog, _) = load_catalog(Some(language), None);
+            assert_eq!(emergency_message(&catalog, &load_key_system()), None);
+            let message = emergency_message(&catalog, &broken).expect("a message");
+            assert!(message.contains(palette), "{message:?}");
+            assert!(message.contains("Ctrl+S"), "{message:?}");
+        }
     }
 }

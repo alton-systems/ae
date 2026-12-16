@@ -1,8 +1,7 @@
-//! Aplica o `keymap.toml` do usuário por cima de
-//! `ae_keys::DEFAULT_TOML` — ADR 0007 §1: "aplicado por cima do
-//! default.toml, só com as diferenças". Não existe `keymap.toml` de
-//! projeto (ADR 0007 §4) — este módulo só lida com a camada de
-//! usuário.
+//! Applies the user's `keymap.toml` on top of the key system's own
+//! keymap, passed in by the caller — only the differences, ADR 0007 §1.
+//! There is no project `keymap.toml` (ADR 0007 §4): this module only
+//! handles the user's layer.
 
 use std::path::Path;
 
@@ -103,28 +102,35 @@ fn collect_legacy_names<'a>(value: &'a toml::Value, found: &mut Vec<&'a str>) {
     }
 }
 
-/// Sem `keymap.toml` de usuário, o keymap é exatamente o padrão —
-/// `None` é o caso comum (a maioria não tem o arquivo). O segundo
-/// elemento do retorno são os avisos de nome antigo (acima) — nunca
-/// fatais, mesma forma que `theme::load_theme`.
+/// `base` is the key system's keymap file. With no user `keymap.toml`
+/// (`user_source` is `None`, the common case) the result is exactly
+/// that. The second element holds the old-name warnings (above), never
+/// fatal, the same shape as `theme::load_theme`.
 pub(crate) fn load_keymap(
     file: &Path,
+    base: &str,
     user_source: Option<&str>,
 ) -> Result<(Keymap, Vec<ConfigError>), ConfigError> {
+    let parse_keymap = |source: &str| {
+        Keymap::from_toml_str(source)
+            .map_err(|err| ConfigError::new(file, ConfigErrorKind::Keymap(err)))
+    };
+    let parse_toml = |source: &str| {
+        toml::from_str::<toml::Value>(source).map_err(|err| {
+            ConfigError::new(
+                file,
+                ConfigErrorKind::InvalidToml {
+                    details: err.to_string(),
+                },
+            )
+        })
+    };
     let Some(user_source) = user_source else {
-        return Ok((Keymap::default_keymap(), Vec::new()));
+        return Ok((parse_keymap(base)?, Vec::new()));
     };
 
-    let default_value: toml::Value = toml::from_str(ae_keys::DEFAULT_TOML)
-        .expect("keymap/default.toml embutido deveria ser válido");
-    let user_value: toml::Value = toml::from_str(user_source).map_err(|err| {
-        ConfigError::new(
-            file,
-            ConfigErrorKind::InvalidToml {
-                details: err.to_string(),
-            },
-        )
-    })?;
+    let default_value = parse_toml(base)?;
+    let user_value = parse_toml(user_source)?;
     let mut warnings = legacy_action_warnings(file, &user_value);
     warnings.extend(legacy_commands_table_warning(file, &user_value));
     warnings.extend(legacy_system_prefixes_warning(file, &user_value));
@@ -139,16 +145,13 @@ pub(crate) fn load_keymap(
         )
     })?;
 
-    let keymap = Keymap::from_toml_str(&merged_source)
-        .map_err(|err| ConfigError::new(file, ConfigErrorKind::Keymap(err)))?;
-    Ok((keymap, warnings))
+    Ok((parse_keymap(&merged_source)?, warnings))
 }
 
-/// Mescla a raiz do keymap — conhece as seções de
-/// `default.toml`/`docs/keys.md` por nome, pra saber até que
-/// profundidade mesclar tabela por tabela antes de parar e
-/// substituir por inteiro (ver `merge_bindings`). Não é um merge
-/// genérico de qualquer árvore TOML — um keymap tem uma forma fixa.
+/// Merges the root of the keymap. It knows a keymap's sections by name,
+/// to tell how deep to merge table by table before stopping and
+/// replacing whole values (see `merge_bindings`). Not a generic merge of
+/// any TOML tree: a keymap has a fixed shape.
 fn merge_root(base: toml::Value, over: toml::Value) -> toml::Value {
     let (mut base, over) = match (base, over) {
         (toml::Value::Table(base), toml::Value::Table(over)) => (base, over),
@@ -233,17 +236,26 @@ mod tests {
         PathBuf::from("keymap.toml")
     }
 
+    fn zigen_keymap() -> Keymap {
+        Keymap::from_toml_str(zigen::KEYMAP).expect("zigen's keymap is valid")
+    }
+
+    /// The user's layer over zigen, as ae loads it.
+    fn load_zigen(user_source: Option<&str>) -> Result<(Keymap, Vec<ConfigError>), ConfigError> {
+        load_keymap(&file(), zigen::KEYMAP, user_source)
+    }
+
     #[test]
     fn sem_arquivo_de_usuario_e_exatamente_o_padrao() {
-        let (keymap, warnings) = load_keymap(&file(), None).expect("deveria carregar");
-        assert_eq!(keymap, Keymap::default_keymap());
+        let (keymap, warnings) = load_zigen(None).expect("deveria carregar");
+        assert_eq!(keymap, zigen_keymap());
         assert!(warnings.is_empty());
     }
 
     #[test]
     fn sobrescreve_um_atalho_existente() {
         let (keymap, _) =
-            load_keymap(&file(), Some("[visual]\nj = \"move-right\"\n")).expect("deveria carregar");
+            load_zigen(Some("[visual]\nj = \"move-right\"\n")).expect("deveria carregar");
         assert_eq!(
             keymap.visual.get(&Key::char('j')),
             Some(&Binding::Action(Action::MoveRight))
@@ -252,11 +264,10 @@ mod tests {
 
     #[test]
     fn remove_um_atalho_do_padrao_com_false() {
-        let padrao = Keymap::default_keymap();
+        let padrao = zigen_keymap();
         assert!(padrao.visual.contains_key(&Key::char('j')));
 
-        let (keymap, _) =
-            load_keymap(&file(), Some("[visual]\nj = false\n")).expect("deveria carregar");
+        let (keymap, _) = load_zigen(Some("[visual]\nj = false\n")).expect("deveria carregar");
         assert!(!keymap.visual.contains_key(&Key::char('j')));
         // o resto do padrão continua intacto.
         assert!(keymap.visual.contains_key(&Key::char('k')));
@@ -267,13 +278,13 @@ mod tests {
         // docs/decisions/0015-windows.md, amendment 2026-12-12:
         // [universal] merges like [visual]/[system] — a user
         // keymap.toml can rebind close-window off Alt+f.
-        let padrao = Keymap::default_keymap();
+        let padrao = zigen_keymap();
         assert_eq!(
             padrao.universal.get(&Key::with_alt(KeyCode::Char('Q'))),
             Some(&Binding::Action(Action::CloseWindow))
         );
 
-        let (keymap, _) = load_keymap(&file(), Some("[universal]\n\"M-z\" = \"close-window\"\n"))
+        let (keymap, _) = load_zigen(Some("[universal]\n\"M-z\" = \"close-window\"\n"))
             .expect("deveria carregar");
         assert_eq!(
             keymap.universal.get(&Key::alt_char('z')),
@@ -290,10 +301,9 @@ mod tests {
     fn replace_tables_merge_like_any_other_and_reject_misplaced_actions() {
         // docs/decisions/0017-search-and-replace.md §1: the replace
         // prompt's keys are remappable per key, like [resize].
-        let (keymap, _) = load_keymap(
-            &file(),
-            Some("[replace]\n\"M-x\" = false\n\"M-r\" = \"replace-toggle-regex\"\n"),
-        )
+        let (keymap, _) = load_zigen(Some(
+            "[replace]\n\"M-x\" = false\n\"M-r\" = \"replace-toggle-regex\"\n",
+        ))
         .expect("should load");
         assert!(!keymap.replace.contains_key(&Key::alt_char('x')));
         assert_eq!(
@@ -306,17 +316,13 @@ mod tests {
             "the rest of the default stays"
         );
 
-        let err = load_keymap(
-            &file(),
-            Some("[replace_step]\nx = \"replace-toggle-regex\"\n"),
-        )
-        .unwrap_err();
+        let err = load_zigen(Some("[replace_step]\nx = \"replace-toggle-regex\"\n")).unwrap_err();
         assert!(matches!(&*err.kind, ConfigErrorKind::Keymap(_)));
     }
 
     #[test]
     fn remove_e_sobrescreve_ao_mesmo_tempo() {
-        let (keymap, _) = load_keymap(&file(), Some("[visual]\nj = false\nz = \"move-right\"\n"))
+        let (keymap, _) = load_zigen(Some("[visual]\nj = false\nz = \"move-right\"\n"))
             .expect("deveria carregar");
         assert!(!keymap.visual.contains_key(&Key::char('j')));
         assert_eq!(
@@ -327,13 +333,13 @@ mod tests {
 
     #[test]
     fn comando_inexistente_no_keymap_e_recusado() {
-        let err = load_keymap(&file(), Some("[visual]\nj = \"voar\"\n")).unwrap_err();
+        let err = load_zigen(Some("[visual]\nj = \"voar\"\n")).unwrap_err();
         assert_eq!(err.file, file());
     }
 
     #[test]
     fn nome_antigo_de_acao_gera_aviso_mas_nao_erro() {
-        let (_, warnings) = load_keymap(&file(), Some("[visual]\nl = \"prompt-goto-line\"\n"))
+        let (_, warnings) = load_zigen(Some("[visual]\nl = \"prompt-goto-line\"\n"))
             .expect("nome antigo continua resolvendo");
         assert_eq!(warnings.len(), 1);
         assert!(matches!(
@@ -342,23 +348,21 @@ mod tests {
         ));
 
         let (_, warnings) =
-            load_keymap(&file(), Some("[visual]\nl = \"goto-line\"\n")).expect("deveria carregar");
+            load_zigen(Some("[visual]\nl = \"goto-line\"\n")).expect("deveria carregar");
         assert!(warnings.is_empty());
     }
 
     #[test]
     fn leftover_system_prefixes_table_warns_but_never_errors() {
-        let (keymap, warnings) = load_keymap(
-            &file(),
-            Some("[system_prefixes.tempo]\nn = \"checkpoint-new\"\n"),
-        )
-        .expect("a leftover [system_prefixes] shouldn't block loading");
+        let (keymap, warnings) =
+            load_zigen(Some("[system_prefixes.tempo]\nn = \"checkpoint-new\"\n"))
+                .expect("a leftover [system_prefixes] shouldn't block loading");
         assert_eq!(warnings.len(), 1);
         assert!(matches!(
             *warnings[0].kind,
             ConfigErrorKind::SystemPrefixesTableLeftover
         ));
-        assert_eq!(keymap, Keymap::default_keymap());
+        assert_eq!(keymap, zigen_keymap());
     }
 
     #[test]
@@ -367,26 +371,24 @@ mod tests {
         // behind by an old keymap.toml is ignored when building the
         // keymap (the "j" shortcut still points at the default), and
         // only warns, never fails.
-        let (keymap, warnings) = load_keymap(
-            &file(),
-            Some("[commands]\nmove-left = \"caractere anterior\"\n"),
-        )
-        .expect("a leftover [commands] shouldn't block loading");
+        let (keymap, warnings) =
+            load_zigen(Some("[commands]\nmove-left = \"caractere anterior\"\n"))
+                .expect("a leftover [commands] shouldn't block loading");
         assert_eq!(warnings.len(), 1);
         assert!(matches!(
             *warnings[0].kind,
             ConfigErrorKind::CommandsTableLeftover
         ));
-        assert_eq!(keymap, Keymap::default_keymap());
+        assert_eq!(keymap, zigen_keymap());
 
         let (_, warnings) =
-            load_keymap(&file(), Some("[visual]\nj = \"move-right\"\n")).expect("should load");
+            load_zigen(Some("[visual]\nj = \"move-right\"\n")).expect("should load");
         assert!(
             warnings.is_empty(),
             "no [commands] in the user's keymap.toml, so no warning at all"
         );
 
-        let (_, warnings) = load_keymap(&file(), Some("[commands]\n")).expect("should load");
+        let (_, warnings) = load_zigen(Some("[commands]\n")).expect("should load");
         assert!(
             warnings.is_empty(),
             "an empty [commands] isn't really a \"leftover\" table"
@@ -401,9 +403,10 @@ mod tests {
         // (ae) ainda deveria listar o comando, sem atalho, e
         // conseguir executá-lo direto (ver `CatalogEntry::target`).
         let (keymap, _) =
-            load_keymap(&file(), Some("[prefixes.time]\nz = false\n")).expect("deveria carregar");
+            load_zigen(Some("[prefixes.time]\nz = false\n")).expect("deveria carregar");
 
-        let mut machine = ae_keys::Machine::new();
+        let zigen = ae_keys::KeySystem::load(zigen::KEYMAP, zigen::GROUPS);
+        let mut machine = ae_keys::Machine::new(&zigen, ae_keys::Layout::Qwerty);
         machine.set_keymap(keymap);
         let catalog = machine.command_catalog(&ae_translations::Catalog::load("en", None).0);
 
@@ -423,8 +426,7 @@ mod tests {
 
     #[test]
     fn remove_dentro_de_um_prefixo_aninhado() {
-        let (keymap, _) =
-            load_keymap(&file(), Some("[prefixes.go]\ng = false\n")).expect("deveria carregar");
+        let (keymap, _) = load_zigen(Some("[prefixes.go]\ng = false\n")).expect("deveria carregar");
         let go = keymap.prefixes.get("go").expect("prefixo go");
         assert!(!go.contains_key(&Key::char('g')));
     }
@@ -434,14 +436,14 @@ mod tests {
         // No padrão, "g" é { prefix = "go" }. O usuário redefine
         // como { verb = "delete" } — deveria virar só o verbo, sem
         // nenhum traço do "prefix" original sobrevivendo junto.
-        let padrao = Keymap::default_keymap();
+        let padrao = zigen_keymap();
         assert_eq!(
             padrao.visual.get(&Key::char('g')),
             Some(&Binding::Prefix("go".to_string()))
         );
 
-        let (keymap, _) = load_keymap(&file(), Some("[visual]\ng = { verb = \"delete\" }\n"))
-            .expect("deveria carregar");
+        let (keymap, _) =
+            load_zigen(Some("[visual]\ng = { verb = \"delete\" }\n")).expect("deveria carregar");
         assert_eq!(
             keymap.visual.get(&Key::char('g')),
             Some(&Binding::Verb(ae_keys::Verb::Delete))

@@ -1,5 +1,5 @@
 # Atalhos do ae. A partir do redesenho "teclas como ideogramas", a
-# especificação vive em docs/keys.md — este arquivo é a implementação
+# especificação vive em SPEC.md — este arquivo é a implementação
 # dela em dados, não o contrário. Veja lá a ideia central (radicais e
 # compostos), as regras, as classes e a tabela completa de teclas.
 #
@@ -17,9 +17,9 @@
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
 #     tecla — ver a tabela [prefixes.NOME];
 #   - { verb = "delete" | "copy" | "cut" }: entra no verbo, que espera
-#     um objeto (ver [objects.*] abaixo) — docs/keys.md §4.2 e §4.3;
+#     um objeto (ver [objects.*] abaixo) — SPEC.md §4.2 e §4.3;
 #   - { unit = "word" | "paragraph" }: entra na unidade, que espera uma
-#     direção — ver [objects.word]/[objects.paragraph] e docs/keys.md §4.1.
+#     direção — ver [objects.word]/[objects.paragraph] e SPEC.md §4.1.
 #
 # Os objetos horizontais e verticais que um verbo aceita (movimento por
 # caractere e por linha) não são declarados aqui — são derivados direto
@@ -89,7 +89,7 @@ y = "paste"
 # Verbos (esperam um objeto — ver [objects.*]) e unidades (esperam uma
 # direção — ver [objects.word]/[objects.paragraph]). Shift intensifica
 # a unidade também (regra 3): w = palavra, W = parágrafo, uma escala
-# maior. "p" fica reservado (ver docs/keys.md §6).
+# maior. "p" fica reservado (ver SPEC.md §6).
 d = { verb = "delete" }
 c = { verb = "copy" }
 x = { verb = "cut" }
@@ -135,7 +135,7 @@ l = "goto-line"
 # como unidade.
 h = "goto-hunk"
 # "c" (ir para uma posição em caracteres) e "f" (ir para a definição de
-# uma função, via LSP) ficam reservados — ver docs/keys.md §4.9.
+# uma função, via LSP) ficam reservados — ver SPEC.md §4.9.
 
 # Camada do estado Review (docs/decisions/0008-modo-de-revisao.md §4):
 # consultada ANTES de [visual] enquanto o estado é Review — o que não
@@ -167,7 +167,7 @@ p = "open-command-palette"
 # Search and replace with a live preview (docs/decisions/
 # 0017-search-and-replace.md) — the prompt's own keys are [replace]
 # and [replace_step], below. "h" (help) stays unbound for now: there
-# is nothing for it to point at yet (docs/keys.md §7).
+# is nothing for it to point at yet (SPEC.md §7).
 r = "replace"
 
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2):
@@ -278,7 +278,7 @@ z = { action = "history-delete", destructive = true }
 "M-i" = "equalize-windows"
 "M-e" = "toggle-split-axis"
 "M-r" = "enter-resize"
-# Buffers (docs/keys.md §5.8): switching only alternates what the
+# Buffers (SPEC.md §5.8): switching only alternates what the
 # window shows, so it's the Alt class, not Ctrl (open, save, reload and
 # close stay Ctrl). "M-b" goes back to the window's previous buffer —
 # press again to return, like Vim's Ctrl+^; Shift intensifies: "M-B"

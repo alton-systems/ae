@@ -12,7 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ae_history::{Author, CheckpointManifest, FileChange, Journal, ProjectId, format_timestamp};
 use ae_keys::{
-    Action, Key, KeyCode as AeKeyCode, Layout, Machine, ModalState, Object, SystemAction, Verb,
+    Action, Key, KeyCode as AeKeyCode, KeySystem, Layout, Machine, ModalState, Object,
+    SystemAction, Verb,
 };
 use ae_text::{Document, OpenError, RegionObject};
 use ae_translations::tr;
@@ -535,6 +536,8 @@ pub struct App {
     /// own callers already do for their own reasons.
     pub zoomed: Option<crate::window::WindowId>,
     pub modal: Machine,
+    /// What `modal` runs on, kept for the reload of `keymap.toml`.
+    key_system: KeySystem,
     pub should_quit: bool,
     pub quit_confirm_pending: bool,
     /// Ctrl+k (fechar o buffer atual) foi pressionado uma vez num
@@ -732,9 +735,16 @@ struct ConfigPaths {
 }
 
 impl App {
-    /// Traduz teclas do layout físico de teclado dado antes de repassá-las
-    /// à máquina modal (ver `AE_KEYBOARD_LAYOUT` em `main.rs`).
+    /// What the tests open: ae on zigen, as `main` does.
+    #[cfg(test)]
     pub fn with_layout(document: Document, layout: Layout) -> Self {
+        Self::new(document, layout, crate::load_key_system())
+    }
+
+    /// An editor on `document`, with the keys of `key_system`
+    /// translated from the physical `layout` (see `AE_KEYBOARD_LAYOUT`
+    /// in `main.rs`).
+    pub fn new(document: Document, layout: Layout, key_system: KeySystem) -> Self {
         let mut windows = crate::window::Windows::new();
         let window_id = windows.insert(crate::window::Window::new(0));
         Self {
@@ -743,7 +753,8 @@ impl App {
             layout: crate::window::WindowTree::leaf(window_id),
             active_window: window_id,
             zoomed: None,
-            modal: Machine::with_layout(layout),
+            modal: Machine::new(&key_system, layout),
+            key_system,
             should_quit: false,
             quit_confirm_pending: false,
             close_confirm_pending: false,
@@ -880,11 +891,17 @@ impl App {
             return None;
         }
 
-        match ae_config::load(paths.user_dir.as_deref(), paths.project_root.as_deref()) {
+        match ae_config::load(
+            paths.user_dir.as_deref(),
+            paths.project_root.as_deref(),
+            self.key_system.keymap_source(),
+        ) {
             Ok(loaded) => {
                 self.config = loaded.config;
                 self.theme = loaded.theme;
-                self.modal.set_keymap(loaded.keymap);
+                if let Some(keymap) = loaded.keymap {
+                    self.modal.set_keymap(keymap);
+                }
                 // `keyboard_layout` precisa do mesmo tratamento que
                 // na abertura (`AE_KEYBOARD_LAYOUT` continua
                 // vencendo, ADR 0007, Parte 2).
@@ -8077,9 +8094,8 @@ mod tests {
     #[test]
     fn apelido_definido_pelo_usuario_aparece_ao_lado_do_nome_real_na_busca() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        let keymap =
-            ae_keys::Keymap::from_toml_str(&format!("{}\nw = \"save\"\n", ae_keys::DEFAULT_TOML))
-                .expect("keymap com apelido deveria ser válido");
+        let keymap = ae_keys::Keymap::from_toml_str(&format!("{}\nw = \"save\"\n", zigen::KEYMAP))
+            .expect("keymap com apelido deveria ser válido");
         app.modal.set_keymap(keymap);
 
         app.handle_key(shift_key(KeyCode::Char(' ')));
@@ -8197,7 +8213,7 @@ mod tests {
         // que Enter ainda executa (abre o prompt de confirmação,
         // exatamente como `@ z` faria).
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        let keymap = ae_keys::Keymap::from_toml_str(&ae_keys::DEFAULT_TOML.replace(
+        let keymap = ae_keys::Keymap::from_toml_str(&zigen::KEYMAP.replace(
             "z = { action = \"history-delete\", destructive = true }\n",
             "",
         ))
@@ -8373,9 +8389,8 @@ mod tests {
     #[test]
     fn apelido_do_usuario_funciona_na_linha_de_comando_direta() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        let keymap =
-            ae_keys::Keymap::from_toml_str(&format!("{}\nw = \"save\"\n", ae_keys::DEFAULT_TOML))
-                .expect("keymap com apelido deveria ser válido");
+        let keymap = ae_keys::Keymap::from_toml_str(&format!("{}\nw = \"save\"\n", zigen::KEYMAP))
+            .expect("keymap com apelido deveria ser válido");
         app.modal.set_keymap(keymap);
 
         let dir = tempfile::tempdir().expect("diretório temporário");
@@ -13173,12 +13188,70 @@ mod tests {
         assert_eq!(reopened.replace_prompt.as_ref().unwrap().search, "foo");
     }
 
+    /// ae with a key system that doesn't load.
+    fn emergency_app(document: Document) -> App {
+        let broken = KeySystem::load("not a keymap", zigen::GROUPS);
+        App::new(document, Layout::Qwerty, broken)
+    }
+
+    #[test]
+    fn the_emergency_keys_write_save_and_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "").unwrap();
+        let mut app = emergency_app(Document::open(&path).unwrap());
+
+        app.handle_key(key(KeyCode::Enter));
+        type_str(&mut app, "hjx");
+        app.handle_key(key(KeyCode::Backspace));
+        app.handle_key(key(KeyCode::Left));
+        type_str(&mut app, "i");
+        app.handle_key(key(KeyCode::Esc));
+        // Back in Visual, a letter zigen would bind writes nothing.
+        type_str(&mut app, "d");
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim_end(), "hij");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn the_emergency_keys_reach_any_command_by_name() {
+        let mut app = emergency_app(Document::empty());
+        app.handle_key(key(KeyCode::Char('p')));
+        assert!(app.palette.is_some());
+        type_str(&mut app, "split to the right");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.layout.window_ids().len(), 2);
+
+        app.handle_key(key(KeyCode::Char('>')));
+        assert!(app.command_line.is_some());
+        type_str(&mut app, "only-window");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.layout.window_ids().len(), 1);
+    }
+
+    #[test]
+    fn saving_a_config_file_on_the_emergency_keys_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keymap.toml");
+        std::fs::write(&path, "[visual]\nRET = false\n").unwrap();
+        let mut app = emergency_app(Document::open(&path).unwrap());
+        let config = ae_config::Config::default();
+        app.attach_config(config, Some(dir.path().to_path_buf()), None);
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.modal.state(), ModalState::Insert);
+    }
+
     #[test]
     fn replace_keys_come_from_the_keymap() {
         let mut app = replace_app("foo foo");
         let source = format!(
             "{}\n",
-            ae_keys::DEFAULT_TOML
+            zigen::KEYMAP
                 .replace(
                     "\"M-x\" = \"replace-toggle-regex\"",
                     "\"M-r\" = \"replace-toggle-regex\""

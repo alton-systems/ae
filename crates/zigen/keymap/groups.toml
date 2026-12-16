@@ -1,5 +1,5 @@
 # The areas the command palette groups commands by, in display order
-# (docs/keys.md §5.9). They follow the key classes of docs/keys.md §4:
+# (SPEC.md §5.9). They follow the key classes of SPEC.md §4:
 # movement and editing are the plain keys of Visual, selections the "|"
 # prefix, windows the Alt class, buffers the Ctrl class plus the Alt
 # keys that switch buffers, history the "@" prefix and the review, and

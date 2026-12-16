@@ -1,17 +1,18 @@
-//! The area each command belongs to, for the command palette —
-//! `keymap/groups.toml`, data like the keymap itself.
+//! The area each command belongs to, for the command palette: data
+//! that comes with the key system, next to its keymap.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-/// One area of the palette. Orders as `groups.toml` lists them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+use crate::keymap::KeymapError;
+
+/// One area of the palette. Orders as the groups file lists them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CommandGroup {
     position: usize,
     /// The title's catalog key is `palette-group-<name>`.
-    pub name: &'static str,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -25,32 +26,27 @@ struct RawGroup {
     commands: Vec<String>,
 }
 
-static GROUPS: LazyLock<Vec<RawGroup>> = LazyLock::new(|| {
-    toml::from_str::<RawGroups>(include_str!("../keymap/groups.toml"))
-        .expect("keymap/groups.toml is embedded and valid")
-        .group
-});
+/// The group of each command. Empty for the emergency keys.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Groups(HashMap<String, CommandGroup>);
 
-static GROUP_OF: LazyLock<HashMap<&'static str, CommandGroup>> = LazyLock::new(|| {
-    let groups: &'static [RawGroup] = &GROUPS;
-    let mut group_of = HashMap::new();
-    for (position, group) in groups.iter().enumerate() {
-        for command in &group.commands {
-            group_of.insert(
-                command.as_str(),
-                CommandGroup {
-                    position,
-                    name: &group.name,
-                },
-            );
+impl Groups {
+    pub(crate) fn from_toml_str(source: &str) -> Result<Self, KeymapError> {
+        let raw: RawGroups = toml::from_str(source)?;
+        let mut group_of = HashMap::new();
+        for (position, group) in raw.group.into_iter().enumerate() {
+            for command in group.commands {
+                let name = group.name.clone();
+                group_of.insert(command, CommandGroup { position, name });
+            }
         }
+        Ok(Groups(group_of))
     }
-    group_of
-});
 
-/// The group of `command`; `None` for a pure object.
-pub(crate) fn group_of(command: &str) -> Option<CommandGroup> {
-    GROUP_OF.get(command).copied()
+    /// The group of `command`; `None` for a pure object.
+    pub(crate) fn of(&self, command: &str) -> Option<CommandGroup> {
+        self.0.get(command).cloned()
+    }
 }
 
 #[cfg(test)]
@@ -59,9 +55,16 @@ mod tests {
     use crate::keymap::command_target;
     use crate::machine::all_command_names;
 
+    /// The raw list, not [`Groups`]: a command listed twice shows here.
+    fn zigen_groups() -> Vec<RawGroup> {
+        let raw: RawGroups = toml::from_str(zigen::GROUPS).expect("valid groups");
+        raw.group
+    }
+
     #[test]
     fn every_runnable_command_is_in_exactly_one_group() {
-        let mut listed: Vec<&str> = GROUPS
+        let groups = zigen_groups();
+        let mut listed: Vec<&str> = groups
             .iter()
             .flat_map(|group| group.commands.iter().map(String::as_str))
             .collect();
@@ -78,7 +81,7 @@ mod tests {
     fn every_group_has_a_title_in_both_languages() {
         for language in ["en", "pt-BR"] {
             let catalog = ae_translations::Catalog::load(language, None).0;
-            for group in GROUPS.iter() {
+            for group in zigen_groups() {
                 let key = format!("palette-group-{}", group.name);
                 assert_ne!(catalog.get(&key), key, "{language}");
             }

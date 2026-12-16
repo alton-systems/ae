@@ -24,6 +24,7 @@ ae-keys = { path = "../ae-keys" }
 ae-mcp = { path = "../ae-mcp" }
 ae-syntax = { path = "../ae-syntax" }
 nucleo = "0.5.0"
+zigen = { path = "../zigen" }
 ratatui = "0.29.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

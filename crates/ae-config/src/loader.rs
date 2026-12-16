@@ -24,7 +24,9 @@ use crate::{keymap_layer, paths, theme, toml_parse};
 #[derive(Debug)]
 pub struct Loaded {
     pub config: Config,
-    pub keymap: Keymap,
+    /// The key system's keymap with the user's `keymap.toml` on top.
+    /// `None` when [`load`] got no base to put it on.
+    pub keymap: Option<Keymap>,
     pub theme: Theme,
     /// Entradas não-fatais: erros de uma camada **isolada** (hoje só
     /// `.ae/config.toml`, projeto — se ele falhar, a carga inteira
@@ -59,9 +61,15 @@ pub struct Loaded {
 /// na última configuração válida. A camada de projeto nunca é fatal:
 /// um erro nela vai pra `Loaded::warnings`, e o resto (padrão +
 /// usuário) é aplicado normalmente.
+///
+/// `base_keymap` is the key system's keymap file, which the user's
+/// `keymap.toml` goes on top of. With `None` (the emergency keys are in
+/// use) that file isn't read: it is written against a key system that
+/// isn't there.
 pub fn load(
     user_dir: Option<&Path>,
     project_root: Option<&Path>,
+    base_keymap: Option<&str>,
 ) -> Result<Loaded, Vec<ConfigError>> {
     let mut fatal_errors = Vec::new();
     let mut values: HashMap<String, OptionValue> = HashMap::new();
@@ -81,6 +89,7 @@ pub fn load(
 
     let user_keymap_source = user_keymap_path
         .as_ref()
+        .filter(|_| base_keymap.is_some())
         .and_then(|path| read_if_exists(path, &mut fatal_errors));
     let user_theme_source = user_theme_path
         .as_ref()
@@ -103,16 +112,18 @@ pub fn load(
     let keymap_file = user_keymap_path
         .clone()
         .unwrap_or_else(|| Path::new("keymap.toml").to_path_buf());
-    let keymap = match keymap_layer::load_keymap(&keymap_file, user_keymap_source.as_deref()) {
-        Ok((keymap, keymap_warnings)) => {
-            warnings.extend(keymap_warnings);
-            Some(keymap)
+    let keymap = base_keymap.and_then(|base| {
+        match keymap_layer::load_keymap(&keymap_file, base, user_keymap_source.as_deref()) {
+            Ok((keymap, keymap_warnings)) => {
+                warnings.extend(keymap_warnings);
+                Some(keymap)
+            }
+            Err(err) => {
+                fatal_errors.push(err);
+                None
+            }
         }
-        Err(err) => {
-            fatal_errors.push(err);
-            None
-        }
-    };
+    });
 
     let theme_file = user_theme_path
         .clone()
@@ -134,7 +145,7 @@ pub fn load(
 
     Ok(Loaded {
         config: Config::from_values(&values),
-        keymap: keymap.expect("sem erros fatais, o keymap deveria ter carregado"),
+        keymap,
         theme: theme.expect("sem erros fatais, o tema deveria ter carregado"),
         warnings,
         user_config_path,
@@ -169,11 +180,33 @@ mod tests {
     use ae_keys::Layout;
     use std::fs;
 
+    fn load_zigen(
+        user_dir: Option<&Path>,
+        project_root: Option<&Path>,
+    ) -> Result<Loaded, Vec<ConfigError>> {
+        load(user_dir, project_root, Some(zigen::KEYMAP))
+    }
+
+    #[test]
+    fn without_a_base_keymap_the_users_one_is_not_read_but_the_rest_is() {
+        let user_dir = tempfile::tempdir().unwrap();
+        fs::write(user_dir.path().join("config.toml"), "tab_width = 2\n").unwrap();
+        fs::write(user_dir.path().join("keymap.toml"), "not a keymap").unwrap();
+        assert!(load_zigen(Some(user_dir.path()), None).is_err());
+
+        let loaded = load(Some(user_dir.path()), None, None).expect("should load");
+        assert_eq!(loaded.config.tab_width, 2);
+        assert_eq!(loaded.keymap, None);
+    }
+
     #[test]
     fn sem_nenhum_arquivo_e_o_padrao() {
-        let loaded = load(None, None).expect("deveria carregar");
+        let loaded = load_zigen(None, None).expect("deveria carregar");
         assert_eq!(loaded.config, Config::default());
-        assert_eq!(loaded.keymap, Keymap::default_keymap());
+        assert_eq!(
+            loaded.keymap,
+            Some(Keymap::from_toml_str(zigen::KEYMAP).unwrap())
+        );
         assert!(loaded.warnings.is_empty());
     }
 
@@ -188,11 +221,12 @@ mod tests {
         fs::write(project_ae_dir.join("config.toml"), "tab_width = 8\n").unwrap();
 
         // só o usuário: vale o do usuário.
-        let loaded = load(Some(user_dir.path()), None).expect("deveria carregar");
+        let loaded = load_zigen(Some(user_dir.path()), None).expect("deveria carregar");
         assert_eq!(loaded.config.tab_width, 2);
 
         // usuário + projeto: o projeto vence.
-        let loaded = load(Some(user_dir.path()), Some(project.path())).expect("deveria carregar");
+        let loaded =
+            load_zigen(Some(user_dir.path()), Some(project.path())).expect("deveria carregar");
         assert_eq!(loaded.config.tab_width, 8);
     }
 
@@ -201,7 +235,7 @@ mod tests {
         let user_dir = tempfile::tempdir().unwrap();
         fs::write(user_dir.path().join("config.toml"), "tab_width = 999\n").unwrap();
 
-        let errors = load(Some(user_dir.path()), None).expect_err("deveria recusar");
+        let errors = load_zigen(Some(user_dir.path()), None).expect_err("deveria recusar");
         assert_eq!(errors.len(), 1);
     }
 
@@ -210,7 +244,7 @@ mod tests {
         let user_dir = tempfile::tempdir().unwrap();
         // nem `config.toml` nem `keymap.toml` existem dentro de
         // `user_dir` — nada a ler.
-        let loaded = load(Some(user_dir.path()), None).expect("ausência não deveria falhar");
+        let loaded = load_zigen(Some(user_dir.path()), None).expect("ausência não deveria falhar");
         assert_eq!(loaded.config, Config::default());
     }
 
@@ -234,7 +268,7 @@ mod tests {
         )
         .unwrap();
 
-        let loaded = load(Some(user_dir.path()), Some(project.path()))
+        let loaded = load_zigen(Some(user_dir.path()), Some(project.path()))
             .expect("projeto inválido não deveria impedir a carga");
 
         assert_eq!(loaded.config.keyboard_layout, Layout::QwertyAbnt);
