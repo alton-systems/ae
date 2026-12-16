@@ -34,6 +34,26 @@ command-desc-move-word-forward = next word
 command-desc-move-paragraph-forward = next paragraph
 command-desc-move-paragraph-backward = previous paragraph
 command-desc-undo = undo
+command-desc-line = line
+command-desc-page = page (half a screen)
+command-desc-full-page = page (a full screen)
+command-desc-visual-opposite = the opposite
+command-desc-undo-to-saved = undo back to the last save
+command-desc-redo = redo
+command-desc-redo-all = redo everything undone
+command-desc-search-next = next match of the last search
+command-desc-search-previous = previous match of the last search
+command-desc-move-line-down = move the line down
+command-desc-move-line-up = move the line up
+command-desc-open-line-below = open a line below
+command-desc-open-line-above = open a line above
+command-desc-half-page-down = half a screen down
+command-desc-half-page-up = half a screen up
+command-desc-page-down = a screen down
+command-desc-page-up = a screen up
+command-desc-review-accept-rest = accept every hunk left
+command-desc-review-reject-rest = reject every hunk left
+command-desc-invert-selections = invert the selections
 command-desc-start-selection = mark selection
 command-desc-select-all = select all
 command-desc-paste = paste
@@ -267,6 +287,11 @@ buffer-external-change-pending = { $file } changed on disk — { $reload } reloa
 buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
+buffer-undo-to-saved-none = Nothing to undo back to the last save.
+buffer-redo-none = Nothing to redo.
+buffer-move-line-edge = The line is already at the edge.
+search-none-yet = Nothing searched yet.
+search-no-match = No match for "{ $query }".
 buffer-confirm-delete-whole = Delete the whole file? Repeat to confirm.
 buffer-confirm-cut-whole = Cut the whole file? Repeat to confirm.
 config-saved-and-reloaded = Saved, and the configuration was reloaded.
@@ -379,6 +404,20 @@ review-live-update = review updated: { $sign }{ $count ->
     }
 review-no-hunk-under-cursor = No hunk under the cursor.
 review-hunk-accepted = Hunk accepted.
+review-nothing-left = No hunk left to decide.
+review-rest-accepted = { $count ->
+        [one] 1 hunk accepted.
+       *[other] { $count } hunks accepted.
+    }
+review-rest-rejected = { $count ->
+        [one] 1 hunk rejected.
+       *[other] { $count } hunks rejected.
+    }
+review-rest-unsaved = Unsaved changes in { $files }.
+review-rest-refused = { $count ->
+        [one] 1 hunk refused
+       *[other] { $count } hunks refused
+    }, changed since the review or not writable: { $files }.
 review-file-gone = '{ $file }' no longer exists.
 review-file-changed-since-review = '{ $file }' changed since the review — reject refused.
 review-save-error = Error saving '{ $file }': { $error }

@@ -4,11 +4,11 @@ expression: rendered
 ---
 Command palette  »                                
 movement                                          
-:    end of line                                  
-;    next character                               
-g -  go to a line                                 
-j    previous character                           
-J    start of line                                
-k    line below                                   
-K    end of file                                  
-l    line above
+:           end of line                           
+;           next character                        
+<backtab>   previous match of the last search     
+<pagedown>  a screen down                         
+<pageup>    a screen up                           
+g -         go to a line                          
+j           previous character                    
+J           start of line

@@ -277,9 +277,72 @@ fn cases() -> Vec<Case> {
             Key::char('!'),
         ),
     ];
+    // The bytes kitty 0.51's own encoder gives for the flags ae asks for
+    // (5), except where the label says legacy.
+    let named = Key::new;
     for layout in [Qwerty, QwertyAbnt] {
+        use ae_keys::KeyCode as K;
+        cases.extend([
+            after(
+                &['-'],
+                "kitty - Shift+Enter",
+                b"\x1b[13;2u",
+                KeyCode::Enter,
+                SHIFT,
+                layout,
+                named(K::ShiftEnter),
+            ),
+            after(
+                &['-'],
+                "legacy - Shift+Enter, a plain Enter",
+                b"\r",
+                KeyCode::Enter,
+                NONE,
+                layout,
+                named(K::Enter),
+            ),
+            case(
+                "kitty Shift+Tab",
+                b"\x1b[9;2u",
+                KeyCode::BackTab,
+                SHIFT,
+                layout,
+                named(K::BackTab),
+            ),
+            case(
+                "legacy Shift+Tab",
+                b"\x1b[Z",
+                KeyCode::BackTab,
+                SHIFT,
+                layout,
+                named(K::BackTab),
+            ),
+            case("Tab", b"\t", KeyCode::Tab, NONE, layout, named(K::Tab)),
+            case(
+                "Page Down",
+                b"\x1b[6~",
+                KeyCode::PageDown,
+                NONE,
+                layout,
+                named(K::PageDown),
+            ),
+            case(
+                "Page Up",
+                b"\x1b[5~",
+                KeyCode::PageUp,
+                NONE,
+                layout,
+                named(K::PageUp),
+            ),
+            after(&['!'], "! U", b"U", c('U'), SHIFT, layout, Key::char('U')),
+            after(&['-'], "- k", b"k", c('k'), NONE, layout, Key::char('k')),
+            after(&['p'], "p k", b"k", c('k'), NONE, layout, Key::char('k')),
+            after(&['P'], "P l", b"l", c('l'), NONE, layout, Key::char('l')),
+        ]);
         for (bytes, ch) in [
             (b"|" as &[u8], '|'),
+            (b"!", '!'),
+            (b"-", '-'),
             (b">", '>'),
             (b"@", '@'),
             (b"/", '/'),
@@ -294,6 +357,8 @@ fn cases() -> Vec<Case> {
             (b"L", 'L'),
             (b"W", 'W'),
             (b"S", 'S'),
+            (b"U", 'U'),
+            (b"P", 'P'),
         ] {
             cases.push(case("capital", bytes, c(ch), SHIFT, layout, Key::char(ch)));
         }

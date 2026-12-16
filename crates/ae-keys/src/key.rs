@@ -21,6 +21,10 @@ pub struct Key {
 pub enum KeyCode {
     Char(char),
     Enter,
+    /// Shift+Enter, where the terminal tells it from Enter (the Kitty
+    /// keyboard protocol). A table that doesn't bind it sees a plain
+    /// Enter (`Machine::handle_key`).
+    ShiftEnter,
     Escape,
     Backspace,
     Delete,
@@ -33,6 +37,8 @@ pub enum KeyCode {
     Right,
     Up,
     Down,
+    PageUp,
+    PageDown,
 }
 
 impl Key {
@@ -91,6 +97,7 @@ impl FromStr for Key {
         let code = match rest {
             "SPC" => KeyCode::Char(' '),
             "RET" => KeyCode::Enter,
+            "S-RET" => KeyCode::ShiftEnter,
             "ESC" => KeyCode::Escape,
             "DEL" => KeyCode::Backspace,
             "TAB" => KeyCode::Tab,
@@ -100,6 +107,8 @@ impl FromStr for Key {
             "<right>" => KeyCode::Right,
             "<up>" => KeyCode::Up,
             "<down>" => KeyCode::Down,
+            "<pageup>" => KeyCode::PageUp,
+            "<pagedown>" => KeyCode::PageDown,
             _ => {
                 let mut chars = rest.chars();
                 match (chars.next(), chars.next()) {
@@ -121,6 +130,7 @@ impl fmt::Display for Key {
             KeyCode::Char(' ') => write!(f, "SPC"),
             KeyCode::Char(c) => write!(f, "{c}"),
             KeyCode::Enter => write!(f, "RET"),
+            KeyCode::ShiftEnter => write!(f, "S-RET"),
             KeyCode::Escape => write!(f, "ESC"),
             KeyCode::Backspace => write!(f, "DEL"),
             KeyCode::Delete => write!(f, "<delete>"),
@@ -130,6 +140,8 @@ impl fmt::Display for Key {
             KeyCode::Right => write!(f, "<right>"),
             KeyCode::Up => write!(f, "<up>"),
             KeyCode::Down => write!(f, "<down>"),
+            KeyCode::PageUp => write!(f, "<pageup>"),
+            KeyCode::PageDown => write!(f, "<pagedown>"),
         }
     }
 }

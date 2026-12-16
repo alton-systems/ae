@@ -257,7 +257,7 @@ fn palette_prompt(catalog: &ae_translations::Catalog) -> String {
     format!("{}  »  ", tr!(catalog, "palette-prompt"))
 }
 
-/// A paleta de comandos (`* Espaço`/`Shift+Espaço`, docs/keys.md
+/// A paleta de comandos (`* Espaço`, docs/keys.md
 /// "paleta de comandos") ocupa a tela inteira, sem mexer no buffer —
 /// mesmo princípio de `draw_overlay`, mas com uma linha de busca no
 /// título (em vez de só um rótulo) e navegação por seleção em vez de
@@ -3033,7 +3033,7 @@ mod tests {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        app.press_keys("* SPC");
 
         // terminal baixo o bastante pra caber bem menos que o
         // catálogo inteiro (dezenas de comandos) — move a seleção além
@@ -3059,10 +3059,8 @@ mod tests {
 
     #[test]
     fn tela_com_paleta_de_comandos_vazia() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        app.press_keys("* SPC");
 
         let rendered = render_to_string(&mut app, 50, 10);
         insta::assert_snapshot!(rendered);
@@ -3072,11 +3070,9 @@ mod tests {
     /// commands without a key — never an empty key column.
     #[test]
     fn the_whole_palette_by_section() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
-        let rendered = render_to_string(&mut app, 72, 104);
+        app.press_keys("* SPC");
+        let rendered = render_to_string(&mut app, 72, 124);
         insta::assert_snapshot!(rendered);
     }
 
@@ -3085,7 +3081,7 @@ mod tests {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        app.press_keys("* SPC");
         for c in "line".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
@@ -3099,7 +3095,7 @@ mod tests {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        app.press_keys("* SPC");
         // "delete project history" (@ z) é o único comando
         // destrutivo do keymap padrão — busca restrita a ele.
         for c in "delete project history".chars() {
@@ -3117,7 +3113,7 @@ mod tests {
         // move-right é "j k l ;" -> ";" no qwerty, "ç" no ABNT2
         // (docs/keys.md, "paleta de comandos": "no ABNT2, ç e não ;").
         let mut app = App::with_layout(Document::empty(), Layout::QwertyAbnt);
-        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+        app.press_keys("* SPC");
         for c in "next character".chars() {
             app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
         }
@@ -3903,7 +3899,7 @@ mod tests {
             ("add a cursor below", "| k"),
         ] {
             let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-            app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::SHIFT));
+            app.press_keys("* SPC");
             for c in query.chars() {
                 app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
             }

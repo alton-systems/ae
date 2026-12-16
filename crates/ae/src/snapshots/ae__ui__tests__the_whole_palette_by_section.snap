@@ -6,6 +6,9 @@ Command palette  »
 movement                                                                
 :                         end of line                                   
 ;                         next character                                
+<backtab>                 previous match of the last search             
+<pagedown>                a screen down                                 
+<pageup>                  a screen up                                   
 g -                       go to a line                                  
 j                         previous character                            
 J                         start of line                                 
@@ -13,7 +16,10 @@ k                         line below
 K                         end of file                                   
 l                         line above                                    
 L                         start of file                                 
+p k                       half a screen down                            
+p l                       half a screen up                              
 SPC f                     search                                        
+TAB                       next match of the last search                 
 w                         word                                          
 w ;                       next word                                     
 w j                       previous word                                 
@@ -21,6 +27,12 @@ W                         paragraph
 W k                       next paragraph                                
 W l                       previous paragraph                            
 editing                                                                 
+! u                       redo                                          
+! U                       redo everything undone                        
+- k                       move the line down                            
+- l                       move the line up                              
+- RET                     open a line below                             
+- S-RET                   open a line above                             
 .                         repeat the last command that changed the text 
 c                         copy                                          
 d                         delete                                        
@@ -28,12 +40,14 @@ M-SPC                     enter insert mode
 SPC r                     search and replace                            
 SPC SPC                   sequential mode                               
 u                         undo                                          
+U                         undo back to the last save                    
 x                         cut                                           
 y                         paste                                         
 > enter-visual            enter visual mode                             
 selections                                                              
 s                         mark selection                                
 S                         select all                                    
+| !                       invert the selections                         
 | ! RET                   remove the selections matching a pattern      
 | /                       split the selections into lines               
 | ;                       next selection becomes primary                

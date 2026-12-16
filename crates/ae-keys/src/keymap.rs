@@ -300,6 +300,10 @@ pub struct Keymap {
     /// amendment) — a property of the prefix, wherever it is opened
     /// from. Keys in canonical qwerty, like every table.
     rearm_keys: HashMap<String, HashSet<Key>>,
+    /// The action each prefix declared with `action = "..."` runs as
+    /// soon as it opens (`| !` inverts the selections, and `| ! Enter`
+    /// is still there). Like `rearm`, a property of the prefix.
+    opening_actions: HashMap<String, Action>,
 }
 
 impl Keymap {
@@ -357,8 +361,8 @@ impl Keymap {
     /// What `[review]` refuses to fall through to: every verb,
     /// `repeat`, the selection actions — `start-selection`,
     /// `select-all`, and the multi-cursor ones
-    /// (docs/decisions/0018-multiple-selections.md §2) — `paste`, and a
-    /// prefix whose every binding is one of these (the `|` prefix).
+    /// (docs/decisions/0018-multiple-selections.md §2) — `paste`, the
+    /// other edits ([`Action::is_edit`]), and a prefix whose every binding is one of these (the `|` prefix).
     fn blocked_in_review(&self, binding: &Binding) -> bool {
         match binding {
             Binding::Verb(_) | Binding::Repeat => true,
@@ -367,6 +371,7 @@ impl Keymap {
                     action,
                     Action::StartSelection | Action::SelectAll | Action::Paste
                 ) || action.is_multi_cursor()
+                    || action.is_edit()
             }
             Binding::Prefix(name) => self.prefixes.get(name).is_some_and(|bindings| {
                 !bindings.is_empty()
@@ -376,6 +381,11 @@ impl Keymap {
             }),
             _ => false,
         }
+    }
+
+    /// What prefix `name` runs as soon as it opens, if anything.
+    pub(crate) fn opening_action(&self, name: &str) -> Option<Action> {
+        self.opening_actions.get(name).copied()
     }
 
     /// Whether prefix `name` re-arms after some of its keys.
@@ -567,7 +577,10 @@ impl Keymap {
             Binding::EnterInsert => self.describe("enter-insert", catalog),
             Binding::EnterVisual => self.describe("enter-visual", catalog),
             Binding::EnterSequential => self.describe("enter-sequential", catalog),
-            Binding::Prefix(name) => self.describe(name, catalog),
+            Binding::Prefix(name) => match self.opening_action(name) {
+                Some(action) => self.describe_binding(&Binding::Action(action), catalog),
+                None => self.describe(name, catalog),
+            },
             Binding::Verb(verb) => self.describe(verb.command_name(), catalog),
             Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
             Binding::Repeat => self.describe("repeat", catalog),
@@ -746,6 +759,11 @@ fn collect_modal_catalog_in(
                 }
             }
             Binding::Prefix(name) => {
+                if let Some(action) = keymap.opening_action(name)
+                    && let Some(name) = action.command_name()
+                {
+                    out.push((name.to_string(), keys.clone(), false, false));
+                }
                 if let Some(sub) = keymap.prefixes.get(name) {
                     collect_modal_catalog_in(sub, Some(name), &keys, keymap, out);
                 }
@@ -898,6 +916,11 @@ enum RawBinding {
         /// first key after the prefix still sees its whole table.
         #[serde(default)]
         rearm: Vec<String>,
+        /// `action = "invert-selections"`: runs as soon as the prefix
+        /// opens. A key the prefix doesn't hold then closes it and runs
+        /// as usual.
+        #[serde(default)]
+        action: Option<String>,
     },
     Verb {
         verb: String,
@@ -969,18 +992,28 @@ struct RawObjects {
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
         let mut rearm_keys: HashMap<String, HashSet<Key>> = HashMap::new();
+        let mut opening_actions: HashMap<String, Action> = HashMap::new();
         for binding in [&self.insert, &self.visual, &self.review, &self.universal]
             .into_iter()
             .chain(self.prefixes.values())
             .flat_map(HashMap::values)
         {
-            if let RawBinding::Prefix { prefix, rearm } = binding
-                && !rearm.is_empty()
-            {
+            let RawBinding::Prefix {
+                prefix,
+                rearm,
+                action,
+            } = binding
+            else {
+                continue;
+            };
+            if !rearm.is_empty() {
                 let keys = rearm_keys.entry(prefix.clone()).or_default();
                 for spec in rearm {
                     keys.insert(parse_key(spec)?);
                 }
+            }
+            if let Some(action) = action {
+                opening_actions.insert(prefix.clone(), parse_modal_or_system_action(action)?);
             }
         }
         let visual = resolve_bindings(self.visual)?;
@@ -1027,6 +1060,7 @@ impl RawKeymap {
             system,
             destructive_keys,
             rearm_keys,
+            opening_actions,
         })
     }
 }
@@ -1314,6 +1348,22 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "remove-matching-selections" => Action::RemoveMatchingSelections,
         "select-all-occurrences" => Action::SelectAllOccurrences,
         "split-selections-into-lines" => Action::SplitSelectionsIntoLines,
+        "undo-to-saved" => Action::UndoToSaved,
+        "redo" => Action::Redo,
+        "redo-all" => Action::RedoAll,
+        "search-next" => Action::SearchNext,
+        "search-previous" => Action::SearchPrevious,
+        "move-line-down" => Action::MoveLineDown,
+        "move-line-up" => Action::MoveLineUp,
+        "open-line-below" => Action::OpenLineBelow,
+        "open-line-above" => Action::OpenLineAbove,
+        "half-page-down" => Action::HalfPageDown,
+        "half-page-up" => Action::HalfPageUp,
+        "page-down" => Action::PageDown,
+        "page-up" => Action::PageUp,
+        "review-accept-rest" => Action::ReviewAcceptRest,
+        "review-reject-rest" => Action::ReviewRejectRest,
+        "invert-selections" => Action::InvertSelections,
         _ => match crate::machine::CLOSE_WINDOW_NUMBER_NAMES
             .iter()
             .position(|candidate| *candidate == name)
@@ -1401,8 +1451,8 @@ mod tests {
         );
         assert_eq!(
             keymap.visual.get(&Key::char('p')),
-            None,
-            "'p' fica reservado — a unidade parágrafo é 'W' (Shift+w)"
+            Some(&Binding::Prefix("page".to_string())),
+            "the paragraph unit is 'W' (Shift+w); 'p' is the page"
         );
         assert_eq!(
             keymap.visual.get(&Key::char('g')),

@@ -9,14 +9,19 @@
 #
 # Formato de uma tecla: um caractere ("j", ";", "g"), ou um destes
 # nomes: SPC, RET, ESC, DEL, TAB, <left>, <right>, <up>, <down>; com o
-# prefixo "M-" para Alt (ex.: "M-SPC").
+# prefixo "M-" para Alt (ex.: "M-SPC"). Also <delete>, <backtab>
+# (Shift+Tab), <pageup>, <pagedown> and S-RET (Shift+Enter, which only
+# arrives where the terminal reports it, and is a plain RET in any table
+# that doesn't bind it).
 #
 # Valor de uma tecla, em [insert]/[visual]/[prefixes.*]:
 #   - uma string: o nome de uma ação, ou
 #     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat";
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
 #     tecla — ver a tabela [prefixes.NOME]. A prefix may live inside
-#     another one ("# q", "| !"), but never open itself;
+#     another one ("# q", "| !"), but never open itself. With
+#     `action = "..."` it also runs that action as soon as it opens, and
+#     a key it doesn't hold then closes it and runs as usual;
 #   - { verb = "delete" | "copy" | "cut" }: entra no verbo, que espera
 #     um objeto (ver [objects.*] abaixo) — SPEC.md §4.2 e §4.3;
 #   - { unit = "word" | "paragraph" }: entra na unidade, que espera uma
@@ -77,8 +82,15 @@ J = "move-line-start"
 L = "move-buffer-start"
 K = "move-buffer-end"
 
-# Desfazer
+# Undo. Shift intensifies: back to the last save. "!" is the opposite
+# of the key after it: "! u" redoes one edit, "! U" all of them.
 u = "undo"
+U = "undo-to-saved"
+"!" = { prefix = "visual-opposite" }
+
+# The matches of the last search ("Space f").
+TAB = "search-next"
+"<backtab>" = "search-previous"
 
 # Seleção e área de transferência
 s = "start-selection"
@@ -105,6 +117,12 @@ W = { unit = "paragraph" }
 
 # Prefixos
 g = { prefix = "go" }
+# "-" is the line: "- k" and "- l" move it, and stay armed ("- k k k").
+"-" = { prefix = "line", rearm = ["k", "l"] }
+# "p" is the page: half a screen, and it stays armed ("p k k"). Shift
+# intensifies it to a full one.
+p = { prefix = "page", rearm = ["k", "l"] }
+P = { prefix = "full-page" }
 SPC = { prefix = "leader" }
 # "/" reads as "split" (docs/decisions/0015-windows.md, split-key
 # amendment) — the same prefix "M-/" opens in [universal], so it
@@ -155,6 +173,9 @@ h = "goto-hunk"
 [review]
 RET = "review-accept"
 u = "review-reject"
+# The same two as in [replace_step]: every hunk still undecided.
+a = "review-accept-rest"
+U = "review-reject-rest"
 h = { unit = "hunk" }
 H = { unit = "file" }
 
@@ -165,6 +186,29 @@ l = "hunk-backward"
 [objects.file]
 k = "file-forward"
 l = "file-backward"
+
+# "!" in [visual]: the opposite of the undo keys (SPEC.md §5.2).
+[prefixes.visual-opposite]
+u = "redo"
+U = "redo-all"
+
+# "-" in [visual] (SPEC.md §5.2): the current line, or the lines a
+# selection touches.
+[prefixes.line]
+k = "move-line-down"
+l = "move-line-up"
+RET = "open-line-below"
+S-RET = "open-line-above"
+
+# "p" and "P" in [visual] (SPEC.md §5.1). <pagedown> and <pageup> in
+# [universal] are the full screen too.
+[prefixes.page]
+k = "half-page-down"
+l = "half-page-up"
+
+[prefixes.full-page]
+k = "page-down"
+l = "page-up"
 
 [prefixes.leader]
 SPC = "enter-sequential"
@@ -194,9 +238,11 @@ a = "select-all-occurrences"
 f = "select-matches"
 "/" = "split-selections-into-lines"
 RET = "keep-matching-selections"
-"!" = { prefix = "opposite" }
+# "| !" inverts the selections at once, and stays open for RET.
+"!" = { prefix = "opposite", action = "invert-selections" }
 
-# "!" is the opposite of the key that follows it (SPEC.md §5.12).
+# "!" is the opposite of the key that follows it (SPEC.md §5.12): of
+# "| RET" here.
 [prefixes.opposite]
 RET = "remove-matching-selections"
 
@@ -298,6 +344,8 @@ b = "switch-buffer"
 # of window management is the "#" prefix, opened here by "M-#"
 # (docs/decisions/0015-windows.md, zigen amendment).
 [universal]
+"<pagedown>" = "page-down"
+"<pageup>" = "page-up"
 "M-j" = "focus-window-left"
 "M-;" = "focus-window-right"
 "M-k" = "focus-window-down"

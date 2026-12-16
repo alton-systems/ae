@@ -5,6 +5,6 @@ expression: rendered
 Command palette  »  line                          
 g -  go to a line                                 
 k    line below                                   
+- k  move the line down                           
 :    end of line                                  
-J    start of line                                
-l    line above
+J    start of line
