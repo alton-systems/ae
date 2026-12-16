@@ -61,7 +61,8 @@ uma ADR própria decida o contrário.
   compounds, the rules, the whole table, what is missing), and
   `docs/keys.md` only points to it. The keymap is
   `crates/zigen/keymap/default.toml`, the palette's groups
-  `crates/zigen/keymap/groups.toml`. Read the specification before
+  `crates/zigen/keymap/groups.toml`, what each key means on its own
+  `crates/zigen/keymap/radicals.toml`. Read the specification before
   touching any of it, and change it first. The Emacs package
   [nas-keys](https://github.com/2gab/nas-keys) follows it, not the
   other way around (`docs/decisions/0004-especificacao-de-teclas-no-nas.md`).
@@ -91,7 +92,7 @@ crates/
   ae-config/       # configuração em camadas: config.toml, keymap.toml (ADR 0007)
   ae-translations/ # catálogos de interface (Project Fluent), locale (ADR 0016)
   ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
-  zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, SPEC.md
+  zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, radicals, SPEC.md
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
