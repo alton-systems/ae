@@ -620,3 +620,12 @@ From the first full day of use:
 - Where there is no time column (the `@ =` title, `@ r`'s completion and
   messages), an automatic checkpoint's label is followed by its time;
   `@ r` finds it by that text or by id.
+
+## Amendment (2026-12-16, redo)
+
+`! u` and `! U` bring back undone edits (crates/zigen/SPEC.md §5.2). A
+redo is a change in the journal like any other, with the command
+`redo` and the author of the edit it brings back: `external`, or the
+agent that saved the file, when that edit was a reload from the disk.
+`U` (back to the last save) is one `undo` change, however many edits it
+crosses.

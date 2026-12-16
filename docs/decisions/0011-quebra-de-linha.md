@@ -240,3 +240,14 @@ unificando o código de desenho.
   substituídas por `App::visible_visual_rows`/`render_visual_row`.
 - `docs/config.md` ganha a opção `wrap`; `docs/keys.md` ganha `M-w`,
   "andam por linha visual" (§5.1/§5.4) e `Page Down`/`Page Up`.
+
+## Amendment (2026-12-16, pages are keys like the others)
+
+`Page Down`/`Page Up` are no longer handled in `App::handle_key` before
+the key machine: they are bound in the keymap (`[universal]`), to the
+same `page-down`/`page-up` that `P k`/`P l` run, next to `p k`/`p l` for
+half a screen (crates/zigen/SPEC.md §5.1). What §5 says about the size
+still holds: the machine names the action, and `ae` counts the rows.
+The view now scrolls by that amount too, instead of only following the
+cursor. `Shift+Space`, the other key handled apart, is gone: Kitty
+sends it as a plain space. The palette is `* Space`.

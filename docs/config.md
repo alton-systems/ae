@@ -142,7 +142,23 @@ Alt can remap them:
 
 A prefix can hold another one (`q = { prefix = "close" }` in
 `[prefixes.windows]` is `# q`). One that leads back to itself is an
-error.
+error. With `action`, the prefix also runs a command as soon as it
+opens, and a key it doesn't hold closes it and runs as usual: this is
+how `| !` inverts the selections and `| ! Enter` still exists.
+
+```toml
+[prefixes.selections]
+"!" = { prefix = "opposite", action = "invert-selections" }
+```
+
+`Page Down` and `Page Up` are `<pagedown>` and `<pageup>` in
+`[universal]`. `Shift+Enter` is `S-RET`; it only arrives where the
+terminal reports it, and a table that doesn't bind it takes it as `RET`.
+
+```toml
+[universal]
+"<pagedown>" = "half-page-down"   # half a screen, as "p k"
+```
 
 `[replace]` and `[replace_step]` are the keys of the search-and-replace
 prompt (`Space r`, docs/decisions/0017-search-and-replace.md §1): the
@@ -247,7 +263,7 @@ move one axis only, bind `resize-grow-width`, `resize-shrink-width`,
 If the key system itself doesn't load, ae opens on a few built-in keys
 and says so: `Enter` writes, `Esc` stops, `p` opens the palette and `>`
 the command line, `Ctrl+s` saves, `Ctrl+q` quits, and the arrows and
-`Backspace` work as always. `keymap.toml` isn't read then. An error in
+`Backspace` work as always, as do `Page Down` and `Page Up`. `keymap.toml` isn't read then. An error in
 your own `keymap.toml` never leads here: ae uses the default keys.
 
 ### Apelidos (`[aliases]`)
