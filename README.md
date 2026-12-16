@@ -115,10 +115,12 @@ The full specification is [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 
 | Class | How | Examples |
 |---|---|---|
-| Text | a bare key | `j` `;` `k` `l` move left, right, down, up; `d` `c` `x` delete, copy, cut an object; `s` selects; `y` pastes; `u` undoes; `Enter` enters Insert |
-| Intensity | Shift | takes a key to the extreme: `J` `:` line start/end, `K` `L` file end/start; `W` is the paragraph unit |
+| Text | a bare key | `j` `;` `k` `l` move left, right, down, up; `d` `c` `x` delete, copy, cut an object; `s` selects; `y` pastes; `u` undoes, `! u` redoes; `Enter` enters Insert |
+| Intensity | Shift | takes a key to the extreme: `J` `:` line start/end, `K` `L` file end/start; `W` is the paragraph unit; `U` undoes back to the last save |
+| Line | prefix `-` | `- k` / `- l` move the line down / up, `- Enter` opens one below |
+| Page | prefix `p`, `P` | `p k` / `p l` half a screen down / up, `P k` / `P l` a full one |
 | Go to | prefix `g` | `g g` start of the file, `g -` a line |
-| Leader | prefix `Space` | `Space f` search, `Space r` search and replace |
+| Leader | prefix `Space` | `Space f` search (then `Tab` / `Shift+Tab` through the matches), `Space r` search and replace |
 | Lists | prefix `*` | `* Space` every command, `* b` open buffers, `* @` checkpoints, `* >` messages |
 | Command line | `>` | a command typed in the echo area, e.g. `>replace /old/new/` |
 | Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| Tab` next occurrence, `\| a` every occurrence, `\| f` select matches |

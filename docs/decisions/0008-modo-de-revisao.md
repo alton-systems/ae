@@ -594,3 +594,11 @@ list; opening the review again later starts from zero.
 
 The persistent hint (§4) lists the hunk keys only while there is a hunk
 for them to act on; otherwise it is just "Esc exit the review".
+
+## Amendment (2026-12-16, the hunks left)
+
+`a` accepts and `U` rejects every hunk not decided yet, with the meaning
+they already have in the replace prompt. `U` makes one change per file,
+with the same refusals as `u`. A hunk that only deleted text, which `u`
+used to refuse always, can be rejected: it goes back by its place in the
+file, and only if a new diff still shows it there.
