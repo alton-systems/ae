@@ -10,13 +10,14 @@
 # Formato de uma tecla: um caractere ("j", ";", "g"), ou um destes
 # nomes: SPC, RET, ESC, DEL, TAB, <left>, <right>, <up>, <down>; com o
 # prefixo "M-" para Alt (ex.: "M-SPC"). Also <delete>, <backtab>
-# (Shift+Tab), <pageup>, <pagedown> and S-RET (Shift+Enter, which only
+# (Shift+Tab), <pageup>, <pagedown>, <f1> to <f12> and S-RET (Shift+Enter, which only
 # arrives where the terminal reports it, and is a plain RET in any table
 # that doesn't bind it).
 #
 # Valor de uma tecla, em [insert]/[visual]/[prefixes.*]:
 #   - uma string: o nome de uma ação, ou
-#     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat";
+#     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat" /
+#     "explain-keys";
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
 #     tecla — ver a tabela [prefixes.NOME]. A prefix may live inside
 #     another one ("# q"), but never open itself;
@@ -129,6 +130,8 @@ SPC = { prefix = "leader" }
 # "*" is the list radical: each key opens a list to pick from or read
 # (SPEC.md §5.15).
 "*" = { prefix = "list" }
+# "?" asks: the keys after it are explained, not run (SPEC.md §5.16).
+"?" = "explain-keys"
 # "#" is the windows radical: it looks like a screen cut into panes
 # (SPEC.md §5.8). "M-#" in [universal] opens the same prefix. Growing
 # and shrinking re-arm it: "# + + +" keeps growing.
@@ -213,8 +216,7 @@ SPC = "enter-sequential"
 f = "search"
 # Search and replace with a live preview (docs/decisions/
 # 0017-search-and-replace.md) — the prompt's own keys are [replace]
-# and [replace_step], below. "h" (help) stays unbound for now: there
-# is nothing for it to point at yet (SPEC.md §7).
+# and [replace_step], below.
 r = "replace"
 
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2):
@@ -252,8 +254,18 @@ l = "split-above"
 "-" = "toggle-wrap"
 
 # "#" in [visual], "M-#" in [universal]: the window itself (SPEC.md
-# §5.8). Grow and shrink re-arm the prefix.
+# §5.8). Grow and shrink re-arm the prefix. A digit goes to the window
+# showing that number: the same numbers as "# q", below.
 [prefixes.windows]
+1 = "focus-window-1"
+2 = "focus-window-2"
+3 = "focus-window-3"
+4 = "focus-window-4"
+5 = "focus-window-5"
+6 = "focus-window-6"
+7 = "focus-window-7"
+8 = "focus-window-8"
+9 = "focus-window-9"
 RET = "zoom-window"
 q = { prefix = "close" }
 Q = "only-window"
@@ -306,6 +318,13 @@ q = "quit"
 o = "open-file"
 r = "reload-buffer"
 
+# The first key after "?" (SPEC.md §5.16): Space is command, and "?"
+# asks about the asking. Any other key starts the keys to explain. Only
+# names [system] could hold.
+[explain]
+SPC = "help-command"
+"?" = "help"
+
 # The time prefix ("@" in [visual], "M-@" in [universal]): history,
 # checkpoints and the review. These stay system commands, named here
 # in a modal prefix. "-" is the line: who wrote each one; "h" is the
@@ -323,8 +342,10 @@ z = { action = "history-delete", destructive = true }
 
 # "*" in [visual] (SPEC.md §5.15): the second key is the radical of what
 # is listed. Space is command, "@" time, ">" the command line's own
-# area (messages), "h" hunk.
+# area (messages), "h" hunk, "#" windows, "*" the lists themselves.
 [prefixes.list]
+"*" = "list-lists"
+"#" = "list-windows"
 SPC = "open-command-palette"
 "@" = "checkpoint-list"
 ">" = "message-history"
@@ -350,11 +371,14 @@ b = "switch-buffer"
 # "M-b" goes back to the window's previous buffer — press again to
 # return, like Vim's Ctrl+^ (SPEC.md §5.8). The buffer list is "* b".
 "M-b" = "previous-buffer"
-# The same prefixes "#", "/" and "@" open in [visual], so they work
+# The same prefixes "#", "/", "@" and "*" open in [visual], so they work
 # from Insert too, without leaving it first.
 "M-#" = { prefix = "windows", rearm = ["+", "-"] }
 "M-/" = { prefix = "split" }
 "M-@" = { prefix = "time" }
+"M-*" = { prefix = "list" }
+# The manual, from any state; "? ?" in Visual.
+"<f1>" = "help"
 
 # The replace prompt opened by "SPC r" (docs/decisions/
 # 0017-search-and-replace.md §1). Not a modal state: while the prompt

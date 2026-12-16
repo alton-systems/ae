@@ -20,6 +20,7 @@ use ratatui::widgets::Paragraph;
 
 use crate::app::BufferUid;
 use crate::ui::{HINT_DESTRUCTIVE_COLOR, HINT_KEY_COLOR};
+use crate::window::WindowId;
 
 /// Between a list's title and its query. In Rust, not the catalog: a
 /// trailing space inside a Fluent message is trimmed.
@@ -150,12 +151,19 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, view: &ListView) {
 pub enum ListKind {
     /// `* b` (§5.8).
     Buffers,
+    /// `* #`.
+    Windows,
+    /// `* *`.
+    Lists,
 }
 
 /// What `Enter` goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListTarget {
     Buffer(BufferUid),
+    Window(WindowId),
+    /// A command, by name.
+    Command(String),
 }
 
 /// One thing to choose.
@@ -195,6 +203,15 @@ impl PickList {
             items,
             matcher: Matcher::new(Config::DEFAULT),
         }
+    }
+
+    /// Takes a new set of items, keeping the query and the selection's
+    /// place.
+    pub fn refresh(&mut self, items: Vec<ListItem>) {
+        let selected = self.selected;
+        self.items = items;
+        self.rerank();
+        self.selected = selected.min(self.visible.len().saturating_sub(1));
     }
 
     pub fn len(&self) -> usize {

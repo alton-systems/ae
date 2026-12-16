@@ -1,0 +1,7 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, 80, 6)"
+---
+Buffer  »                                                                       
+[no name] [+]                                                                   
+[no name] has unsaved changes — Delete again closes without saving.

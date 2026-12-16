@@ -22,7 +22,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
 use crate::list::{ListItem, ListKind, ListTarget, PickList};
-use crate::palette::{Palette, PaletteMode};
+use crate::palette::{Palette, PaletteMode, PalettePurpose};
 use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
 /// Quantos comandos `App::recent_commands` guarda, mais recente
@@ -155,6 +155,7 @@ pub(crate) const INTRO: &str = "intro";
 pub(crate) const REVIEW: &str = "review";
 pub(crate) const SPONSOR: &str = "sponsor";
 pub(crate) const MESSAGES: &str = "messages";
+pub(crate) const HELP: &str = "help";
 
 impl Buffer {
     fn new(document: Document) -> Self {
@@ -492,6 +493,14 @@ impl ReviewSession {
     }
 }
 
+/// One part of an answer (`App::answer`): keys, shown apart, and what
+/// they are. `keys` is empty when there are none to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerPart {
+    pub keys: String,
+    pub text: String,
+}
+
 /// A lista selecionável de `* h` — mesma ideia de seleção da
 /// paleta de comandos (`↑`/`↓` dando a volta nas pontas, `Enter`
 /// confirma, `Esc` cancela), mas sobre checkpoints, não
@@ -552,7 +561,9 @@ pub struct App {
     /// confirma. Como `quit_confirm_pending`, não é limpo
     /// incondicionalmente — só por outra tecla qualquer, não por
     /// `close-buffer` de novo.
-    close_confirm_pending: bool,
+    /// The buffer whose closing was asked about, waiting to hear it
+    /// again. Another buffer is asked about on its own.
+    close_confirm_pending: Option<BufferUid>,
     /// Um verbo que apaga ou recorta (`d a`/`x a`) o arquivo inteiro
     /// pediu confirmação — guarda qual verbo, pra só confirmar se a
     /// mesma combinação repetir. Limpo por qualquer ação que não seja
@@ -731,6 +742,9 @@ pub struct App {
     pub start_screen: Option<crate::start_screen::StartScreen>,
     /// The list of names to choose from, while one is open (`* b`).
     pub pick_list: Option<PickList>,
+    /// The answer to the last question (`? d -`, `? Space`), in the echo
+    /// area until the next key.
+    answer: Option<Vec<AnswerPart>>,
 }
 
 /// Os caminhos efetivos de uma carga de configuração — guardados só
@@ -767,7 +781,7 @@ impl App {
             key_system,
             should_quit: false,
             quit_confirm_pending: false,
-            close_confirm_pending: false,
+            close_confirm_pending: None,
             whole_buffer_confirm_pending: None,
             status_message: None,
             status_message_set_at: None,
@@ -806,6 +820,7 @@ impl App {
             last_window_area: ratatui::layout::Rect::default(),
             start_screen: None,
             pick_list: None,
+            answer: None,
         }
     }
 
@@ -1283,13 +1298,31 @@ impl App {
     /// (`window_label_order`); the active window's own number closes
     /// it, like `# q q`. No such window: a message.
     fn close_numbered_window(&mut self, number: u8) {
-        let target = usize::from(number)
-            .checked_sub(1)
-            .and_then(|index| self.window_label_order().get(index).copied());
-        match target {
-            Some((target, _)) => self.close_window_by_id(target),
+        match self.numbered_window(number) {
+            Some(target) => self.close_window_by_id(target),
             None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
         }
+    }
+
+    /// `# <n>` — goes to the window labelled `n`, the same labels.
+    fn focus_numbered_window(&mut self, number: u8) {
+        match self.numbered_window(number) {
+            Some(target) => self.focus_window_by_id(target),
+            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+        }
+    }
+
+    /// Going to the window one is already in changes nothing, a zoom
+    /// included.
+    fn focus_window_by_id(&mut self, target: crate::window::WindowId) {
+        if target != self.active_window {
+            self.set_active_window(target);
+        }
+    }
+
+    fn numbered_window(&self, number: u8) -> Option<crate::window::WindowId> {
+        let index = usize::from(number).checked_sub(1)?;
+        self.window_label_order().get(index).map(|(id, _)| *id)
     }
 
     /// Every window with the area it was last drawn in, in label order:
@@ -1805,6 +1838,7 @@ impl App {
         // define de novo durante este mesmo tratamento.
         self.status_message = None;
         self.status_message_set_at = None;
+        self.answer = None;
 
         if self.overlay.is_some() {
             self.handle_overlay_key(key);
@@ -1907,6 +1941,13 @@ impl App {
         let Some(ae_key) = translate_key(key) else {
             return;
         };
+        // "? Ctrl+q" asks about it; it doesn't quit.
+        if self.modal.is_explaining() {
+            for action in self.modal.explain_ctrl(ae_key) {
+                self.apply_action(action);
+            }
+            return;
+        }
         let Some(system_action) = self.modal.system_action(ae_key) else {
             return;
         };
@@ -1974,7 +2015,7 @@ impl App {
         }
 
         self.quit_confirm_pending = false;
-        self.close_confirm_pending = false;
+        self.close_confirm_pending = None;
         self.status_message = None;
 
         match action {
@@ -1990,6 +2031,10 @@ impl App {
             SystemAction::ReviewOpenPicker => self.open_review_picker(),
             SystemAction::Sponsor => self.open_sponsor_page(),
             SystemAction::Intro => self.open_intro(),
+            SystemAction::Help => self.open_help(),
+            SystemAction::HelpCommand => self.open_palette_for(PalettePurpose::Explain),
+            SystemAction::ListLists => self.open_list_of_lists(),
+            SystemAction::ListWindows => self.open_window_list(),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -2132,6 +2177,8 @@ impl App {
             Action::CloseWindowDown => self.close_neighbour_window(crate::window::Direction::Down),
             Action::CloseWindowUp => self.close_neighbour_window(crate::window::Direction::Up),
             Action::CloseWindowNumber(number) => self.close_numbered_window(number),
+            Action::FocusWindowNumber(number) => self.focus_numbered_window(number),
+            Action::ShowExplanation => self.show_explanation(),
             Action::OnlyWindow => self.only_this_window(),
             Action::EqualizeWindows => self.layout.equalize(),
             Action::GrowWindow => self.resize_active_window(true),
@@ -2323,8 +2370,12 @@ impl App {
     /// vazia inicial já ordena pelos mais usados recentemente, via
     /// `self.recent_commands`.
     fn open_command_palette(&mut self) {
+        self.open_palette_for(PalettePurpose::Run);
+    }
+
+    fn open_palette_for(&mut self, purpose: PalettePurpose) {
         let catalog = self.modal.command_catalog(&self.catalog);
-        self.palette = Some(Palette::new(catalog, &self.recent_commands));
+        self.palette = Some(Palette::new(purpose, catalog, &self.recent_commands));
     }
 
     /// `/`, docs/decisions/0014-linha-de-comando-direta.md — abre a
@@ -2387,10 +2438,9 @@ impl App {
                 if !key
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                    && self
-                        .palette
-                        .as_ref()
-                        .is_some_and(|palette| palette.query.is_empty())
+                    && self.palette.as_ref().is_some_and(|palette| {
+                        palette.query.is_empty() && palette.purpose == PalettePurpose::Run
+                    })
                     && !in_arguments =>
             {
                 self.set_status_message(tr!(self.catalog, "command-line-steel-not-implemented"));
@@ -2528,7 +2578,9 @@ impl App {
     /// (continua no modo de busca normal).
     fn sync_command_line_mode(&mut self) {
         let Some(palette) = &self.palette else { return };
-        if !matches!(palette.mode(), PaletteMode::Search) {
+        if !matches!(palette.mode(), PaletteMode::Search)
+            || palette.purpose == PalettePurpose::Explain
+        {
             return;
         }
         let query = palette.query.clone();
@@ -2576,6 +2628,7 @@ impl App {
     fn handle_palette_tab(&mut self) {
         let Some(palette) = &self.palette else { return };
         match palette.mode() {
+            PaletteMode::Search if palette.purpose == PalettePurpose::Explain => {}
             PaletteMode::Search => {
                 let Some(entry) = palette.selected_entry() else {
                     return;
@@ -2835,7 +2888,8 @@ impl App {
         let target = entry.target;
         self.remember_recent_command(entry.name);
 
-        if !keys.is_empty() {
+        // In Insert the keys are text: `Alt+*` opens the palette there.
+        if !keys.is_empty() && self.modal.state() != ModalState::Insert {
             for (i, key) in keys.into_iter().enumerate() {
                 self.handle_key(synthesize_key_event(key, ctrl && i == 0));
             }
@@ -2873,8 +2927,96 @@ impl App {
             self.palette = None;
             return;
         };
-        self.palette = None;
-        self.execute_catalog_command(&name);
+        let purpose = self.palette.take().map(|palette| palette.purpose);
+        match purpose {
+            Some(PalettePurpose::Explain) => self.explain_command(&name),
+            _ => {
+                self.execute_catalog_command(&name);
+            }
+        }
+    }
+
+    pub(crate) fn answer(&self) -> Option<&[AnswerPart]> {
+        self.answer.as_deref()
+    }
+
+    /// `? <keys>`, once they resolve: what they do together, then what
+    /// each one means, as the key system tells it.
+    fn show_explanation(&mut self) {
+        let Some(explanation) = self.modal.explanation(&self.catalog) else {
+            return;
+        };
+        let label = |key: &ae_keys::ExplainedKey| crate::ui::key_text(key.key, key.ctrl);
+        let keys: Vec<String> = explanation.keys.iter().map(label).collect();
+        let mut parts = vec![AnswerPart {
+            keys: keys.join(" "),
+            text: explanation
+                .does
+                .unwrap_or_else(|| tr!(self.catalog, "explain-nothing")),
+        }];
+        parts.extend(explanation.keys.iter().filter_map(|key| {
+            Some(AnswerPart {
+                keys: label(key),
+                text: key.meaning.clone()?,
+            })
+        }));
+        // One key that does just what it means is said once.
+        if let [whole, only] = parts.as_slice()
+            && whole == only
+        {
+            parts.pop();
+        }
+        self.answer = Some(parts);
+    }
+
+    /// `? Space`, with a command chosen: its description, every way to
+    /// reach it, and the effect it declares.
+    fn explain_command(&mut self, name: &str) {
+        let catalog = self.modal.command_catalog(&self.catalog);
+        let Some(entry) = catalog.into_iter().find(|entry| entry.name == name) else {
+            return;
+        };
+        let Some(target) = &entry.target else {
+            return;
+        };
+        let mut reached: Vec<String> = self
+            .modal
+            .shortcuts_of(name)
+            .into_iter()
+            .map(|(keys, ctrl)| crate::ui::keys_text(&keys, ctrl))
+            .collect();
+        reached.push(format!(">{name}"));
+        let effect = crate::command_effects::effect_of(target);
+        let effect = self
+            .catalog
+            .get(crate::command_effects::catalog_key(effect));
+        let text = |text: String| AnswerPart {
+            keys: String::new(),
+            text,
+        };
+        let mut parts = vec![text(format!("{name}: {}", entry.description))];
+        parts.extend(reached.into_iter().map(|keys| AnswerPart {
+            keys,
+            text: String::new(),
+        }));
+        parts.push(text(
+            tr!(self.catalog, "explain-effect", "effect" => effect),
+        ));
+        self.answer = Some(parts);
+    }
+
+    /// `? ?`, `F1`, `>help`: the key system's manual, read-only.
+    fn open_help(&mut self) {
+        let Some(manual) = self.modal.manual().map(str::to_string) else {
+            self.set_status_message(tr!(self.catalog, "help-not-available"));
+            return;
+        };
+        self.open_special_buffer(HELP, &manual);
+        // Prose, whatever the `wrap` option says of code.
+        let index = self.active_buffer_index();
+        if self.buffers[index].special == Some(HELP) {
+            self.buffers[index].wrap_override.get_or_insert(true);
+        }
     }
 
     /// Mais recente primeiro, sem repetir — um comando já na lista é
@@ -4469,20 +4611,29 @@ impl App {
     /// o último buffer aberto deixa um `[sem nome]` vazio no lugar: o
     /// ae sempre tem pelo menos um buffer.
     fn close_buffer(&mut self) {
-        if self.document().is_modified()
-            && !self.buffers[self.active_buffer_index()].read_only
-            && !self.close_confirm_pending
+        let again = self.command_key_label("close-buffer");
+        self.close_buffer_at(self.active_buffer_index(), again);
+    }
+
+    /// Closes the buffer at `removed`, whichever windows show it.
+    /// `again` is what to do again to confirm, for the question.
+    fn close_buffer_at(&mut self, removed: usize, again: String) {
+        let buffer = &self.buffers[removed];
+        let uid = buffer.uid;
+        if buffer.document.is_modified()
+            && !buffer.read_only
+            && self.close_confirm_pending != Some(uid)
         {
-            self.close_confirm_pending = true;
+            self.close_confirm_pending = Some(uid);
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-close-unsaved-confirm",
-                "name" => buffer_name(self.document(), &self.catalog),
-                "close" => self.command_key_label("close-buffer")
+                "name" => buffer_name(&self.buffers[removed].document, &self.catalog),
+                "close" => again
             ));
             return;
         }
-        self.close_confirm_pending = false;
+        self.close_confirm_pending = None;
         self.status_message = None;
 
         // Closing a buffer shown in more than one window (docs/
@@ -4493,7 +4644,6 @@ impl App {
         // did when it closed its only buffer; every window pointing
         // *past* `removed` shifts its index down by one, since
         // `Vec::remove` shifts the whole tail.
-        let removed = self.active_buffer_index();
         let removed_special = self.buffers[removed].special;
         self.buffers.remove(removed);
         if let Some(session) = &mut self.review
@@ -4679,7 +4829,7 @@ impl App {
     /// confirmar ou não a sobrescrita aqui.
     fn save(&mut self) {
         self.quit_confirm_pending = false;
-        self.close_confirm_pending = false;
+        self.close_confirm_pending = None;
 
         if self.buffers[self.active_buffer_index()].read_only {
             self.set_status_message(tr!(self.catalog, "buffer-read-only"));
@@ -4721,7 +4871,7 @@ impl App {
     /// recarregar as descarta — mesmo risco que fechar o buffer.
     fn reload_buffer(&mut self) {
         self.quit_confirm_pending = false;
-        self.close_confirm_pending = false;
+        self.close_confirm_pending = None;
 
         if self.buffers[self.active_buffer_index()].read_only {
             self.set_status_message(tr!(self.catalog, "buffer-read-only"));
@@ -6728,6 +6878,7 @@ impl App {
     /// selection starts on the second, the buffer used just before this
     /// one, the one most often wanted (like Alt+Tab).
     fn open_buffer_list(&mut self) {
+        self.close_confirm_pending = None;
         let items = self.buffer_items();
         let selected = usize::from(items.len() > 1);
         self.pick_list = Some(PickList::new(ListKind::Buffers, items, selected));
@@ -6763,8 +6914,75 @@ impl App {
         }
     }
 
+    /// `* #`: every window, by the number `#` shows on it. The
+    /// selection starts on the active one.
+    fn open_window_list(&mut self) {
+        let order = self.window_label_order();
+        let active = order.iter().position(|(id, _)| *id == self.active_window);
+        let items = order
+            .iter()
+            .enumerate()
+            .map(|(n, (id, _))| {
+                let number = Some((n + 1).to_string());
+                self.buffer_item(self.buffer_index_for(*id), number, |_| {
+                    ListTarget::Window(*id)
+                })
+            })
+            .collect();
+        self.pick_list = Some(PickList::new(ListKind::Windows, items, active.unwrap_or(0)));
+    }
+
+    /// `* *`: the other lists, whatever the keymap has next to this one.
+    fn open_list_of_lists(&mut self) {
+        let items = self
+            .modal
+            .commands_beside("list-lists", &self.catalog)
+            .into_iter()
+            .map(|entry| ListItem {
+                key: Some(crate::ui::keys_text(&entry.keys, entry.ctrl)),
+                name: entry.description,
+                target: ListTarget::Command(entry.name),
+                modified: false,
+                special: false,
+            })
+            .collect();
+        self.pick_list = Some(PickList::new(ListKind::Lists, items, 0));
+    }
+
+    /// `Delete` in the buffer list: closes the highlighted buffer, and
+    /// the list stays open. Asks first, like `close-buffer`, if it has
+    /// unsaved changes.
+    fn close_listed_buffer(&mut self) {
+        let selected = self.pick_list.as_ref().and_then(PickList::selected_item);
+        let Some(ListTarget::Buffer(uid)) = selected.map(|item| item.target.clone()) else {
+            return;
+        };
+        let Some(index) = self.buffer_index_by_uid(uid) else {
+            return;
+        };
+        if self
+            .review
+            .as_ref()
+            .is_some_and(|session| session.buffer_index == index)
+        {
+            self.close_review();
+        } else {
+            self.close_buffer_at(index, tr!(self.catalog, "key-delete"));
+        }
+        let items = self.buffer_items();
+        if let Some(list) = &mut self.pick_list {
+            list.refresh(items);
+        }
+    }
+
     /// While a [`PickList`] is open: it takes every key.
     fn handle_pick_list_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Delete {
+            self.close_listed_buffer();
+            return;
+        }
+        // Any other key is a no to a question about closing.
+        self.close_confirm_pending = None;
         let Some(list) = &mut self.pick_list else {
             return;
         };
@@ -6798,6 +7016,14 @@ impl App {
                 if let Some(index) = self.buffer_index_by_uid(uid) {
                     self.switch_active_window_to(index);
                 }
+            }
+            ListTarget::Window(id) => {
+                if self.windows.get(id).is_some() {
+                    self.focus_window_by_id(id);
+                }
+            }
+            ListTarget::Command(name) => {
+                self.execute_catalog_command(&name);
             }
         }
     }
@@ -7875,6 +8101,7 @@ pub(crate) fn translate_key(key: KeyEvent) -> Option<Key> {
         KeyCode::Down => AeKeyCode::Down,
         KeyCode::PageUp => AeKeyCode::PageUp,
         KeyCode::PageDown => AeKeyCode::PageDown,
+        KeyCode::F(n) => AeKeyCode::Function(n),
         _ => return None,
     };
     Some(Key { code, alt })
@@ -7903,6 +8130,7 @@ fn synthesize_key_event(key: Key, ctrl: bool) -> KeyEvent {
         AeKeyCode::Down => KeyCode::Down,
         AeKeyCode::PageUp => KeyCode::PageUp,
         AeKeyCode::PageDown => KeyCode::PageDown,
+        AeKeyCode::Function(n) => KeyCode::F(n),
     };
     let mut modifiers = KeyModifiers::NONE;
     if key.code == AeKeyCode::ShiftEnter {
@@ -13652,7 +13880,10 @@ mod tests {
 
     /// ae with a key system that doesn't load.
     fn emergency_app(document: Document) -> App {
-        let broken = KeySystem::load("not a keymap", zigen::GROUPS);
+        let broken = KeySystem::load(ae_keys::KeySystemFiles {
+            keymap: "not a keymap",
+            ..crate::ZIGEN
+        });
         App::new(document, Layout::Qwerty, broken)
     }
 
@@ -15741,5 +15972,312 @@ mod tests {
             format!("before the claude-code session ({})", format_timestamp(100))
         );
         assert_eq!(checkpoint_title(&catalog, &all[2], &all), "inicio-teste");
+    }
+
+    /// The answer in the echo area, on one line.
+    fn answer_text(app: &App) -> Option<String> {
+        let parts = app.answer()?.iter().map(|part| {
+            let text = format!("{} {}", part.keys, part.text);
+            text.trim().to_string()
+        });
+        Some(parts.collect::<Vec<_>>().join(" · "))
+    }
+
+    fn on_text(layout: Layout, text: &str) -> App {
+        let mut app = App::with_layout(Document::empty(), layout);
+        let (doc, cursor) = app.document_and_cursor_mut();
+        doc.replace_all(cursor, text);
+        doc.move_to_buffer_start(cursor);
+        app
+    }
+
+    #[test]
+    fn question_mark_explains_the_keys_and_runs_none() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut app = on_text(layout, "one\ntwo\n");
+            app.press_keys("? d -");
+            assert_eq!(
+                answer_text(&app).as_deref(),
+                Some("d - delete the current line · d delete (verb) · - line")
+            );
+            assert_eq!(text(&app), "one\ntwo\n");
+            // The next key takes it away, and runs.
+            app.press_keys("k");
+            assert_eq!(answer_text(&app), None);
+            assert_eq!(app.document().cursor_position(app.cursor()).line, 1);
+        }
+    }
+
+    #[test]
+    fn asking_about_ctrl_q_does_not_quit() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("?");
+        app.handle_key(ctrl_key(KeyCode::Char('q')));
+        assert!(!app.should_quit);
+        assert_eq!(
+            answer_text(&app).as_deref(),
+            Some("Ctrl+q quit the editor · Ctrl+q close (Ctrl: the editor itself)")
+        );
+        app.handle_key(ctrl_key(KeyCode::Char('q')));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn question_mark_space_tells_about_a_command_without_running_it() {
+        let mut app = on_text(Layout::Qwerty, "one\n");
+        app.press_keys("? SPC");
+        // Not a command that asks for an argument here either.
+        type_str(&mut app, "goto-line ");
+        assert!(app.palette.as_ref().unwrap().argument_state().is_none());
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.palette.is_none() && answer_text(&app).is_none());
+
+        app.press_keys("? SPC");
+        type_str(&mut app, "save");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(
+            answer_text(&app).as_deref(),
+            Some("save: save · Ctrl+RET · Ctrl+s · >save · effect: writes files")
+        );
+        assert!(app.status_message().is_none(), "it didn't save");
+    }
+
+    #[test]
+    fn the_manual_opens_read_only_by_key_and_by_name() {
+        let open: [fn(&mut App); 4] = [
+            |app| app.press_keys("? ?"),
+            |app| app.handle_key(key(KeyCode::F(1))),
+            |app| {
+                // From Insert too.
+                app.handle_key(key(KeyCode::Enter));
+                app.handle_key(key(KeyCode::F(1)));
+            },
+            |app| {
+                app.handle_key(key(KeyCode::Char('>')));
+                type_str(app, "help");
+                app.handle_key(key(KeyCode::Enter));
+            },
+        ];
+        for open in open {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            open(&mut app);
+            assert_eq!(active_name(&app), "*help*");
+            assert_eq!(text(&app), zigen::SPEC);
+            assert!(app.buffer_read_only_for_window(app.active_window));
+        }
+    }
+
+    #[test]
+    fn the_emergency_keys_have_no_manual_to_open() {
+        let broken = KeySystem::load(ae_keys::KeySystemFiles {
+            keymap: "not a keymap",
+            ..crate::ZIGEN
+        });
+        let mut app = App::new(Document::empty(), Layout::Qwerty, broken);
+        app.run_command("help");
+        assert_eq!(app.buffers.len(), 1);
+        assert_eq!(
+            app.status_message(),
+            Some("The keys in use have no manual.")
+        );
+    }
+
+    #[test]
+    fn digits_after_the_windows_prefix_go_to_that_window() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut app = on_text(layout, "one\n");
+            let first = app.active_window;
+            app.run_command("split-right");
+            let second = app.active_window;
+            app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+            app.press_keys("# 1");
+            assert_eq!(app.active_window, first, "{layout:?}");
+            app.press_keys("M-# 2");
+            assert_eq!(app.active_window, second, "{layout:?}");
+            app.press_keys("# 9");
+            assert_eq!(app.active_window, second);
+            assert_eq!(app.status_message(), Some("No window there."));
+        }
+    }
+
+    #[test]
+    fn going_to_the_window_one_is_in_keeps_the_zoom() {
+        let mut app = on_text(Layout::Qwerty, "one\n");
+        app.run_command("split-right");
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        app.run_command("zoom-window");
+        app.press_keys("# 2");
+        assert!(app.zoomed.is_some());
+        app.press_keys("# 1");
+        assert!(app.zoomed.is_none(), "going to another one ends it");
+    }
+
+    #[test]
+    fn the_window_list_goes_to_the_chosen_window() {
+        let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt", "b.txt"]);
+        app.run_command("previous-buffer"); // a.txt, then...
+        app.run_command("split-right");
+        let right = app.active_window;
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        app.press_keys("# 1");
+        app.run_command("previous-buffer"); // ...b.txt on the left
+        app.press_keys("# 2");
+        app.press_keys("* #");
+        assert_eq!(list_names(&app), ["b.txt", "a.txt"]);
+        let list = app.pick_list.as_ref().unwrap();
+        assert_eq!(list.selected, 1, "starts on the active window");
+        assert_eq!(list.selected_item().unwrap().key.as_deref(), Some("2"));
+        app.handle_key(key(KeyCode::Up));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.pick_list.is_none());
+        assert_ne!(app.active_window, right);
+        assert_eq!(active_name(&app), "b.txt");
+    }
+
+    #[test]
+    fn the_list_of_lists_opens_the_chosen_one() {
+        for opening in ["* *", "M-* *"] {
+            let mut app = on_text(Layout::Qwerty, "one\n");
+            app.press_keys(opening);
+            assert_eq!(app.pick_list.as_ref().unwrap().len(), 6);
+            type_str(&mut app, "buffer");
+            app.handle_key(key(KeyCode::Enter));
+            assert_eq!(app.pick_list.as_ref().unwrap().kind, ListKind::Buffers);
+        }
+    }
+
+    /// `Alt+*` reaches the palette and the lists from Insert, where
+    /// replaying a command's keys would type them.
+    #[test]
+    fn a_command_chosen_from_insert_runs_instead_of_typing_its_keys() {
+        let mut app = on_text(Layout::Qwerty, "one\n");
+        app.handle_key(key(KeyCode::Enter));
+        app.press_keys("M-* *");
+        type_str(&mut app, "buffer");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.pick_list.as_ref().unwrap().kind, ListKind::Buffers);
+        app.handle_key(key(KeyCode::Esc));
+
+        app.press_keys("M-* SPC");
+        type_str(&mut app, "move-line-end");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.document().cursor_position(app.cursor()).column, 3);
+        assert_eq!(text(&app), "one\n");
+        assert_eq!(app.modal.state(), ModalState::Insert);
+
+        // A verb waits for its object here too, and Esc gives it up.
+        app.run_command("delete");
+        app.handle_key(key(KeyCode::Esc));
+        type_str(&mut app, "!");
+        assert_eq!(text(&app), "one!\n");
+    }
+
+    #[test]
+    fn delete_in_the_buffer_list_closes_the_highlighted_buffer() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let (mut app, _dir) = app_with_files(layout, &["a.txt", "b.txt", "c.txt"]);
+            app.press_keys("* b");
+            app.handle_key(key(KeyCode::Delete)); // b.txt, the second
+            assert_eq!(list_names(&app), ["c.txt", "a.txt", "[no name]"]);
+            assert_eq!(app.pick_list.as_ref().unwrap().selected, 1);
+            assert_eq!(active_name(&app), "c.txt");
+
+            // The one in the window too; the query stays.
+            app.handle_key(key(KeyCode::Up));
+            app.handle_key(key(KeyCode::Delete));
+            assert_eq!(list_names(&app), ["a.txt", "[no name]"]);
+            assert_eq!(active_name(&app), "a.txt");
+        }
+    }
+
+    #[test]
+    fn delete_asks_before_closing_a_buffer_with_unsaved_changes() {
+        let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt", "b.txt"]);
+        type_text(&mut app, "edit ");
+        app.press_keys("* b");
+        app.handle_key(key(KeyCode::Up)); // b.txt, edited
+        let names = list_names(&app);
+
+        app.handle_key(key(KeyCode::Delete));
+        assert!(app.status_message().unwrap().contains("b.txt"));
+        assert_eq!(list_names(&app), names);
+
+        // Any other key is a no: it has to be asked again.
+        app.handle_key(key(KeyCode::Down));
+        app.handle_key(key(KeyCode::Up));
+        app.handle_key(key(KeyCode::Delete));
+        assert_eq!(list_names(&app), names);
+        app.handle_key(key(KeyCode::Delete));
+        assert_eq!(list_names(&app), ["a.txt", "[no name]"]);
+    }
+
+    #[test]
+    fn delete_on_the_review_in_the_list_ends_it_like_esc() {
+        let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
+        app.press_keys("* b");
+        app.handle_key(key(KeyCode::Up));
+        assert_eq!(list_names(&app)[0], "*review*");
+        app.handle_key(key(KeyCode::Delete));
+        assert!(app.review.is_none());
+        assert_eq!(app.active_window, code_window);
+        assert_eq!(app.modal.state(), ModalState::Visual);
+        assert!(!list_names(&app).contains(&"*review*".to_string()));
+        assert!(app.pick_list.is_some(), "the list stays open");
+    }
+
+    /// Closing a buffer the review doesn't show leaves the review alone.
+    #[test]
+    fn delete_on_another_buffer_keeps_the_review() {
+        let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
+        let before = app.buffers.len();
+        app.press_keys("* b <delete> ESC"); // the code beside it
+        assert_eq!(app.buffers.len(), before);
+        let review = app.review.as_ref().expect("still open");
+        assert_eq!(review.buffer_index, app.active_buffer_index());
+        assert_eq!(app.modal.state(), ModalState::Review);
+    }
+
+    /// A question about one buffer never confirms closing another.
+    #[test]
+    fn the_confirmation_is_for_the_buffer_that_was_asked_about() {
+        let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt"]);
+        type_text(&mut app, "edit ");
+        app.run_command("close-buffer");
+        app.run_command("previous-buffer");
+        type_text(&mut app, "other ");
+        app.run_command("close-buffer");
+        assert_eq!(app.buffers.len(), 2, "asked about on its own");
+        app.run_command("close-buffer");
+        assert_eq!(app.buffers.len(), 1);
+    }
+
+    #[test]
+    fn delete_does_nothing_in_the_other_lists() {
+        let mut app = on_text(Layout::Qwerty, "one\n");
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        for list in ["* #", "* *"] {
+            app.press_keys(list);
+            let before = list_names(&app);
+            app.handle_key(key(KeyCode::Delete));
+            assert_eq!(list_names(&app), before);
+            app.handle_key(key(KeyCode::Esc));
+        }
+        assert_eq!(app.buffers.len(), 1);
+    }
+
+    /// Every command the palette can run has its effect told in words,
+    /// in both languages.
+    #[test]
+    fn every_command_tells_its_effect() {
+        for language in ["en", "pt-BR"] {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            app.attach_catalog(ae_translations::Catalog::load(language, None).0);
+            for entry in app.modal.command_catalog(app.catalog()) {
+                let Some(target) = entry.target else { continue };
+                let key =
+                    crate::command_effects::catalog_key(crate::command_effects::effect_of(&target));
+                assert_ne!(app.catalog().get(key), key, "{language}: {}", entry.name);
+            }
+        }
     }
 }

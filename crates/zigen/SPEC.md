@@ -352,7 +352,8 @@ the palette shows.
 
 **Closing a buffer has no key.** `close-buffer` is in the palette and
 on the command line (`>close-buffer`). It asks if there are unsaved
-changes; running it again closes. A window that showed the buffer goes
+changes; running it again on the same buffer closes. `Delete` in the
+buffer list (§5.8) closes one too. A window that showed the buffer goes
 back to its previous one; closing the last real buffer brings back
 `*intro*` (§5.13), or an empty `[no name]` with `start_screen` off.
 
@@ -1123,7 +1124,7 @@ d - delete the current line · d delete (verb) · - line
 
 The keys are read as they would run from the current state, with the
 user's keymap: `?` waits while they are incomplete, showing what can
-follow, like a pending prefix, and answers as soon as they resolve or
+follow, like a pending prefix (the windows' numbers too), and answers as soon as they resolve or
 can't. A combination that does nothing says so, and still says what
 each key means. A system key works too: `? Ctrl+s` explains it and
 saves nothing. `Esc` leaves without asking. The answer stays in the

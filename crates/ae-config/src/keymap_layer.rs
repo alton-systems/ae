@@ -428,7 +428,12 @@ mod tests {
         let (keymap, _) =
             load_zigen(Some("[prefixes.time]\nz = false\n")).expect("deveria carregar");
 
-        let zigen = ae_keys::KeySystem::load(zigen::KEYMAP, zigen::GROUPS);
+        let zigen = ae_keys::KeySystem::load(ae_keys::KeySystemFiles {
+            keymap: zigen::KEYMAP,
+            groups: zigen::GROUPS,
+            radicals: zigen::RADICALS,
+            manual: zigen::SPEC,
+        });
         let mut machine = ae_keys::Machine::new(&zigen, ae_keys::Layout::Qwerty);
         machine.set_keymap(keymap);
         let catalog = machine.command_catalog(&ae_translations::Catalog::load("en", None).0);

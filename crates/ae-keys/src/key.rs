@@ -39,6 +39,8 @@ pub enum KeyCode {
     Down,
     PageUp,
     PageDown,
+    /// A function key, `<f1>` to `<f12>`.
+    Function(u8),
 }
 
 impl Key {
@@ -113,12 +115,21 @@ impl FromStr for Key {
                 let mut chars = rest.chars();
                 match (chars.next(), chars.next()) {
                     (Some(c), None) => KeyCode::Char(c),
-                    _ => return Err(ParseKeyError(s.to_string())),
+                    _ => match function_key(rest) {
+                        Some(number) => KeyCode::Function(number),
+                        None => return Err(ParseKeyError(s.to_string())),
+                    },
                 }
             }
         };
         Ok(Key { code, alt })
     }
+}
+
+/// The number in `<f1>` ... `<f12>`.
+fn function_key(spec: &str) -> Option<u8> {
+    let number = spec.strip_prefix("<f")?.strip_suffix('>')?.parse().ok()?;
+    (1..=12).contains(&number).then_some(number)
 }
 
 impl fmt::Display for Key {
@@ -142,6 +153,7 @@ impl fmt::Display for Key {
             KeyCode::Down => write!(f, "<down>"),
             KeyCode::PageUp => write!(f, "<pageup>"),
             KeyCode::PageDown => write!(f, "<pagedown>"),
+            KeyCode::Function(n) => write!(f, "<f{n}>"),
         }
     }
 }
