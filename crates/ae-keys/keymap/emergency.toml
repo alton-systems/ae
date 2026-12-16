@@ -1,0 +1,29 @@
+# The emergency keys: what ae falls back to when no key system loads
+# (docs/decisions/0019-platform-of-pieces.md, amendment 2026-12-16).
+# Just enough to write, save, run any command by name and leave. Not a
+# key system, and not a base for one: the user's keymap.toml isn't
+# applied over it.
+#
+# The base editor's own keys need no entry here, the machine handles
+# them under any keymap: the arrows, Backspace, Delete, Tab, Enter
+# (a new line) and text in Insert, and Esc cancelling what is pending.
+
+[insert]
+ESC = "enter-visual"
+
+[visual]
+RET = "enter-insert"
+p = "open-command-palette"
+">" = "open-command-line"
+
+[system]
+s = "save"
+q = "quit"
+
+# Enter would fall through to [visual] and start typing in a read-only
+# review, and would do nothing in the search and replace prompt.
+[review]
+RET = "review-accept"
+
+[replace]
+RET = "replace-confirm"

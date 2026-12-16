@@ -1,36 +1,22 @@
-//! A máquina de estados do ae-keys: Insert, Visual e Sequential.
+//! The key machine: how a state, a prefix, a verb, a unit and
+//! Sequential work. WHICH keys do what is data the caller passes in, a
+//! [`KeySystem`]; this crate has no keymap of its own other than the
+//! emergency keys. The one ae uses is specified in
+//! `crates/zigen/SPEC.md`, and the `docs/keys.md` sections cited below
+//! are sections of it.
 //!
-//! A especificação completa das teclas — a ideia dos radicais e
-//! compostos, as regras (um radical/um significado, modificador =
-//! classe, Shift intensifica, verbo + objeto, seleção primeiro,
-//! posição antes de letra, descoberta) e a tabela inteira — vive em
-//! `docs/keys.md`. Este módulo implementa só a MECÂNICA de como um
-//! estado, prefixo, verbo, unidade e o Sequential funcionam; QUAIS
-//! teclas disparam o quê é dado, não código — vem de
-//! `keymap/default.toml` (ver [`crate::keymap`]), carregado uma vez em
-//! [`Keymap::default_keymap`].
-//!
-//! Não conhece `ae-text::Document` nem nenhuma biblioteca de
-//! terminal — recebe [`Key`] (e, pra decidir se um verbo age na hora
-//! numa seleção, um `bool` dizendo se há uma seleção ativa) e devolve
-//! [`Action`]s abstratas; quem chama decide como executá-las. A classe
-//! sistema (Ctrl + tecla, docs/keys.md §5.7) é resolvida por
-//! [`Machine::system_action`], separado da máquina modal — ela vale
-//! em qualquer estado, então não faz sentido passar pelo
-//! Insert/Visual/Sequential.
-//!
-//! ## Escopo desta etapa
-//!
-//! `SPC r` (substituir) e `SPC h` (ajuda) não têm binding no keymap
-//! padrão — substituir precisa de um fluxo interativo de confirmação
-//! por ocorrência que ainda não existe, e ajuda não tem pra onde
-//! apontar ainda. A gerência de janelas (classe alternar,
-//! `Alt+direção`) também não está implementada — `ae` não tem
-//! painéis múltiplos. Ver `docs/keys.md` para os detalhes.
+//! The machine knows nothing about `ae-text::Document` or any terminal
+//! library. It takes a [`Key`] (and, to decide whether a verb acts at
+//! once on a selection, a `bool` saying if there is one) and returns
+//! abstract [`Action`]s; the caller decides how to run them. The system
+//! class (Ctrl + key) is resolved apart, by [`Machine::system_action`]:
+//! it holds in every state, so it doesn't go through any of them.
 
 use std::collections::HashMap;
 
+use crate::groups::Groups;
 use crate::key::{Key, KeyCode};
+use crate::key_system::KeySystem;
 use crate::keymap::{Binding, KeyResolution, Keymap};
 use crate::layout::{self, Layout};
 
@@ -890,8 +876,9 @@ pub struct CatalogEntry {
     /// The palette lists only what has a target: a pure object does
     /// nothing on its own.
     pub target: Option<CommandTarget>,
-    /// The palette's area for this command (`keymap/groups.toml`) —
-    /// `None` exactly when `target` is.
+    /// The palette's area for this command — data that comes with
+    /// the key system. `None` for a pure object, and for every command
+    /// on the emergency keys.
     pub group: Option<crate::CommandGroup>,
     /// Apelidos de `[aliases]` que apontam pra `name` (docs/decisions/
     /// 0013-linha-de-comando.md), ordenados — sinônimo pra buscar e
@@ -927,6 +914,9 @@ fn without_destructive(entries: Vec<(Key, String)>) -> Vec<(Key, String, bool)> 
 /// estado reconhece vêm do [`Keymap`] — ver [`crate::keymap`].
 pub struct Machine {
     keymap: Keymap,
+    /// The palette's areas. Apart from the keymap: remapping a key
+    /// doesn't change what a command is about.
+    groups: Groups,
     layout_table: HashMap<char, char>,
     state: ModalState,
     pending: Option<Pending>,
@@ -948,26 +938,14 @@ pub struct Machine {
     multiple_cursors: bool,
 }
 
-impl Default for Machine {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Machine {
-    /// Começa em Visual, como o nas-keys real (`nas--enable` chama
-    /// `nas-enter-visual`), com o keymap padrão (`keymap/default.toml`)
-    /// e o layout físico qwerty.
-    pub fn new() -> Self {
-        Self::with_layout(Layout::Qwerty)
-    }
-
-    /// Como [`Machine::new`], mas traduzindo teclas de um layout físico
-    /// diferente (ex.: `Layout::QwertyAbnt`) de volta para o qwerty
-    /// canônico antes de consultar o keymap.
-    pub fn with_layout(layout: Layout) -> Self {
+    /// Starts in Visual, running `system`. Keys are translated from the
+    /// physical `layout` to canonical qwerty before the keymap sees
+    /// them.
+    pub fn new(system: &KeySystem, layout: Layout) -> Self {
         Self {
-            keymap: Keymap::default_keymap(),
+            keymap: system.keymap.clone(),
+            groups: system.groups.clone(),
             layout_table: layout.translation_table(),
             state: ModalState::Visual,
             pending: None,
@@ -1137,6 +1115,7 @@ impl Machine {
                 for key in &mut entry.keys {
                     *key = self.shown_key(*key);
                 }
+                entry.group = self.groups.of(&entry.name);
                 entry
             })
             .collect()
@@ -1824,6 +1803,15 @@ pub(crate) fn plain_motion_for(object: Object) -> Option<Action> {
 mod tests {
     use super::*;
 
+    /// A machine running zigen, on qwerty.
+    fn zigen() -> Machine {
+        zigen_on(Layout::Qwerty)
+    }
+
+    fn zigen_on(layout: Layout) -> Machine {
+        Machine::new(&KeySystem::load(zigen::KEYMAP, zigen::GROUPS), layout)
+    }
+
     /// The embedded English catalog, no override — every test that
     /// needs a `&ae_translations::Catalog` to call a hint/catalog method
     /// uses this one.
@@ -2043,20 +2031,20 @@ mod tests {
 
     #[test]
     fn comeca_em_visual() {
-        let machine = Machine::new();
+        let machine = zigen();
         assert_eq!(machine.state(), ModalState::Visual);
     }
 
     #[test]
     fn enter_insert_troca_estado() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false);
         assert_eq!(machine.state(), ModalState::Insert);
     }
 
     #[test]
     fn enter_sequential_limpa_sequencia_acumulada() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "  "); // Espaço, Espaço (líder, depois SPC resolve pra Sequential)
         assert_eq!(machine.state(), ModalState::Sequential);
         assert!(machine.pending_sequence().is_empty());
@@ -2064,7 +2052,7 @@ mod tests {
 
     #[test]
     fn status_label_por_estado() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false);
         assert_eq!(machine.status_label(&english_catalog()), "I");
 
@@ -2082,13 +2070,13 @@ mod tests {
 
     #[test]
     fn visual_motion_por_caractere() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "jjj"),
             vec![Action::MoveLeft, Action::MoveLeft, Action::MoveLeft]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, ";;;"),
             vec![Action::MoveRight, Action::MoveRight, Action::MoveRight]
@@ -2097,7 +2085,7 @@ mod tests {
 
     #[test]
     fn visual_motion_de_linha() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "kl"),
             vec![Action::MoveDown, Action::MoveUp]
@@ -2106,7 +2094,7 @@ mod tests {
 
     #[test]
     fn visual_motion_extrema() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::char('J'), false),
             vec![Action::MoveLineStart]
@@ -2127,7 +2115,7 @@ mod tests {
 
     #[test]
     fn enter_em_visual_troca_para_insert_em_vez_de_inserir_texto() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::enter(), false),
             Vec::<Action>::new()
@@ -2142,7 +2130,7 @@ mod tests {
 
     #[test]
     fn alt_espaco_no_insert_troca_para_visual_e_a_proxima_tecla_e_comando() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false); // Insert
         assert_eq!(
             machine.handle_key(Key::alt_char(' '), false),
@@ -2157,7 +2145,7 @@ mod tests {
 
     #[test]
     fn alt_w_liga_desliga_a_quebra_em_insert_e_visual() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(machine.state(), ModalState::Visual);
         assert_eq!(
             machine.handle_key(Key::alt_char('w'), false),
@@ -2176,7 +2164,7 @@ mod tests {
 
     #[test]
     fn prefixo_go_duplo_g_vai_para_inicio_do_buffer() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "gg"), vec![Action::MoveBufferStart]);
     }
 
@@ -2184,7 +2172,7 @@ mod tests {
     fn prefixo_go_com_tecla_nao_mapeada_cancela() {
         // Prefixos continuam cancelando numa tecla inválida — só o
         // verbo (§4.3) persiste; docs/keys.md não pede mudar isso.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "gz"), Vec::<Action>::new());
         assert_eq!(machine.state(), ModalState::Visual);
         assert!(machine.pending_hint(&english_catalog()).is_none());
@@ -2192,20 +2180,20 @@ mod tests {
 
     #[test]
     fn prefixo_go_l_abre_prompt_de_ir_para_linha() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "gl"), vec![Action::PromptGotoLine]);
     }
 
     #[test]
     fn leader_f_abre_prompt_de_busca() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, " f"), vec![Action::PromptSearch]);
         assert_eq!(machine.state(), ModalState::Visual);
     }
 
     #[test]
     fn selecao_e_area_de_transferencia() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::char('s'), false),
             vec![Action::StartSelection]
@@ -2222,7 +2210,7 @@ mod tests {
 
     #[test]
     fn verbo_com_selecao_ativa_age_na_hora() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run_sel(&mut machine, "d", true),
             vec![Action::DeleteSelection]
@@ -2230,16 +2218,16 @@ mod tests {
         assert_eq!(machine.state(), ModalState::Visual);
         assert!(machine.pending_hint(&english_catalog()).is_none());
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run_sel(&mut machine, "c", true), vec![Action::Copy]);
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run_sel(&mut machine, "x", true), vec![Action::Cut]);
     }
 
     #[test]
     fn verbo_sem_selecao_espera_objeto() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "d"), Vec::<Action>::new());
         let hint = machine
             .pending_hint(&english_catalog())
@@ -2249,49 +2237,49 @@ mod tests {
 
     #[test]
     fn verbo_mais_objeto_horizontal_e_vertical() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "d;"),
             vec![Action::VerbObject(Verb::Delete, Object::CharRight)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dj"),
             vec![Action::VerbObject(Verb::Delete, Object::CharLeft)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dJ"),
             vec![Action::VerbObject(Verb::Delete, Object::LineStart)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "d:"),
             vec![Action::VerbObject(Verb::Delete, Object::LineEnd)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dk"),
             vec![Action::VerbObject(Verb::Delete, Object::LineDown)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dl"),
             vec![Action::VerbObject(Verb::Delete, Object::LineUp)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dK"),
             vec![Action::VerbObject(Verb::Delete, Object::BufferEnd)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dL"),
             vec![Action::VerbObject(Verb::Delete, Object::BufferStart)]
@@ -2300,25 +2288,25 @@ mod tests {
 
     #[test]
     fn verbo_mais_unidade_mais_direcao() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dw;"),
             vec![Action::VerbObject(Verb::Delete, Object::WordForward)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dwj"),
             vec![Action::VerbObject(Verb::Delete, Object::WordBackward)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dWk"),
             vec![Action::VerbObject(Verb::Delete, Object::ParagraphForward)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dWl"),
             vec![Action::VerbObject(Verb::Delete, Object::ParagraphBackward)]
@@ -2327,19 +2315,19 @@ mod tests {
 
     #[test]
     fn verbo_repetido_e_a_linha_atual() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "dd"),
             vec![Action::VerbObject(Verb::Delete, Object::CurrentLine)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "cc"),
             vec![Action::VerbObject(Verb::Copy, Object::CurrentLine)]
         );
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "xx"),
             vec![Action::VerbObject(Verb::Cut, Object::CurrentLine)]
@@ -2348,7 +2336,7 @@ mod tests {
 
     #[test]
     fn verbo_mais_a_e_o_arquivo_inteiro() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             run(&mut machine, "da"),
             vec![Action::VerbObject(Verb::Delete, Object::WholeBuffer)]
@@ -2360,7 +2348,7 @@ mod tests {
         // 'u' (desfazer) não é um objeto válido: o verbo continua
         // pendente, esperando — ao contrário do dispatch antigo, não
         // reprocessa 'u' como comando visual nem cancela.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "du"), Vec::<Action>::new());
         assert!(machine.pending_hint(&english_catalog()).is_some());
 
@@ -2375,7 +2363,7 @@ mod tests {
     fn tecla_invalida_depois_de_verbo_mais_unidade_tambem_persiste() {
         // "d w k": 'k' não é direção válida pra unidade palavra —
         // continua esperando j ou ;.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "dwk"), Vec::<Action>::new());
         assert_eq!(
             run(&mut machine, ";"),
@@ -2385,7 +2373,7 @@ mod tests {
 
     #[test]
     fn esc_cancela_verbo_pendente() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "d");
         assert!(machine.pending_hint(&english_catalog()).is_some());
         assert_eq!(
@@ -2402,7 +2390,7 @@ mod tests {
 
     #[test]
     fn esc_cancela_verbo_mais_unidade_pendente() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "dw");
         assert!(machine.pending_hint(&english_catalog()).is_some());
         machine.handle_key(Key::escape(), false);
@@ -2411,7 +2399,7 @@ mod tests {
 
     #[test]
     fn esc_desfaz_a_selecao_ativa_quando_nao_ha_nada_pendente() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::escape(), true),
             vec![Action::ClearSelection]
@@ -2420,7 +2408,7 @@ mod tests {
 
     #[test]
     fn esc_sem_pendente_nem_selecao_nao_faz_nada() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::escape(), false),
             Vec::<Action>::new()
@@ -2432,7 +2420,7 @@ mod tests {
         // Com um prefixo pendente E uma seleção ativa ao mesmo tempo
         // (ex.: seleção marcada antes de "g"), o primeiro Esc só
         // cancela o prefixo — a seleção precisa de outro Esc.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "g");
         assert!(machine.pending_hint(&english_catalog()).is_some());
 
@@ -2450,16 +2438,16 @@ mod tests {
 
     #[test]
     fn unidade_sozinha_move_o_cursor() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "w;"), vec![Action::MoveWordForward]);
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "wj"), vec![Action::MoveWordBackward]);
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "Wk"), vec![Action::MoveParagraphForward]);
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "Wl"), vec![Action::MoveParagraphBackward]);
     }
 
@@ -2467,7 +2455,7 @@ mod tests {
     fn unidade_sozinha_com_direcao_invalida_cancela() {
         // "w k" não faz sentido pra unidade palavra: cancela, não
         // persiste (sem verbo em jogo).
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "wk"), Vec::<Action>::new());
         assert!(machine.pending_hint(&english_catalog()).is_none());
         assert_eq!(
@@ -2482,7 +2470,7 @@ mod tests {
         // (Shift intensifica), que passa a valer pra unidades também:
         // w = palavra, W = parágrafo, uma escala maior. "p" sozinho
         // fica reservado, sem binding em [visual].
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "p"), Vec::<Action>::new());
         assert!(machine.pending_hint(&english_catalog()).is_none());
         assert_eq!(machine.state(), ModalState::Visual);
@@ -2497,7 +2485,7 @@ mod tests {
 
     #[test]
     fn repetir_o_ultimo_composto_que_alterou_o_texto() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "dw;"); // d w ; : apaga até a próxima palavra
         assert_eq!(
             run(&mut machine, "."),
@@ -2507,21 +2495,21 @@ mod tests {
 
     #[test]
     fn repetir_sem_composto_anterior_nao_faz_nada() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "."), Vec::<Action>::new());
     }
 
     #[test]
     fn copiar_nao_fica_disponivel_pro_repetir() {
         // Copiar não altera o texto — "." não deveria repeti-lo.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "c;"); // copia 1 caractere
         assert_eq!(run(&mut machine, "."), Vec::<Action>::new());
     }
 
     #[test]
     fn sequential_captura_e_executa() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         let mut actions = run(&mut machine, "  jj");
         assert_eq!(actions, Vec::<Action>::new());
         actions.extend(machine.handle_key(Key::enter(), false));
@@ -2531,7 +2519,7 @@ mod tests {
 
     #[test]
     fn sequential_cancela_e_descarta_entrada() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "  jj");
         let actions = machine.handle_key(Key::escape(), false);
         assert_eq!(actions, Vec::<Action>::new());
@@ -2541,7 +2529,7 @@ mod tests {
 
     #[test]
     fn sequential_backspace_remove_a_ultima_tecla() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "  jk");
         assert_eq!(
             machine.pending_sequence(),
@@ -2556,7 +2544,7 @@ mod tests {
         // "d ;" dentro do Sequential não apaga nada ao digitar — só é
         // interpretado (como verbo+objeto) quando a sequência é
         // executada.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "  ");
         assert_eq!(run(&mut machine, "d;"), Vec::<Action>::new());
         assert_eq!(
@@ -2567,7 +2555,7 @@ mod tests {
 
     #[test]
     fn teclas_universais_funcionam_em_insert_e_visual() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false); // Insert
         assert_eq!(
             machine.handle_key(Key::backspace(), false),
@@ -2586,7 +2574,7 @@ mod tests {
         // Em Insert/Visual, Left sempre move o cursor na hora. Em
         // Sequential nada passa direto — Left também só é acumulado,
         // igual ao catch-all `[t]` do nas-sequential-map.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "  ");
         let actions = machine.handle_key(Key::new(KeyCode::Left), false);
         assert_eq!(actions, Vec::<Action>::new());
@@ -2597,8 +2585,8 @@ mod tests {
     fn layout_abnt_traduz_antes_de_consultar_o_keymap() {
         // No ABNT2 a posição do ';' do qwerty produz 'ç' — digitar 'ç'
         // deve disparar o mesmo comando que ';' dispara no qwerty.
-        let mut qwerty = Machine::new();
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut qwerty = zigen();
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
 
         assert_eq!(
             qwerty.handle_key(Key::char(';'), false),
@@ -2612,7 +2600,7 @@ mod tests {
 
     #[test]
     fn sistema_resolve_em_qualquer_estado() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.system_action(Key::char('s')),
             Some(SystemAction::Save)
@@ -2655,7 +2643,7 @@ mod tests {
                 ('V', SystemAction::ReviewOpenPicker),
                 ('z', SystemAction::HistoryDelete),
             ] {
-                let mut machine = Machine::with_layout(layout);
+                let mut machine = zigen_on(layout);
                 assert!(machine.handle_key(Key::char('@'), false).is_empty());
                 assert_eq!(
                     machine.handle_key(Key::char(key), false),
@@ -2669,13 +2657,13 @@ mod tests {
 
     #[test]
     fn ctrl_t_is_no_longer_a_system_key() {
-        let machine = Machine::new();
+        let machine = zigen();
         assert_eq!(machine.system_action(Key::char('t')), None);
     }
 
     #[test]
     fn the_time_hint_marks_history_delete_destructive() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('@'), false);
         let hint = machine
             .pending_hint(&english_catalog())
@@ -2696,7 +2684,7 @@ mod tests {
         // docs/decisions/0015-windows.md, amendment 2026-12-12: the
         // `Ctrl+w` prefix is gone, no alias — every window command it
         // used to hold moved to the Alt class instead.
-        let machine = Machine::new();
+        let machine = zigen();
         assert_eq!(machine.system_action(Key::char('w')), None);
     }
 
@@ -2705,7 +2693,7 @@ mod tests {
         // Moved from the removed `Ctrl+w` prefix to the Alt class
         // (amendment 2026-12-12); `Alt+f`/`Alt+Shift+q` and the two
         // new commands are the i3 amendment on top of that.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::alt_char('f'), false),
             vec![Action::ZoomWindow]
@@ -2739,7 +2727,7 @@ mod tests {
         // splitting moved off Alt+Shift+direction onto the "/"
         // prefix (below) — Alt+Shift+direction itself is left
         // unbound, reserved for a future move-window, as in i3.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         for key in [
             Key::with_alt(KeyCode::Char('J')),
             Key::with_alt(KeyCode::Char(':')),
@@ -2762,12 +2750,12 @@ mod tests {
             (Key::char('k'), Action::SplitBelow),
             (Key::char('l'), Action::SplitAbove),
         ] {
-            let mut machine = Machine::new();
+            let mut machine = zigen();
             assert_eq!(machine.handle_key(Key::char('/'), false), Vec::new());
             assert_eq!(machine.handle_key(key, false), vec![expected]);
         }
 
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('/'), false);
         assert_eq!(machine.handle_key(Key::escape(), false), Vec::new());
         // Esc cancelled the prefix — the next direction key is a
@@ -2790,7 +2778,7 @@ mod tests {
             (Key::char('1'), Action::CloseWindowNumber(1)),
             (Key::char('9'), Action::CloseWindowNumber(9)),
         ] {
-            let mut machine = Machine::new();
+            let mut machine = zigen();
             assert_eq!(machine.handle_key(Key::alt_char('q'), false), Vec::new());
             assert_eq!(machine.handle_key(key, false), vec![expected]);
             assert!(!machine.pending_window_labels());
@@ -2799,7 +2787,7 @@ mod tests {
 
     #[test]
     fn the_close_prefix_works_from_insert_and_under_qwerty_abnt() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false); // Visual -> Insert
         machine.handle_key(Key::alt_char('q'), false);
         assert_eq!(
@@ -2807,7 +2795,7 @@ mod tests {
             vec![Action::CloseWindowDown]
         );
 
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
         abnt.handle_key(Key::alt_char('q'), false);
         assert_eq!(
             abnt.handle_key(Key::char('ç'), false),
@@ -2817,7 +2805,7 @@ mod tests {
 
     #[test]
     fn the_close_prefix_works_from_the_review() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         machine.handle_key(Key::alt_char('q'), false);
         assert!(machine.pending_window_labels());
@@ -2830,7 +2818,7 @@ mod tests {
 
     #[test]
     fn window_labels_show_only_while_the_close_prefix_is_pending() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert!(!machine.pending_window_labels());
         machine.handle_key(Key::char('/'), false);
         assert!(
@@ -2846,7 +2834,7 @@ mod tests {
 
     #[test]
     fn any_other_key_after_alt_q_cancels_without_running() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::alt_char('q'), false);
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
         assert!(machine.pending_hint(&english_catalog()).is_none());
@@ -2858,7 +2846,7 @@ mod tests {
 
     #[test]
     fn the_close_hint_lists_the_directions_but_not_the_numbers() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::alt_char('q'), false);
         let hint = machine.pending_hint(&english_catalog()).unwrap();
         let keys: Vec<Key> = hint.entries.iter().map(|(key, ..)| *key).collect();
@@ -2884,7 +2872,7 @@ mod tests {
             (Key::enter(), Action::KeepMatchingSelections),
             (Key::char('u'), Action::RemoveMatchingSelections),
         ] {
-            let mut machine = Machine::new();
+            let mut machine = zigen();
             assert_eq!(machine.handle_key(Key::char('|'), false), Vec::new());
             assert_eq!(machine.handle_key(key, false), vec![expected]);
         }
@@ -2903,7 +2891,7 @@ mod tests {
             (Key::char('ç'), Action::RotatePrimaryForward),
             (Key::char('d'), Action::RemovePrimarySelection),
         ] {
-            let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+            let mut abnt = zigen_on(Layout::QwertyAbnt);
             assert_eq!(abnt.handle_key(Key::char('|'), false), Vec::new());
             assert_eq!(abnt.handle_key(physical, false), vec![expected]);
         }
@@ -2911,7 +2899,7 @@ mod tests {
 
     #[test]
     fn cancel_pending_disarms_a_repeating_prefix() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         machine.handle_key(Key::char('f'), false);
         machine.cancel_pending();
@@ -2924,7 +2912,7 @@ mod tests {
 
     #[test]
     fn v_is_free_again() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(machine.handle_key(Key::char('v'), false), Vec::new());
         assert!(
             machine
@@ -2936,7 +2924,7 @@ mod tests {
 
     #[test]
     fn the_bar_prefix_stays_armed_until_a_key_it_does_not_claim_which_then_runs() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         for _ in 0..3 {
             assert_eq!(
@@ -2960,7 +2948,7 @@ mod tests {
 
     #[test]
     fn d_right_after_bar_removes_the_primary() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         assert_eq!(
             machine.handle_key(Key::char('d'), false),
@@ -2976,7 +2964,7 @@ mod tests {
     #[test]
     fn once_rearmed_only_the_rearm_keys_stay_in_the_bar_prefix() {
         // `| k k d w ;`: d is the delete verb, w ; its object.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         for key in ['|', 'k', 'k'] {
             machine.handle_key(Key::char(key), false);
         }
@@ -2988,7 +2976,7 @@ mod tests {
         );
 
         // `| k k u` undoes.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         for key in ['|', 'k', 'k'] {
             machine.handle_key(Key::char(key), false);
         }
@@ -2998,7 +2986,7 @@ mod tests {
         );
 
         // `| k k Enter` enters Insert.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         for key in ['|', 'k', 'k'] {
             machine.handle_key(Key::char(key), false);
         }
@@ -3006,7 +2994,7 @@ mod tests {
         assert_eq!(machine.state(), ModalState::Insert);
 
         // `x` is not in the prefix either: the cut verb.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         machine.handle_key(Key::char('k'), false);
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
@@ -3019,7 +3007,7 @@ mod tests {
     #[test]
     fn the_rearmed_hint_lists_only_the_rearm_keys() {
         let catalog = english_catalog();
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         let first = machine.pending_hint(&catalog).unwrap().entries.len();
         machine.handle_key(Key::char('k'), false);
@@ -3030,7 +3018,7 @@ mod tests {
 
     #[test]
     fn an_unknown_key_right_after_bar_cancels_like_any_prefix() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
         assert_eq!(
@@ -3041,7 +3029,7 @@ mod tests {
 
     #[test]
     fn esc_disarms_the_bar_prefix_then_collapses_then_clears_the_selection() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.set_multiple_cursors(true);
         machine.handle_key(Key::char('|'), true);
         machine.handle_key(Key::char('k'), true);
@@ -3059,7 +3047,7 @@ mod tests {
 
     #[test]
     fn the_bar_prefix_is_blocked_in_review() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(
             machine.handle_key(Key::char('|'), false),
@@ -3082,7 +3070,7 @@ mod tests {
         // docs/decisions/0015-windows.md, split-key amendment: the
         // same prefix "M-/" opens in [universal], so splitting works
         // from Insert without leaving it first.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::with_alt(KeyCode::Char(' ')), false); // Alt+Space: Visual -> Insert
         assert_eq!(machine.state(), ModalState::Insert);
         assert_eq!(
@@ -3107,8 +3095,8 @@ mod tests {
         // — only `;`/`:` (qwerty) vs. `ç`/`Ç` (ABNT2, physical Shift+ç)
         // differ, so that's the one binding that needs its own
         // physical key per layout below.
-        let mut qwerty = Machine::new();
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut qwerty = zigen();
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
 
         for (physical, expected) in [
             (Key::alt_char('f'), Action::ZoomWindow),
@@ -3142,8 +3130,8 @@ mod tests {
         // the "/" prefix is open, j/k/l are physically identical in
         // both layouts; only `;` (qwerty) vs. the physical `ç` key
         // (ABNT2) differs — same split as every other j/k/l/; table.
-        let mut qwerty = Machine::new();
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut qwerty = zigen();
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
 
         for (physical, expected) in [
             (Key::char('j'), Action::SplitLeft),
@@ -3173,8 +3161,8 @@ mod tests {
         // [resize]'s own keys are bare (no Alt), so every one of
         // j/k/l/i is physically identical in both layouts; only `;`
         // (qwerty) vs. the physical `ç` key (ABNT2) differs.
-        let mut qwerty = Machine::new();
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut qwerty = zigen();
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
         qwerty.enter_resize();
         abnt.enter_resize();
 
@@ -3207,7 +3195,7 @@ mod tests {
         // `[visual]`/`[insert]` table entry, so one assertion per
         // state is the only way to confirm it isn't accidentally
         // tied to just one of them.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::alt_char('j'), false),
             vec![Action::FocusWindowLeft]
@@ -3246,7 +3234,7 @@ mod tests {
         // docs/decisions/0015-windows.md, i3 amendment: `[universal]`'s
         // "enter-resize" switches state via `run_binding`, same
         // mechanism as `enter-insert`/`enter-visual`.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(machine.handle_key(Key::alt_char('r'), false), Vec::new());
         assert_eq!(machine.state(), ModalState::Resize);
 
@@ -3281,7 +3269,7 @@ mod tests {
 
     #[test]
     fn enter_resize_on_enter_also_exits_and_runs_nothing() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::alt_char('r'), false);
         assert_eq!(machine.handle_key(Key::enter(), false), Vec::new());
         assert_eq!(machine.state(), ModalState::Visual);
@@ -3292,7 +3280,7 @@ mod tests {
         // "Any other key leaves resize mode and is NOT executed" — a
         // key that would self-insert in Insert, or move the cursor in
         // Visual, does neither here: it only exits.
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::alt_char('r'), false);
         assert_eq!(machine.handle_key(Key::char('q'), false), Vec::new());
         assert_eq!(machine.state(), ModalState::Visual);
@@ -3300,7 +3288,7 @@ mod tests {
 
     #[test]
     fn enter_resize_returns_to_whichever_state_it_left() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.handle_key(Key::enter(), false); // Visual -> Insert
         assert_eq!(machine.state(), ModalState::Insert);
         machine.handle_key(Key::alt_char('r'), false);
@@ -3319,7 +3307,7 @@ mod tests {
 
     #[test]
     fn toggle_split_axis_resolves_from_alt_e() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(
             machine.handle_key(Key::alt_char('e'), false),
             vec![Action::ToggleSplitAxis]
@@ -3329,7 +3317,7 @@ mod tests {
     #[test]
     fn alt_at_opens_the_time_prefix_from_insert() {
         for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
-            let mut machine = Machine::with_layout(layout);
+            let mut machine = zigen_on(layout);
             machine.handle_key(Key::enter(), false); // Visual -> Insert
             assert_eq!(machine.state(), ModalState::Insert);
 
@@ -3350,13 +3338,13 @@ mod tests {
 
     #[test]
     fn sistema_nao_resolve_tecla_fora_de_system() {
-        let machine = Machine::new();
+        let machine = zigen();
         assert_eq!(machine.system_action(Key::char('j')), None);
     }
 
     #[test]
     fn sistema_nao_e_afetado_por_verbo_pendente() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         run(&mut machine, "d"); // 'd' pendente, esperando objeto
         assert!(machine.pending_hint(&english_catalog()).is_some());
         assert_eq!(
@@ -3370,8 +3358,8 @@ mod tests {
 
     #[test]
     fn command_catalog_traduz_as_teclas_pro_layout_fisico_em_uso() {
-        let qwerty = Machine::new();
-        let abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let qwerty = zigen();
+        let abnt = zigen_on(Layout::QwertyAbnt);
 
         let find = |catalog: &[CatalogEntry], name: &str| {
             catalog
@@ -3417,7 +3405,7 @@ mod tests {
     /// split prefix reads "/" and its "split right" entry "ç".
     #[test]
     fn which_key_hints_show_keys_in_the_physical_layout() {
-        let mut abnt = Machine::with_layout(Layout::QwertyAbnt);
+        let mut abnt = zigen_on(Layout::QwertyAbnt);
         abnt.handle_key(Key::char('/'), false);
         let hint = abnt
             .pending_hint(&english_catalog())
@@ -3427,7 +3415,7 @@ mod tests {
         assert!(keys.contains(&Key::char('ç')), "{keys:?}");
         assert!(!keys.contains(&Key::char(';')), "{keys:?}");
 
-        let mut qwerty = Machine::with_layout(Layout::Qwerty);
+        let mut qwerty = zigen_on(Layout::Qwerty);
         qwerty.handle_key(Key::char('/'), false);
         let hint = qwerty
             .pending_hint(&english_catalog())
@@ -3457,7 +3445,7 @@ mod tests {
 
     /// Same check as above, for the handful of names `describe` is
     /// called with that aren't themselves a command (the prefix names
-    /// of `keymap/default.toml`, and `"review"`/`"resize"`, the
+    /// of zigen's keymap, and `"review"`/`"resize"`, the
     /// which-key labels of `Machine::review_hint`/`resize_hint`) —
     /// not part of `all_command_names` (a prefix isn't an executable
     /// command), but still a `command-desc-<name>` key a which-key
@@ -3479,7 +3467,7 @@ mod tests {
     fn layout_abnt_nao_muda_letras_identicas_nos_dois_layouts() {
         // "g g" continua funcionando igual, já que 'g' é o mesmo nos
         // dois layouts.
-        let mut machine = Machine::with_layout(Layout::QwertyAbnt);
+        let mut machine = zigen_on(Layout::QwertyAbnt);
         assert_eq!(run(&mut machine, "gg"), vec![Action::MoveBufferStart]);
     }
 
@@ -3487,7 +3475,7 @@ mod tests {
 
     #[test]
     fn enter_review_troca_estado_e_mostra_dica_persistente() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert!(machine.review_hint(&english_catalog()).is_none());
         machine.enter_review();
         assert_eq!(machine.state(), ModalState::Review);
@@ -3500,7 +3488,7 @@ mod tests {
 
     #[test]
     fn review_enter_aceita_o_trecho() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(
             machine.handle_key(Key::enter(), false),
@@ -3513,7 +3501,7 @@ mod tests {
 
     #[test]
     fn review_u_rejeita_em_vez_de_desfazer() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(
             machine.handle_key(Key::char('u'), false),
@@ -3523,7 +3511,7 @@ mod tests {
 
     #[test]
     fn review_h_e_unidade_trecho_k_l_navegam() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(run(&mut machine, "hk"), vec![Action::ReviewNextHunk]);
         assert_eq!(run(&mut machine, "hl"), vec![Action::ReviewPrevHunk]);
@@ -3531,7 +3519,7 @@ mod tests {
 
     #[test]
     fn review_h_maiusculo_e_unidade_arquivo() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(run(&mut machine, "Hk"), vec![Action::ReviewNextFile]);
         assert_eq!(run(&mut machine, "Hl"), vec![Action::ReviewPrevFile]);
@@ -3542,7 +3530,7 @@ mod tests {
         // j/k/l/;/J/:/K/L não são redefinidos em [review] — caem no
         // [visual], exatamente com o mesmo significado de sempre
         // (ADR 0008 §4: "o que não estiver nela cai no [visual]").
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(
             run(&mut machine, "j;kl"),
@@ -3561,7 +3549,7 @@ mod tests {
 
     #[test]
     fn review_bloqueia_verbo_selecao_colar_e_repetir_por_nome_de_acao() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         for key in ['d', 'c', 'x', 's', 'S', 'y', '.'] {
             assert_eq!(
@@ -3579,7 +3567,7 @@ mod tests {
 
     #[test]
     fn review_esc_sem_pendente_sai_para_visual() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(
             machine.handle_key(Key::escape(), false),
@@ -3590,7 +3578,7 @@ mod tests {
 
     #[test]
     fn review_esc_cancela_pendente_antes_de_sair() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         run(&mut machine, "h"); // unidade "trecho" pendente, esperando k/l
         assert!(machine.pending_hint(&english_catalog()).is_some());
@@ -3614,14 +3602,14 @@ mod tests {
         // "g" não está em [review] — cai no [visual], que o liga ao
         // prefixo "go" (global); "g h" é uma entrada nova desse
         // prefixo, não de [review] (ADR 0008 §4).
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.enter_review();
         assert_eq!(run(&mut machine, "gh"), vec![Action::GotoHunk]);
     }
 
     #[test]
     fn goto_hunk_funciona_fora_da_revisao_tambem_pois_e_global() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, "gh"), vec![Action::GotoHunk]);
     }
 
@@ -3630,7 +3618,7 @@ mod tests {
         // "ADR 0008 §4: uma tecla de movimento remapeada pelo usuário
         // tem que valer na revisão também" — simulado aqui com um
         // keymap.toml que troca "move-right" de ";" para "z".
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.set_keymap(
             crate::keymap::Keymap::from_toml_str(
                 r#"[visual]
@@ -3652,7 +3640,7 @@ z = "move-right"
         // keymap.toml que move "apagar" pra "z" continua bloqueado em
         // Review, porque o que importa é que "z" resolveria pra um
         // verbo (ADR 0008 §4).
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         machine.set_keymap(
             crate::keymap::Keymap::from_toml_str(
                 r#"[visual]
@@ -3670,7 +3658,7 @@ z = { verb = "delete" }
 
     #[test]
     fn command_catalog_so_mostra_comandos_de_review_dentro_da_revisao() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         let outside = machine.command_catalog(&english_catalog());
         assert!(
             !outside.iter().any(|entry| entry.name == "review-accept"),
@@ -3698,14 +3686,14 @@ z = { verb = "delete" }
 
     #[test]
     fn leader_r_opens_the_replace_prompt() {
-        let mut machine = Machine::new();
+        let mut machine = zigen();
         assert_eq!(run(&mut machine, " r"), vec![Action::PromptReplace]);
         assert_eq!(machine.state(), ModalState::Visual);
     }
 
     #[test]
     fn replace_is_a_palette_command_reached_by_leader_r() {
-        let machine = Machine::new();
+        let machine = zigen();
         let catalog = machine.command_catalog(&english_catalog());
         let entry = catalog
             .iter()
@@ -3716,7 +3704,7 @@ z = { verb = "delete" }
 
     #[test]
     fn default_replace_tables_bind_the_planned_keys() {
-        let machine = Machine::new();
+        let machine = zigen();
         let field = |key: Key| machine.replace_action(key, false);
         let step = |key: Key| machine.replace_action(key, true);
 
@@ -3769,7 +3757,7 @@ z = { verb = "delete" }
 
     #[test]
     fn replace_keys_follow_the_physical_layout_both_ways() {
-        let machine = Machine::with_layout(Layout::QwertyAbnt);
+        let machine = zigen_on(Layout::QwertyAbnt);
         // ABNT2's "ç" sits where qwerty's ";" is; nothing in the replace
         // tables is on that key, but the lookup still goes through the
         // translation like every other table.
@@ -3785,9 +3773,9 @@ z = { verb = "delete" }
 
     #[test]
     fn a_replace_action_in_the_wrong_table_is_a_keymap_error() {
-        let source = format!("{}\n[replace_step.extra]\n", crate::DEFAULT_TOML);
+        let source = format!("{}\n[replace_step.extra]\n", zigen::KEYMAP);
         assert!(Keymap::from_toml_str(&source).is_err());
-        let wrong = crate::DEFAULT_TOML.replace(
+        let wrong = zigen::KEYMAP.replace(
             "a = \"replace-accept-rest\"",
             "a = \"replace-toggle-regex\"",
         );
@@ -3799,7 +3787,7 @@ z = { verb = "delete" }
 
     #[test]
     fn replace_step_hint_lists_the_step_table() {
-        let machine = Machine::new();
+        let machine = zigen();
         let hint = machine.replace_step_hint(&english_catalog());
         assert_eq!(hint.entries.len(), 7);
         assert!(

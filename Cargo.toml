@@ -10,6 +10,7 @@ members = [
     "crates/ae-translations",
     "crates/ae-mcp",
     "crates/ae-syntax",
+    "crates/zigen",
 ]
 
 [workspace.package]

@@ -30,6 +30,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-segmentation",
  "unicode-width 0.1.12",
+ "zigen",
 ]
 
 [[package]]
@@ -56,6 +57,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.1+spec-1.1.0",
  "toml_edit",
+ "zigen",
 ]
 
 [[package]]
@@ -81,6 +83,7 @@ dependencies = [
  "ae-translations",
  "serde",
  "toml 1.2.1+spec-1.1.0",
+ "zigen",
 ]
 
 [[package]]
@@ -2900,6 +2903,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "zigen"
+version = "0.1.0"
 
 [[package]]
 name = "zmij"

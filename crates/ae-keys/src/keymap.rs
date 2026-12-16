@@ -1,8 +1,6 @@
-//! O keymap do ae, carregado de `keymap/default.toml` — nunca
-//! espalhado pelo código Rust. A especificação completa (a ideia dos
-//! radicais e compostos, as regras, as classes, a tabela de teclas)
-//! vive em `docs/keys.md`; este módulo só sabe interpretar o formato
-//! TOML que a implementa.
+//! A keymap: the TOML of a key system, parsed. Which keys exist is
+//! data the caller passes in; this module only knows the format (the
+//! one in use is specified in `crates/zigen/SPEC.md`).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -15,10 +13,6 @@ use crate::machine::{
     Action, CatalogEntry, CommandTarget, ModalState, NAMED_ACTIONS, Object, SystemAction, Unit,
     Verb, all_command_names, plain_motion_for,
 };
-
-/// O keymap embutido no binário — a única fonte de verdade para
-/// atalhos; ver `docs/decisions/0004-especificacao-de-teclas-no-nas.md`.
-pub const DEFAULT_TOML: &str = include_str!("../keymap/default.toml");
 
 /// Erro ao carregar um keymap: TOML malformado, tecla, ação ou objeto
 /// desconhecido.
@@ -316,11 +310,6 @@ impl Keymap {
         raw.resolve()
     }
 
-    /// O keymap padrão embutido (`keymap/default.toml`).
-    pub fn default_keymap() -> Self {
-        Keymap::from_toml_str(DEFAULT_TOML).expect("keymap/default.toml deveria ser válido")
-    }
-
     pub(crate) fn objects_horizontal(&self) -> &HashMap<Key, Object> {
         &self.objects_horizontal
     }
@@ -607,6 +596,9 @@ impl Keymap {
     /// also reachable through `[visual]`/system/`[prefixes.*]`
     /// (global — e.g. `goto-hunk`, in `[prefixes.go]`) keep showing up
     /// in any state.
+    ///
+    /// The groups aren't the keymap's: `Machine::command_catalog` fills
+    /// them in.
     pub(crate) fn catalog(
         &self,
         state: ModalState,
@@ -660,7 +652,7 @@ impl Keymap {
                     ctrl,
                     destructive,
                     target: command_target(name),
-                    group: crate::groups::group_of(name),
+                    group: None,
                     aliases: self.aliases_for(name),
                 }
             })
@@ -1318,6 +1310,10 @@ mod tests {
     use super::*;
     use crate::key::KeyCode;
 
+    fn zigen_keymap() -> Keymap {
+        Keymap::from_toml_str(zigen::KEYMAP).expect("zigen's keymap is valid")
+    }
+
     /// The embedded English catalog, no override — every test that
     /// needs a `&ae_translations::Catalog` to call `describe`/`catalog` uses
     /// this one.
@@ -1366,7 +1362,7 @@ mod tests {
 
     #[test]
     fn carrega_o_keymap_padrao_embutido() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         assert_eq!(
             keymap.visual.get(&Key::char('j')),
             Some(&Binding::Action(Action::MoveLeft))
@@ -1431,7 +1427,7 @@ mod tests {
         // docs/decisions/0014-linha-de-comando-direta.md, split-key
         // amendment: ">" replaces "/", which moved to the "split"
         // prefix (docs/decisions/0015-windows.md).
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         assert_eq!(
             keymap.visual.get(&Key::char('>')),
             Some(&Binding::Action(Action::OpenCommandLine))
@@ -1496,7 +1492,7 @@ j = "voar"
 
     #[test]
     fn describe_cai_no_proprio_nome_sem_descricao() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = english_catalog();
         assert_eq!(keymap.describe("inexistente", &catalog), "inexistente");
         assert_eq!(keymap.describe("delete", &catalog), "delete");
@@ -1533,7 +1529,7 @@ y = "move-down"
     fn remapear_um_movimento_no_toml_remapeia_o_objeto_junto() {
         // O mesmo movimento (mover à direita), ligado a uma tecla
         // diferente da do default.toml: o objeto segue a tecla nova.
-        let padrao = Keymap::default_keymap();
+        let padrao = zigen_keymap();
         assert_eq!(
             padrao.objects_horizontal().get(&Key::char('z')),
             None,
@@ -1554,7 +1550,7 @@ z = "move-right"
 
     #[test]
     fn classe_sistema_no_keymap_padrao() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         assert_eq!(
             keymap.system_action(&Key::char('s')),
             Some(SystemAction::Save)
@@ -1582,7 +1578,7 @@ z = "move-right"
 
     #[test]
     fn catalogo_inclui_acao_direta_verbo_unidade_e_prefixo_resolvido() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
 
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
@@ -1620,7 +1616,7 @@ z = "move-right"
         // tecla de um movimento, só que no papel de objeto) — exceto
         // "current-line", que não tem tabela nenhuma (é "o verbo
         // repetido"), então aparece sem atalho.
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
         let find = |name: &str| catalog.iter().find(|entry| entry.name == name);
         let names: Vec<&str> = catalog.iter().map(|entry| entry.name.as_str()).collect();
@@ -1649,7 +1645,7 @@ z = "move-right"
 
     #[test]
     fn catalogo_classe_sistema_ctrl_so_na_primeira_tecla() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
 
         let save = catalog
@@ -1682,7 +1678,7 @@ z = "move-right"
         // [system] do — before this, every window command here
         // showed with no key at all (hard-coded in
         // `universal_action`, never a keymap table).
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
         let find = |name: &str| {
             catalog
@@ -1718,7 +1714,7 @@ z = "move-right"
 
     #[test]
     fn catalogo_e_deterministico_e_sem_nomes_duplicados() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
         let catalog = english_catalog();
         let first = keymap.catalog(ModalState::Visual, &catalog);
         let second = keymap.catalog(ModalState::Visual, &catalog);
@@ -1750,7 +1746,7 @@ z = "move-right"
         // da camada de mesclagem do ae-config (ver
         // crates/ae-config/src/keymap_layer.rs pro teste de ponta a
         // ponta com "chave = false").
-        let keymap = Keymap::from_toml_str(&DEFAULT_TOML.replace(
+        let keymap = Keymap::from_toml_str(&zigen::KEYMAP.replace(
             "z = { action = \"history-delete\", destructive = true }\n",
             "",
         ))
@@ -1775,7 +1771,7 @@ z = "move-right"
 
     #[test]
     fn the_time_prefix_holds_the_history_keys() {
-        let keymap = Keymap::default_keymap();
+        let keymap = zigen_keymap();
 
         // Ctrl+t is gone; "@" in [visual] and "M-@" in [universal]
         // open the same "time" prefix.
@@ -1830,7 +1826,10 @@ z = "move-right"
 
     #[test]
     fn a_leftover_system_prefixes_table_is_ignored() {
-        let source = format!("{DEFAULT_TOML}\n[system_prefixes.tempo]\nn = \"checkpoint-new\"\n");
+        let source = format!(
+            "{}\n[system_prefixes.tempo]\nn = \"checkpoint-new\"\n",
+            zigen::KEYMAP
+        );
         let keymap = Keymap::from_toml_str(&source).expect("an old table must not break loading");
         assert_eq!(keymap.system_action(&Key::char('t')), None);
     }
@@ -1847,11 +1846,11 @@ z = "move-right"
         );
     }
 
-    // `DEFAULT_TOML` já termina com `[aliases]` (vazia) — acrescentar
+    // `zigen::KEYMAP` já termina com `[aliases]` (vazia) — acrescentar
     // linhas direto no fim do fonte preenche essa mesma tabela, sem
     // reabrir a seção (TOML recusa declarar `[aliases]` duas vezes).
     fn default_toml_com_alias(alias: &str, alvo: &str) -> String {
-        format!("{DEFAULT_TOML}\n{alias} = \"{alvo}\"\n")
+        format!("{}\n{alias} = \"{alvo}\"\n", zigen::KEYMAP)
     }
 
     #[test]

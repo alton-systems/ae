@@ -16,7 +16,7 @@ window-resize-no-border = No border to move on that axis.
 # name `ae-keys` knows about (`ae_keys::Keymap::describe`), keyed
 # `command-desc-<name>`. The list of names itself (which keys exist
 # here) comes from `ae-keys::all_command_names` and the prefix names
-# declared in `crates/ae-keys/keymap/default.toml` — never from a
+# declared in `crates/zigen/keymap/default.toml` — never from a
 # user's `keymap.toml`, which stopped being able to override a
 # description directly once this catalog took over (§2; a leftover
 # `[commands]` table there is simply ignored, warned by
@@ -483,7 +483,7 @@ message-history-empty = No messages yet.
 palette-prompt = Command palette
 palette-empty = no command found
 # The palette's sections: the commands used lately, then one per group
-# of `crates/ae-keys/keymap/groups.toml`.
+# of `crates/zigen/keymap/groups.toml`.
 palette-group-recent = recent
 palette-group-movement = movement
 palette-group-editing = editing
@@ -532,6 +532,7 @@ history-prune-keys-removed = { $count ->
 check-config-valid = Valid configuration.
 config-warnings-prefix = Config warning(s) — { $details }
 config-invalid-using-default = Invalid configuration, using the default — { $details }
+key-system-emergency = Emergency keys: Enter writes, Esc stops, p palette, > command line, Ctrl+S saves, Ctrl+Q quits — the key system did not load: { $details }
 catalog-warnings-prefix = Interface catalog warning(s) — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,

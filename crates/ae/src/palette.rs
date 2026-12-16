@@ -80,7 +80,7 @@ impl Palette {
     /// complete a pending verb, so there's nothing for `Enter` to run.
     pub fn new(mut all: Vec<CatalogEntry>, recent: &[String]) -> Self {
         all.retain(|entry| entry.target.is_some());
-        all.sort_by_cached_key(|entry| (entry.group, key_order(entry)));
+        all.sort_by_cached_key(|entry| (entry.group.clone(), key_order(entry)));
         let mut palette = Palette {
             all,
             matcher: Matcher::new(Config::DEFAULT),
@@ -211,7 +211,7 @@ impl Palette {
                 return Some("recent");
             }
             let entry = &self.all[*self.visible.get(position)?];
-            entry.group.map(|group| group.name)
+            entry.group.as_ref().map(|group| group.name.as_str())
         };
         let name = section(position)?;
         let starts = position == 0 || section(position - 1) != Some(name);
@@ -321,7 +321,8 @@ mod tests {
     fn default_palette(recent: &[&str]) -> Palette {
         let catalog = ae_translations::Catalog::load("en", None).0;
         let recent: Vec<String> = recent.iter().map(|name| name.to_string()).collect();
-        Palette::new(ae_keys::Machine::new().command_catalog(&catalog), &recent)
+        let machine = ae_keys::Machine::new(&crate::load_key_system(), ae_keys::Layout::Qwerty);
+        Palette::new(machine.command_catalog(&catalog), &recent)
     }
 
     /// Each section's title and the commands under it.

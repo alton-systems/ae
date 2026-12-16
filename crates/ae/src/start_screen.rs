@@ -396,7 +396,7 @@ mod tests {
     fn a_remapped_key_shows_its_new_binding() {
         let mut app = app_with_start_screen(Layout::Qwerty);
         let keymap = ae_keys::Keymap::from_toml_str(
-            &ae_keys::DEFAULT_TOML.replace("o = \"open-file\"\n", "e = \"open-file\"\n"),
+            &zigen::KEYMAP.replace("o = \"open-file\"\n", "e = \"open-file\"\n"),
         )
         .expect("valid keymap with open-file on e");
         app.modal.set_keymap(keymap);

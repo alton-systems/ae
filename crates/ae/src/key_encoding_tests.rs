@@ -305,7 +305,7 @@ fn cases() -> Vec<Case> {
 /// What the machine does with `key` after `before`: its actions, its
 /// state and its pending hint — everything a binding can change.
 fn resolve(layout: Layout, before: &[char], key: Key) -> String {
-    let mut machine = Machine::with_layout(layout);
+    let mut machine = Machine::new(&crate::load_key_system(), layout);
     for &prefix in before {
         machine.handle_key(Key::char(prefix), false);
     }
@@ -343,10 +343,14 @@ fn every_encoding_resolves_like_its_canonical_key() {
 #[test]
 fn capital_u_resolves_in_the_replace_step_on_both_layouts() {
     let key = translate_key(KeyEvent::new(KeyCode::Char('U'), SHIFT)).unwrap();
-    let want = Machine::with_layout(Layout::Qwerty).replace_action(Key::char('U'), true);
+    let want = Machine::new(&crate::load_key_system(), Layout::Qwerty)
+        .replace_action(Key::char('U'), true);
     assert!(want.is_some());
     for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
-        assert_eq!(Machine::with_layout(layout).replace_action(key, true), want);
+        assert_eq!(
+            Machine::new(&crate::load_key_system(), layout).replace_action(key, true),
+            want
+        );
     }
 }
 
