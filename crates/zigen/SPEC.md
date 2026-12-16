@@ -57,10 +57,11 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
   pela regra 3). Funciona tanto sozinha (movimento puro)
   quanto depois de um verbo (formando um objeto composto, ex. `d w ;`).
 - **Composto**: a sequência completa de teclas até ela resolver numa
-  ação — `d ;`, `d w ;`, `g l`, `SPC f` são todos compostos.
+  ação — `d ;`, `d w ;`, `g -`, `SPC f` são todos compostos.
 - **Prefixo**: uma tecla que, sozinha, não faz nada e espera mais uma
   tecla pra escolher entre um conjunto fechado de ações — `g` (ir
-  para) e `Espaço` (líder).
+  para) e `Espaço` (líder). A prefix may hold another prefix (`# q`,
+  `| !`), but never open itself.
 - **Frase**: uma sequência de compostos digitada no estado Sequential,
   mostrada antes de executar — é o que a IA vai propor, no marco 4.
 - **Estado**: Insert, Visual, Sequential ou Review — ver §5.4 e §5.10.
@@ -82,8 +83,12 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    para falar com a IA (a "tia"); `Shift+Espaço` abre a paleta de
    comandos, só no Visual — essa combinação depende do protocolo de
    teclado do Kitty pra distinguir de um `Espaço` comum (sem ele,
-   continua sendo só o líder). `Espaço p`, dentro do próprio líder,
-   abre a mesma paleta em qualquer terminal (ver §5.9).
+   continua sendo só o líder). `* Space`, the list of commands, opens
+   the same palette in any terminal (§5.9, §5.15).
+
+   **A doubled key means "this"**: `d d` is this line, `# q q` this
+   window, `g g` the plain destination of "go". It never means "list";
+   lists are the `*` radical (§5.15).
 3. **Shift intensifica.** Leva o significado ao extremo — tanto a
    *distância* de uma direção (`j` → `J`: um caractere → o início da
    linha) quanto o *tamanho* de uma unidade (`w` → `W`: palavra →
@@ -130,15 +135,34 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 |---|---|---|---|
 | Texto | tecla sem modificador | mover e editar o texto | Visual |
 | Intensidade | Shift | o mesmo significado, no extremo | Visual |
-| Alternar | Alt | trocar entre duas coisas — texto e comando (`Alt+Espaço`), ou janela: navegar, dividir, e o resto da gerência (§5.8) | todos |
+| Alternar | Alt | trocar entre duas coisas — texto e comando (`Alt+Espaço`), uma janela e outra, um buffer e o anterior (§5.8) | todos |
 | Sistema | Ctrl | o editor como programa: arquivos, buffers, sessão | todos |
 | Ir para | prefixo `g` | saltar para um destino | Visual |
 | Líder | prefixo `Espaço` | comandos de alto nível sobre o texto | Visual |
+| Windows | prefix `#` (`Alt+#` from any state) | the window itself: zoom, close, resize (§5.8) | Visual (`Alt+#`: all) |
+| Lists | prefix `*` | open a list to pick from or read (§5.15) | Visual |
 | Time | prefix `@` (`Alt+@` from any state) | history, checkpoints and the review: the text at a point in time (§5.14) | Visual (`Alt+@`: all) |
 
 Para decidir onde uma ação nova entra: mexe no **texto**, sem
 modificador; **alterna** entre duas coisas, Alt; mexe no **editor como
 programa**, Ctrl; é um **comando de alto nível**, líder.
+
+Some radicals are symbols, chosen for what they look like or already
+mean elsewhere. Each keeps its meaning inside every prefix:
+
+| Key | Meaning | Where |
+|---|---|---|
+| `-` | the line | `d -`, `g -`, `/ -`, `@ -` |
+| `*` | a list | `* Space`, `* b`, … (§5.15) |
+| `!` | the opposite of the key after it | `\| ! Enter` (§5.12) |
+| `#` | windows (a screen cut into panes) | §5.8 |
+| `/` | split | §5.8, `\| /` |
+| `\|` | cursors and selections | §5.12 |
+| `@` | a point in time | §5.14, `* @` |
+| `>` | the command line and its area | §5.9, `* >` |
+
+The exception is `# +` / `# -`: next to `+`, `-` is "less", not the
+line.
 
 ## 5. A especificação completa das teclas
 
@@ -163,7 +187,7 @@ sentido para a unidade (ex.: `w k`) não faz nada — a unidade é
 cancelada, como um prefixo. `p` sozinho (sem Shift) é reservado e não
 faz nada — ver §6.
 
-**Com a quebra de linha visual ligada** (`wrap`/`M-w`,
+**Com a quebra de linha visual ligada** (`wrap`/`/ -`,
 docs/decisions/0011-quebra-de-linha.md §4), `k`/`l` (`move-down`/
 `move-up`) andam por linha **visual**, não lógica — como `gj`/`gk` do
 Vim: o natural pra ler um parágrafo quebrado em várias linhas da tela.
@@ -209,7 +233,7 @@ de transferência, a de `x` fala ("recorta").
 |---|---|
 | qualquer movimento **horizontal** (`j`, `;`, `J`, `:`, `w j`, `w ;`) | do cursor até o destino do movimento, por caractere. Pra frente, o caractere de destino **não** entra: `d ;` apaga exatamente um caractere; `d w ;` apaga até o início da próxima palavra; `d :` apaga até o fim da linha, sem a quebra de linha |
 | qualquer movimento **vertical** (`k`, `l`, `K`, `L`, `W k`, `W l`) | por linha: linhas inteiras, da linha do cursor até a linha de destino, inclusive. `d k` apaga a linha atual e a de baixo; `d K` apaga da linha atual até o fim do arquivo |
-| o próprio verbo repetido (`d d`, `c c`, `x x`) | a linha atual inteira, com a quebra de linha |
+| `-` (`d -`, `c -`, `x -`), or the verb doubled (`d d`, `c c`, `x x`) | a linha atual inteira, com a quebra de linha. `-` is the line radical, data in `[objects.line]`; the doubled verb is "this" (§3), part of the grammar |
 | `a` | o arquivo inteiro. `d a` e `x a` pedem confirmação (a mesma combinação repetida confirma) e, como qualquer outro objeto de `d`/`x`, copiam o conteúdo pra área de transferência antes de apagar |
 
 Uma tecla que não é objeto válido depois de um verbo **não executa
@@ -249,7 +273,7 @@ dois lugares.
 | Teclas | Destino |
 |---|---|
 | `g g` | início do arquivo |
-| `g l` | uma linha (pede o número) |
+| `g -` | a line (asks for its number) |
 | `g h` | o trecho atual, na revisão — "ir para" (`g`) o lugar d`o` trecho (`h`, docs/decisions/0008-modo-de-revisao.md §4); global, mas sem efeito fora da revisão (não há trecho atual) |
 | `g c` | uma posição em caracteres (reservado, não implementado) |
 | `g f` | a definição de uma função (reservado, depende de LSP) |
@@ -259,7 +283,6 @@ dois lugares.
 | Teclas | Ação |
 |---|---|
 | `Espaço f` | buscar |
-| `Espaço p` | paleta de comandos (ver §5.9) |
 | `Espaço r` | search and replace, with a live preview (§5.11) |
 | `Espaço h` | ajuda (reservado, não implementado — ver §7) |
 | `Espaço Espaço` | entrar no Sequential |
@@ -271,16 +294,28 @@ unidade `w`/`W` (§5.1).
 
 | Atalho | Ação |
 |---|---|
-| `Ctrl+s` | salvar |
+| `Ctrl+s` / `Ctrl+Enter` | salvar |
 | `Ctrl+q` | sair do editor (pergunta se houver alterações não salvas, em qualquer buffer) |
 | `Ctrl+o` | seletor de arquivos: abre num buffer novo, ou troca pro já aberto |
-| `Ctrl+k` | close the current buffer (asks if it has unsaved changes). A window that showed it goes back to its previous buffer; closing the last real buffer brings back `*intro*` (§5.13), or an empty `[no name]` with `start_screen` off |
 | `Ctrl+r` | recarregar o buffer atual a partir do disco (pergunta se tiver alterações não salvas) |
+
+**`Ctrl+Enter`** only arrives where the terminal reports it, through
+the Kitty keyboard protocol. Elsewhere the terminal sends the same
+byte for it as for `Enter`, so ae sees a plain `Enter`: in Insert that
+is a new line, not a save. `Ctrl+s` works everywhere, and is the key
+the palette shows.
+
+**Closing a buffer has no key.** `close-buffer` is in the palette and
+on the command line (`>close-buffer`). It asks if there are unsaved
+changes; running it again closes. A window that showed the buffer goes
+back to its previous one; closing the last real buffer brings back
+`*intro*` (§5.13), or an empty `[no name]` with `start_screen` off.
 
 `o` and `b` are no longer Visual commands. Opening a file is the
 editor acting as a *program*, so it's `Ctrl+o`; switching buffers only
 alternates what a window shows, so it's the alternate class, `Alt+b`
-and `Alt+Shift+b` (§5.8). Open, save, reload and close stay Ctrl.
+(§5.8), and the list of them is a list, `* b` (§5.15). Open, save and
+reload stay Ctrl.
 
 **`Ctrl+o` — seletor de arquivos.** Em vez de um prompt de caminho,
 abre uma sobreposição de tela inteira com a lista de arquivos do
@@ -307,7 +342,7 @@ checkout`, um formatador rodando fora do ae, outro programa editando
 o mesmo arquivo): o ae avisa na echo area (regra 8), sem recarregar
 sozinho, e `Ctrl+r` é quem recarrega de propósito. `Ctrl+s` nunca
 sobrescreve uma mudança externa sem perguntar — pede a mesma
-confirmação (repetir a tecla) de `Ctrl+q`/`Ctrl+k`. Ver
+confirmação (repetir a tecla) de `Ctrl+q`. Ver
 docs/decisions/0005-historico-com-autoria.md §1.
 
 Esta tabela é dados: vive em `[system]`, em `default.toml`; a
@@ -324,45 +359,58 @@ Não use combinações de Ctrl que cheguem iguais a outras teclas no
 terminal: `Ctrl+i` (Tab), `Ctrl+m` e `Ctrl+j` (Enter), `Ctrl+[` (Esc),
 `Ctrl+h` (Backspace em alguns terminais).
 
-A gerência de janelas (dividir, fechar, redimensionar) não é desta
-classe — é inteira da classe alternar (§5.8, docs/decisions/
-0015-windows.md, emenda 2026-12-12): Ctrl é a classe *sistema*, Alt
-já era onde janela vivia (navegação), então o resto junta ali, em vez
-de um segundo prefixo redundante.
+Window management isn't this class either: Ctrl is the editor as a
+program. It is the `#` prefix and the Alt keys, §5.8.
 
 ### 5.8 Classe alternar (Alt, em todos os estados)
 
 Alt é a classe de **alternar entre duas coisas** — não só janelas.
 `Alt+Espaço` (§5.4) é o exemplo central: alterna entre escrever texto
-e dar comandos. Janela — navegar, dividir, e o resto da gerência —
-mora aqui inteira (docs/decisions/0015-windows.md, emenda
-2026-12-12), não dividida com a classe sistema:
+e dar comandos. Every key here works the same from Insert, Visual and
+Review. They live in `[universal]`, so someone whose window manager
+already takes Alt can remap them all (docs/config.md).
 
-A gerência de janelas segue os padrões do i3 (docs/decisions/
-0015-windows.md, emenda i3): `$mod` do i3 vira Alt aqui — livre em
-quem usa i3 de verdade, já que lá `$mod` é a tecla Super. Quem usa
-outro gerenciador de janelas que precise de Alt pode remapear
-qualquer entrada desta tabela em `[universal]` (docs/config.md).
-
-| Atalho | Ação | Por quê esta letra |
+| Shortcut | Action | Why this key |
 |---|---|---|
-| `Alt+Espaço` | alterna entre Insert e Visual (texto ↔ comando) — `[insert]`/`[visual]`, não `[universal]`: o destino depende do estado | — |
-| `Alt+w` | alterna a quebra de linha visual (ligada ↔ desligada), só no buffer atual — docs/decisions/0011-quebra-de-linha.md §1; mesma tabela que `Alt+Espaço` | — |
-| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | ir para a janela à esquerda / direita / abaixo / acima | os radicais direcionais de sempre (§1), iguais aos do i3 |
-| `Alt+f` | alternar **zoom** da janela ativa (tela cheia, restaura o layout e as proporções de antes ao repetir) | `f` do i3's "**f**ullscreen", mesma tecla |
-| `Alt+Shift+Q` | **f**echar esta janela (o buffer continua aberto) | `Q` do i3's `$mod+Shift+q` ("**q**uit"/kill); Shift é a guarda contra fechar sem querer, mesma razão do i3 |
-| `Alt+q` | prefix: close **another** window without moving to it (the close prefix, below) | the same `q` as `Alt+Shift+Q`, without the Shift guard — the prefix's own second key is the guard |
-| `Alt+s` | manter **s**ó esta janela | livre, mnemônico ("só") |
-| `Alt+i` | **i**gualar os tamanhos de todas as janelas | livre, mnemônico ("igualar") |
-| `Alt+e` | inverter o **e**ixo da divisão que contém diretamente a janela ativa (lado a lado ↔ empilhada) | `e` do i3's "**e**ixo"/`layout toggle split` |
-| `Alt+r` | entrar no modo **r**edimensionar (tabela abaixo) | `r` do i3's `mode "resize"` |
-| `Alt+b` | the window's previous **b**uffer — press again to go back (a toggle, like Vim's `Ctrl+^`) | **b**uffer; alternating between two buffers is this class's idea |
-| `Alt+Shift+B` | the buffer list (below) | Shift intensifies: from the one previous buffer to all of them |
+| `Alt+Space` | Insert ↔ Visual (text ↔ command) — in `[insert]`/`[visual]`, not `[universal]`: where it goes depends on the state | — |
+| `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | go to the window on the left / right / below / above | the direction radicals (§1), as in i3 |
+| `Alt++` / `Alt+-` | grow / shrink the active window, the same as `# +` / `# -` | more, less |
+| `Alt+b` | the window's previous **b**uffer — press again to go back (a toggle, like Vim's `Ctrl+^`) | alternating between two buffers is this class's idea |
+| `Alt+#` | the windows prefix (below) | the Alt form opens the same prefix from Insert |
+| `Alt+/` | the split prefix (below); `Alt+/ -` toggles the wrap | the same |
+| `Alt+@` | the time prefix (§5.14) | the same |
 
 `Alt+Shift+j`/`;`/`k`/`l` ficam deliberadamente sem ação — reservadas
 pra um futuro "mover janela", como no i3 (docs/decisions/
-0015-windows.md, emenda i3). Dividir saiu daqui: é o prefixo `/`,
-abaixo (emenda da tecla de divisão).
+0015-windows.md, emenda i3).
+
+**Windows prefix (`#`):** what acts on the window itself. `#` in
+Visual and Review, `Alt+#` from any state. It lives in
+`[prefixes.windows]` (docs/decisions/0015-windows.md, zigen
+amendment):
+
+| Keys | Action | Why this key |
+|---|---|---|
+| `# Enter` | **zoom** the active window (full screen; again restores the layout and its proportions) | `Enter` goes into what is here |
+| `# q` + `j` `;` `k` `l` or `1`–`9` | close another window (the close prefix, below) | **q**uit, as in `Ctrl+q` |
+| `# q q` | close this window (its buffer stays open) | doubled = "this" (§3) |
+| `# Q` | keep only this window | Shift intensifies: close all the others |
+| `# =` | equalize every window's size | `=` |
+| `# /` | flip the axis of the split that directly holds the active window (side by side ↔ stacked) | `/` is split |
+| `# +` / `# -` | grow / shrink the active window | more, less |
+
+`# +` and `# -` **re-arm** the prefix, as `| k` does (§5.12):
+`# + + +` grows three steps. The first key after `#` sees the whole
+table; once re-armed only `+` and `-` stay in it, and any other key
+leaves the prefix and runs as usual. `Esc` only leaves it.
+
+Growing moves the border of the split that directly holds the active
+window, whatever its axis; with a single window there is nothing to
+move. There is no resize mode any more. Its four commands
+(`resize-grow-width`, `resize-shrink-width`, `resize-grow-height`,
+`resize-shrink-height`), which pick the axis and can reach an outer
+split, stay in the palette and on the command line, without a key, and
+say so when there is no border on that axis.
 
 A nova janela sempre fica com o mesmo cursor/rolagem da janela que a
 originou — editar depois em qualquer uma das duas não desloca o
@@ -371,9 +419,7 @@ edição (`Cursor::after_change`), não refaz a edição do zero.
 
 **Prefixo `/` ("dividir"):** divide a janela ativa, criando a nova à
 esquerda/direita/embaixo/acima e dando foco a ela. Vive em
-`[prefixes.split]`, com os mesmos radicais direcionais de sempre —
-sem forma com Shift aqui, diferente de quando dividir ainda era
-`Alt+Shift+direção`: o próprio prefixo já diz "dividir":
+`[prefixes.split]`, com os mesmos radicais direcionais de sempre:
 
 | Tecla | Ação |
 |---|---|
@@ -381,6 +427,7 @@ sem forma com Shift aqui, diferente de quando dividir ainda era
 | `;` | dividir à direita |
 | `k` | dividir embaixo |
 | `l` | dividir acima |
+| `-` | toggle the visual line wrap, in this buffer only (docs/decisions/0011-quebra-de-linha.md §1): it splits a long line to fit the window |
 
 `Alt+/`, em `[universal]`, abre o mesmo prefixo — assim dividir
 funciona também a partir do Insert, sem sair dele primeiro. `Esc`
@@ -403,72 +450,38 @@ conduzir a sessão por ali. Mover o foco, dividir, fechar a janela
 ativa ou abrir a revisão primeiro tira do zoom, se estiver nele — o
 zoom nunca sobrevive a uma dessas quatro ações.
 
-**Close prefix (`Alt+q`):** closes a window other than the active
+**Close prefix (`# q`):** closes a window other than the active
 one, **focus staying where it is** (docs/decisions/0015-windows.md,
-close-prefix amendment). It lives in `[prefixes.close]`, opened by
-`"M-q"` in `[universal]`, so it works from Visual, Insert and Review:
+close-prefix amendment). It lives in `[prefixes.close]`, opened by `q`
+in `[prefixes.windows]`, so `Alt+# q` reaches it from Insert:
 
 | Key | Action |
 |---|---|
 | `j` / `;` / `k` / `l` | close the window to the left / right / below / above; with no window that way, a short message, and the prefix is gone |
 | `1`–`9` | close the window showing that number |
+| `q` | close this window |
 
 While the prefix is pending, every window shows its number large in
 its centre, like tmux's `display-panes`. The numbers follow the
 layout, left to right and top to bottom, so the same layout always
 gets the same numbers. The active window's own number closes it,
-the same as `Alt+Shift+Q`. `Esc` cancels; any other key cancels
-without running. The digits mean something only after `Alt+q`, so
+the same as `# q q`. `Esc` cancels; any other key cancels
+without running. The digits mean something only after `# q`, so
 they never meet `Alt+1`…`Alt+9`, reserved for workspaces. A prefix
 shows the labels because it binds a number (`close-window-<n>`), not
 because of its name — the hint lists only the directions, since the
 windows label themselves.
 
-The same rules as `Alt+Shift+Q` hold: the last window is never
+The rules of `# q q` hold for every one of them: the last window is never
 closed; closing the review window ends the review session; closing
 any window ends the zoom; a window's buffer stays open, and its
 cursors (§5.12) go with it.
 
-`grow-window`/`shrink-window` continuam existindo como comandos —
-aparecem na paleta de comandos (§5.9) — mas sem tecla padrão: o modo
-redimensionar, abaixo, é o caminho direto agora.
-
-**Modo redimensionar (`Alt+r`):** persiste até `Esc` ou `Enter`,
-como o `mode "resize"` do i3 — dentro dele as teclas não precisam de
-Alt, o modo inteiro já é o prefixo, mesmo princípio do estado
-`Review` (§5.10). Vive em `[resize]`, outra tabela de dados em
-`default.toml`:
-
-| Tecla | Ação | Por quê esta letra |
-|---|---|---|
-| `j` | diminuir a largura da janela ativa | radical direcional de sempre = esquerda; aqui afeta a largura porque é o eixo horizontal |
-| `;` | aumentar a largura da janela ativa | radical direcional de sempre = direita |
-| `k` | aumentar a altura da janela ativa | radical direcional de sempre = abaixo; aqui afeta a altura porque é o eixo vertical |
-| `l` | diminuir a altura da janela ativa | radical direcional de sempre = acima |
-| `i` | **i**gualar os tamanhos de todas as janelas | mesma ação, mesma tecla de `Alt+i` fora do modo |
-| `Esc` / `Enter` | saem do modo redimensionar | fixo no código (`Machine::handle_resize`), igual ao `Esc` do `Review` (§5.10) — nunca uma entrada da tabela |
-
-Cada direção move a borda mais próxima da janela ativa naquele eixo
-— sobe na árvore de janelas até achar a primeira divisão daquele
-eixo (`WindowTree::resize_on_axis`), pulando qualquer divisão mais
-próxima do eixo errado; se não existir nenhuma, a echo area mostra
-um aviso e o modo continua. Qualquer tecla fora da tabela (inclusive
-uma tecla válida em outro contexto) sai do modo **sem executar
-nada** — o modo redimensionar não tem fallback universal, diferente
-de Insert/Visual/Review.
-
-A gerência de janelas (inclusive `enter-resize` e as entradas de
-`[resize]`) vive em `default.toml` como dados — não em
-`[visual]`/`[insert]`, porque `[universal]` precisa valer em todo
-estado que cai no fallback universal (Visual, Insert, Review — não
-Sequential), não só num. `Machine::universal` consulta essa tabela
-antes de qualquer coisa fixa no código — como qualquer outra tabela
-do keymap, é dados: aparece na paleta de comandos (§5.9) com o
-atalho de verdade, e um `keymap.toml` pode remapear ou remover
-qualquer entrada, mesmo formato de `[visual]` (docs/config.md). Só
-`Backspace`/`Delete`/setas/`Tab` continuam fixos — não são comandos
-com nome, são o próprio editor de texto de base, sem o que uma tabela
-ou a paleta mostrariam.
+These keys are data, like any other table of the keymap: the palette
+(§5.9) shows them, and a `keymap.toml` can remap or remove each one
+(docs/config.md). Só `Backspace`/`Delete`/setas/`Tab` continuam fixos
+— não são comandos com nome, são o próprio editor de texto de base,
+sem o que uma tabela ou a paleta mostrariam.
 
 **Buffers, Emacs-style.** Switching buffers is the alternate class
 (it was `Ctrl+b` until §10's open decision was settled; `Ctrl+b` is
@@ -477,7 +490,7 @@ also tmux's default prefix, so inside tmux it never reached ae):
 - `Alt+b` (`previous-buffer`) goes to the active window's previous
   buffer; pressing it again comes back. Each window remembers its own
   previous buffer; with none yet, a short message says so.
-- `Alt+Shift+B` (`switch-buffer`) opens the buffer list, in the file
+- `* b` (`switch-buffer`, §5.15) opens the buffer list, in the file
   selector's picker (`Ctrl+o`): every open buffer, most recently used
   first (the active window's own buffer on top, the selection starting
   on the one before it); typing filters, fuzzy, the file name weighing
@@ -487,16 +500,16 @@ also tmux's default prefix, so inside tmux it never reached ae):
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
-  `*messages*` (`@ m`). They're listed and switched to like any
+  `*messages*` (`* >`). They're listed and switched to like any
   buffer. Switching away from the review's own window ends the review
-  session, as `Ctrl+o`/`Ctrl+k` from it do.
+  session, as `Ctrl+o` and `>close-buffer` from it do.
 
 ### 5.9 Paleta de comandos e linha de comando (Visual)
 
 | Atalho | Ação |
 |---|---|
 | `Shift+Espaço` | abre a paleta de comandos — só no Visual; depende do protocolo de teclado do Kitty (`supports_keyboard_enhancement`) pra distinguir de um `Espaço` comum |
-| `Espaço p` | abre a mesma paleta, em qualquer terminal — a entrada que funciona sem o protocolo do Kitty |
+| `* Space` | the list of commands (§5.15): the same palette, in any terminal |
 | `>` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
 The list is every command that can run on its own, with the user's
@@ -510,9 +523,9 @@ history) uses the which-key's alarm colour, with a `!` prefix.
 
 **Order.** With an empty search, the commands used lately come first,
 then one titled section per area, following the classes of §4:
-movement, editing, selections (`|`), windows (Alt), buffers and files
-(Ctrl, and the Alt keys that switch buffers), history and review (`@`),
-system. Inside a section they are sorted by key, with the ones without
+movement, editing, selections (`|`), windows (`#`, `/` and Alt),
+buffers and files (Ctrl, `Alt+b`, `* b`), history and review (`@`, and
+their lists in `*`), system. Inside a section they are sorted by key, with the ones without
 a key last. Which area a command belongs to is data:
 `crates/zigen/keymap/groups.toml`. A search has no sections; the best
 match comes first.
@@ -528,10 +541,6 @@ por nome ou descrição, sem diferenciar acentos nem maiúsculas);
 nenhuma tecla chega à máquina modal enquanto a paleta está ativa, do
 mesmo jeito que um prompt (regra 8, "a dica which-key segue a mesma
 ideia de camada por cima da barra de status").
-
-Em `Espaço`, no líder, `p` é livre pra isto: diferente do `p`
-sozinho em `[visual]` (reservado pra "dentro de"/"em volta de", §6),
-o namespace do líder é independente, e nada mais usa essa letra ali.
 
 **A mesma paleta também é a linha de comando**
 (docs/decisions/0013-linha-de-comando.md) — como o minibuffer do
@@ -629,7 +638,7 @@ paleta, generalizada pros três.
 Um nome exato (já resolvido por apelido) seguido de `Enter`, sem
 espaço nenhum digitado: se o comando pede argumento, entra em modo de
 argumentos com o campo vazio — a assinatura aparece esperando o
-argumento, **nunca** abre o prompt antigo (`@ n`/`g l`/etc. de
+argumento, **nunca** abre o prompt antigo (`@ n`/`g -`/etc. de
 antes da paleta existir). Se não pede argumento, despacha direto —
 mesmo resultado de selecionar esse nome na paleta sem argumento e
 apertar `Enter`. Um nome que não bate com nada mostra "comando
@@ -644,19 +653,19 @@ dentro da busca).
 Primeiro estado além de Insert/Visual/Sequential (§2/§5.4) — um
 buffer somente leitura com os trechos alterados de uma sessão de IA
 (ou de outro checkpoint escolhido), um por arquivo tocado
-(docs/decisions/0008-modo-de-revisao.md). Aberto por `@ v`/
-`@ V` (§5.14), nunca por uma tecla do próprio Visual, numa janela
+(docs/decisions/0008-modo-de-revisao.md). Aberto por `@ h`
+(§5.14) ou `* h` (§5.15), nunca por uma tecla do próprio Visual, numa janela
 nova ao lado da ativa (docs/decisions/0015-windows.md §5) — não mais
 substituindo o buffer da janela ativa.
 
 **O estado modal segue o foco.** `Review` só vale enquanto a janela
-da revisão é a ativa: mudar o foco pra ela (`@ v`, ou
+da revisão é a ativa: mudar o foco pra ela (`@ h`, ou
 `Alt+direção` indo até ela) entra em `Review`; sair da janela da
 revisão por qualquer um desses mesmos caminhos volta pro `Visual`. As
 teclas da tabela abaixo (aceitar/rejeitar/navegar por trecho) só
 fazem algo com a janela de revisão ativa — na janela do código ao
 lado, as mesmas teclas valem como `[visual]` normalmente. Fechar essa
-janela (`Esc`, `Alt+f`, ou `Alt+s` a partir de outra janela) encerra
+janela (`Esc`, `# q q`, ou `# Q` a partir de outra janela) encerra
 a sessão.
 
 **Mecanismo: uma camada sobre o `[visual]` resolvido, não uma cópia
@@ -760,8 +769,7 @@ docs/decisions/0017-search-and-replace.md.
 
 Like a prompt, it swallows every key: nothing reaches the modal
 machine while it's open, so its Alt keys can't collide with
-`[universal]`/`[visual]` (`Alt+w` is "whole word" here, not the wrap
-toggle). Every key below except `Esc` and `Backspace` lives in a keymap
+`[universal]`. Every key below except `Esc` and `Backspace` lives in a keymap
 table — `[replace]` for the fields, `[replace_step]` for the confirm
 step — and can be remapped in `keymap.toml` (docs/config.md).
 
@@ -774,7 +782,7 @@ step — and can be remapped in `keymap.toml` (docs/config.md).
 | `Enter` in search | move to the replacement |
 | `Enter` in replacement | replace every match |
 | `Alt+Enter` | step through the matches one by one (below) |
-| `Alt+x` | toggle regex (`$1`, `${name}`, `$$`, `\n` in the replacement) |
+| `Alt+r` | toggle regex (`$1`, `${name}`, `$$`, `\n` in the replacement) — VS Code's key, like the two below |
 | `Alt+c` | case: smart → exact → ignore |
 | `Alt+w` | toggle whole word — `w` is already ae's "word" unit |
 | `Up` / `Down` | past queries, per project |
@@ -816,41 +824,44 @@ ABNT2 it is Shift + the key left of `Z`; it is in neither layout
 diagram, so the qwerty-abnt translation leaves it alone, and it
 arrives as plain text under both the Kitty protocol and the legacy
 encoding.
-It is the only prefix that re-arms
-(`"|" = { prefix = "selections", rearm = ["k", "l", "n", "j", ";"] }`):
-after one of the keys that create or move cursors (`k l n j ;`), the
+It re-arms, like the windows prefix (§5.8)
+(`"|" = { prefix = "selections", rearm = ["k", "l", "TAB", "j", ";"] }`):
+after one of the keys that create or move cursors (`k l Tab j ;`), the
 prefix stays armed, so `| k k k` adds three cursors. The first key
 after `|` sees the whole table — an unknown one cancels, like any
 prefix. Once re-armed, only those five keys stay in the prefix (the
 which-key hint lists only them); any other key disarms it **and runs
 as usual**: `| k k d w ;` deletes a word at three cursors, `| k k u`
-undoes, `| k k Enter` enters Insert at three cursors. So `| d` removes
+undoes, `| k k Enter` enters Insert at three cursors. So `| u` removes
 the primary only right after `|`. `Esc` only disarms it.
 
 | Keys | Action |
 |---|---|
 | `\| k` | a new cursor one line below the primary, in the same column; it becomes the primary |
 | `\| l` | the same, one line above |
-| `\| n` | with no selection: every cursor selects the word under it. With one: the next occurrence of the primary's text (whole word when the selection is exactly a word, case-sensitive, wrapping around) is added as the new primary |
+| `\| Tab` | with no selection: every cursor selects the word under it. With one: the next occurrence of the primary's text (whole word when the selection is exactly a word, case-sensitive, wrapping around) is added as the new primary |
 | `\| ;` / `\| j` | the primary moves to the next / previous selection, wrapping around |
-| `\| d` | drops the primary selection; the next one becomes the primary |
-| `\| N` | every occurrence of the primary's text — its selection, or the word under it — becomes a selection (whole word when the text is one, case-sensitive); the primary stays on its own |
+| `\| u` | drops the primary selection; the next one becomes the primary |
+| `\| a` | every occurrence of the primary's text — its selection, or the word under it — becomes a selection (whole word when the text is one, case-sensitive); the primary stays on its own |
 | `\| f` | a prompt for a pattern: every match inside the selections (with none, in the whole buffer) becomes a selection; empty matches are left out |
 | `\| /` | each selection becomes one selection per line it covers, line endings left out; lines it only crosses with nothing on them give none |
-| `\| Enter` / `\| u` | a prompt for a pattern: keep / remove the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
+| `\| Enter` / `\| ! Enter` | a prompt for a pattern: keep / remove the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
 
-The prompts of `| f`, `| Enter` and `| u` are the `Space r` prompt
-(§5.11) with only the search field: the same `Alt+x` / `Alt+c` /
+The prompts of `| f`, `| Enter` and `| ! Enter` are the `Space r` prompt
+(§5.11) with only the search field: the same `Alt+r` / `Alt+c` /
 `Alt+w` options, the same history (`↑`/`↓`), and the matches
 highlighted as the pattern is typed. The first line says what
 `Enter` would do — `3 selections`, `keeps 2 of 3`, `removes 1 of 3`.
 `Enter` does it; `Esc` puts every selection back. No command makes
 more than **10,000** selections: past that it is refused, nothing
 changes, and the echo area asks to narrow the selection first;
-`| k`, `| l` and `| n` stop at the cap the same way.
+`| k`, `| l` and `| Tab` stop at the cap the same way.
 
 `k`/`l` keep their meaning (down/up), `;`/`j` theirs (forward/back),
-and `d` stays "remove". The primary is the one the view follows and
+`Tab` goes to the next one, `a` is "all" as in `d a`, and `u` rejects,
+as in the review. `!` is the opposite of the key after it, its own
+prefix (`[prefixes.opposite]`): `Enter` keeps the matching selections,
+so `! Enter` removes them. The primary is the one the view follows and
 the terminal cursor shows; the others draw with
 `ui.selection.secondary` (a muted background, not an underline —
 underline means a link, and later a diagnostic) and
@@ -891,10 +902,10 @@ in the middle — no backgrounds, boxes or headings:
    type  >sponsor<Enter>  to support ae
 
    type  Ctrl+o           to open a file
-   type  Space p          for all commands
+   type  * Space          for all commands
    type  >                for the command line
    type  / ç              to split the window
-   type  @ v              to review AI changes
+   type  @ h              to review AI changes
    type  Ctrl+q           to quit
 
     ● 394 hunks to review · 12 by claude-code
@@ -912,7 +923,7 @@ in the middle — no backgrounds, boxes or headings:
   a key drops its line.
 - **The live line**, in the "needs you" colour, shows only while there
   are hunks with no accept/reject mark since the review checkpoint: the
-  same checkpoint and hunks `@ v` opens on (§5.10), your own edits
+  same checkpoint and hunks `@ h` opens on (§5.10), your own edits
   aside. It names the agent only for what is known to be the agent's:
   "● 394 hunks to review · 12 by claude-code"; "● claude-code · 3 hunks
   to review" when all of them are; "● 394 hunks to review" when none is
@@ -921,7 +932,7 @@ in the middle — no backgrounds, boxes or headings:
   changes.
 - The screen is drawn in any window that shows `*intro*`. Keys do
   what they always do there: `Ctrl+o` opens a file in the window,
-  `Alt+b`/`Alt+Shift+B` switch away, and `*intro*` stays in the buffer
+  `Alt+b`/`* b` switch away, and `*intro*` stays in the buffer
   list.
 - **Start a new text:** entering Insert on `*intro*` (`Enter`,
   `Alt+Space`) opens a new empty `[no name]` buffer in the window,
@@ -933,7 +944,7 @@ in the middle — no backgrounds, boxes or headings:
 - **Back to it:** `intro` (palette or `>intro`, no key), like Vim's
   `:intro`, switches the window to `*intro*`, creating it if it was
   closed. It also comes back by itself when closing the last real
-  buffer (`Ctrl+k`) leaves only special buffers, unless `start_screen`
+  buffer (`>close-buffer`) leaves only special buffers, unless `start_screen`
   is off or it was `*intro*` itself being closed.
 - In a terminal too small for the block, only the title and the version
   show.
@@ -953,8 +964,7 @@ sponsor.rs`), so it can later point to GitHub Sponsors.
 review (docs/decisions/0005-historico-com-autoria.md,
 0008-modo-de-revisao.md). It reads as "at a point in time", the
 meaning it has in git's reflog syntax (`HEAD@{1}`, `@{yesterday}`),
-and it joins ae's symbol family: `/` split, `|` cursors, `>` command
-line, `@` time.
+and it joins ae's symbol family (§4).
 
 `@` opens it in Visual and Review; `Alt+@` (`[universal]`) opens the
 same prefix from any state, Insert included, the way `Alt+/` opens the
@@ -963,14 +973,14 @@ split prefix. In Insert a bare `@` is text.
 | Keys | Action | Why this key |
 |---|---|---|
 | `@ n` | new named checkpoint of the project | **n**ew |
-| `@ @` | list the checkpoints | time, twice: every time |
 | `@ =` | diff between the two most recent checkpoints | `=` compares |
 | `@ r` | restore a checkpoint | **r**estore |
-| `@ b` | authorship — the current file's edit history | **b**lame |
-| `@ m` | message history (the echo area's), in the read-only `*messages*` buffer, newest first | **m**essages |
-| `@ v` | review — opens in a new window beside the active one, on the default checkpoint (§5.10); with one open, only focuses it | **v**iew/review |
-| `@ V` | review — the list of checkpoints to choose from | Shift intensifies (rule 3): every option before deciding |
+| `@ -` | authorship — the current file's edit history (blame) | the line: who wrote it, and when |
+| `@ h` | review — opens in a new window beside the active one, on the default checkpoint (§5.10); with one open, only focuses it | `h` is the changed hunk (§5.10) |
 | `@ z` | delete the project's history (asks for the confirmation word) | rare and destructive, far from the rest; the hint and the palette show it apart, in the alarm colour |
+
+The checkpoint list (`* @`) and the list of checkpoints to review from
+(`* h`) are lists: §5.15.
 
 Times are shown in the system's time zone. An automatic checkpoint is
 labelled in the interface's language from what it is ("before the
@@ -990,7 +1000,28 @@ leaves it alone. A bare `@` is plain text under every encoding. For
 Alt+Shift combo then comes with the layout's shifted character, so
 `Alt+Shift+2` is `Alt+@`, not `Alt+2`. A legacy terminal (tmux without
 the protocol) sends `ESC @`, which is `Alt+@` too. The terminal tests
-are in `crates/ae/src/key_encoding_tests.rs`.
+are in `crates/ae/src/key_encoding_tests.rs`. `Alt+#` (Shift+3) and
+`Alt++` (Shift+`=`) arrive the same way.
+
+### 5.15 Lists (prefix `*`)
+
+`*` (Shift+8) is the list radical: a star already stands for "all of
+them" in a file pattern. Each key after it is the radical of what is
+listed. It lives in `[prefixes.list]`, in Visual and Review; there is
+no Alt form, so from Insert leave it first.
+
+| Keys | List | Why this key |
+|---|---|---|
+| `* Space` | every command: the palette (§5.9) | `Space` is command |
+| `* @` | the checkpoints, newest first, to read | `@` is time |
+| `* >` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
+| `* h` | the checkpoints to review from; choosing one opens the review (§5.10) | `h` is the changed hunk |
+| `* b` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
+
+A list shown as text to read, like `* @`, scrolls with the keys that
+move down and up in `[visual]`, `k` and `l` by default, and with the
+arrows. A remap of those keys applies there too. Any other key closes
+it.
 
 ## 6. Teclas reservadas (não implementadas)
 
@@ -1005,7 +1036,7 @@ are in `crates/ae/src/key_encoding_tests.rs`.
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço h` | ajuda |
 | `Espaço t` | falar com a IA (a "tia") |
-| `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `Alt+q` close windows and never collide with these |
+| `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `# q` close windows and never collide with these |
 
 ## 7. O que não está implementado, e por quê
 
@@ -1077,7 +1108,7 @@ are in `crates/ae/src/key_encoding_tests.rs`.
 
 - ~~**`Ctrl+b` (trocar de buffer) talvez pertença à classe
   alternar.**~~ Decided (2026-12-14): it does. `Alt+b` goes to the
-  window's previous buffer, `Alt+Shift+B` opens the buffer list, and
+  window's previous buffer, `* b` opens the buffer list, and
   `Ctrl+b` is gone — it is also tmux's default prefix, so inside tmux
   it never reached ae. See §5.8, "Buffers, Emacs-style", and
   docs/decisions/0015-windows.md, buffers amendment.
