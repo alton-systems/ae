@@ -8,7 +8,7 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
-use crate::key::Key;
+use crate::key::{Key, KeyCode};
 use crate::machine::{
     Action, CatalogEntry, CommandTarget, ModalState, NAMED_ACTIONS, Object, SystemAction, Unit,
     Verb, all_command_names, plain_motion_for,
@@ -28,6 +28,9 @@ pub enum KeymapError {
     /// A chave de `[aliases]` já é um nome de comando existente —
     /// deixaria o nome ambíguo (o comando de verdade, ou o apelido?).
     AliasShadowsCommand(String),
+    /// A prefix that opens itself, directly or through other prefixes:
+    /// its keys would have no end to list.
+    PrefixLoop(String),
 }
 
 /// English-only, for `tracing` logs and test assertions — never shown
@@ -55,6 +58,7 @@ impl fmt::Display for KeymapError {
                     "[aliases] can't use {name:?}: already the name of an existing command"
                 )
             }
+            KeymapError::PrefixLoop(name) => write!(f, "prefix {name:?} opens itself"),
         }
     }
 }
@@ -81,6 +85,7 @@ impl KeymapError {
             KeymapError::UnknownObject(_) => "keymap-error-unknown-object",
             KeymapError::UnknownCommand(_) => "keymap-error-unknown-command",
             KeymapError::AliasShadowsCommand(_) => "keymap-error-alias-shadows-command",
+            KeymapError::PrefixLoop(_) => "keymap-error-prefix-loop",
         }
     }
 
@@ -94,6 +99,7 @@ impl KeymapError {
             KeymapError::UnknownObject(name) => vec![("name", name.clone().into())],
             KeymapError::UnknownCommand(name) => vec![("name", name.clone().into())],
             KeymapError::AliasShadowsCommand(name) => vec![("name", name.clone().into())],
+            KeymapError::PrefixLoop(name) => vec![("name", name.clone().into())],
         }
     }
 }
@@ -109,9 +115,6 @@ pub enum Binding {
     EnterInsert,
     EnterVisual,
     EnterSequential,
-    /// `[universal]`'s `enter-resize` (docs/decisions/0015-windows.md,
-    /// i3 amendment) — `Alt+r`, valid from Insert, Visual or Review.
-    EnterResize,
     Prefix(String),
     Verb(Verb),
     Unit(Unit),
@@ -125,7 +128,7 @@ pub enum Binding {
 /// only mean something while it's open, so they never enter the
 /// palette's catalog. `Esc` (cancel), `Backspace` and typed characters
 /// are fixed in `ae`, never table entries — the same reasoning as
-/// `[review]`/`[resize]`'s own `Esc`: a remap must never leave the
+/// `[review]`'s own `Esc`: a remap must never leave the
 /// prompt with no way out or no way to type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReplaceAction {
@@ -247,17 +250,9 @@ pub struct Keymap {
     /// `[universal]` (docs/decisions/0015-windows.md, amendment
     /// 2026-12-12): the Alt class, valid in every state that falls
     /// through to `Machine::universal` (Insert/Visual/Review — not
-    /// Sequential). A full `Binding`, not just `Action` — the i3
-    /// amendment adds `enter-resize`, a mode switch like
-    /// `[insert]`/`[visual]`'s own `enter-*` entries.
+    /// Sequential). A full `Binding`, not just `Action`: it also opens
+    /// prefixes.
     pub universal: HashMap<Key, Binding>,
-    /// `[resize]` (docs/decisions/0015-windows.md, i3 amendment): the
-    /// layer of the `Resize` state, reached via `[universal]`'s
-    /// `enter-resize` — `Esc`/`Enter` always leave it (hardcoded in
-    /// `Machine::handle_resize`, not a table entry, same reasoning as
-    /// `Review`'s own `Esc`); any key this table doesn't claim leaves
-    /// it too, without running.
-    pub resize: HashMap<Key, Binding>,
     /// `[review]` (docs/decisions/0008-modo-de-revisao.md §4): a
     /// camada do estado `Review`, consultada **antes** de `visual` —
     /// ver [`Keymap::review_resolution`]. Só declara o que é novo
@@ -281,6 +276,9 @@ pub struct Keymap {
     objects_word: HashMap<Key, Object>,
     objects_paragraph: HashMap<Key, Object>,
     objects_whole: HashMap<Key, Object>,
+    /// `[objects.line]`: the current line as an object of its own,
+    /// besides the repeated verb (`d d`), which is grammar, not data.
+    objects_line: HashMap<Key, Object>,
     /// `[objects.hunk]`/`[objects.file]` — a direção (`k`/`l`) que
     /// completa as unidades "trecho"/"arquivo" de `[review]`.
     objects_hunk: HashMap<Key, Object>,
@@ -320,6 +318,10 @@ impl Keymap {
 
     pub(crate) fn objects_whole(&self) -> &HashMap<Key, Object> {
         &self.objects_whole
+    }
+
+    pub(crate) fn objects_line(&self) -> &HashMap<Key, Object> {
+        &self.objects_line
     }
 
     pub(crate) fn objects_for_unit(&self, unit: Unit) -> &HashMap<Key, Object> {
@@ -412,17 +414,6 @@ impl Keymap {
             .collect()
     }
 
-    /// The keys and descriptions of `[resize]` — the persistent
-    /// which-key hint for the `Resize` state (see
-    /// `Machine::resize_hint`, docs/decisions/0015-windows.md, i3
-    /// amendment).
-    pub(crate) fn hint_for_resize(&self, catalog: &ae_translations::Catalog) -> Vec<(Key, String)> {
-        self.resize
-            .iter()
-            .map(|(key, binding)| (*key, self.describe_binding(binding, catalog)))
-            .collect()
-    }
-
     /// O comando da classe sistema (Ctrl + tecla) ligado a `key`, se
     /// houver um em `[system]` que resolva direto (não um prefixo).
     pub(crate) fn system_action(&self, key: &Key) -> Option<SystemAction> {
@@ -436,19 +427,33 @@ impl Keymap {
             .is_some_and(|keys| keys.contains(&key))
     }
 
-    /// A tecla que abre o prefixo nomeado `name` em `[visual]` (`g`,
-    /// `Espaço`) — pra mostrar no título da dica which-key.
-    pub(crate) fn key_for_prefix(&self, name: &str) -> Option<Key> {
+    /// The keys that open prefix `name`, for the title of its which-key
+    /// hint: one key, or several when it lives inside another prefix.
+    pub(crate) fn keys_for_prefix(&self, name: &str) -> Option<Vec<Key>> {
         // `[visual]` first, so a prefix bound in both (the split prefix:
         // "/" and "M-/") shows its bare key; then `[universal]`, for a
-        // prefix only an Alt chord opens (the close prefix, "M-q").
-        let opens =
-            |(_, binding): &(&Key, &Binding)| matches!(binding, Binding::Prefix(n) if n == name);
-        self.visual
+        // prefix only an Alt chord opens.
+        self.prefix_path(&self.visual, name)
+            .or_else(|| self.prefix_path(&self.universal, name))
+    }
+
+    /// The shortest way from `bindings` to prefix `name`, through other
+    /// prefixes if need be. Ends because no prefix opens itself
+    /// ([`KeymapError::PrefixLoop`]).
+    fn prefix_path(&self, bindings: &HashMap<Key, Binding>, name: &str) -> Option<Vec<Key>> {
+        bindings
             .iter()
-            .find(opens)
-            .or_else(|| self.universal.iter().find(opens))
-            .map(|(key, _)| *key)
+            .filter_map(|(key, binding)| {
+                let Binding::Prefix(opened) = binding else {
+                    return None;
+                };
+                let mut path = vec![*key];
+                if opened != name {
+                    path.extend(self.prefix_path(self.prefixes.get(opened)?, name)?);
+                }
+                Some(path)
+            })
+            .min_by_key(|path| (path.len(), render_keys(path)))
     }
 
     /// A tecla que inicia o verbo `verb` em `[visual]` (`d`, `c`, `x`).
@@ -541,6 +546,7 @@ impl Keymap {
             .iter()
             .chain(self.objects_vertical.iter())
             .chain(self.objects_whole.iter())
+            .chain(self.objects_line.iter())
             .map(|(key, object)| (*key, self.describe(object.command_name(), catalog)))
             .chain(
                 self.visual
@@ -561,7 +567,6 @@ impl Keymap {
             Binding::EnterInsert => self.describe("enter-insert", catalog),
             Binding::EnterVisual => self.describe("enter-visual", catalog),
             Binding::EnterSequential => self.describe("enter-sequential", catalog),
-            Binding::EnterResize => self.describe("enter-resize", catalog),
             Binding::Prefix(name) => self.describe(name, catalog),
             Binding::Verb(verb) => self.describe(verb.command_name(), catalog),
             Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
@@ -620,25 +625,13 @@ impl Keymap {
             .filter(|name| !global_names.contains(name))
             .collect();
 
-        let mut resize_raw = Vec::new();
-        collect_modal_catalog(&self.resize, &[], self, &mut resize_raw);
-        let resize_only_names: HashSet<String> = resize_raw
-            .iter()
-            .map(|entry| entry.0.clone())
-            .filter(|name| !global_names.contains(name))
-            .collect();
-
         if state == ModalState::Review {
             raw.extend(review_raw);
-        }
-        if state == ModalState::Resize {
-            raw.extend(resize_raw);
         }
         let shortcuts = shortcut_map(raw);
 
         let mut names = all_command_names();
         names.retain(|name| state == ModalState::Review || !review_only_names.contains(*name));
-        names.retain(|name| state == ModalState::Resize || !resize_only_names.contains(*name));
         names.sort_unstable();
 
         names
@@ -730,7 +723,6 @@ fn collect_modal_catalog_in(
             Binding::EnterSequential => {
                 out.push(("enter-sequential".to_string(), keys, false, false))
             }
-            Binding::EnterResize => out.push(("enter-resize".to_string(), keys, false, false)),
             Binding::Repeat => out.push(("repeat".to_string(), keys, false, false)),
             // Só existe em [insert] (M-SPC -> enter-visual) no keymap
             // padrão — nunca alcançável a partir de [visual]/
@@ -767,14 +759,13 @@ fn collect_modal_catalog_in(
 /// movimento já capturado por [`collect_modal_catalog`] (ex.: `j` é
 /// `move-left` sozinho e `char-left` como objeto de um verbo), só que
 /// com o nome e a tecla que fazem sentido quando um verbo já está
-/// pendente. `current-line` nunca aparece aqui — não tem tabela
-/// nenhuma (é "o próprio verbo repetido", docs/keys.md §5.3), então
-/// fica de fora do mapa de atalhos e a paleta mostra sem tecla.
+/// pendente.
 fn collect_object_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
     let tables = [
         keymap.objects_horizontal(),
         keymap.objects_vertical(),
         keymap.objects_whole(),
+        keymap.objects_line(),
         keymap.objects_for_unit(Unit::Word),
         keymap.objects_for_unit(Unit::Paragraph),
     ];
@@ -812,7 +803,9 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
 /// renderizadas) e mantém só a primeira ocorrência de cada nome —
 /// alguns comandos têm mais de um caminho até eles no keymap padrão
 /// (`move-buffer-start` por `L` e por `g g`; `enter-insert` por `RET` e
-/// por `M-SPC`), e a paleta mostra só um atalho por item. Critério
+/// por `M-SPC`), e a paleta mostra só um atalho por item. A Ctrl key
+/// that isn't a character (`Ctrl+Enter`) comes last: without the Kitty
+/// protocol it never arrives, so it isn't the one to teach. Critério
 /// arbitrário mas estável — o keymap não declara um atalho "canônico",
 /// e qualquer escolha fixa serve, desde que não mude de uma chamada
 /// pra outra (o que quebraria os snapshots da paleta em `ae`).
@@ -821,7 +814,11 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
 /// isso como `(Vec::new(), false, false)`.
 fn shortcut_map(mut raw: Vec<RawCatalogEntry>) -> HashMap<String, (Vec<Key>, bool, bool)> {
     raw.sort_by(|a, b| {
+        let needs_kitty = |entry: &RawCatalogEntry| {
+            entry.2 && !matches!(entry.1.first(), Some(key) if matches!(key.code, KeyCode::Char(_)))
+        };
         a.0.cmp(&b.0)
+            .then_with(|| needs_kitty(a).cmp(&needs_kitty(b)))
             .then_with(|| render_keys(&a.1).cmp(&render_keys(&b.1)))
     });
     let mut map = HashMap::new();
@@ -876,7 +873,6 @@ pub(crate) fn command_target(name: &str) -> Option<CommandTarget> {
         "enter-insert" => Some(CommandTarget::Modal(Binding::EnterInsert)),
         "enter-visual" => Some(CommandTarget::Modal(Binding::EnterVisual)),
         "enter-sequential" => Some(CommandTarget::Modal(Binding::EnterSequential)),
-        "enter-resize" => Some(CommandTarget::Modal(Binding::EnterResize)),
         "repeat" => Some(CommandTarget::Modal(Binding::Repeat)),
         _ => None,
     }
@@ -932,9 +928,6 @@ struct RawKeymap {
     /// 2026-12-12/i3 amendment.
     #[serde(default)]
     universal: HashMap<String, RawBinding>,
-    /// `[resize]` — docs/decisions/0015-windows.md, i3 amendment.
-    #[serde(default)]
-    resize: HashMap<String, RawBinding>,
     /// `[replace]`/`[replace_step]` — docs/decisions/
     /// 0017-search-and-replace.md §1.
     #[serde(default)]
@@ -963,6 +956,8 @@ struct RawObjects {
     paragraph: HashMap<String, String>,
     #[serde(default)]
     whole: HashMap<String, String>,
+    #[serde(default)]
+    line: HashMap<String, String>,
     /// `[objects.hunk]`/`[objects.file]` — direção que completa as
     /// unidades de `[review]` (ADR 0008 §4).
     #[serde(default)]
@@ -974,16 +969,10 @@ struct RawObjects {
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
         let mut rearm_keys: HashMap<String, HashSet<Key>> = HashMap::new();
-        for binding in [
-            &self.insert,
-            &self.visual,
-            &self.review,
-            &self.universal,
-            &self.resize,
-        ]
-        .into_iter()
-        .chain(self.prefixes.values())
-        .flat_map(HashMap::values)
+        for binding in [&self.insert, &self.visual, &self.review, &self.universal]
+            .into_iter()
+            .chain(self.prefixes.values())
+            .flat_map(HashMap::values)
         {
             if let RawBinding::Prefix { prefix, rearm } = binding
                 && !rearm.is_empty()
@@ -1010,6 +999,12 @@ impl RawKeymap {
                 }
             }
         }
+        let prefixes = self
+            .prefixes
+            .into_iter()
+            .map(|(name, bindings)| Ok((name, resolve_bindings(bindings)?)))
+            .collect::<Result<_, KeymapError>>()?;
+        refuse_prefix_loops(&prefixes)?;
         let system = resolve_system(self.system)?;
         validate_aliases(&self.aliases)?;
         Ok(Keymap {
@@ -1017,19 +1012,15 @@ impl RawKeymap {
             visual,
             review: resolve_bindings(self.review)?,
             universal: resolve_bindings(self.universal)?,
-            resize: resolve_bindings(self.resize)?,
             replace: resolve_replace_table(self.replace, false)?,
             replace_step: resolve_replace_table(self.replace_step, true)?,
-            prefixes: self
-                .prefixes
-                .into_iter()
-                .map(|(name, bindings)| Ok((name, resolve_bindings(bindings)?)))
-                .collect::<Result<_, KeymapError>>()?,
+            prefixes,
             objects_horizontal,
             objects_vertical,
             objects_word: resolve_objects(self.objects.word)?,
             objects_paragraph: resolve_objects(self.objects.paragraph)?,
             objects_whole: resolve_objects(self.objects.whole)?,
+            objects_line: resolve_objects(self.objects.line)?,
             objects_hunk: resolve_objects(self.objects.hunk)?,
             objects_file: resolve_objects(self.objects.file)?,
             aliases: self.aliases,
@@ -1038,6 +1029,34 @@ impl RawKeymap {
             rearm_keys,
         })
     }
+}
+
+/// A prefix may open another one (`# q`), but never, however far down,
+/// itself: the palette lists every key sequence, and one like that has
+/// no end.
+fn refuse_prefix_loops(
+    prefixes: &HashMap<String, HashMap<Key, Binding>>,
+) -> Result<(), KeymapError> {
+    fn visit<'a>(
+        name: &'a str,
+        prefixes: &'a HashMap<String, HashMap<Key, Binding>>,
+        path: &mut Vec<&'a str>,
+    ) -> Result<(), KeymapError> {
+        if path.contains(&name) {
+            return Err(KeymapError::PrefixLoop(name.to_string()));
+        }
+        path.push(name);
+        for binding in prefixes.get(name).into_iter().flat_map(HashMap::values) {
+            if let Binding::Prefix(next) = binding {
+                visit(next, prefixes, path)?;
+            }
+        }
+        path.pop();
+        Ok(())
+    }
+    prefixes
+        .keys()
+        .try_for_each(|name| visit(name, prefixes, &mut Vec::new()))
 }
 
 /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): each key
@@ -1100,7 +1119,6 @@ fn resolve_bindings(
                     "enter-insert" => Binding::EnterInsert,
                     "enter-visual" => Binding::EnterVisual,
                     "enter-sequential" => Binding::EnterSequential,
-                    "enter-resize" => Binding::EnterResize,
                     "repeat" => Binding::Repeat,
                     _ => Binding::Action(parse_modal_or_system_action(&name)?),
                 },
@@ -1219,6 +1237,7 @@ fn parse_object(name: &str) -> Result<Object, KeymapError> {
         "word-forward" => Object::WordForward,
         "paragraph-forward" => Object::ParagraphForward,
         "paragraph-backward" => Object::ParagraphBackward,
+        "current-line" => Object::CurrentLine,
         "whole-buffer" => Object::WholeBuffer,
         "hunk-forward" => Object::HunkForward,
         "hunk-backward" => Object::HunkBackward,
@@ -1308,7 +1327,6 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key::KeyCode;
 
     fn zigen_keymap() -> Keymap {
         Keymap::from_toml_str(zigen::KEYMAP).expect("zigen's keymap is valid")
@@ -1336,6 +1354,7 @@ mod tests {
             KeymapError::UnknownObject("x".to_string()),
             KeymapError::UnknownCommand("x".to_string()),
             KeymapError::AliasShadowsCommand("x".to_string()),
+            KeymapError::PrefixLoop("x".to_string()),
         ];
         fn exhaustive(err: &KeymapError) {
             match err {
@@ -1344,7 +1363,8 @@ mod tests {
                 | KeymapError::UnknownAction(_)
                 | KeymapError::UnknownObject(_)
                 | KeymapError::UnknownCommand(_)
-                | KeymapError::AliasShadowsCommand(_) => {}
+                | KeymapError::AliasShadowsCommand(_)
+                | KeymapError::PrefixLoop(_) => {}
             }
         }
 
@@ -1563,12 +1583,13 @@ z = "move-right"
             keymap.system_action(&Key::char('o')),
             Some(SystemAction::OpenFile)
         );
-        // Switching buffers is the alternate class now: Alt+b, Alt+B.
-        assert_eq!(keymap.system_action(&Key::char('b')), None);
         assert_eq!(
-            keymap.system_action(&Key::char('k')),
-            Some(SystemAction::CloseBuffer)
+            keymap.system_action(&Key::enter()),
+            Some(SystemAction::Save)
         );
+        // Switching buffers is Alt+b and "* b"; closing one has no key.
+        assert_eq!(keymap.system_action(&Key::char('b')), None);
+        assert_eq!(keymap.system_action(&Key::char('k')), None);
         assert_eq!(
             keymap.system_action(&Key::char('r')),
             Some(SystemAction::ReloadBuffer)
@@ -1594,9 +1615,9 @@ z = "move-right"
         let word = find("word").expect("word (unidade) no catálogo");
         assert_eq!(word.keys, vec![Key::char('w')]);
 
-        // "g l" resolvido recursivamente através do prefixo "go".
+        // "g -" resolvido recursivamente através do prefixo "go".
         let goto_line = find("goto-line").expect("goto-line no catálogo");
-        assert_eq!(goto_line.keys, vec![Key::char('g'), Key::char('l')]);
+        assert_eq!(goto_line.keys, vec![Key::char('g'), Key::char('-')]);
 
         // unidade sozinha + direção: "w ;" alcança move-word-forward,
         // não listado em [visual] nem em nenhum [prefixes.*] — só
@@ -1637,8 +1658,8 @@ z = "move-right"
 
         let current_line = find("current-line").expect("current-line deveria aparecer");
         assert!(
-            current_line.keys.is_empty(),
-            "current-line não tem tabela — é só \"o verbo repetido\""
+            current_line.keys == vec![Key::char('-')],
+            "the line radical, as a verb's object"
         );
         assert!(current_line.target.is_none());
     }
@@ -1652,6 +1673,7 @@ z = "move-right"
             .iter()
             .find(|entry| entry.name == "save")
             .expect("save no catálogo");
+        // Not Ctrl+Enter, which needs the Kitty protocol to arrive.
         assert_eq!(save.keys, vec![Key::char('s')]);
         assert!(save.ctrl);
 
@@ -1672,7 +1694,7 @@ z = "move-right"
     }
 
     #[test]
-    fn universal_catalog_shows_the_alt_shortcut_for_each_window_command() {
+    fn the_catalog_shows_a_key_for_the_window_commands() {
         // docs/decisions/0015-windows.md, amendment 2026-12-12:
         // [universal] feeds the palette the same way [visual]/
         // [system] do — before this, every window command here
@@ -1688,17 +1710,18 @@ z = "move-right"
         };
 
         let close_window = find("close-window");
-        assert_eq!(close_window.keys, vec![Key::with_alt(KeyCode::Char('Q'))]);
-        assert!(
-            !close_window.ctrl,
-            "Alt isn't Ctrl — key.rs models Alt directly in Key"
+        assert_eq!(
+            close_window.keys,
+            vec![Key::char('#'), Key::char('q'), Key::char('q')],
+            "through a prefix inside a prefix"
         );
+        assert!(!close_window.ctrl);
 
         let zoom_window = find("zoom-window");
-        assert_eq!(zoom_window.keys, vec![Key::alt_char('f')]);
+        assert_eq!(zoom_window.keys, vec![Key::char('#'), Key::enter()]);
 
         let toggle_split_axis = find("toggle-split-axis");
-        assert_eq!(toggle_split_axis.keys, vec![Key::alt_char('e')]);
+        assert_eq!(toggle_split_axis.keys, vec![Key::char('#'), Key::char('/')]);
 
         let focus_left = find("focus-window-left");
         assert_eq!(focus_left.keys, vec![Key::alt_char('j')]);
@@ -1787,13 +1810,10 @@ z = "move-right"
 
         for (key, action) in [
             ('n', SystemAction::CheckpointNew),
-            ('@', SystemAction::CheckpointList),
             ('=', SystemAction::CheckpointDiff),
             ('r', SystemAction::CheckpointRestore),
-            ('b', SystemAction::CheckpointBlame),
-            ('m', SystemAction::MessageHistory),
-            ('v', SystemAction::ReviewOpen),
-            ('V', SystemAction::ReviewOpenPicker),
+            ('-', SystemAction::CheckpointBlame),
+            ('h', SystemAction::ReviewOpen),
             ('z', SystemAction::HistoryDelete),
         ] {
             assert_eq!(
@@ -1806,6 +1826,24 @@ z = "move-right"
 
         assert!(keymap.is_destructive("time", Key::char('z')));
         assert!(!keymap.is_destructive("time", Key::char('n')));
+    }
+
+    #[test]
+    fn a_prefix_that_opens_itself_is_an_error() {
+        for source in [
+            "[prefixes.a]\nx = { prefix = \"a\" }\n",
+            "[prefixes.a]\nx = { prefix = \"b\" }\n[prefixes.b]\nx = { prefix = \"a\" }\n",
+        ] {
+            assert!(matches!(
+                Keymap::from_toml_str(source),
+                Err(KeymapError::PrefixLoop(_))
+            ));
+        }
+        // The same prefix twice, with no way back to itself, is fine.
+        Keymap::from_toml_str(
+            "[prefixes.a]\nx = { prefix = \"b\" }\ny = { prefix = \"b\" }\n[prefixes.b]\nx = \"undo\"\n",
+        )
+        .expect("no loop");
     }
 
     #[test]

@@ -9,4 +9,4 @@ expression: "render_to_string(&mut app, 30, 8)"
                               
 [V] [no name] [+]          1:5
 replace  hi  →  hello there, w
-M-x regex  ·  M-c case: smart
+M-r regex  ·  M-c case: smart

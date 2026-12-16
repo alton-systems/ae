@@ -510,7 +510,7 @@ pub fn journal_path(history_dir: &Path) -> PathBuf {
 }
 
 /// As entradas do journal de `file`, em ordem cronológica (a mais
-/// antiga primeiro) — a "autoria" de `@ b`
+/// antiga primeiro) — a "autoria" de `@ -`
 /// (docs/decisions/0005 §8): quem tocou aquele arquivo, quando e por
 /// qual comando. Uma listagem cronológica, não uma reconstrução de
 /// autoria por linha — como o journal guarda posições em caracteres

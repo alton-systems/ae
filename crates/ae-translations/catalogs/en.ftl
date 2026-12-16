@@ -70,6 +70,9 @@ command-desc-paragraph = paragraph
 command-desc-go = go to
 command-desc-leader = leader
 command-desc-split = split
+command-desc-windows = windows
+command-desc-list = lists
+command-desc-opposite = the opposite
 command-desc-close = close a window
 command-desc-char-left = up to here, backward
 command-desc-char-right = up to here
@@ -144,8 +147,6 @@ command-desc-grow-window = grow this window
 command-desc-shrink-window = shrink this window
 command-desc-zoom-window = zoom this window (fullscreen)
 command-desc-toggle-split-axis = flip this split between side-by-side and stacked
-command-desc-enter-resize = resize mode
-command-desc-resize = resize
 command-desc-resize-shrink-width = shrink width
 command-desc-resize-grow-width = grow width
 command-desc-resize-grow-height = grow height
@@ -178,6 +179,7 @@ keymap-error-unknown-action = unknown keymap action: { $name }
 keymap-error-unknown-object = unknown keymap object: { $name }
 keymap-error-unknown-command = [aliases] points at a command that doesn't exist: { $name }
 keymap-error-alias-shadows-command = [aliases] can't use { $name }: already the name of an existing command
+keymap-error-prefix-loop = prefix { $name } opens itself
 
 # ae_config::ConfigErrorKind (docs/decisions/0016-i18n.md §2) — same
 # rendering rule as KeymapError's own block, above: ConfigError's
@@ -191,6 +193,7 @@ config-error-project-only-option = option { $key } is only valid in the user con
 config-error-read-failed = couldn't read: { $details }
 config-error-internal-merge-error = internal error combining the keymap: { $details }
 config-error-system-prefixes-table-leftover = [system_prefixes] is no longer read — the history keys moved from Ctrl+t to [prefixes.time], opened by "@" (docs/keys.md §5.14)
+config-error-resize-table-leftover = [resize] is no longer read — the resize mode is gone; "# +" and "# -" resize a window (crates/zigen/SPEC.md §5.8)
 config-error-commands-table-leftover = [commands] is no longer read from here — command descriptions now come from ~/.config/ae/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = old name { $old }, use { $new }
 config-error-expected-table-at-root = expected a table at the root
@@ -249,18 +252,18 @@ buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
 buffer-list-prompt = Buffer
 buffer-list-empty = no buffer matches
-buffer-close-unsaved-confirm = { $name } has unsaved changes — Ctrl+K again closes without saving.
-buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — Ctrl+Q again quits without saving, Ctrl+S saves the current buffer
+buffer-close-unsaved-confirm = { $name } has unsaved changes — { $close } again closes without saving.
+buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — { $quit } again quits without saving, { $save } saves the current buffer
 buffer-read-only = Read-only buffer.
-buffer-save-overwrite-confirm = { $name } changed on disk since the last read — Ctrl+S again overwrites, Ctrl+R reloads.
+buffer-save-overwrite-confirm = { $name } changed on disk since the last read — { $save } again overwrites, { $reload } reloads.
 buffer-save-ok = Saved.
 buffer-save-no-name = No file name; nothing to save.
 buffer-save-error = Error saving: { $error }
-buffer-reload-confirm = { $name } has unsaved changes — Ctrl+R again discards them and reloads.
+buffer-reload-confirm = { $name } has unsaved changes — { $reload } again discards them and reloads.
 buffer-reload-ok = Reloaded.
 buffer-reload-already-synced = Already in sync with disk.
 buffer-reload-error = Error reloading: { $error }
-buffer-external-change-pending = { $file } changed on disk — Ctrl+R reloads
+buffer-external-change-pending = { $file } changed on disk — { $reload } reloads
 buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
@@ -271,7 +274,6 @@ config-saved-and-reloaded-with-warnings = Saved, and the configuration was reloa
 config-saved-not-reloaded = Saved, but the configuration was not reloaded — { $errors }
 # The worded state labels in the status line ("[V]", "[I]" stay symbols).
 state-label-review = Review
-state-label-resize = Resize
 buffer-unnamed = [no name]
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2).
 selections-only-one = Only one selection — nothing to remove.
@@ -294,7 +296,7 @@ selections-prompt-select-count = { $count ->
 selections-prompt-keep-count = keeps { $kept } of { $total }
 selections-prompt-remove-count = removes { $removed } of { $total }
 
-# Checkpoints & history (@ n/@/=/b/r/z) — PR 4b.
+# Checkpoints & history (@ n/=/-/r/z, * @) — PR 4b.
 history-not-available = History isn't available.
 checkpoint-pre-restore-name = before restoring { $name }
 checkpoint-pre-restore-unknown = before restoring a checkpoint
@@ -369,7 +371,7 @@ authors-mixed = mixed ({ $parts })
 evidence-confirmed = confirmed
 evidence-unknown = unknown
 
-# Review (@ v/V, g h, Esc, u) — PR 4b.
+# Review (@ h, * h, g h, Esc, u) — PR 4b.
 review-no-ai-session = No AI session to review yet.
 review-live-update = review updated: { $sign }{ $count ->
         [one] { $count } hunk
@@ -419,7 +421,7 @@ review-hunk-removed-file = { $file }  removed file  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
-review-footer-hint = g h go there  ·  Esc exit the review
+review-footer-hint = { $goto } go there  ·  Esc exit the review
 review-footer-hint-empty = Esc exit the review
 review-action-blocked = Action not available during the review.
 
@@ -460,7 +462,6 @@ review-group-reject-unsaved = { $count ->
         [one] 1 hunk rejected; file has unsaved changes.
        *[other] { $count } hunks rejected as one change; file has unsaved changes.
     }
-resize-footer-hint = Esc/Enter done
 
 # Prompt labels for checkpoints/history (@ n/r/z) — PR 4b.
 # history-delete-confirm-word is the word the prompt and the check in

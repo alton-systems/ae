@@ -20,20 +20,16 @@ use crate::key_system::KeySystem;
 use crate::keymap::{Binding, KeyResolution, Keymap};
 use crate::layout::{self, Layout};
 
-/// Which of the five states the machine is in. `Review`
+/// Which of the four states the machine is in. `Review`
 /// (docs/decisions/0008-modo-de-revisao.md §4) is a read-only
 /// buffer, with its own table (`[review]`, consulted before
-/// `[visual]`) — see [`Machine::handle_review`]. `Resize`
-/// (docs/decisions/0015-windows.md, i3 amendment) is reached from
-/// Insert, Visual or Review via `[universal]`'s `enter-resize`, and
-/// returns to whichever one it left — see [`Machine::handle_resize`].
+/// `[visual]`) — see [`Machine::handle_review`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalState {
     Insert,
     Visual,
     Sequential,
     Review,
-    Resize,
 }
 
 /// Um verbo (docs/keys.md §4.2): espera um objeto, ou age na hora
@@ -96,7 +92,7 @@ impl Unit {
 /// O objeto de um verbo (docs/keys.md §4.3): a região sobre a qual o
 /// verbo age. As primeiras dez são posições de destino de um
 /// movimento (o objeto é a região do cursor até lá); `CurrentLine` é o
-/// verbo repetido (`d d`); `WholeBuffer` é a tecla `a`. Quem resolve a
+/// verbo repetido (`d d`) ou a tecla `-`; `WholeBuffer` é a tecla `a`. Quem resolve a
 /// região de verdade (em caracteres, ou linha a linha) é quem chama —
 /// esta máquina não conhece o documento.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -194,23 +190,23 @@ pub enum SystemAction {
     ReloadBuffer,
     /// `@ n` — cria um checkpoint nomeado do projeto.
     CheckpointNew,
-    /// `@ @` — lista os checkpoints do projeto.
+    /// `* @` — lista os checkpoints do projeto.
     CheckpointList,
     /// `@ =` — diff entre os dois checkpoints mais recentes.
     CheckpointDiff,
     /// `@ r` — restaura um checkpoint.
     CheckpointRestore,
-    /// `@ b` — autoria (histórico de edições) do arquivo atual.
+    /// `@ -` — autoria (histórico de edições) do arquivo atual.
     CheckpointBlame,
     /// `@ z` — apaga o histórico do projeto, com confirmação.
     HistoryDelete,
-    /// `@ m` — abre o histórico de mensagens (a echo area,
+    /// `* >` — abre o histórico de mensagens (a echo area,
     /// docs/keys.md regra 8) numa visualização — "mensagens".
     MessageHistory,
-    /// `@ v` — abre a revisão **direto**, no padrão (sessão de
+    /// `@ h` — abre a revisão **direto**, no padrão (sessão de
     /// IA mais recente) — docs/decisions/0008-modo-de-revisao.md §1/§4.
     ReviewOpen,
-    /// `@ V` (Shift) — abre a revisão com a lista de checkpoints
+    /// `* h` — abre a revisão com a lista de checkpoints
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
     ReviewOpenPicker,
     /// Palette and command line only, no key: opens the read-only
@@ -292,7 +288,7 @@ pub enum Action {
     /// incremental (líder `f`, isearch-forward).
     PromptSearch,
     /// Pede a quem chama pra abrir uma linha de entrada pedindo um
-    /// número de linha (prefixo `g`, `l`, goto-line).
+    /// número de linha (prefixo `g`, `-`, goto-line).
     PromptGotoLine,
     /// Asks the caller to open the search-and-replace prompt, with its
     /// live preview (leader `r`, docs/decisions/0017-search-and-replace.md
@@ -323,7 +319,7 @@ pub enum Action {
     /// verbo/prefixo/unidade pendente (docs/keys.md §3, "Esc
     /// cancela").
     ClearSelection,
-    /// Abre a paleta de comandos (`Espaço p`, ou `Shift+Espaço` — este
+    /// Abre a paleta de comandos (`* Espaço`, ou `Shift+Espaço` — este
     /// último tratado à parte em `ae`, nunca aqui: `Key` não
     /// modela Shift, então não há como diferenciar `Shift+Espaço` de
     /// `Espaço` dentro do vocabulário do ae-keys). Quem chama decide
@@ -375,7 +371,7 @@ pub enum Action {
     /// que fazer com isto — mesma ideia de tecla válida sem alvo que
     /// já existe noutros compostos (ADR 0008 §4).
     GotoHunk,
-    /// `M-w`, em `[insert]`/`[visual]` (docs/decisions/0011-quebra-de-linha.md
+    /// `/ -`, em `[prefixes.split]` (docs/decisions/0011-quebra-de-linha.md
     /// §1/§4) — liga/desliga a quebra de linha visual só no buffer
     /// atual, por cima do que `config.toml` (`wrap`) já decidiu.
     /// Classe alternar (Alt): "ligado"/"desligado" são as duas coisas
@@ -386,7 +382,7 @@ pub enum Action {
     /// again to go back, like Vim's `Ctrl+^`. Alternate class: the
     /// window alternates between two buffers (docs/keys.md §4).
     PreviousBuffer,
-    /// `Alt+Shift+b` (`[universal]`, Shift intensifies): the buffer
+    /// `* b`: the buffer
     /// list, to pick any open buffer for the window.
     SwitchBuffer,
     /// `Alt+j`/`Alt+;`/`Alt+k`/`Alt+l` — move focus to the window to
@@ -411,14 +407,10 @@ pub enum Action {
     SplitRight,
     SplitBelow,
     SplitAbove,
-    /// `Alt+Shift+q` (i3 amendment: i3's own `$mod+Shift+q`) — closes
-    /// the active window (not the buffer it shows, which stays open,
-    /// like Emacs) — distinct from `Ctrl+k` (close the *buffer*).
-    /// Shift guards against closing by accident, same reasoning as
-    /// i3's binding; was plain `Alt+f` before the amendment, now
-    /// `ZoomWindow`'s key.
+    /// `# q q` — closes the active window (not the buffer it shows,
+    /// which stays open, like Emacs) — distinct from `close-buffer`.
     CloseWindow,
-    /// `Alt+q j`/`;`/`k`/`l` — closes the window to the left/right/
+    /// `# q j`/`;`/`k`/`l` — closes the window to the left/right/
     /// below/above of the active one, without moving focus
     /// (docs/keys.md §5.8, docs/decisions/0015-windows.md, close-prefix
     /// amendment).
@@ -426,63 +418,55 @@ pub enum Action {
     CloseWindowRight,
     CloseWindowDown,
     CloseWindowUp,
-    /// `Alt+q <n>` — closes the window labelled `n` (1–9, numbered
+    /// `# q <n>` — closes the window labelled `n` (1–9, numbered
     /// left to right, top to bottom) while the close prefix is
     /// pending; the active window's own number closes it, like
     /// `CloseWindow`.
     CloseWindowNumber(u8),
-    /// `Alt+s` — keeps only the active window, closing every other
+    /// `# Q` — keeps only the active window, closing every other
     /// one (buffers stay open).
     OnlyWindow,
-    /// `Alt+i` — resets every split in the whole layout to an even
-    /// 50/50 ratio (matches Vim's `Ctrl+w =`); also `i` inside
-    /// resize mode.
+    /// `# =` — resets every split in the whole layout to an even
+    /// 50/50 ratio (matches Vim's `Ctrl+w =`).
     EqualizeWindows,
-    /// Grows the active window's share of its nearest enclosing
-    /// split — no default key since the i3 amendment (resize mode
-    /// replaces it), kept as a palette-only command.
+    /// `# +`, `Alt++` — grows the active window's share of its nearest
+    /// enclosing split.
     GrowWindow,
-    /// Shrinks the active window's share of its nearest enclosing
-    /// split — same no-default-key status as `GrowWindow`.
+    /// `# -`, `Alt+-` — shrinks the active window's share of its
+    /// nearest enclosing split.
     ShrinkWindow,
-    /// `Alt+f` (i3 amendment, like i3's `$mod+f` fullscreen / tmux's
-    /// zoom) — toggles whether the active window fills the whole
-    /// content area. Moved off `CloseWindow`, which needed a Shift
-    /// guard instead (i3's `$mod+Shift+q`).
+    /// `# Enter` (like i3's `$mod+f` fullscreen / tmux's zoom) —
+    /// toggles whether the active window fills the whole content area.
     ZoomWindow,
-    /// `Alt+e` (i3 amendment) — flips the split directly enclosing
+    /// `# /` — flips the split directly enclosing
     /// the active window between side-by-side and stacked, same two
     /// windows, same ratio.
     ToggleSplitAxis,
-    /// `j` inside resize mode (i3 amendment: i3's `$mod+r` mode,
-    /// `j`/`k`/`l`/`;` bound the same as ae's own direction
-    /// radicals) — shrinks the active window's width, moving the
-    /// nearest `Horizontal` border. Produced only by `[resize]`
-    /// (`Keymap::resize`), never `universal_action` — it only means
-    /// anything while `ModalState::Resize` is active.
+    /// Shrinks the active window's width, moving the nearest
+    /// `Horizontal` border, even when the split right around the window
+    /// is of the other axis (`GrowWindow`/`ShrinkWindow` only move that
+    /// one). The four `Resize*` actions have no default key: the palette
+    /// and the command line run them.
     ResizeShrinkWidth,
-    /// `;` inside resize mode — grows the active window's width,
-    /// moving the nearest `Horizontal` border.
+    /// Grows the active window's width, moving the nearest `Horizontal` border.
     ResizeGrowWidth,
-    /// `k` inside resize mode — grows the active window's height,
-    /// moving the nearest `Vertical` border.
+    /// Grows the active window's height, moving the nearest `Vertical` border.
     ResizeGrowHeight,
-    /// `l` inside resize mode — shrinks the active window's height,
-    /// moving the nearest `Vertical` border.
+    /// Shrinks the active window's height, moving the nearest `Vertical` border.
     ResizeShrinkHeight,
     /// `| k` (docs/decisions/0018-multiple-selections.md §2): a copy
     /// of the primary one line down, made the new primary.
     AddCursorBelow,
     /// `| l`: the same one line up.
     AddCursorAbove,
-    /// `| n`: select the word under every cursor; with selections, add
+    /// `| Tab`: select the word under every cursor; with selections, add
     /// the next occurrence of the primary's text.
     SelectNextOccurrence,
     /// `| ;`: the next selection, in document order, becomes primary.
     RotatePrimaryForward,
     /// `| j`: the previous selection becomes primary.
     RotatePrimaryBackward,
-    /// `| d`: remove the primary selection (the text stays).
+    /// `| u`: remove the primary selection (the text stays).
     RemovePrimarySelection,
     /// Collapse to the primary — `Esc` with several cursors and nothing
     /// pending, or the palette.
@@ -493,10 +477,10 @@ pub enum Action {
     /// `| Enter`: a prompt for a pattern; the selections containing a
     /// match are kept.
     KeepMatchingSelections,
-    /// `| u`: a prompt for a pattern; the selections containing a match
+    /// `| ! Enter`: a prompt for a pattern; the selections containing a match
     /// are removed.
     RemoveMatchingSelections,
-    /// `| N`: every occurrence of the primary's word or text.
+    /// `| a`: every occurrence of the primary's word or text.
     SelectAllOccurrences,
     /// `| /`: each selection split into its lines.
     SplitSelectionsIntoLines,
@@ -761,13 +745,8 @@ pub(crate) const CLOSE_WINDOW_NUMBER_NAMES: [&str; 9] = [
 /// Special bindings that aren't an `Action` (see [`Binding`] in
 /// `keymap.rs`), but are still a command name — each has its own
 /// `command-desc-<name>` key in the interface catalog.
-const SPECIAL_BINDING_NAMES: &[&str] = &[
-    "enter-insert",
-    "enter-visual",
-    "enter-sequential",
-    "enter-resize",
-    "repeat",
-];
+const SPECIAL_BINDING_NAMES: &[&str] =
+    &["enter-insert", "enter-visual", "enter-sequential", "repeat"];
 
 /// Every command name that exists (docs/decisions/0016-i18n.md §2) —
 /// the source of truth for "which commands exist" for
@@ -798,7 +777,7 @@ enum Pending {
     /// cancela (volta pro Visual sem ação) — igual a antes do
     /// redesenho; ver docs/keys.md §4.5/§4.6, que não pedem persistir.
     Prefix(String),
-    /// A prefix declared `repeat = true`, re-armed after one of its
+    /// A prefix declared with `rearm`, re-armed after one of its
     /// keys ran (docs/decisions/0018-multiple-selections.md §2): a key
     /// it claims runs and re-arms it again; any other key disarms it
     /// and is handled as if nothing were pending.
@@ -835,7 +814,7 @@ pub struct PendingHint {
     pub entries: Vec<(Key, String, bool)>,
 }
 
-/// Um comando do catálogo da paleta de comandos (`Espaço p`/`Shift+Espaço`,
+/// Um comando do catálogo da paleta de comandos (`* Espaço`/`Shift+Espaço`,
 /// docs/keys.md "paleta de comandos") — **todo** nome de `[commands]`
 /// do keymap, menos os próprios prefixos (`go`, `leader`, `time`), já
 /// com o keymap do usuário aplicado. Produzido por
@@ -926,12 +905,6 @@ pub struct Machine {
     /// (docs/keys.md §4.2). `None` se nenhum composto desses ainda
     /// rodou nesta sessão.
     last_altering_compound: Option<(Verb, Object)>,
-    /// Which state `exit_resize` returns to — `enter_resize` can be
-    /// reached from Insert, Visual or Review (it's an entry in
-    /// `[universal]`, valid in all three), and resize mode must land
-    /// back in whichever one it left, not always Visual. Only
-    /// meaningful while `state == ModalState::Resize`.
-    resize_return: ModalState,
     /// The active window has more than one cursor — set by the caller
     /// before each key, so `Esc` can collapse them before clearing a
     /// selection (docs/decisions/0018-multiple-selections.md §2).
@@ -951,7 +924,6 @@ impl Machine {
             pending: None,
             sequence: Vec::new(),
             last_altering_compound: None,
-            resize_return: ModalState::Visual,
             multiple_cursors: false,
         }
     }
@@ -1188,19 +1160,22 @@ impl Machine {
         })
     }
 
-    /// The same persistent which-key hint as `review_hint`, for
-    /// `Resize` (docs/decisions/0015-windows.md, i3 amendment) —
-    /// `[resize]`'s own entries, always shown regardless of
-    /// `self.pending` (resize mode has none).
-    pub fn resize_hint(&self, catalog: &ae_translations::Catalog) -> Option<PendingHint> {
-        if self.state != ModalState::Resize {
-            return None;
+    /// Which way `key` scrolls read-only text shown over the screen:
+    /// `Some(true)` down, `Some(false)` up. Whatever moves the cursor
+    /// down and up in Visual does it, so it follows a remap, and the
+    /// arrows always do.
+    pub fn scroll_direction(&self, key: Key) -> Option<bool> {
+        let key = layout::to_qwerty(&self.layout_table, key);
+        match (self.keymap.visual.get(&key), key) {
+            (Some(Binding::Action(Action::MoveDown)), _) => Some(true),
+            (Some(Binding::Action(Action::MoveUp)), _) => Some(false),
+            (_, Key { alt: true, .. }) => None,
+            (_, key) => match key.code {
+                KeyCode::Down => Some(true),
+                KeyCode::Up => Some(false),
+                _ => None,
+            },
         }
-        Some(PendingHint {
-            keys: String::new(),
-            label: self.keymap.describe("resize", catalog),
-            entries: self.shown_entries(without_destructive(self.keymap.hint_for_resize(catalog))),
-        })
     }
 
     /// What `key` does in the replace prompt (docs/decisions/
@@ -1220,7 +1195,7 @@ impl Machine {
     }
 
     /// The key bound to `action` in its table, as the user's physical
-    /// layout shows it — for the prompt's own option line ("M-x regex
+    /// layout shows it — for the prompt's own option line ("M-r regex
     /// · M-c case ..."), so a remapped key is what gets displayed.
     /// When several keys are bound to one action, the first in display
     /// order wins, so the result is stable.
@@ -1268,9 +1243,12 @@ impl Machine {
 
     fn key_text_for_prefix(&self, name: &str) -> String {
         self.keymap
-            .key_for_prefix(name)
-            .map(|k| self.shown_key(k).to_string())
+            .keys_for_prefix(name)
             .unwrap_or_default()
+            .into_iter()
+            .map(|key| self.shown_key(key).to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     fn key_text_for_verb(&self, verb: Verb) -> String {
@@ -1308,7 +1286,6 @@ impl Machine {
             ModalState::Insert => "I".to_string(),
             ModalState::Visual => "V".to_string(),
             ModalState::Review => catalog.get("state-label-review"),
-            ModalState::Resize => catalog.get("state-label-resize"),
             ModalState::Sequential => {
                 if self.sequence.is_empty() {
                     "S".to_string()
@@ -1346,7 +1323,6 @@ impl Machine {
             ModalState::Visual => self.handle_visual(key, has_selection),
             ModalState::Sequential => self.handle_sequential(key, has_selection),
             ModalState::Review => self.handle_review(key, has_selection),
-            ModalState::Resize => self.handle_resize(key),
         }
     }
 
@@ -1367,7 +1343,7 @@ impl Machine {
     }
 
     /// Entra em `Review` — chamado por `ae` ao abrir a revisão
-    /// (`@ v`/`@ V`, classe sistema, fora desta máquina),
+    /// (`@ h`/`* h`, classe sistema, fora desta máquina),
     /// nunca pela máquina modal sozinha: montar o buffer sintético é
     /// responsabilidade de quem chama, não desta crate (ADR 0008 §2).
     pub fn enter_review(&mut self) {
@@ -1385,22 +1361,6 @@ impl Machine {
     pub fn exit_review(&mut self) {
         self.state = ModalState::Visual;
         self.pending = None;
-    }
-
-    /// `[universal]`'s `enter-resize` (`Alt+r`, docs/decisions/
-    /// 0015-windows.md, i3 amendment) — remembers `self.state` so
-    /// `exit_resize` can return to it, since this is reachable from
-    /// Insert, Visual or Review alike.
-    fn enter_resize(&mut self) {
-        self.resize_return = self.state;
-        self.state = ModalState::Resize;
-        self.pending = None;
-    }
-
-    /// `Esc`/`Enter`, or any key `[resize]` doesn't claim, inside
-    /// resize mode — back to whichever state `enter_resize` left.
-    fn exit_resize(&mut self) {
-        self.state = self.resize_return;
     }
 
     /// Em insert, só as teclas do keymap (M-SPC) são interceptadas — o
@@ -1501,24 +1461,6 @@ impl Machine {
         }
     }
 
-    /// `Resize` (docs/decisions/0015-windows.md, i3 amendment):
-    /// `Esc`/`Enter` always leave the mode, with no action (commit
-    /// is implicit — every key already moved a real border); any
-    /// other key `[resize]` doesn't claim does the same, but without
-    /// running — "no border on that axis" and similar feedback is
-    /// `ae`'s to show, not this crate's to guess at.
-    fn handle_resize(&mut self, key: Key) -> Vec<Action> {
-        if matches!(key.code, KeyCode::Escape | KeyCode::Enter) && !key.alt {
-            self.exit_resize();
-            return Vec::new();
-        }
-        if let Some(binding) = self.keymap.resize.get(&key).cloned() {
-            return self.run_binding(binding);
-        }
-        self.exit_resize();
-        Vec::new()
-    }
-
     /// Keys that work in Insert, Visual and Review — not Sequential,
     /// which captures everything via `[t]`. `[universal]` (docs/decisions/
     /// 0015-windows.md, amendment 2026-12-12) is consulted first — it's
@@ -1527,9 +1469,8 @@ impl Machine {
     /// discoverable in the palette (`command_catalog`) and
     /// user-rebindable the same way `[visual]`/`[insert]` already
     /// are. Going through `run_binding` (not just wrapping an
-    /// `Action`) is what lets `[universal]` declare `enter-resize`
-    /// (i3 amendment) alongside plain actions, the same as
-    /// `[insert]`/`[visual]` already mix actions with mode switches.
+    /// `Action`) is what lets `[universal]` open prefixes alongside
+    /// plain actions.
     ///
     /// `Backspace`/`Delete`/arrows/`Tab` stay hardcoded below — unlike
     /// everything in `[universal]`, they aren't named commands (no
@@ -1585,10 +1526,6 @@ impl Machine {
             }
             Binding::EnterSequential => {
                 self.enter_sequential();
-                Vec::new()
-            }
-            Binding::EnterResize => {
-                self.enter_resize();
                 Vec::new()
             }
             Binding::Prefix(name) => {
@@ -1691,6 +1628,7 @@ impl Machine {
             .get(&key)
             .or_else(|| self.keymap.objects_vertical().get(&key))
             .or_else(|| self.keymap.objects_whole().get(&key))
+            .or_else(|| self.keymap.objects_line().get(&key))
         {
             self.pending = None;
             self.remember_if_altering(verb, object);
@@ -2144,25 +2082,6 @@ mod tests {
     }
 
     #[test]
-    fn alt_w_liga_desliga_a_quebra_em_insert_e_visual() {
-        let mut machine = zigen();
-        assert_eq!(machine.state(), ModalState::Visual);
-        assert_eq!(
-            machine.handle_key(Key::alt_char('w'), false),
-            vec![Action::ToggleWrap]
-        );
-        // o estado não muda — é só uma ação, não uma troca de modo.
-        assert_eq!(machine.state(), ModalState::Visual);
-
-        machine.handle_key(Key::enter(), false); // Insert
-        assert_eq!(
-            machine.handle_key(Key::alt_char('w'), false),
-            vec![Action::ToggleWrap]
-        );
-        assert_eq!(machine.state(), ModalState::Insert);
-    }
-
-    #[test]
     fn prefixo_go_duplo_g_vai_para_inicio_do_buffer() {
         let mut machine = zigen();
         assert_eq!(run(&mut machine, "gg"), vec![Action::MoveBufferStart]);
@@ -2179,9 +2098,9 @@ mod tests {
     }
 
     #[test]
-    fn prefixo_go_l_abre_prompt_de_ir_para_linha() {
+    fn go_dash_opens_the_goto_line_prompt() {
         let mut machine = zigen();
-        assert_eq!(run(&mut machine, "gl"), vec![Action::PromptGotoLine]);
+        assert_eq!(run(&mut machine, "g-"), vec![Action::PromptGotoLine]);
     }
 
     #[test]
@@ -2619,8 +2538,8 @@ mod tests {
         run(&mut machine, "  "); // entra no Sequential
         assert_eq!(machine.state(), ModalState::Sequential);
         assert_eq!(
-            machine.system_action(Key::char('k')),
-            Some(SystemAction::CloseBuffer)
+            machine.system_action(Key::char('r')),
+            Some(SystemAction::ReloadBuffer)
         );
         // de fato não foi capturado: a sequência continua vazia.
         assert!(machine.pending_sequence().is_empty());
@@ -2634,13 +2553,10 @@ mod tests {
         for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
             for (key, action) in [
                 ('n', SystemAction::CheckpointNew),
-                ('@', SystemAction::CheckpointList),
                 ('=', SystemAction::CheckpointDiff),
                 ('r', SystemAction::CheckpointRestore),
-                ('b', SystemAction::CheckpointBlame),
-                ('m', SystemAction::MessageHistory),
-                ('v', SystemAction::ReviewOpen),
-                ('V', SystemAction::ReviewOpenPicker),
+                ('-', SystemAction::CheckpointBlame),
+                ('h', SystemAction::ReviewOpen),
                 ('z', SystemAction::HistoryDelete),
             ] {
                 let mut machine = zigen_on(layout);
@@ -2653,6 +2569,170 @@ mod tests {
                 assert!(machine.pending_hint(&english_catalog()).is_none());
             }
         }
+    }
+
+    /// Feeds a whitespace-separated key sequence, as the keymap writes
+    /// keys ("M-# q q"), and returns everything it produced.
+    fn press(machine: &mut Machine, keys: &str) -> Vec<Action> {
+        keys.split_whitespace()
+            .flat_map(|key| machine.handle_key(key.parse().expect("a valid key"), false))
+            .collect()
+    }
+
+    /// The keys of the 2026-12-16 zigen remap, on both layouts. "ç" is
+    /// the ABNT2 key in qwerty's ";" position.
+    #[test]
+    fn every_remapped_key_runs_its_action_in_both_layouts() {
+        use SystemAction as S;
+        let current = |verb| Action::VerbObject(verb, Object::CurrentLine);
+        let cases = [
+            ("d -", current(Verb::Delete)),
+            ("c -", current(Verb::Copy)),
+            ("x -", current(Verb::Cut)),
+            ("d d", current(Verb::Delete)),
+            ("c c", current(Verb::Copy)),
+            ("x x", current(Verb::Cut)),
+            ("g -", Action::PromptGotoLine),
+            ("/ -", Action::ToggleWrap),
+            ("M-/ -", Action::ToggleWrap),
+            ("* SPC", Action::OpenCommandPalette),
+            ("* @", Action::System(S::CheckpointList)),
+            ("* >", Action::System(S::MessageHistory)),
+            ("* h", Action::System(S::ReviewOpenPicker)),
+            ("* b", Action::SwitchBuffer),
+            ("@ -", Action::System(S::CheckpointBlame)),
+            ("@ h", Action::System(S::ReviewOpen)),
+            ("| TAB", Action::SelectNextOccurrence),
+            ("| a", Action::SelectAllOccurrences),
+            ("| u", Action::RemovePrimarySelection),
+            ("| ! RET", Action::RemoveMatchingSelections),
+            ("| RET", Action::KeepMatchingSelections),
+            ("# RET", Action::ZoomWindow),
+            ("# Q", Action::OnlyWindow),
+            ("# =", Action::EqualizeWindows),
+            ("# /", Action::ToggleSplitAxis),
+            ("# q q", Action::CloseWindow),
+            ("# q j", Action::CloseWindowLeft),
+            ("# q k", Action::CloseWindowDown),
+            ("# q l", Action::CloseWindowUp),
+            ("# q 1", Action::CloseWindowNumber(1)),
+            ("# q 9", Action::CloseWindowNumber(9)),
+            ("# +", Action::GrowWindow),
+            ("# -", Action::ShrinkWindow),
+            ("M-+", Action::GrowWindow),
+            ("M--", Action::ShrinkWindow),
+        ];
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            for (keys, expected) in cases {
+                let mut machine = zigen_on(layout);
+                assert_eq!(
+                    press(&mut machine, keys),
+                    vec![expected],
+                    "{layout:?}: {keys}"
+                );
+            }
+            let right = match layout {
+                Layout::Qwerty => "# q ;",
+                Layout::QwertyAbnt => "# q ç",
+            };
+            let mut machine = zigen_on(layout);
+            assert_eq!(press(&mut machine, right), vec![Action::CloseWindowRight]);
+        }
+    }
+
+    #[test]
+    fn the_keys_the_remap_removed_do_nothing() {
+        for keys in [
+            "g l", "SPC p", "@ @", "@ m", "@ V", "@ b", "@ v", "| n", "| N", "| d", "M-w", "M-B",
+            "M-f", "M-s", "M-i", "M-e", "M-r", "M-q", "M-Q",
+        ] {
+            let mut machine = zigen();
+            assert_eq!(press(&mut machine, keys), vec![], "{keys}");
+            assert!(machine.pending_hint(&english_catalog()).is_none(), "{keys}");
+            assert_eq!(machine.state(), ModalState::Visual, "{keys}");
+        }
+        assert_eq!(zigen().system_action(Key::char('k')), None);
+    }
+
+    #[test]
+    fn ctrl_enter_saves_like_ctrl_s() {
+        let machine = zigen();
+        for key in [Key::enter(), Key::char('s')] {
+            assert_eq!(machine.system_action(key), Some(SystemAction::Save));
+        }
+    }
+
+    #[test]
+    fn the_windows_prefix_works_from_insert_and_the_review() {
+        let mut machine = zigen();
+        machine.handle_key(Key::enter(), false); // Visual -> Insert
+        assert_eq!(press(&mut machine, "M-# RET"), vec![Action::ZoomWindow]);
+        assert_eq!(press(&mut machine, "M-# q q"), vec![Action::CloseWindow]);
+        assert_eq!(machine.state(), ModalState::Insert);
+        // Bare "#" is text there.
+        assert_eq!(press(&mut machine, "#"), vec![Action::InsertChar('#')]);
+
+        let mut machine = zigen();
+        machine.enter_review();
+        assert_eq!(press(&mut machine, "# ="), vec![Action::EqualizeWindows]);
+        assert_eq!(machine.state(), ModalState::Review);
+    }
+
+    #[test]
+    fn growing_rearms_the_windows_prefix_until_another_key_which_then_runs() {
+        use Action::{GrowWindow, MoveDown, ShrinkWindow};
+        for open in ["#", "M-#"] {
+            let mut machine = zigen();
+            press(&mut machine, open);
+            assert_eq!(
+                press(&mut machine, "+ + - +"),
+                vec![GrowWindow, GrowWindow, ShrinkWindow, GrowWindow]
+            );
+            let hint = machine.pending_hint(&english_catalog()).unwrap();
+            assert_eq!(hint.entries.len(), 2, "only + and - stay");
+            assert_eq!(press(&mut machine, "k"), vec![MoveDown]);
+            assert!(machine.pending_hint(&english_catalog()).is_none());
+        }
+        // The other keys of the prefix don't re-arm it.
+        let mut machine = zigen();
+        press(&mut machine, "# =");
+        assert!(machine.pending_hint(&english_catalog()).is_none());
+    }
+
+    #[test]
+    fn a_nested_prefix_shows_its_whole_path_and_esc_cancels_it() {
+        for (keys, path) in [("# q", "# q"), ("M-# q", "# q"), ("| !", "| !")] {
+            let mut machine = zigen();
+            press(&mut machine, keys);
+            let hint = machine.pending_hint(&english_catalog()).unwrap();
+            assert_eq!(hint.keys, path);
+            assert_eq!(press(&mut machine, "ESC"), vec![]);
+            assert!(machine.pending_hint(&english_catalog()).is_none());
+        }
+    }
+
+    #[test]
+    fn text_over_the_screen_scrolls_with_the_movement_keys() {
+        let machine = zigen();
+        for (key, down) in [
+            (Key::char('k'), Some(true)),
+            (Key::char('l'), Some(false)),
+            (Key::new(KeyCode::Down), Some(true)),
+            (Key::new(KeyCode::Up), Some(false)),
+            (Key::char('j'), None),
+            (Key::escape(), None),
+        ] {
+            assert_eq!(machine.scroll_direction(key), down, "{key}");
+        }
+
+        let mut remapped = zigen();
+        remapped.set_keymap(Keymap::from_toml_str("[visual]\nn = \"move-down\"\n").unwrap());
+        assert_eq!(remapped.scroll_direction(Key::char('n')), Some(true));
+        assert_eq!(remapped.scroll_direction(Key::char('k')), None);
+        assert_eq!(
+            remapped.scroll_direction(Key::new(KeyCode::Up)),
+            Some(false)
+        );
     }
 
     #[test]
@@ -2676,7 +2756,7 @@ mod tests {
             .map(|(key, _, _)| *key)
             .collect();
         assert_eq!(destructive, vec![Key::char('z')]);
-        assert_eq!(hint.entries.len(), 9);
+        assert_eq!(hint.entries.len(), 6);
     }
 
     #[test]
@@ -2686,39 +2766,6 @@ mod tests {
         // used to hold moved to the Alt class instead.
         let machine = zigen();
         assert_eq!(machine.system_action(Key::char('w')), None);
-    }
-
-    #[test]
-    fn alt_resolves_window_management_actions() {
-        // Moved from the removed `Ctrl+w` prefix to the Alt class
-        // (amendment 2026-12-12); `Alt+f`/`Alt+Shift+q` and the two
-        // new commands are the i3 amendment on top of that.
-        let mut machine = zigen();
-        assert_eq!(
-            machine.handle_key(Key::alt_char('f'), false),
-            vec![Action::ZoomWindow]
-        );
-        assert_eq!(
-            machine.handle_key(Key::with_alt(KeyCode::Char('Q')), false),
-            vec![Action::CloseWindow]
-        );
-        assert_eq!(
-            machine.handle_key(Key::alt_char('s'), false),
-            vec![Action::OnlyWindow]
-        );
-        assert_eq!(
-            machine.handle_key(Key::alt_char('i'), false),
-            vec![Action::EqualizeWindows]
-        );
-        assert_eq!(
-            machine.handle_key(Key::alt_char('e'), false),
-            vec![Action::ToggleSplitAxis]
-        );
-        // `grow-window`/`shrink-window` lost their default key to
-        // resize mode — they're palette-only now, so an unadorned
-        // `Alt+a`/`Alt+d` resolves to nothing.
-        assert_eq!(machine.handle_key(Key::alt_char('a'), false), Vec::new());
-        assert_eq!(machine.handle_key(Key::alt_char('d'), false), Vec::new());
     }
 
     #[test]
@@ -2742,7 +2789,7 @@ mod tests {
     fn slash_prefix_splits_in_each_direction_and_esc_cancels() {
         // docs/decisions/0015-windows.md, split-key amendment: "/"
         // reads as "divide" — the same direction radicals as
-        // navigation/resize, no Shift form (the prefix itself already
+        // navigation, no Shift form (the prefix itself already
         // says "split").
         for (key, expected) in [
             (Key::char('j'), Action::SplitLeft),
@@ -2769,7 +2816,7 @@ mod tests {
     // ---- The close prefix (docs/decisions/0015-windows.md, close-prefix amendment) ----
 
     #[test]
-    fn alt_q_then_a_direction_or_a_number_closes_that_window() {
+    fn hash_q_then_a_direction_or_a_number_closes_that_window() {
         for (key, expected) in [
             (Key::char('j'), Action::CloseWindowLeft),
             (Key::char(';'), Action::CloseWindowRight),
@@ -2779,7 +2826,7 @@ mod tests {
             (Key::char('9'), Action::CloseWindowNumber(9)),
         ] {
             let mut machine = zigen();
-            assert_eq!(machine.handle_key(Key::alt_char('q'), false), Vec::new());
+            assert_eq!(press(&mut machine, "# q"), Vec::new());
             assert_eq!(machine.handle_key(key, false), vec![expected]);
             assert!(!machine.pending_window_labels());
         }
@@ -2789,14 +2836,14 @@ mod tests {
     fn the_close_prefix_works_from_insert_and_under_qwerty_abnt() {
         let mut machine = zigen();
         machine.handle_key(Key::enter(), false); // Visual -> Insert
-        machine.handle_key(Key::alt_char('q'), false);
+        press(&mut machine, "M-# q");
         assert_eq!(
             machine.handle_key(Key::char('k'), false),
             vec![Action::CloseWindowDown]
         );
 
         let mut abnt = zigen_on(Layout::QwertyAbnt);
-        abnt.handle_key(Key::alt_char('q'), false);
+        press(&mut abnt, "# q");
         assert_eq!(
             abnt.handle_key(Key::char('ç'), false),
             vec![Action::CloseWindowRight]
@@ -2807,7 +2854,7 @@ mod tests {
     fn the_close_prefix_works_from_the_review() {
         let mut machine = zigen();
         machine.enter_review();
-        machine.handle_key(Key::alt_char('q'), false);
+        press(&mut machine, "# q");
         assert!(machine.pending_window_labels());
         assert_eq!(
             machine.handle_key(Key::char('2'), false),
@@ -2826,16 +2873,16 @@ mod tests {
             "the split prefix binds no number"
         );
         machine.handle_key(Key::escape(), false);
-        machine.handle_key(Key::alt_char('q'), false);
+        press(&mut machine, "# q");
         assert!(machine.pending_window_labels());
         machine.handle_key(Key::escape(), false);
         assert!(!machine.pending_window_labels());
     }
 
     #[test]
-    fn any_other_key_after_alt_q_cancels_without_running() {
+    fn any_other_key_after_hash_q_cancels_without_running() {
         let mut machine = zigen();
-        machine.handle_key(Key::alt_char('q'), false);
+        press(&mut machine, "# q");
         assert_eq!(machine.handle_key(Key::char('x'), false), Vec::new());
         assert!(machine.pending_hint(&english_catalog()).is_none());
         assert_eq!(
@@ -2847,10 +2894,10 @@ mod tests {
     #[test]
     fn the_close_hint_lists_the_directions_but_not_the_numbers() {
         let mut machine = zigen();
-        machine.handle_key(Key::alt_char('q'), false);
+        press(&mut machine, "# q");
         let hint = machine.pending_hint(&english_catalog()).unwrap();
         let keys: Vec<Key> = hint.entries.iter().map(|(key, ..)| *key).collect();
-        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert_eq!(keys.len(), 5, "q and the directions: {keys:?}");
         assert!(!keys.contains(&Key::char('1')));
         assert_eq!(hint.label, "close a window");
     }
@@ -2862,15 +2909,14 @@ mod tests {
         for (key, expected) in [
             (Key::char('k'), Action::AddCursorBelow),
             (Key::char('l'), Action::AddCursorAbove),
-            (Key::char('n'), Action::SelectNextOccurrence),
+            (Key::new(KeyCode::Tab), Action::SelectNextOccurrence),
             (Key::char('j'), Action::RotatePrimaryBackward),
             (Key::char(';'), Action::RotatePrimaryForward),
-            (Key::char('d'), Action::RemovePrimarySelection),
-            (Key::char('N'), Action::SelectAllOccurrences),
+            (Key::char('u'), Action::RemovePrimarySelection),
+            (Key::char('a'), Action::SelectAllOccurrences),
             (Key::char('f'), Action::SelectMatches),
             (Key::char('/'), Action::SplitSelectionsIntoLines),
             (Key::enter(), Action::KeepMatchingSelections),
-            (Key::char('u'), Action::RemoveMatchingSelections),
         ] {
             let mut machine = zigen();
             assert_eq!(machine.handle_key(Key::char('|'), false), Vec::new());
@@ -2886,10 +2932,10 @@ mod tests {
         for (physical, expected) in [
             (Key::char('k'), Action::AddCursorBelow),
             (Key::char('l'), Action::AddCursorAbove),
-            (Key::char('n'), Action::SelectNextOccurrence),
+            (Key::new(KeyCode::Tab), Action::SelectNextOccurrence),
             (Key::char('j'), Action::RotatePrimaryBackward),
             (Key::char('ç'), Action::RotatePrimaryForward),
-            (Key::char('d'), Action::RemovePrimarySelection),
+            (Key::char('u'), Action::RemovePrimarySelection),
         ] {
             let mut abnt = zigen_on(Layout::QwertyAbnt);
             assert_eq!(abnt.handle_key(Key::char('|'), false), Vec::new());
@@ -2947,14 +2993,14 @@ mod tests {
     }
 
     #[test]
-    fn d_right_after_bar_removes_the_primary() {
+    fn u_right_after_bar_removes_the_primary() {
         let mut machine = zigen();
         machine.handle_key(Key::char('|'), false);
         assert_eq!(
-            machine.handle_key(Key::char('d'), false),
+            machine.handle_key(Key::char('u'), false),
             vec![Action::RemovePrimarySelection]
         );
-        // `d` doesn't re-arm: the next `k` is a plain motion.
+        // `u` doesn't re-arm: the next `k` is a plain motion.
         assert_eq!(
             machine.handle_key(Key::char('k'), false),
             vec![Action::MoveDown]
@@ -3012,7 +3058,7 @@ mod tests {
         let first = machine.pending_hint(&catalog).unwrap().entries.len();
         machine.handle_key(Key::char('k'), false);
         let rearmed = machine.pending_hint(&catalog).unwrap().entries.len();
-        assert_eq!(rearmed, 5, "k l n j ;");
+        assert_eq!(rearmed, 5, "k l Tab j ;");
         assert!(first > rearmed);
     }
 
@@ -3090,7 +3136,7 @@ mod tests {
 
     #[test]
     fn alt_window_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
-        // f/s/i/e/j/k/l/Q are physically identical in both layouts
+        // j/k/l are physically identical in both layouts
         // (`abnt_preserva_letras_iguais_nos_dois_layouts`, layout.rs)
         // — only `;`/`:` (qwerty) vs. `ç`/`Ç` (ABNT2, physical Shift+ç)
         // differ, so that's the one binding that needs its own
@@ -3099,11 +3145,6 @@ mod tests {
         let mut abnt = zigen_on(Layout::QwertyAbnt);
 
         for (physical, expected) in [
-            (Key::alt_char('f'), Action::ZoomWindow),
-            (Key::with_alt(KeyCode::Char('Q')), Action::CloseWindow),
-            (Key::alt_char('s'), Action::OnlyWindow),
-            (Key::alt_char('i'), Action::EqualizeWindows),
-            (Key::alt_char('e'), Action::ToggleSplitAxis),
             (Key::alt_char('j'), Action::FocusWindowLeft),
             (Key::alt_char('k'), Action::FocusWindowDown),
             (Key::alt_char('l'), Action::FocusWindowUp),
@@ -3157,38 +3198,6 @@ mod tests {
     }
 
     #[test]
-    fn resize_mode_bindings_resolve_the_same_in_qwerty_and_qwerty_abnt() {
-        // [resize]'s own keys are bare (no Alt), so every one of
-        // j/k/l/i is physically identical in both layouts; only `;`
-        // (qwerty) vs. the physical `ç` key (ABNT2) differs.
-        let mut qwerty = zigen();
-        let mut abnt = zigen_on(Layout::QwertyAbnt);
-        qwerty.enter_resize();
-        abnt.enter_resize();
-
-        for (physical, expected) in [
-            (Key::char('j'), Action::ResizeShrinkWidth),
-            (Key::char('k'), Action::ResizeGrowHeight),
-            (Key::char('l'), Action::ResizeShrinkHeight),
-            (Key::char('i'), Action::EqualizeWindows),
-        ] {
-            assert_eq!(qwerty.handle_key(physical, false), vec![expected]);
-            assert_eq!(abnt.handle_key(physical, false), vec![expected]);
-            assert_eq!(qwerty.state, ModalState::Resize);
-            assert_eq!(abnt.state, ModalState::Resize);
-        }
-
-        assert_eq!(
-            qwerty.handle_key(Key::char(';'), false),
-            vec![Action::ResizeGrowWidth]
-        );
-        assert_eq!(
-            abnt.handle_key(Key::char('ç'), false),
-            vec![Action::ResizeGrowWidth]
-        );
-    }
-
-    #[test]
     fn alt_direction_focuses_a_window_in_insert_visual_and_review() {
         // docs/keys.md §5.8: the "alternar" class works in every
         // state that falls through to `Machine::universal` — not a
@@ -3230,91 +3239,6 @@ mod tests {
     }
 
     #[test]
-    fn enter_resize_persists_across_moves_and_returns_to_visual_on_esc() {
-        // docs/decisions/0015-windows.md, i3 amendment: `[universal]`'s
-        // "enter-resize" switches state via `run_binding`, same
-        // mechanism as `enter-insert`/`enter-visual`.
-        let mut machine = zigen();
-        assert_eq!(machine.handle_key(Key::alt_char('r'), false), Vec::new());
-        assert_eq!(machine.state(), ModalState::Resize);
-
-        // Every [resize] key runs its action and stays in the mode —
-        // unlike every other state's keys, which run once.
-        assert_eq!(
-            machine.handle_key(Key::char('j'), false),
-            vec![Action::ResizeShrinkWidth]
-        );
-        assert_eq!(machine.state(), ModalState::Resize);
-        assert_eq!(
-            machine.handle_key(Key::char(';'), false),
-            vec![Action::ResizeGrowWidth]
-        );
-        assert_eq!(
-            machine.handle_key(Key::char('k'), false),
-            vec![Action::ResizeGrowHeight]
-        );
-        assert_eq!(
-            machine.handle_key(Key::char('l'), false),
-            vec![Action::ResizeShrinkHeight]
-        );
-        assert_eq!(
-            machine.handle_key(Key::char('i'), false),
-            vec![Action::EqualizeWindows]
-        );
-        assert_eq!(machine.state(), ModalState::Resize);
-
-        assert_eq!(machine.handle_key(Key::escape(), false), Vec::new());
-        assert_eq!(machine.state(), ModalState::Visual);
-    }
-
-    #[test]
-    fn enter_resize_on_enter_also_exits_and_runs_nothing() {
-        let mut machine = zigen();
-        machine.handle_key(Key::alt_char('r'), false);
-        assert_eq!(machine.handle_key(Key::enter(), false), Vec::new());
-        assert_eq!(machine.state(), ModalState::Visual);
-    }
-
-    #[test]
-    fn resize_an_unrelated_key_exits_without_running_it() {
-        // "Any other key leaves resize mode and is NOT executed" — a
-        // key that would self-insert in Insert, or move the cursor in
-        // Visual, does neither here: it only exits.
-        let mut machine = zigen();
-        machine.handle_key(Key::alt_char('r'), false);
-        assert_eq!(machine.handle_key(Key::char('q'), false), Vec::new());
-        assert_eq!(machine.state(), ModalState::Visual);
-    }
-
-    #[test]
-    fn enter_resize_returns_to_whichever_state_it_left() {
-        let mut machine = zigen();
-        machine.handle_key(Key::enter(), false); // Visual -> Insert
-        assert_eq!(machine.state(), ModalState::Insert);
-        machine.handle_key(Key::alt_char('r'), false);
-        assert_eq!(machine.state(), ModalState::Resize);
-        machine.handle_key(Key::escape(), false);
-        assert_eq!(machine.state(), ModalState::Insert);
-
-        machine.handle_key(Key::alt_char(' '), false); // Insert -> Visual
-        machine.enter_review();
-        assert_eq!(machine.state(), ModalState::Review);
-        machine.handle_key(Key::alt_char('r'), false);
-        assert_eq!(machine.state(), ModalState::Resize);
-        machine.handle_key(Key::escape(), false);
-        assert_eq!(machine.state(), ModalState::Review);
-    }
-
-    #[test]
-    fn toggle_split_axis_resolves_from_alt_e() {
-        let mut machine = zigen();
-        assert_eq!(
-            machine.handle_key(Key::alt_char('e'), false),
-            vec![Action::ToggleSplitAxis]
-        );
-    }
-
-    #[test]
     fn alt_at_opens_the_time_prefix_from_insert() {
         for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
             let mut machine = zigen_on(layout);
@@ -3323,7 +3247,7 @@ mod tests {
 
             assert!(machine.handle_key(Key::alt_char('@'), false).is_empty());
             assert_eq!(
-                machine.handle_key(Key::char('v'), false),
+                machine.handle_key(Key::char('h'), false),
                 vec![Action::System(SystemAction::ReviewOpen)],
                 "{layout:?}"
             );
@@ -3445,15 +3369,16 @@ mod tests {
 
     /// Same check as above, for the handful of names `describe` is
     /// called with that aren't themselves a command (the prefix names
-    /// of zigen's keymap, and `"review"`/`"resize"`, the
-    /// which-key labels of `Machine::review_hint`/`resize_hint`) —
+    /// of zigen's keymap, and `"review"`, the which-key label of
+    /// `Machine::review_hint`) —
     /// not part of `all_command_names` (a prefix isn't an executable
     /// command), but still a `command-desc-<name>` key a which-key
     /// hint needs.
     #[test]
     fn every_prefix_and_review_label_has_a_command_desc_key_in_english() {
         let catalog = english_catalog();
-        for name in ["go", "leader", "time", "split", "review", "resize"] {
+        let prefixes = zigen().keymap.prefixes;
+        for name in prefixes.keys().map(String::as_str).chain(["review"]) {
             let key = format!("command-desc-{name}");
             assert_ne!(
                 catalog.get(&key),
@@ -3722,7 +3647,7 @@ z = { verb = "delete" }
             Some(crate::ReplaceAction::Step)
         );
         assert_eq!(
-            field(Key::alt_char('x')),
+            field(Key::alt_char('r')),
             Some(crate::ReplaceAction::ToggleRegex)
         );
         assert_eq!(
@@ -3762,12 +3687,12 @@ z = { verb = "delete" }
         // tables is on that key, but the lookup still goes through the
         // translation like every other table.
         assert_eq!(
-            machine.replace_action(Key::alt_char('x'), false),
+            machine.replace_action(Key::alt_char('r'), false),
             Some(crate::ReplaceAction::ToggleRegex)
         );
         assert_eq!(
             machine.replace_key(crate::ReplaceAction::ToggleRegex),
-            Some(Key::alt_char('x'))
+            Some(Key::alt_char('r'))
         );
     }
 

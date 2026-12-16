@@ -48,7 +48,7 @@ const COMMAND_LINE_HISTORY_LIMIT: usize = 50;
 /// O journal de histórico, compartilhado com o panic hook de
 /// `main.rs` (ver `install_panic_hook`) — pra que um pânico também
 /// force o flush do que ainda estiver pendente, não só os caminhos
-/// normais (Ctrl+Q, Ctrl+K, Ctrl+S). `None` enquanto não há projeto
+/// normais (sair, fechar buffer, salvar). `None` enquanto não há projeto
 /// identificado ou o journal não pôde ser aberto; todos os testes
 /// deste módulo usam esse caso, então editam normalmente sem
 /// journalar nada.
@@ -72,7 +72,7 @@ pub struct Buffer {
     /// `true` só para o buffer sintético da revisão
     /// (docs/decisions/0008-modo-de-revisao.md §2) — nunca lido nem
     /// escrito em disco. Bloqueia `Ctrl+s`/`Ctrl+r` (sem caminho pra
-    /// agir); `Ctrl+b`/`Ctrl+k`/`Ctrl+q` continuam normais, porque
+    /// agir); `Ctrl+o`/`Ctrl+q` continuam normais, porque
     /// este buffer nunca tem alteração não salva pra perguntar sobre.
     /// Também nunca quebra linha (`App::effective_wrap`) — um diff
     /// não se beneficia de quebra visual, e simplifica a revisão não
@@ -103,7 +103,7 @@ pub struct Buffer {
     last_cursor: ae_text::Cursor,
     last_scroll: crate::wrap::ScrollAnchor,
     last_scroll_left: usize,
-    /// `Some(b)` depois de `M-w` (`toggle-wrap`,
+    /// `Some(b)` depois de `/ -` (`toggle-wrap`,
     /// docs/decisions/0011-quebra-de-linha.md §1/§4) neste buffer —
     /// vence o que `config.toml` (`wrap`) decidiria por extensão,
     /// só pra esta sessão (nunca persiste). `None` até a primeira
@@ -437,7 +437,7 @@ impl ReviewHunk {
     }
 }
 
-/// Uma revisão aberta (`@ v`/`@ V`) — docs/decisions/0008-modo-de-revisao.md
+/// Uma revisão aberta (`@ h`/`* h`) — docs/decisions/0008-modo-de-revisao.md
 /// §1/§5. `buffer_index` é o buffer sintético (sempre o mais recente
 /// a ser criado; removido ao sair).
 ///
@@ -446,7 +446,7 @@ impl ReviewHunk {
 /// (accept/reject/navigate) while it's the active window;
 /// `App::sync_modal_for_active_window` keeps the modal state in sync
 /// with focus. `origin_window` is the window that was active when
-/// `@ v` opened this session — `App::review_goto`'s (`g h`)
+/// `@ h` opened this session — `App::review_goto`'s (`g h`)
 /// preferred target, as long as it still exists. Removing the buffer
 /// itself is now `end_review_session`'s job, not `close_review`'s
 /// alone.
@@ -485,12 +485,12 @@ impl ReviewSession {
     }
 }
 
-/// A lista selecionável de `@ V` — mesma ideia de seleção da
+/// A lista selecionável de `* h` — mesma ideia de seleção da
 /// paleta de comandos (`↑`/`↓` dando a volta nas pontas, `Enter`
 /// confirma, `Esc` cancela), mas sobre checkpoints, não
 /// `CatalogEntry` — dados diferentes, mesmo padrão de interação.
 pub struct ReviewPicker {
-    /// Mais recente primeiro — mesma ordem que `@ @` já mostra.
+    /// Mais recente primeiro — mesma ordem que `* @` já mostra.
     checkpoints: Vec<CheckpointManifest>,
     pub selected: usize,
 }
@@ -503,7 +503,7 @@ impl ReviewPicker {
 
 /// Uma linha de entrada ativa na barra de status — equivalente ao
 /// minibuffer do Emacs que Ctrl+o (find-file), líder `f`
-/// (isearch-forward), Ctrl+b (switch-to-buffer) e `g l` (goto-line)
+/// (isearch-forward) e `g -` (goto-line)
 /// abrem no nas-keys real. Enquanto ativa, nenhuma tecla chega à
 /// máquina modal: o texto digitado é só o conteúdo do prompt, nunca
 /// interpretado como comando do estado Visual.
@@ -526,7 +526,7 @@ pub struct App {
     pub layout: crate::window::WindowTree,
     /// Which window receives keys and movement right now.
     pub active_window: crate::window::WindowId,
-    /// `Alt+f` (docs/decisions/0015-windows.md, i3 amendment): the
+    /// `# Enter` (docs/decisions/0015-windows.md, i3 amendment): the
     /// one window drawn full-area while zoomed, or `None`. A pure
     /// rendering overlay — the layout tree and every ratio are left
     /// untouched, so un-zooming shows exactly what was there before,
@@ -540,11 +540,11 @@ pub struct App {
     key_system: KeySystem,
     pub should_quit: bool,
     pub quit_confirm_pending: bool,
-    /// Ctrl+k (fechar o buffer atual) foi pressionado uma vez num
+    /// `close-buffer` (fechar o buffer atual) foi executado uma vez num
     /// buffer com alterações não salvas; a mesma tecla de novo
     /// confirma. Como `quit_confirm_pending`, não é limpo
     /// incondicionalmente — só por outra tecla qualquer, não por
-    /// Ctrl+k de novo.
+    /// `close-buffer` de novo.
     close_confirm_pending: bool,
     /// Um verbo que apaga ou recorta (`d a`/`x a`) o arquivo inteiro
     /// pediu confirmação — guarda qual verbo, pra só confirmar se a
@@ -621,7 +621,7 @@ pub struct App {
     /// Uma visualização somente-leitura ativa (diff, lista de
     /// checkpoints, autoria) — ver [`Overlay`].
     pub overlay: Option<Overlay>,
-    /// A paleta de comandos ativa (`Espaço p`/`Shift+Espaço`), se
+    /// A paleta de comandos ativa (`* Espaço`/`Shift+Espaço`), se
     /// houver uma — ver [`crate::palette::Palette`]. Só abre no
     /// Visual (docs/keys.md); igual a `overlay`/`prompt`, nenhuma
     /// tecla chega à máquina modal enquanto ativa.
@@ -689,10 +689,10 @@ pub struct App {
     /// `None` quando `main.rs` não ligou nenhuma configuração
     /// (como em todos os testes deste módulo).
     config_paths: Option<ConfigPaths>,
-    /// A revisão aberta (`@ v`/`@ V`), se houver uma — ver
+    /// A revisão aberta (`@ h`/`* h`), se houver uma — ver
     /// [`ReviewSession`]. `docs/decisions/0008-modo-de-revisao.md`.
     review: Option<ReviewSession>,
-    /// A lista selecionável de `@ V`, enquanto não confirmada —
+    /// A lista selecionável de `* h`, enquanto não confirmada —
     /// ver [`ReviewPicker`]. Igual a `overlay`/`prompt`/`palette`:
     /// nenhuma tecla chega à máquina modal enquanto ativa.
     pub review_picker: Option<ReviewPicker>,
@@ -719,7 +719,7 @@ pub struct App {
     /// `show_start_screen` whenever `*intro*` is created or switched
     /// to, and refreshed on the idle tick while `*intro*` is open.
     pub start_screen: Option<crate::start_screen::StartScreen>,
-    /// The buffer list (`Alt+Shift+b`), while it's open.
+    /// The buffer list (`* b`), while it's open.
     pub buffer_list: Option<crate::buffer_list::BufferList>,
 }
 
@@ -1212,7 +1212,7 @@ impl App {
         new_window
     }
 
-    /// `Alt+f` — closes the active window; the buffer it showed
+    /// `# q q` — closes the active window; the buffer it showed
     /// stays open (docs/decisions/0015-windows.md §3, like Emacs).
     /// Refuses (with a status message) to close the last window.
     /// Closing the review's own window this way ends the review
@@ -1256,7 +1256,7 @@ impl App {
         }
     }
 
-    /// `Alt+q j`/`;`/`k`/`l` — closes the window next to the active one
+    /// `# q j`/`;`/`k`/`l` — closes the window next to the active one
     /// in `direction`, focus staying put. Nothing there: a message.
     fn close_neighbour_window(&mut self, direction: crate::window::Direction) {
         match self
@@ -1268,9 +1268,9 @@ impl App {
         }
     }
 
-    /// `Alt+q <n>` — closes the window labelled `n`
+    /// `# q <n>` — closes the window labelled `n`
     /// (`window_label_order`); the active window's own number closes
-    /// it, like `Alt+Shift+q`. No such window: a message.
+    /// it, like `# q q`. No such window: a message.
     fn close_numbered_window(&mut self, number: u8) {
         let target = usize::from(number)
             .checked_sub(1)
@@ -1291,7 +1291,7 @@ impl App {
         leaves
     }
 
-    /// `Alt+s` — keeps only the active window, closing every other
+    /// `# Q` — keeps only the active window, closing every other
     /// one; every buffer stays open, shown or not. If the review
     /// window is one of the ones being closed (review is open, but
     /// some other window is active), this ends the review session —
@@ -1315,17 +1315,14 @@ impl App {
     }
 
     /// `grow-window`/`shrink-window` — grows/shrinks the active
-    /// window's share of its nearest enclosing split. Palette-only
-    /// since the i3 amendment (docs/decisions/0015-windows.md):
-    /// resize mode (`resize_border`, below) replaced their default
-    /// key, but the commands themselves still work.
+    /// window's share of its nearest enclosing split (`# +`/`# -`,
+    /// `Alt++`/`Alt+-`).
     fn resize_active_window(&mut self, grow: bool) {
         let active = self.active_window;
         self.layout.resize(active, grow);
     }
 
-    /// `j`/`;`/`k`/`l` inside resize mode (docs/decisions/0015-windows.md,
-    /// i3 amendment) — shrinks/grows the active window's width/height
+    /// `resize-grow-width` and its three siblings — shrinks/grows the active window's width/height
     /// by moving the nearest border of the matching axis, skipping
     /// over any nearer border of the other axis
     /// (`WindowTree::resize_on_axis`). Tells the user instead of
@@ -1338,7 +1335,7 @@ impl App {
         }
     }
 
-    /// `toggle-split-axis` (`Alt+e`, i3 amendment) — flips the split
+    /// `toggle-split-axis` (`# /`) — flips the split
     /// directly enclosing the active window between side-by-side and
     /// stacked, same two windows, same ratio. Tells the user instead
     /// of doing nothing silently when the active window is the only
@@ -1350,7 +1347,7 @@ impl App {
         }
     }
 
-    /// `zoom-window` (`Alt+f`, i3 amendment, like i3's `$mod+f`
+    /// `zoom-window` (`# Enter`, like i3's `$mod+f`
     /// fullscreen / tmux's zoom) — toggles whether the active window
     /// fills the whole content area. A pure rendering overlay
     /// (`ui::draw` checks `self.zoomed` before laying out the window
@@ -1392,7 +1389,7 @@ impl App {
     /// Review is only interactive as the active window
     /// (docs/decisions/0015-windows.md §5, PR 2: "modal state follows
     /// focus"), so moving focus has to keep `self.modal` in step with
-    /// it, the same way `@ v`/`Esc` already do explicitly.
+    /// it, the same way `@ h`/`Esc` already do explicitly.
     /// Clearing `zoomed` here is what makes focus moves, splits,
     /// closing a window and opening review all zoom out first (i3
     /// amendment) — every one of them already calls this to land on
@@ -1412,7 +1409,7 @@ impl App {
     /// Puts `self.modal` in the state the active window calls for:
     /// `Review` while it's the review's own window, `Visual`
     /// otherwise — switching either way exactly as a real `Esc` or
-    /// `@ v` would (`Machine::enter_review`/`exit_review`,
+    /// `@ h` would (`Machine::enter_review`/`exit_review`,
     /// already idempotent-safe to call redundantly: both reset
     /// `pending`, but only ever get called here when the state is
     /// actually about to change). Called by `set_active_window` and by
@@ -1672,7 +1669,7 @@ impl App {
     /// docs/decisions/0011-quebra-de-linha.md §1: a opção `wrap` do
     /// `config.toml` (`Auto` decide pela extensão — `.md`/`.txt`
     /// ligado, resto desligado; `On`/`Off` forçam um lado, em
-    /// qualquer arquivo), com `Buffer::wrap_override` (`M-w`) por
+    /// qualquer arquivo), com `Buffer::wrap_override` (`/ -`) por
     /// cima, só pra esta sessão. Um buffer somente leitura (revisão,
     /// ADR 0008 §2) nunca quebra — um diff não se beneficia disso.
     pub fn effective_wrap(&self) -> bool {
@@ -1749,7 +1746,7 @@ impl App {
     /// O histórico de mensagens, mais antiga primeiro — como o
     /// `*Messages*` do Emacs (docs/keys.md regra 8): a mensagem
     /// inteira, mesmo que a echo area só mostre uma versão cortada.
-    /// `@ m` (`show_message_history`) abre uma visualização dele.
+    /// `* >` (`show_message_history`) abre uma visualização dele.
     pub fn message_history(&self) -> &[String] {
         &self.message_history
     }
@@ -1847,7 +1844,7 @@ impl App {
         // Kitty (`DISAMBIGUATE_ESCAPE_CODES`, main.rs), o terminal
         // nunca reporta o modificador Shift num espaço — a tecla cai
         // no caminho normal abaixo e continua sendo só "Espaço" (o
-        // prefixo líder). `Espaço p` (via o keymap) é o jeito que
+        // prefixo líder). `* Espaço` (via o keymap) é o jeito que
         // funciona em qualquer terminal.
         if self.modal.state() == ModalState::Visual
             && key.code == KeyCode::Char(' ')
@@ -1915,16 +1912,20 @@ impl App {
         }
     }
 
-    /// Enquanto um `Overlay` está ativo: `j`/`k` ou as setas rolam,
-    /// qualquer outra tecla (inclusive Esc) fecha.
+    /// While an `Overlay` is up: the keys that move down and up in
+    /// Visual, or the arrows, scroll it; any other key (`Esc` too)
+    /// closes it.
     fn handle_overlay_key(&mut self, key: KeyEvent) {
         let Some(overlay) = &mut self.overlay else {
             return;
         };
-        match key.code {
-            KeyCode::Down | KeyCode::Char('j') => overlay.scroll = overlay.scroll.saturating_add(1),
-            KeyCode::Up | KeyCode::Char('k') => overlay.scroll = overlay.scroll.saturating_sub(1),
-            _ => self.overlay = None,
+        let direction = translate_key(key)
+            .filter(|_| !key.modifiers.contains(KeyModifiers::CONTROL))
+            .and_then(|key| self.modal.scroll_direction(key));
+        match direction {
+            Some(true) => overlay.scroll = overlay.scroll.saturating_add(1),
+            Some(false) => overlay.scroll = overlay.scroll.saturating_sub(1),
+            None => self.overlay = None,
         }
     }
 
@@ -1944,7 +1945,7 @@ impl App {
     /// The keys that run command `name`, written as the start screen
     /// writes them (`start_screen::key_label`: "@ r", "Ctrl+s"), or the
     /// command line (">name") when the keymap binds it to no key.
-    fn command_key_label(&self, name: &str) -> String {
+    pub(crate) fn command_key_label(&self, name: &str) -> String {
         self.modal
             .command_catalog(&self.catalog)
             .into_iter()
@@ -1958,7 +1959,7 @@ impl App {
     /// repetição da mesma tecla); os demais limpam qualquer
     /// mensagem/confirmação pendente antes de agir.
     fn dispatch_system_action(&mut self, action: SystemAction) {
-        // `Ctrl+b`/`Ctrl+o`/`Ctrl+k` now act on the active window only
+        // `switch-buffer`/`open-file`/`close-buffer` now act on the active window only
         // (docs/decisions/0015-windows.md §5, PR 2) — they only end an
         // open review session when the active window *is* the
         // review's own window (switching/closing/opening a file in
@@ -1971,7 +1972,7 @@ impl App {
         // same as it would for any other window. `Ctrl+q` always ends
         // it regardless of focus — the whole app is going away, not
         // just one window.
-        // docs/decisions/0008-modo-de-revisao.md §5: "Ctrl+b"/"Ctrl+k"/
+        // docs/decisions/0008-modo-de-revisao.md §5: "switch-buffer"/"close-buffer"/
         // "Ctrl+q" continuam funcionando normalmente, mas a revisão não
         // fica um buffer órfão na lista depois.
         let ends_review_from_active_window = self
@@ -2188,7 +2189,7 @@ impl App {
         }
     }
 
-    /// `M-w` (docs/decisions/0011-quebra-de-linha.md §1/§4) — liga ou
+    /// `/ -` (docs/decisions/0011-quebra-de-linha.md §1/§4) — liga ou
     /// desliga a quebra de linha visual só no buffer ativo, por cima
     /// do que `config.toml` já decidiu. A mensagem avisa o estado
     /// novo (regra 8, "descobrível") — sem isso, a tecla pareceria
@@ -2993,7 +2994,7 @@ impl App {
         }
     }
 
-    /// `| n` (docs/decisions/0018-multiple-selections.md §2): without
+    /// `| Tab` (docs/decisions/0018-multiple-selections.md §2): without
     /// selections, every cursor selects the word under it; with them,
     /// the next occurrence of the primary's text — a whole word when
     /// the primary is exactly one — is added as the new primary,
@@ -3051,7 +3052,7 @@ impl App {
 
     /// Whether the active window already holds the most selections a
     /// command may make ([`ae_text::MAX_SELECTIONS`]) — then `| k`,
-    /// `| l` and `| n` add nothing, and say so (ADR 0018 §7).
+    /// `| l` and `| Tab` add nothing, and say so (ADR 0018 §7).
     fn at_selection_cap(&mut self) -> bool {
         if self.cursors().len() < ae_text::MAX_SELECTIONS {
             return false;
@@ -3085,7 +3086,7 @@ impl App {
         self.set_status_message(message);
     }
 
-    /// `| f`, `| Enter`, `| u` (docs/decisions/0018-multiple-selections.md
+    /// `| f`, `| Enter`, `| ! Enter` (docs/decisions/0018-multiple-selections.md
     /// §2): the replace prompt with only its search field — the same
     /// option keys, history and live highlight — over the selections
     /// (for `| f` with none, the whole buffer). Filtering needs
@@ -3139,7 +3140,7 @@ impl App {
         self.place_window_cursors(window, cursors);
     }
 
-    /// The first `| n`: each cursor selects the word it touches. A
+    /// The first `| Tab`: each cursor selects the word it touches. A
     /// cursor touching no word gets an empty selection where it is, so
     /// every range still has an anchor (ADR 0018 §1's invariant).
     fn select_words_under_cursors(&mut self) {
@@ -3233,7 +3234,7 @@ impl App {
 
     /// Força o flush do journal de histórico — chamado nos pontos em
     /// que o ae pode terminar ou perder o buffer em memória: sair
-    /// (Ctrl+Q), fechar um buffer (Ctrl+K) e salvar (Ctrl+S). Um
+    /// (Ctrl+q), fechar um buffer e salvar (Ctrl+s). Um
     /// pânico também força o flush, via o mesmo `Arc` compartilhado
     /// com o panic hook de `main.rs`.
     pub(crate) fn flush_history(&mut self) {
@@ -3702,7 +3703,7 @@ impl App {
 
     /// A pattern prompt's first-line status: how many selections `| f`
     /// would make (or that it would pass the cap), how many `| Enter`
-    /// keeps or `| u` removes — from the live matches, so it follows
+    /// keeps or `| ! Enter` removes — from the live matches, so it follows
     /// the pattern as it's typed.
     fn pattern_prompt_status(
         &self,
@@ -4369,7 +4370,7 @@ impl App {
         }
     }
 
-    /// Fecha o buffer atual — Ctrl+k. Pede confirmação se ele tiver
+    /// Fecha o buffer atual — `close-buffer`. Pede confirmação se ele tiver
     /// alterações não salvas (a mesma tecla de novo confirma). Fechar
     /// o último buffer aberto deixa um `[sem nome]` vazio no lugar: o
     /// ae sempre tem pelo menos um buffer.
@@ -4382,7 +4383,8 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-close-unsaved-confirm",
-                "name" => buffer_name(self.document(), &self.catalog)
+                "name" => buffer_name(self.document(), &self.catalog),
+                "close" => self.command_key_label("close-buffer")
             ));
             return;
         }
@@ -4548,7 +4550,7 @@ impl App {
     }
 
     /// Pergunta só se algum buffer tiver alterações não salvas,
-    /// dizendo quais — Ctrl+S só salva o buffer atual, então a mensagem
+    /// dizendo quais — Ctrl+s só salva o buffer atual, então a mensagem
     /// deixa isso claro quando há mais de um.
     fn handle_quit_request(&mut self) {
         let modified: Vec<String> = self
@@ -4569,7 +4571,9 @@ impl App {
         self.set_status_message(tr!(
             self.catalog,
             "buffer-quit-unsaved-confirm",
-            "names" => modified.join(", ")
+            "names" => modified.join(", "),
+            "quit" => self.command_key_label("quit"),
+            "save" => self.command_key_label("save")
         ));
     }
 
@@ -4594,7 +4598,9 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-save-overwrite-confirm",
-                "name" => buffer_name(self.document(), &self.catalog)
+                "name" => buffer_name(self.document(), &self.catalog),
+                "save" => self.command_key_label("save"),
+                "reload" => self.command_key_label("reload-buffer")
             ));
             return;
         }
@@ -4633,7 +4639,8 @@ impl App {
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-reload-confirm",
-                "name" => buffer_name(self.document(), &self.catalog)
+                "name" => buffer_name(self.document(), &self.catalog),
+                "reload" => self.command_key_label("reload-buffer")
             ));
             return;
         }
@@ -4713,12 +4720,13 @@ impl App {
             return Some(tr!(
                 self.catalog,
                 "buffer-external-change-pending",
-                "file" => file
+                "file" => file,
+                "reload" => self.command_key_label("reload-buffer")
             ));
         }
 
         // Buffer limpo: não há edição local pra perder, então
-        // recarrega sozinho em vez de só avisar e esperar `Ctrl+R`
+        // recarrega sozinho em vez de só avisar e esperar `Ctrl+r`
         // (revisão da etapa 3c) — o evento em si já foi journalado
         // acima como `Author::External`; isto só sincroniza a
         // memória com o que `check_external_change` já confirmou que
@@ -4943,7 +4951,7 @@ impl App {
         }
     }
 
-    /// `@ @`: lista os checkpoints do projeto, mais recente
+    /// `* @`: lista os checkpoints do projeto, mais recente
     /// primeiro, num `Overlay` — cada linha já identifica o autor
     /// (`você`/`IA (agente)`/...), pra reconhecer de cara o
     /// checkpoint automático "antes da sessão de `<agent>`" de uma
@@ -5024,7 +5032,7 @@ impl App {
         }
     }
 
-    /// `@ b`: autoria (histórico de edições) do arquivo do
+    /// `@ -`: autoria (histórico de edições) do arquivo do
     /// buffer ativo, num `Overlay` — ver `ae_history::file_history`.
     fn checkpoint_blame(&mut self) {
         let Some(history_dir) = self.history_dir() else {
@@ -5113,13 +5121,13 @@ impl App {
         (hunks, text, total_hunks, accepted, rejected)
     }
 
-    /// `@ v`: abre a revisão numa janela nova, ao lado da janela
+    /// `@ h`: abre a revisão numa janela nova, ao lado da janela
     /// ativa (docs/decisions/0015-windows.md §5, PR 2) — no checkpoint
     /// padrão, sem lista. `checkpoint_override` (`Some`, de
-    /// `@ V`) troca o "antes" por outro checkpoint escolhido. Se
+    /// `* h`) troca o "antes" por outro checkpoint escolhido. Se
     /// já há uma revisão aberta, não cria uma segunda janela/buffer:
     /// carrega o checkpoint (o mesmo, ou outro escolhido via
-    /// `@ V`) na janela já existente e só dá foco a ela.
+    /// `* h`) na janela já existente e só dá foco a ela.
     fn open_review(&mut self, checkpoint_override: Option<String>) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
@@ -5208,8 +5216,8 @@ impl App {
         self.status_message = None;
     }
 
-    /// `@ V`: monta a lista selecionável de checkpoints — mesmos
-    /// dados de `@ @`, com o padrão (acima) pré-selecionado.
+    /// `* h`: monta a lista selecionável de checkpoints — mesmos
+    /// dados de `* @`, com o padrão (acima) pré-selecionado.
     fn open_review_picker(&mut self) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
@@ -5222,7 +5230,7 @@ impl App {
         }
         let default_id = Self::default_review_checkpoint(&checkpoints);
         let mut ordered = checkpoints;
-        ordered.reverse(); // mais recente primeiro, como @ @.
+        ordered.reverse(); // mais recente primeiro, como `* @`.
         let selected = default_id
             .and_then(|id| ordered.iter().position(|c| c.id == id))
             .unwrap_or(0);
@@ -5994,11 +6002,11 @@ impl App {
     /// janela irmã (docs/decisions/0015-windows.md §5, PR 2) — a
     /// revisão continua aberta e com o foco, só a janela irmã muda de
     /// arquivo/linha. A janela-alvo é, em ordem de preferência: a
-    /// janela que estava ativa quando `@ v` abriu esta sessão
+    /// janela que estava ativa quando `@ h` abriu esta sessão
     /// (`ReviewSession::origin_window`), se ainda existir; senão a
     /// irmã da própria janela de revisão na árvore de layout
     /// (`WindowTree::sibling`); sem nenhuma das duas (ex.: a revisão
-    /// ficou sendo a única janela via `Alt+s`), cria uma nova
+    /// ficou sendo a única janela via `# Q`), cria uma nova
     /// divisão pra mostrar o arquivo. Sem trecho atual, não tem
     /// efeito. Um trecho "arquivo removido" não tem arquivo nenhum pra
     /// abrir — avisa em vez de abrir um buffer vazio numa "linha" que
@@ -6204,12 +6212,12 @@ impl App {
     }
 
     /// `Esc` dentro da revisão, ou saindo dela via `Ctrl+b`/`Ctrl+o`/
-    /// `Ctrl+k`/`Ctrl+q` com a janela de revisão ativa
+    /// `close-buffer`/`Ctrl+q` com a janela de revisão ativa
     /// (`dispatch_system_action`): termina a sessão
     /// (`end_review_session`) e também fecha a divisão — remove a
     /// própria janela de revisão da árvore, a menos que seja a única
     /// janela restante (nesse caso o fallback do `end_review_session`
-    /// já apontou ela pra outro buffer, igual o `Ctrl+k` faria —
+    /// já apontou ela pra outro buffer, igual o `close-buffer` faria —
     /// não resta nada mais a fazer).
     fn close_review(&mut self) {
         let Some(window_id) = self.review.as_ref().map(|s| s.window_id) else {
@@ -6270,7 +6278,7 @@ impl App {
     }
 
     /// The AI hunks still waiting for review since the review
-    /// checkpoint — the same checkpoint and hunks `@ v` opens on
+    /// checkpoint — the same checkpoint and hunks `@ h` opens on
     /// (`default_review_checkpoint`, `gather_review_hunks`), counting
     /// those with no accept/reject mark that aren't the user's own
     /// edits alone. The agent is the one whose session made the
@@ -6402,7 +6410,7 @@ impl App {
 
     /// Switches the active window to `buffers[index]`. Leaving the
     /// review's own window this way ends the review session, as
-    /// `Ctrl+o`/`Ctrl+k` from it do — the review buffer goes away.
+    /// `Ctrl+o`/`close-buffer` from it do — the review buffer goes away.
     fn switch_active_window_to(&mut self, index: usize) {
         if index == self.active_buffer_index() {
             return;
@@ -6449,7 +6457,7 @@ impl App {
         }
     }
 
-    /// `Alt+Shift+b`: the buffer list — every open buffer, most
+    /// `* b`: the buffer list — every open buffer, most
     /// recently used first.
     fn open_buffer_list(&mut self) {
         let mut order: Vec<usize> = (0..self.buffers.len()).collect();
@@ -7043,7 +7051,7 @@ fn checkpoint_title(
 }
 
 /// A checkpoint's row, in `checkpoint_list` and
-/// `ui::draw_review_picker` (same data, `@ @`/`@ V`) — one
+/// `ui::draw_review_picker` (same data, `* @`/`* h`) — one
 /// function for both, instead of the same row format duplicated. `all`
 /// is the project's list, as in [`checkpoint_label`].
 pub(crate) fn checkpoint_row(
@@ -7080,7 +7088,7 @@ pub(crate) fn format_author(catalog: &ae_translations::Catalog, author: &Author)
 }
 
 /// O nível de certeza, por extenso — docs/decisions/0009 §4: ao lado
-/// do autor na revisão e em `@ b`, não só "quem", mas "com que
+/// do autor na revisão e em `@ -`, não só "quem", mas "com que
 /// certeza".
 fn format_evidence(catalog: &ae_translations::Catalog, evidence: ae_history::Evidence) -> String {
     match evidence {
@@ -7697,6 +7705,24 @@ fn move_vertical_wrapped(
 }
 
 #[cfg(test)]
+impl App {
+    /// Presses a whitespace-separated key sequence, each key written as
+    /// the keymap writes it ("# q q", "M-/ -", "| TAB").
+    pub(crate) fn press_keys(&mut self, keys: &str) {
+        for key in keys.split_whitespace() {
+            let key = key.parse().expect("a valid key");
+            self.handle_key(synthesize_key_event(key, false));
+        }
+    }
+
+    /// Runs a command by name, as the palette and the command line do,
+    /// from any state.
+    pub(crate) fn run_command(&mut self, name: &str) {
+        assert!(self.execute_catalog_command(name), "no command {name:?}");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -7710,10 +7736,6 @@ mod tests {
 
     fn alt_key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::ALT)
-    }
-
-    fn alt_shift_key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::ALT | KeyModifiers::SHIFT)
     }
 
     fn ctrl_key(code: KeyCode) -> KeyEvent {
@@ -7861,10 +7883,9 @@ mod tests {
     }
 
     #[test]
-    fn espaco_p_abre_a_paleta_sem_depender_do_protocolo_do_kitty() {
+    fn star_space_opens_the_palette_in_any_terminal() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(key(KeyCode::Char(' ')));
-        app.handle_key(key(KeyCode::Char('p')));
+        app.press_keys("* SPC");
         assert!(app.palette.is_some());
     }
 
@@ -8194,7 +8215,7 @@ mod tests {
             assert!(!listed.contains(&object), "{object}");
         }
         // Runnable without a default key.
-        for command in ["intro", "grow-window", "enter-visual"] {
+        for command in ["intro", "close-buffer", "resize-grow-width"] {
             let entry = palette
                 .visible_entries()
                 .find(|entry| entry.name == command)
@@ -8705,7 +8726,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_k_fecha_buffer_sem_alteracoes_direto() {
+    fn close_buffer_closes_an_unchanged_buffer_at_once() {
         let dir = tempfile::tempdir().expect("diretório temporário");
         let path = dir.path().join("fechar.txt");
 
@@ -8717,21 +8738,21 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.buffers.len(), 2);
 
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1);
         assert_eq!(app.active_buffer_index(), 0);
     }
 
     #[test]
-    fn ctrl_k_com_alteracoes_pede_confirmacao() {
+    fn close_buffer_asks_first_when_there_are_changes() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "abc");
 
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1, "não deveria ter fechado ainda");
         assert!(app.status_message.is_some());
 
-        app.handle_key(ctrl_key(KeyCode::Char('k'))); // confirma
+        app.run_command("close-buffer"); // confirma
         assert_eq!(app.buffers.len(), 1);
         assert_eq!(
             text(&app),
@@ -8741,9 +8762,9 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_k_no_ultimo_buffer_deixa_um_vazio_no_lugar() {
+    fn closing_the_only_buffer_leaves_an_empty_one() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1);
         assert_eq!(app.active_buffer_index(), 0);
         assert_eq!(app.document().path(), None);
@@ -9062,8 +9083,7 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         type_text(&mut app, "um\ndois\ntres");
 
-        app.handle_key(key(KeyCode::Char('g')));
-        app.handle_key(key(KeyCode::Char('l')));
+        app.press_keys("g -");
         assert_eq!(app.prompt.as_ref().unwrap().kind, PromptKind::GotoLine);
         for c in "2".chars() {
             app.handle_key(key(KeyCode::Char(c)));
@@ -9358,8 +9378,7 @@ mod tests {
         type_str(&mut app, "primeiro");
         app.handle_key(key(KeyCode::Enter));
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('@')));
+        app.press_keys("* @");
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
         assert!(overlay.lines.iter().any(|l| l.contains("primeiro")));
 
@@ -9411,8 +9430,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "ola");
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('b')));
+        app.press_keys("M-@ -");
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
         assert!(overlay.lines.iter().any(|l| l.contains("you")));
         assert!(overlay.lines.iter().any(|l| l.contains("insert")));
@@ -9499,7 +9517,7 @@ mod tests {
         // salvas") e fecha o buffer, depois muda o arquivo em disco
         // por fora do ae.
         app.handle_key(ctrl_key(KeyCode::Char('s')));
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1);
         fs::write(&file_path, "mudou por fora").unwrap();
 
@@ -9542,7 +9560,7 @@ mod tests {
         type_str(&mut app, "checkpoint-a");
         app.handle_key(key(KeyCode::Enter));
         app.handle_key(ctrl_key(KeyCode::Char('s'))); // salva
-        app.handle_key(ctrl_key(KeyCode::Char('k'))); // fecha o buffer
+        app.run_command("close-buffer"); // fecha o buffer
         assert_eq!(app.buffers.len(), 1);
 
         // reabre pelo link — caminho diferente do que o checkpoint
@@ -9588,7 +9606,7 @@ mod tests {
     /// `ae --mcp` usa por dentro (ADR 0006 §3), sem subir o processo
     /// de verdade — edita e salva dois arquivos e cria um terceiro,
     /// enquanto o usuário edita um quarto no `ae`. A sessão
-    /// ganha exatamente um checkpoint automático; `@ b` no
+    /// ganha exatamente um checkpoint automático; `@ -` no
     /// arquivo da sessão não duplica a autoria (issue #28); e
     /// restaurar o checkpoint da sessão desfaz tudo que ela mudou,
     /// deixando a edição do usuário recuperável só pelo checkpoint
@@ -9686,13 +9704,12 @@ mod tests {
         // como `Author::External`.
         app.check_external_changes();
 
-        // 3. @ b em a.txt mostra a edição da sessão uma vez só,
+        // 3. @ - em a.txt mostra a edição da sessão uma vez só,
         //    com autor Ai — nunca duplicada como External.
         app.handle_key(ctrl_key(KeyCode::Char('o')));
         type_str(&mut app, path_a.to_str().unwrap());
         app.handle_key(key(KeyCode::Enter));
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('b')));
+        app.press_keys("M-@ -");
         let overlay = app.overlay.as_ref().expect("overlay de autoria");
         let ai_lines: Vec<&String> = overlay
             .lines
@@ -9997,8 +10014,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
         assert_eq!(session.hunks.len(), 2, "duas inserções distintas");
@@ -10041,8 +10057,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         move_cursor_to_hunk(&mut app, 0);
 
         // Mais uma edição acontece no arquivo real **depois** que a
@@ -10109,8 +10124,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         let buffer_count_before = app.buffers.len();
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         move_cursor_to_hunk(&mut app, 0);
 
         app.handle_key(key(KeyCode::Char('u'))); // rejeitar
@@ -10170,8 +10184,7 @@ mod tests {
         // jeito mais direto de simular o mesmo estado final).
         fs::remove_file(&path).expect("remover arquivo");
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
         assert_eq!(session.hunks.len(), 1, "um trecho só: o arquivo removido");
@@ -10234,8 +10247,7 @@ mod tests {
         // deveria entrar na revisão deste checkpoint.
         ae_history::ensure_tracked(&history_dir, "legado.rs", None).unwrap();
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
         assert_eq!(
@@ -10352,8 +10364,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('s')));
         app.flush_history();
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
 
         let session = app.review.as_ref().expect("revisão deveria estar aberta");
         let hunk = session
@@ -10391,8 +10402,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         move_cursor_to_hunk(&mut app, 0);
         app.handle_key(key(KeyCode::Enter)); // aceita
 
@@ -10401,8 +10411,7 @@ mod tests {
 
         // Reabrir a mesma revisão (mesmo checkpoint padrão) mostra o
         // trecho já revisado.
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let session = app.review.as_ref().expect("revisão reaberta");
         assert_eq!(
             session.hunks[0].decision,
@@ -10431,8 +10440,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 2);
         move_cursor_to_hunk(&mut app, 0);
         app.handle_key(key(KeyCode::Enter)); // aceita só o primeiro
@@ -10507,9 +10515,8 @@ mod tests {
                 .expect("salvar");
         }
 
-        // 2. @ v abre a revisão.
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        // 2. @ h abre a revisão.
+        app.press_keys("M-@ h");
         assert!(app.review.is_some(), "a revisão deveria ter aberto");
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 2);
 
@@ -10568,8 +10575,7 @@ mod tests {
         // Reabre a revisão pra continuar o fluxo (6 e 7): a.txt
         // continua aceito; o trecho de b.txt existe de novo, já que a
         // rejeição foi desfeita.
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let hunk_b_idx = app
             .review
             .as_ref()
@@ -10594,8 +10600,7 @@ mod tests {
 
         // 7. Reabrir a revisão mostra o que já foi revisado — a.txt
         //    (aceito antes) continua marcado.
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let hunk_a_idx = app
             .review
             .as_ref()
@@ -10638,8 +10643,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         assert_eq!(app.review.as_ref().unwrap().hunks.len(), 1);
         let hash_a = app.review.as_ref().unwrap().hunks[0].hash.clone();
         move_cursor_to_hunk(&mut app, 0);
@@ -10919,7 +10923,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         type_text(&mut app, "conteudo");
         app.handle_key(ctrl_key(KeyCode::Char('s'))); // salva
-        app.handle_key(ctrl_key(KeyCode::Char('k'))); // fecha (já salvo, sem confirmação)
+        app.run_command("close-buffer"); // saved already: no question
         assert_eq!(
             app.buffers.len(),
             1,
@@ -10967,7 +10971,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         app.handle_key(ctrl_key(KeyCode::Char('s')));
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         // a escrita atômica precisa criar um arquivo temporário na
         // mesma pasta antes de renomear por cima do original — sem
         // permissão de escrita na pasta, isso falha.
@@ -11069,7 +11073,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+R reloads"),
+                .contains("Ctrl+r reloads"),
             "{:?}",
             app.status_message
         );
@@ -11099,7 +11103,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+S again"),
+                .contains("Ctrl+s again"),
             "{:?}",
             app.status_message
         );
@@ -11144,7 +11148,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+R again"),
+                .contains("Ctrl+r again"),
             "{:?}",
             app.status_message
         );
@@ -11755,7 +11759,7 @@ mod tests {
             "codigo.rs começa sem quebra (wrap=auto)"
         );
 
-        app.handle_key(alt_key(KeyCode::Char('w')));
+        app.press_keys("/ -");
         assert!(app.effective_wrap());
         assert_eq!(
             app.status_message(),
@@ -11765,11 +11769,11 @@ mod tests {
         app.set_active_buffer_index(1);
         assert!(
             !app.effective_wrap(),
-            "o outro buffer não devia ter sido afetado por M-w no primeiro"
+            "o outro buffer não devia ter sido afetado por / - no primeiro"
         );
 
         app.set_active_buffer_index(0);
-        app.handle_key(alt_key(KeyCode::Char('w')));
+        app.press_keys("M-/ -");
         assert!(!app.effective_wrap());
         assert_eq!(
             app.status_message(),
@@ -12065,7 +12069,7 @@ mod tests {
     fn close_window_refuses_to_close_the_last_window_but_closes_any_other() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
-        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        app.press_keys("# q q"); // close-window
         assert_eq!(app.windows.len(), 1, "the only window never closes");
         let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
@@ -12075,7 +12079,7 @@ mod tests {
         assert_eq!(app.windows.len(), 2);
         let second = app.active_window;
 
-        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        app.press_keys("# q q"); // close-window
         assert_eq!(app.windows.len(), 1);
         assert_ne!(app.active_window, second);
     }
@@ -12091,7 +12095,7 @@ mod tests {
         assert_eq!(app.windows.len(), 3);
         let active = app.active_window;
 
-        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
+        app.press_keys("# Q"); // only-window
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, active);
         assert_eq!(
@@ -12102,15 +12106,12 @@ mod tests {
     }
 
     #[test]
-    fn alt_grow_shrink_and_equalize_change_the_split_ratio() {
+    fn grow_shrink_and_equalize_change_the_split_ratio() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
-        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
-        assert_eq!(app.modal.state(), ModalState::Resize);
-
-        app.handle_key(key(KeyCode::Char(';'))); // ;: resize-grow-width
+        app.press_keys("# +"); // grow-window
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -12119,13 +12120,13 @@ mod tests {
             "growing the second child shrinks the first child's share"
         );
 
-        app.handle_key(key(KeyCode::Char('i'))); // i: equalize-windows, still in resize mode
+        app.press_keys("# =");
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
         assert_eq!(*ratio, 0.5);
 
-        app.handle_key(key(KeyCode::Char('j'))); // j: resize-shrink-width
+        app.press_keys("# -"); // shrink-window
         let crate::window::WindowTree::Split { ratio, .. } = &app.layout else {
             panic!("expected a two-way split, got {:?}", app.layout);
         };
@@ -12133,9 +12134,6 @@ mod tests {
             *ratio > 0.5,
             "shrinking the second child grows the first child's share"
         );
-
-        app.handle_key(key(KeyCode::Esc));
-        assert_eq!(app.modal.state(), ModalState::Visual);
     }
 
     #[test]
@@ -12145,19 +12143,17 @@ mod tests {
         app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char('k'))); // k: split-below
-        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
-        app.handle_key(key(KeyCode::Char(';'))); // ;: resize-grow-width, an uneven ratio
-        app.handle_key(key(KeyCode::Esc));
+        app.run_command("resize-grow-width"); // an uneven ratio
         let layout_before = app.layout.clone();
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        app.press_keys("# RET"); // zoom-window
         assert_eq!(app.zoomed, Some(app.active_window));
         assert_eq!(
             app.layout, layout_before,
             "zooming never touches the layout or its ratios"
         );
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f again: un-zoom
+        app.press_keys("# RET"); // un-zoom
         assert_eq!(app.zoomed, None);
         assert_eq!(app.layout, layout_before);
     }
@@ -12169,12 +12165,12 @@ mod tests {
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        app.press_keys("# RET"); // zoom-window
         assert_eq!(app.zoomed, Some(app.active_window));
         app.handle_key(alt_key(KeyCode::Char('j'))); // Alt+j: focus-window-left
         assert_eq!(app.zoomed, None, "focus move unzooms first");
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window again
+        app.press_keys("# RET"); // zoom-window again
         assert_eq!(app.zoomed, Some(app.active_window));
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char('k'))); // k: split-below
@@ -12187,10 +12183,10 @@ mod tests {
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char(';'))); // ;: split-right
 
-        app.handle_key(alt_key(KeyCode::Char('f'))); // Alt+f: zoom-window
+        app.press_keys("# RET"); // zoom-window
         assert_eq!(app.zoomed, Some(app.active_window));
 
-        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        app.press_keys("# q q"); // close-window
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.zoomed, None, "closing the zoomed window unzooms");
     }
@@ -12225,7 +12221,7 @@ mod tests {
         };
         assert_eq!(*inner_axis_before, crate::window::Axis::Vertical);
 
-        app.handle_key(alt_key(KeyCode::Char('e'))); // Alt+e: toggle-split-axis
+        app.press_keys("# /"); // toggle-split-axis
 
         let crate::window::WindowTree::Split {
             axis: outer_axis_after,
@@ -12255,20 +12251,34 @@ mod tests {
     }
 
     #[test]
-    fn resize_mode_shows_a_status_message_when_theres_no_border_on_that_axis() {
+    fn resizing_shows_a_status_message_when_theres_no_border_on_that_axis() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(key(KeyCode::Char('/'))); // "/": split prefix
         app.handle_key(key(KeyCode::Char(';'))); // ;: split-right, Horizontal only
 
-        app.handle_key(alt_key(KeyCode::Char('r'))); // Alt+r: enter-resize
-        app.handle_key(key(KeyCode::Char('k'))); // k: resize-grow-height, no Vertical split exists
+        app.run_command("resize-grow-height"); // no Vertical split exists
         let expected = tr!(app.catalog, "window-resize-no-border");
         assert_eq!(app.status_message(), Some(expected.as_str()));
-        assert_eq!(
-            app.modal.state(),
-            ModalState::Resize,
-            "the message doesn't exit the mode"
-        );
+    }
+
+    #[test]
+    fn growing_again_and_again_moves_the_border_each_time_and_then_types() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("/ ;");
+        let ratio = |app: &App| match &app.layout {
+            crate::window::WindowTree::Split { ratio, .. } => *ratio,
+            other => panic!("expected a split, got {other:?}"),
+        };
+        app.press_keys("# + + +");
+        let three = ratio(&app);
+        app.press_keys("ESC # = M-+");
+        assert!(three < ratio(&app), "three steps go further than one");
+        app.press_keys("M--");
+        assert!((ratio(&app) - 0.5).abs() < 1e-6);
+
+        // From Insert, the key that ends the repetition is typed.
+        app.press_keys("RET M-# + + x");
+        assert_eq!(text(&app), "x");
     }
 
     #[test]
@@ -12391,8 +12401,8 @@ mod tests {
         app.buffers.push(Buffer::new(Document::empty()));
         assert_eq!(app.buffers.len(), 2);
 
-        app.handle_key(ctrl_key(KeyCode::Char('k'))); // close-buffer: unsaved, asks to confirm first
-        app.handle_key(ctrl_key(KeyCode::Char('k'))); // close-buffer again: closes without saving
+        app.run_command("close-buffer"); // close-buffer: unsaved, asks to confirm first
+        app.run_command("close-buffer"); // close-buffer again: closes without saving
         assert_eq!(
             app.buffers.len(),
             1,
@@ -12408,7 +12418,7 @@ mod tests {
     // docs/decisions/0015-windows.md §5 (PR 2) — review in its own split.
 
     /// Minimal fixture for the tests below: one AI edit to `a.txt`,
-    /// review already open via `@ v` — so it's in its own
+    /// review already open via `@ h` — so it's in its own
     /// window, focused, split off from `code_window` (the window that
     /// was active beforehand). Keeps the temp dirs alive for as long
     /// as the caller holds onto the returned tuple.
@@ -12433,8 +12443,7 @@ mod tests {
             "sessao-1",
             1,
         );
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         (app, code_window, path, project_dir, state_home)
     }
 
@@ -12467,8 +12476,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the code window
         assert_eq!(app.active_window, code_window);
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
 
         assert_eq!(app.windows.len(), 2, "reopening review doesn't split again");
         assert_eq!(
@@ -12580,7 +12588,7 @@ mod tests {
     fn close_window_on_the_review_window_ends_the_session() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
 
-        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        app.press_keys("# q q"); // close-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -12626,7 +12634,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the code window
         assert_eq!(app.active_window, code_window);
 
-        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
+        app.press_keys("# Q"); // only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -12642,7 +12650,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
+        app.press_keys("# Q"); // only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, review_window);
@@ -12658,7 +12666,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
+        app.press_keys("# Q"); // only-window
         assert_eq!(app.windows.len(), 1);
 
         app.handle_key(key(KeyCode::Esc));
@@ -12676,7 +12684,7 @@ mod tests {
         assert_eq!(
             app.windows.get(review_window).unwrap().buffer,
             0,
-            "falls back to the most recently opened remaining buffer, same as Ctrl+k"
+            "falls back to the most recently opened remaining buffer, same as close-buffer"
         );
         assert_eq!(app.modal.state(), ModalState::Visual);
     }
@@ -12746,7 +12754,7 @@ mod tests {
 
         app.handle_key(alt_key(KeyCode::Char('l'))); // focus-window-up: back to the origin window
         assert_eq!(app.active_window, code_window);
-        app.handle_key(alt_shift_key(KeyCode::Char('Q'))); // Alt+Shift+q: close-window
+        app.press_keys("# q q"); // close-window
         assert!(app.windows.get(code_window).is_none());
 
         // `g h` is global (docs/keys.md §5.5) — it doesn't need the
@@ -12769,7 +12777,7 @@ mod tests {
         let review_window = app.active_window;
         move_cursor_to_hunk(&mut app, 0);
 
-        app.handle_key(alt_key(KeyCode::Char('s'))); // Alt+s: only-window
+        app.press_keys("# Q"); // only-window
         assert_eq!(app.windows.len(), 1);
         assert!(app.review.is_some());
 
@@ -12815,8 +12823,7 @@ mod tests {
             100,
         );
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let review_window = app.active_window;
         assert_ne!(review_window, code_window);
         let hash_a = app.review.as_ref().unwrap().hunks[0].hash.clone();
@@ -12983,8 +12990,8 @@ mod tests {
             app.handle_key(key(KeyCode::Backspace));
         }
         type_str(&mut app, r"([a-z])(\d+)");
-        assert_eq!(preview_count(&app), 0, "literal until Alt+x");
-        app.handle_key(alt_key(KeyCode::Char('x')));
+        assert_eq!(preview_count(&app), 0, "literal until Alt+r");
+        app.handle_key(alt_key(KeyCode::Char('r')));
         assert_eq!(preview_count(&app), 2);
         app.handle_key(key(KeyCode::Tab));
         type_str(&mut app, "$2$1");
@@ -13084,7 +13091,7 @@ mod tests {
         for _ in 0..3 {
             app.handle_key(key(KeyCode::Backspace));
         }
-        app.handle_key(alt_key(KeyCode::Char('x')));
+        app.handle_key(alt_key(KeyCode::Char('r')));
         type_str(&mut app, "(");
         let (status, tone) = app.replace_status().expect("a status");
         assert!(status.starts_with("invalid regex:"), "{status}");
@@ -13253,20 +13260,20 @@ mod tests {
             "{}\n",
             zigen::KEYMAP
                 .replace(
-                    "\"M-x\" = \"replace-toggle-regex\"",
-                    "\"M-r\" = \"replace-toggle-regex\""
+                    "\"M-r\" = \"replace-toggle-regex\"",
+                    "\"M-x\" = \"replace-toggle-regex\""
                 )
                 .replace("a = \"replace-accept-rest\"", "y = \"replace-accept-rest\"")
         );
         app.modal
             .set_keymap(ae_keys::Keymap::from_toml_str(&source).expect("valid keymap"));
         open_replace(&mut app);
-        app.handle_key(alt_key(KeyCode::Char('r')));
+        app.press_keys("M-x");
         assert!(app.replace_prompt.as_ref().unwrap().regex);
-        app.handle_key(alt_key(KeyCode::Char('x')));
+        app.press_keys("M-r");
         assert!(
             app.replace_prompt.as_ref().unwrap().regex,
-            "M-x is unbound now"
+            "M-r is unbound now"
         );
         type_str(&mut app, "foo");
         app.handle_key(alt_key(KeyCode::Enter));
@@ -13324,8 +13331,7 @@ mod tests {
     #[test]
     fn the_palette_entry_opens_the_prompt() {
         let mut app = replace_app("foo");
-        app.handle_key(key(KeyCode::Char(' ')));
-        app.handle_key(key(KeyCode::Char('p')));
+        app.press_keys("* SPC");
         type_str(&mut app, "replace");
         let selected = app
             .palette
@@ -13358,7 +13364,7 @@ mod tests {
 
     /// An AI session checkpoint of `before` at ts 100, `after` on disk,
     /// and the journal entries `record` writes for the change between
-    /// them (also at ts 100) — then `@ v`.
+    /// them (also at ts 100) — then `@ h`.
     fn review_with_journal(
         before: &str,
         after: &str,
@@ -13383,8 +13389,7 @@ mod tests {
             record(journal, &path.to_string_lossy());
             journal.flush(100).unwrap();
         }
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         (app, path, project_dir, state_home)
     }
 
@@ -13640,8 +13645,7 @@ mod tests {
         drop(ctx);
         drop(workspace);
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 3);
         assert!(
@@ -13695,8 +13699,7 @@ mod tests {
         app.flush_history();
         assert_eq!(text(&app), "foo a\nm\nfoo b\n");
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 2);
         assert!(session.hunks[0].same_group(&session.hunks[1]));
@@ -13781,7 +13784,7 @@ mod tests {
         let mut app = app_on_file(dir.path(), "a1 b22\nc333 a4");
         select_ranges(&mut app, &[(0, 6), (12, 14)]);
         press(&mut app, "|f");
-        app.handle_key(alt_key(KeyCode::Char('x')));
+        app.handle_key(alt_key(KeyCode::Char('r')));
         assert!(app.replace_prompt.as_ref().unwrap().regex);
         type_str(&mut app, r"\d+");
         // "333" is outside both selections.
@@ -13821,7 +13824,7 @@ mod tests {
         assert_eq!(selected_texts(&app), vec!["bar", "baz"]);
 
         select_ranges(&mut app, &[(0, 3), (4, 7), (8, 11)]);
-        press(&mut app, "|u");
+        app.press_keys("| ! RET");
         type_str(&mut app, "ba");
         assert_eq!(app.replace_status().unwrap().0, "removes 2 of 3");
         app.handle_key(key(KeyCode::Enter));
@@ -13832,7 +13835,7 @@ mod tests {
     fn filtering_never_leaves_zero_selections_and_needs_some() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar");
-        press(&mut app, "|u");
+        app.press_keys("| ! RET");
         assert!(app.replace_prompt.is_none(), "no selections to filter");
         assert_eq!(
             app.status_message(),
@@ -13840,9 +13843,9 @@ mod tests {
         );
 
         select_ranges(&mut app, &[(0, 3), (4, 7)]);
-        press(&mut app, "|u");
+        app.press_keys("| ! RET");
         type_str(&mut app, "o|a");
-        app.handle_key(alt_key(KeyCode::Char('x')));
+        app.handle_key(alt_key(KeyCode::Char('r')));
         assert_eq!(
             app.replace_status().unwrap().0,
             "No selection would be left."
@@ -13855,10 +13858,10 @@ mod tests {
     }
 
     #[test]
-    fn bar_capital_n_selects_every_occurrence_of_the_word() {
+    fn bar_a_selects_every_occurrence_of_the_word() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "x = x + xs; x");
-        press(&mut app, "|N");
+        press(&mut app, "|a");
         assert_eq!(selected_texts(&app), vec!["x", "x", "x"]);
         assert_eq!(app.cursors().primary_index(), 0);
     }
@@ -13876,7 +13879,7 @@ mod tests {
     fn past_ten_thousand_selections_a_command_is_refused_and_nothing_changes() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), &"x ".repeat(ae_text::MAX_SELECTIONS + 1));
-        press(&mut app, "|N");
+        press(&mut app, "|a");
         assert_eq!(app.cursors().len(), 1);
         let message = app.status_message().unwrap().to_string();
         assert!(message.starts_with("More than"), "{message}");
@@ -13982,10 +13985,10 @@ mod tests {
     }
 
     #[test]
-    fn bar_n_selects_the_word_then_adds_occurrences_and_esc_steps_back() {
+    fn bar_tab_selects_the_word_then_adds_occurrences_and_esc_steps_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar foo food");
-        press(&mut app, "|nn");
+        app.press_keys("| TAB TAB");
         let selections: Vec<_> = app
             .cursors()
             .ranges()
@@ -13993,7 +13996,7 @@ mod tests {
             .map(|r| app.document().selection_range(r).unwrap())
             .collect();
         assert_eq!(selections, vec![(0, 3), (8, 11)], "whole words only");
-        press(&mut app, "n");
+        app.press_keys("TAB");
         assert_eq!(app.cursors().len(), 2);
         assert!(app.status_message().is_some(), "every occurrence is taken");
 
@@ -14009,7 +14012,7 @@ mod tests {
     fn deleting_several_selections_and_undoing_brings_them_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar foo");
-        press(&mut app, "|nn");
+        app.press_keys("| TAB TAB");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "d");
         assert_eq!(text(&app), " bar ");
@@ -14029,11 +14032,11 @@ mod tests {
         assert_eq!(app.cursor().position, 0, "wraps to the first");
         press(&mut app, "j");
         assert_eq!(app.cursor().position, 4);
-        // `d` doesn't re-arm the prefix (it would be the delete verb
-        // after `| k k`), so each removal is its own `| d`.
-        press(&mut app, "|d");
+        // `u` doesn't re-arm the prefix (it would be undo after
+        // `| k k`), so each removal is its own `| u`.
+        press(&mut app, "|u");
         assert_eq!(heads(&app), vec![0, 2]);
-        press(&mut app, "|d|d");
+        press(&mut app, "|u|u");
         assert_eq!(app.cursors().len(), 1);
         assert!(app.status_message().is_some(), "only one left");
     }
@@ -14151,7 +14154,7 @@ mod tests {
         )
         .expect("checkpoint");
 
-        press(&mut app, "|nnn");
+        app.press_keys("| TAB TAB TAB");
         app.handle_key(key(KeyCode::Esc));
         press(&mut app, "d");
         type_text(&mut app, "y");
@@ -14159,8 +14162,7 @@ mod tests {
         app.flush_history();
         assert_eq!(text(&app), "y 1\nm\ny 2\nm\ny 3\n");
 
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('v')));
+        app.press_keys("M-@ h");
         let session = app.review.as_ref().expect("review open");
         assert_eq!(session.hunks.len(), 3);
         assert!(
@@ -14213,7 +14215,7 @@ mod tests {
     }
 
     /// ADR 0018 §7: the commands that build selections from the text,
-    /// each making 10,000 on a 10,000-line file — `| N`, `| f` (typing
+    /// each making 10,000 on a 10,000-line file — `| a`, `| f` (typing
     /// its pattern, with the live highlight and the status a render
     /// reads, then Enter), `| /` and `| Enter`. Recorded in the ADR; run with
     /// `cargo test --release -p ae -- --ignored selection_commands_at_the_cap --nocapture`.
@@ -14245,9 +14247,9 @@ mod tests {
             app.handle_key(key(KeyCode::Char(';')));
         }
         time(
-            "| N",
+            "| a",
             &mut app,
-            &[key(KeyCode::Char('|')), key(KeyCode::Char('N'))],
+            &[key(KeyCode::Char('|')), key(KeyCode::Char('a'))],
         );
 
         app.handle_key(key(KeyCode::Esc));
@@ -14306,13 +14308,13 @@ mod tests {
         (app, left, top_right, bottom_right)
     }
 
-    fn alt_q(app: &mut App, then: char) {
-        app.handle_key(alt_key(KeyCode::Char('q')));
+    fn hash_q(app: &mut App, then: char) {
+        app.press_keys("# q");
         app.handle_key(key(KeyCode::Char(then)));
     }
 
     #[test]
-    fn each_direction_after_alt_q_closes_that_neighbour_and_keeps_focus() {
+    fn each_direction_after_hash_q_closes_that_neighbour_and_keeps_focus() {
         // (split key, focus the first window back, close key)
         for (split, back_to_first, close) in [
             (';', false, 'j'),
@@ -14332,7 +14334,7 @@ mod tests {
             } else {
                 (second, first)
             };
-            alt_q(&mut app, close);
+            hash_q(&mut app, close);
             assert_eq!(app.windows.len(), 1, "split {split}, close {close}");
             assert!(app.windows.get(gone).is_none());
             assert_eq!(app.active_window, keep, "focus stays where it was");
@@ -14340,9 +14342,9 @@ mod tests {
     }
 
     #[test]
-    fn alt_q_towards_nothing_shows_a_message_and_leaves_the_prefix() {
+    fn hash_q_towards_nothing_shows_a_message_and_leaves_the_prefix() {
         let (mut app, ..) = three_windows();
-        alt_q(&mut app, 'k');
+        hash_q(&mut app, 'k');
         assert_eq!(app.windows.len(), 3);
         let expected = tr!(app.catalog, "window-close-no-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
@@ -14350,72 +14352,72 @@ mod tests {
     }
 
     #[test]
-    fn alt_q_and_a_number_closes_that_window() {
+    fn hash_q_and_a_number_closes_that_window() {
         let (mut app, left, top_right, bottom_right) = three_windows();
         let numbers: Vec<_> = app.window_label_order().iter().map(|(id, _)| *id).collect();
         assert_eq!(numbers, vec![left, top_right, bottom_right]);
 
-        alt_q(&mut app, '2');
+        hash_q(&mut app, '2');
         assert!(app.windows.get(top_right).is_none());
         assert_eq!(app.active_window, bottom_right);
 
         // A number past the last window: a message, nothing closed.
-        alt_q(&mut app, '7');
+        hash_q(&mut app, '7');
         assert_eq!(app.windows.len(), 2);
         assert!(app.status_message().is_some());
     }
 
     #[test]
-    fn alt_q_and_the_active_windows_own_number_closes_it_like_alt_shift_q() {
+    fn hash_q_and_the_active_windows_own_number_closes_it_like_hash_q_q() {
         let (mut app, left, _, bottom_right) = three_windows();
-        app.handle_key(alt_key(KeyCode::Char('f'))); // zoom
+        app.press_keys("# RET"); // zoom
         assert_eq!(app.zoomed, Some(bottom_right));
-        alt_q(&mut app, '3');
+        hash_q(&mut app, '3');
         assert!(app.windows.get(bottom_right).is_none());
         assert_eq!(app.windows.len(), 2);
         assert_ne!(app.active_window, bottom_right);
         assert_eq!(app.zoomed, None, "closing the zoomed window unzooms");
-        alt_q(&mut app, '1');
+        hash_q(&mut app, '1');
         assert!(app.windows.get(left).is_none());
     }
 
     #[test]
     fn closing_another_window_while_zoomed_unzooms() {
         let (mut app, left, _, bottom_right) = three_windows();
-        app.handle_key(alt_key(KeyCode::Char('f')));
-        alt_q(&mut app, '1');
+        app.press_keys("# RET");
+        hash_q(&mut app, '1');
         assert!(app.windows.get(left).is_none());
         assert_eq!(app.active_window, bottom_right);
         assert_eq!(app.zoomed, None);
     }
 
     #[test]
-    fn alt_q_never_closes_the_last_window() {
+    fn hash_q_never_closes_the_last_window() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
-        alt_q(&mut app, '1');
+        hash_q(&mut app, '1');
         assert_eq!(app.windows.len(), 1);
         let expected = tr!(app.catalog, "window-close-only-window");
         assert_eq!(app.status_message(), Some(expected.as_str()));
     }
 
     #[test]
-    fn any_other_key_after_alt_q_cancels_and_closes_nothing() {
+    fn any_other_key_after_hash_q_cancels_and_closes_nothing() {
         let (mut app, ..) = three_windows();
-        app.handle_key(alt_key(KeyCode::Char('q')));
+        app.press_keys("# q");
         assert!(app.modal.pending_window_labels());
         app.handle_key(key(KeyCode::Char('x')));
         assert!(!app.modal.pending_window_labels());
         assert_eq!(app.windows.len(), 3);
         assert_eq!(text(&app), "", "the key did not run either");
-        app.handle_key(alt_key(KeyCode::Char('q')));
+        app.press_keys("# q");
         app.handle_key(key(KeyCode::Esc));
         assert!(!app.modal.pending_window_labels());
         assert_eq!(app.windows.len(), 3);
     }
 
     #[test]
-    fn closing_the_review_window_through_alt_q_ends_the_session() {
+    fn closing_the_review_window_through_hash_q_ends_the_session() {
         let (mut app, code_window, _path, _project_dir, _state_home) = app_with_review_open();
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         let review_window = app.review.as_ref().unwrap().window_id;
@@ -14426,7 +14428,7 @@ mod tests {
             .position(|(id, _)| *id == review_window)
             .unwrap()
             + 1;
-        alt_q(
+        hash_q(
             &mut app,
             char::from_digit(review_number as u32, 10).unwrap(),
         );
@@ -14602,14 +14604,14 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.buffers.len(), 2);
 
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert!(
             !app.shows_intro(app.active_window),
             "a real buffer is still open"
         );
         assert_eq!(app.document().path(), Some(a.as_path()));
 
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1);
         assert!(app.shows_intro(app.active_window));
         assert!(app.start_screen.is_some());
@@ -14629,7 +14631,7 @@ mod tests {
             None,
             None,
         );
-        app.handle_key(ctrl_key(KeyCode::Char('k')));
+        app.run_command("close-buffer");
         assert!(!app.shows_intro(app.active_window));
         assert_eq!(
             app.buffer_display_name_for_window(app.active_window),
@@ -14740,12 +14742,12 @@ mod tests {
     }
 
     #[test]
-    fn alt_shift_b_lists_buffers_most_recently_used_first_and_switches() {
+    fn star_b_lists_buffers_most_recently_used_first_and_switches() {
         for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
             let (mut app, _dir) = app_with_files(layout, &["a.txt", "b.txt", "c.txt"]);
             app.handle_key(alt_key(KeyCode::Char('b'))); // b.txt, then...
             app.handle_key(alt_key(KeyCode::Char('b'))); // ...back to c.txt
-            app.handle_key(alt_shift_key(KeyCode::Char('b')));
+            app.press_keys("* b");
             assert_eq!(
                 list_names(&app),
                 vec!["c.txt", "b.txt", "a.txt", "[no name]"],
@@ -14772,7 +14774,7 @@ mod tests {
     #[test]
     fn the_buffer_list_completes_with_tab_and_cancels_with_esc() {
         let (mut app, _dir) = app_with_files(Layout::Qwerty, &["alpha.txt", "beta.txt"]);
-        app.handle_key(alt_shift_key(KeyCode::Char('b')));
+        app.press_keys("* b");
         type_str(&mut app, "alp");
         app.handle_key(key(KeyCode::Tab));
         let query = app.buffer_list.as_ref().unwrap().query.clone();
@@ -14790,7 +14792,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('>')));
         type_str(&mut app, "intro");
         app.handle_key(key(KeyCode::Enter));
-        app.handle_key(alt_shift_key(KeyCode::Char('b')));
+        app.press_keys("* b");
 
         let entries: Vec<_> = app
             .buffer_list
@@ -14816,7 +14818,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char(' '))); // ...back to Visual
         assert!(!app.shows_intro(app.active_window));
 
-        app.handle_key(alt_shift_key(KeyCode::Char('b')));
+        app.press_keys("* b");
         type_str(&mut app, "intro");
         app.handle_key(key(KeyCode::Enter));
         assert!(app.shows_intro(app.active_window));
@@ -14827,8 +14829,7 @@ mod tests {
     fn special_buffers_are_named_with_stars() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_status_message("hello");
-        app.handle_key(alt_key(KeyCode::Char('@')));
-        app.handle_key(key(KeyCode::Char('m')));
+        app.press_keys("* >");
         assert!(app.overlay.is_none(), "message history is a buffer now");
         assert_eq!(active_name(&app), "*messages*");
         assert!(app.buffer_read_only_for_window(app.active_window));
@@ -14864,21 +14865,25 @@ mod tests {
                 (entry.keys.clone(), entry.ctrl)
             };
             assert_eq!(keys("previous-buffer"), (vec![Key::alt_char('b')], false));
-            assert_eq!(keys("switch-buffer"), (vec![Key::alt_char('B')], false));
+            assert_eq!(
+                keys("switch-buffer"),
+                (vec![Key::char('*'), Key::char('b')], false)
+            );
         }
     }
 
-    /// The time prefix's nine keys with the system command each runs.
-    const TIME_KEYS: [(char, SystemAction, &str); 9] = [
-        ('n', SystemAction::CheckpointNew, "checkpoint-new"),
-        ('@', SystemAction::CheckpointList, "checkpoint-list"),
-        ('=', SystemAction::CheckpointDiff, "checkpoint-diff"),
-        ('r', SystemAction::CheckpointRestore, "checkpoint-restore"),
-        ('b', SystemAction::CheckpointBlame, "checkpoint-blame"),
-        ('m', SystemAction::MessageHistory, "message-history"),
-        ('v', SystemAction::ReviewOpen, "review-open"),
-        ('V', SystemAction::ReviewOpenPicker, "review-open-picker"),
-        ('z', SystemAction::HistoryDelete, "history-delete"),
+    /// The nine history commands, with the key and the system command
+    /// each runs.
+    const TIME_KEYS: [(&str, SystemAction, &str); 9] = [
+        ("@ n", SystemAction::CheckpointNew, "checkpoint-new"),
+        ("* @", SystemAction::CheckpointList, "checkpoint-list"),
+        ("@ =", SystemAction::CheckpointDiff, "checkpoint-diff"),
+        ("@ r", SystemAction::CheckpointRestore, "checkpoint-restore"),
+        ("@ -", SystemAction::CheckpointBlame, "checkpoint-blame"),
+        ("* >", SystemAction::MessageHistory, "message-history"),
+        ("@ h", SystemAction::ReviewOpen, "review-open"),
+        ("* h", SystemAction::ReviewOpenPicker, "review-open-picker"),
+        ("@ z", SystemAction::HistoryDelete, "history-delete"),
     ];
 
     /// What a history command visibly changes: the prompt, the overlay,
@@ -14914,8 +14919,8 @@ mod tests {
         app
     }
 
-    /// Each "@" key runs its command, from Visual, on both layouts:
-    /// pressing "@ <key>" leaves the app exactly as running the system
+    /// Each history key runs its command, from Visual, on both layouts:
+    /// pressing it leaves the app exactly as running the system
     /// command directly does, and visibly different from before.
     #[test]
     fn each_time_key_runs_its_command_in_both_layouts() {
@@ -14927,8 +14932,7 @@ mod tests {
                 let mut by_key = app_with_history(layout, project.path(), state_home.path());
                 assert_eq!(by_key.modal.state(), ModalState::Visual);
                 let before = time_effect(&by_key);
-                by_key.handle_key(key(KeyCode::Char('@')));
-                by_key.handle_key(key(KeyCode::Char(time_key)));
+                by_key.press_keys(time_key);
 
                 let twin_project = tempfile::tempdir().unwrap();
                 let twin_state_home = tempfile::tempdir().unwrap();
@@ -14937,9 +14941,9 @@ mod tests {
                 direct.dispatch_system_action(action);
 
                 let after = time_effect(&by_key);
-                assert_eq!(after, time_effect(&direct), "{layout:?}: @ {time_key}");
-                assert_ne!(after, before, "{layout:?}: @ {time_key} did nothing");
-                assert_eq!(text(&by_key), text(&direct), "{layout:?}: @ {time_key}");
+                assert_eq!(after, time_effect(&direct), "{layout:?}: {time_key}");
+                assert_ne!(after, before, "{layout:?}: {time_key} did nothing");
+                assert_eq!(text(&by_key), text(&direct), "{layout:?}: {time_key}");
             }
         }
     }
@@ -14971,6 +14975,65 @@ mod tests {
     }
 
     #[test]
+    fn the_checkpoint_list_scrolls_with_k_down_and_l_up() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut app = app_with_history(layout, project.path(), state_home.path());
+            app.press_keys("* @ k k l <down>");
+            assert_eq!(app.overlay.as_ref().unwrap().scroll, 2, "{layout:?}");
+            app.press_keys("j");
+            assert!(app.overlay.is_none(), "any other key closes it");
+        }
+    }
+
+    #[test]
+    fn the_confirmations_name_the_keys_the_keymap_has() {
+        let message = |keymap: &str, command: &str| {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            let keymap = ae_keys::Keymap::from_toml_str(keymap).expect("valid keymap");
+            app.modal.set_keymap(keymap);
+            type_text(&mut app, "abc");
+            app.run_command(command);
+            app.status_message().expect("asks first").to_string()
+        };
+        let quit = message(zigen::KEYMAP, "quit");
+        assert!(quit.contains("Ctrl+q again"), "{quit}");
+        assert!(quit.contains("Ctrl+s saves"), "{quit}");
+        let reload = message(zigen::KEYMAP, "reload-buffer");
+        assert!(reload.contains("Ctrl+r again"), "{reload}");
+        // No key by default: the command line runs it.
+        let close = message(zigen::KEYMAP, "close-buffer");
+        assert!(close.contains(">close-buffer again"), "{close}");
+
+        let remapped = zigen::KEYMAP.replace("q = \"quit\"", "e = \"quit\"");
+        let quit = message(&remapped, "quit");
+        assert!(quit.contains("Ctrl+e again"), "{quit}");
+    }
+
+    #[test]
+    fn typing_close_buffer_twice_closes_an_unsaved_buffer() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, "abc");
+        for left in ["abc", ""] {
+            press(&mut app, ">close-buffer");
+            app.handle_key(key(KeyCode::Enter));
+            assert_eq!(text(&app), left);
+        }
+    }
+
+    #[test]
+    fn ctrl_enter_saves_from_insert_without_typing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_on_file(dir.path(), "");
+        app.press_keys("RET h i");
+        app.handle_key(ctrl_key(KeyCode::Enter));
+        assert_eq!(app.modal.state(), ModalState::Insert);
+        let path = app.document().path().unwrap().to_path_buf();
+        assert_eq!(fs::read_to_string(path).unwrap(), "hi");
+    }
+
+    #[test]
     fn ctrl_t_does_nothing_now() {
         let project = tempfile::tempdir().unwrap();
         let state_home = tempfile::tempdir().unwrap();
@@ -14990,7 +15053,10 @@ mod tests {
                 let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
                 assert_eq!(
                     entry.keys,
-                    vec![Key::char('@'), Key::char(time_key)],
+                    time_key
+                        .split_whitespace()
+                        .map(|key| key.parse().unwrap())
+                        .collect::<Vec<Key>>(),
                     "{layout:?}: {}",
                     entry.name
                 );

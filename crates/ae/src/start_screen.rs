@@ -40,7 +40,7 @@ pub struct StartScreen {
     pub(crate) journal_stat: (Option<SystemTime>, Option<u64>),
 }
 
-/// Unreviewed hunks since the review checkpoint — what `@ v` would
+/// Unreviewed hunks since the review checkpoint — what `@ h` would
 /// open on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingReview {

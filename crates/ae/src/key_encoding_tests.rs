@@ -90,36 +90,36 @@ fn cases() -> Vec<Case> {
             Key::alt_char('@'),
         ),
         case(
-            "kitty Alt+Shift+q",
-            b"\x1b[113:81;4u",
-            c('Q'),
+            "kitty Alt+Shift+3",
+            b"\x1b[51:35;4u",
+            c('#'),
             ALT,
             Qwerty,
-            Key::alt_char('Q'),
+            Key::alt_char('#'),
         ),
         case(
-            "kitty Alt+Shift+q",
-            b"\x1b[113:81;4u",
-            c('Q'),
+            "kitty Alt+Shift+3",
+            b"\x1b[51:35;4u",
+            c('#'),
             ALT,
             QwertyAbnt,
-            Key::alt_char('Q'),
+            Key::alt_char('#'),
         ),
         case(
-            "kitty Alt+Shift+b",
-            b"\x1b[98:66;4u",
-            c('B'),
+            "kitty Alt+Shift+=",
+            b"\x1b[61:43;4u",
+            c('+'),
             ALT,
             Qwerty,
-            Key::alt_char('B'),
+            Key::alt_char('+'),
         ),
         case(
-            "kitty Alt+Shift+b",
-            b"\x1b[98:66;4u",
-            c('B'),
+            "kitty Alt+Shift+=",
+            b"\x1b[61:43;4u",
+            c('+'),
             ALT,
             QwertyAbnt,
-            Key::alt_char('B'),
+            Key::alt_char('+'),
         ),
         case(
             "kitty Alt+/",
@@ -156,30 +156,13 @@ fn cases() -> Vec<Case> {
             QwertyAbnt,
             Key::alt_char(';'),
         ),
-        // Kitty, disambiguate only: base key plus a Shift bit.
         case(
-            "old kitty Alt+Shift+q",
-            b"\x1b[113;4u",
-            c('q'),
-            ALT_SHIFT,
-            Qwerty,
-            Key::alt_char('Q'),
-        ),
-        case(
-            "old kitty Alt+Shift+b",
-            b"\x1b[98;4u",
-            c('b'),
-            ALT_SHIFT,
-            Qwerty,
-            Key::alt_char('B'),
-        ),
-        case(
-            "old kitty Alt+Shift+b",
-            b"\x1b[98;4u",
-            c('b'),
-            ALT_SHIFT,
+            "kitty Alt+-",
+            b"\x1b[45;3u",
+            c('-'),
+            ALT,
             QwertyAbnt,
-            Key::alt_char('B'),
+            Key::alt_char('-'),
         ),
         // Legacy: ESC + the character itself.
         case(
@@ -199,20 +182,20 @@ fn cases() -> Vec<Case> {
             Key::alt_char('@'),
         ),
         case(
-            "legacy Alt+Shift+q",
-            b"\x1bQ",
-            c('Q'),
-            ALT_SHIFT,
+            "legacy Alt+#",
+            b"\x1b#",
+            c('#'),
+            ALT,
             Qwerty,
-            Key::alt_char('Q'),
+            Key::alt_char('#'),
         ),
         case(
-            "legacy Alt+Shift+b",
-            b"\x1bB",
-            c('B'),
-            ALT_SHIFT,
+            "legacy Alt++",
+            b"\x1b+",
+            c('+'),
+            ALT,
             QwertyAbnt,
-            Key::alt_char('B'),
+            Key::alt_char('+'),
         ),
         case(
             "legacy Alt+/",
@@ -258,8 +241,8 @@ fn cases() -> Vec<Case> {
             Key::char('/'),
         ),
         after(
-            &['@'],
-            "@ @",
+            &['*'],
+            "* @",
             b"@",
             c('@'),
             NONE,
@@ -267,26 +250,42 @@ fn cases() -> Vec<Case> {
             Key::char('@'),
         ),
         after(
-            &['|'],
-            "| N",
-            b"N",
-            c('N'),
+            &['#'],
+            "# Q",
+            b"Q",
+            c('Q'),
             SHIFT,
             QwertyAbnt,
-            Key::char('N'),
+            Key::char('Q'),
         ),
         after(
-            &['@'],
-            "@ V",
-            b"V",
-            c('V'),
-            SHIFT,
+            &['|'],
+            "| Tab",
+            b"\t",
+            KeyCode::Tab,
+            NONE,
             QwertyAbnt,
-            Key::char('V'),
+            Key::new(ae_keys::KeyCode::Tab),
+        ),
+        after(
+            &['|'],
+            "| !",
+            b"!",
+            c('!'),
+            NONE,
+            QwertyAbnt,
+            Key::char('!'),
         ),
     ];
     for layout in [Qwerty, QwertyAbnt] {
-        for (bytes, ch) in [(b"|" as &[u8], '|'), (b">", '>'), (b"@", '@'), (b"/", '/')] {
+        for (bytes, ch) in [
+            (b"|" as &[u8], '|'),
+            (b">", '>'),
+            (b"@", '@'),
+            (b"/", '/'),
+            (b"*", '*'),
+            (b"#", '#'),
+        ] {
             cases.push(case("symbol", bytes, c(ch), NONE, layout, Key::char(ch)));
         }
         for (bytes, ch) in [
@@ -360,6 +359,23 @@ fn capital_u_resolves_in_the_replace_step_on_both_layouts() {
 fn without_alternate_keys_alt_shift_2_would_read_as_alt_2() {
     let old = KeyEvent::new(KeyCode::Char('2'), ALT_SHIFT);
     assert_eq!(translate_key(old), Some(Key::alt_char('2')));
+    // A letter does survive: the fallback makes it a capital, for a
+    // key a keymap.toml binds (no default Alt key is one).
+    let letter = KeyEvent::new(KeyCode::Char('q'), ALT_SHIFT);
+    assert_eq!(translate_key(letter), Some(Key::alt_char('Q')));
+}
+
+/// Ctrl+Enter is told apart from Enter only by the Kitty protocol,
+/// which sends it as `CSI 13;5u`; a legacy terminal sends the same
+/// carriage return for both.
+#[test]
+fn ctrl_enter_saves_where_the_terminal_reports_it() {
+    let machine = Machine::new(&crate::load_key_system(), Layout::Qwerty);
+    let key = translate_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)).unwrap();
+    assert_eq!(
+        machine.system_action(key),
+        machine.system_action(Key::char('s'))
+    );
 }
 
 /// The child half: reads events from its stdin (a pseudo-terminal) with
@@ -427,7 +443,16 @@ fn crossterm_parses_each_encoding_as_expected() {
     // The test harness prints "test ... " with no newline before it.
     while !next_line().ends_with("READY") {}
 
-    for case in cases() {
+    let ctrl_enter = Case {
+        label: "kitty Ctrl+Enter",
+        bytes: b"\x1b[13;5u",
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::CONTROL,
+        layout: Layout::Qwerty,
+        before: &[],
+        canonical: Key::enter(),
+    };
+    for case in cases().into_iter().chain([ctrl_enter]) {
         master.write_all(case.bytes).unwrap();
         master.flush().unwrap();
         let want = format!("KEY {:?} {:?}", case.code, case.modifiers);

@@ -6,9 +6,8 @@ expression: labelled
                               │           ██████            
                               │               ██            
                               │           ██████            
-                              │           ██                
+                ██            │           ██                
                 ██            │           ██████            
-                ██            │                             
                 ██            │[no name]                 1:1
                 ██            │1                            
                 ██            │           ██████            
@@ -17,8 +16,9 @@ expression: labelled
                               │               ██            
                               │           ██████            
 [no name]                  1:1│[V] [no na                1:1
-M-q  close a window                                         
+# q  close a window                                         
 ; close the window to the right                             
 j close the window to the left                              
 k close the window below                                    
-l close the window above
+l close the window above                                    
+q close this window

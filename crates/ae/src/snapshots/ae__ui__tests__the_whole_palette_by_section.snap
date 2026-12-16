@@ -6,7 +6,7 @@ Command palette  »
 movement                                                                
 :                         end of line                                   
 ;                         next character                                
-g l                       go to a line                                  
+g -                       go to a line                                  
 j                         previous character                            
 J                         start of line                                 
 k                         line below                                    
@@ -34,70 +34,73 @@ y                         paste
 selections                                                              
 s                         mark selection                                
 S                         select all                                    
+| ! RET                   remove the selections matching a pattern      
 | /                       split the selections into lines               
 | ;                       next selection becomes primary                
-| d                       remove the primary selection                  
+| a                       select every occurrence                       
 | f                       select the matches of a pattern               
 | j                       previous selection becomes primary            
 | k                       add a cursor below                            
 | l                       add a cursor above                            
-| n                       select the next occurrence                    
-| N                       select every occurrence                       
 | RET                     keep the selections matching a pattern        
-| u                       remove the selections matching a pattern      
+| TAB                     select the next occurrence                    
+| u                       remove the primary selection                  
 > keep-primary-selection  keep only the primary selection               
 windows                                                                 
+# +                       grow this window                              
+# -                       shrink this window                            
+# /                       flip this split between side-by-side and stack
+# =                       equalize window sizes                         
+# q 1                     close window 1                                
+# q 2                     close window 2                                
+# q 3                     close window 3                                
+# q 4                     close window 4                                
+# q 5                     close window 5                                
+# q 6                     close window 6                                
+# q 7                     close window 7                                
+# q 8                     close window 8                                
+# q 9                     close window 9                                
+# q ;                     close the window to the right                 
+# q j                     close the window to the left                  
+# q k                     close the window below                        
+# q l                     close the window above                        
+# q q                     close this window                             
+# Q                       keep only this window                         
+# RET                     zoom this window (fullscreen)                 
+/ -                       toggle visual line wrap                       
 / ;                       split to the right                            
 / j                       split to the left                             
 / k                       split below                                   
 / l                       split above                                   
 M-;                       go to the window on the right                 
-M-e                       flip this split between side-by-side and stack
-M-f                       zoom this window (fullscreen)                 
-M-i                       equalize window sizes                         
 M-j                       go to the window on the left                  
 M-k                       go to the window below                        
 M-l                       go to the window above                        
-M-q 1                     close window 1                                
-M-q 2                     close window 2                                
-M-q 3                     close window 3                                
-M-q 4                     close window 4                                
-M-q 5                     close window 5                                
-M-q 6                     close window 6                                
-M-q 7                     close window 7                                
-M-q 8                     close window 8                                
-M-q 9                     close window 9                                
-M-q ;                     close the window to the right                 
-M-q j                     close the window to the left                  
-M-q k                     close the window below                        
-M-q l                     close the window above                        
-M-Q                       close this window                             
-M-r                       resize mode                                   
-M-s                       keep only this window                         
-M-w                       toggle visual line wrap                       
-> grow-window             grow this window                              
-> shrink-window           shrink this window                            
+> resize-grow-height      grow height                                   
+> resize-grow-width       grow width                                    
+> resize-shrink-height    shrink height                                 
+> resize-shrink-width     shrink width                                  
 buffers and files                                                       
-Ctrl+k                    close the current buffer                      
+* b                       buffer list                                   
 Ctrl+o                    open file                                     
 Ctrl+r                    reload the buffer from disk                   
 Ctrl+s                    save                                          
 M-b                       previous buffer (this window)                 
-M-B                       buffer list                                   
+> close-buffer            close the current buffer                      
 history and review                                                      
+* >                       message history                               
+* @                       list checkpoints                              
+* h                       review — choose the checkpoint                
+@ -                       authorship (file history)                     
 @ =                       diff between checkpoints                      
-@ @                       list checkpoints                              
-@ b                       authorship (file history)                     
-@ m                       message history                               
+@ h                       review the most recent AI session             
 @ n                       new checkpoint                                
 @ r                       restore checkpoint                            
-@ v                       review the most recent AI session             
-@ V                       review — choose the checkpoint                
 @ z                       ! delete project history                      
 g h                       go to the current hunk                        
 system                                                                  
+* SPC                     command palette                               
 >                         command line                                  
 Ctrl+q                    quit the editor                               
-SPC p                     command palette                               
 > intro                   show the start screen                         
 > sponsor                 how to support ae

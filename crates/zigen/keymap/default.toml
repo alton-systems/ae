@@ -15,7 +15,8 @@
 #   - uma string: o nome de uma ação, ou
 #     "enter-insert" / "enter-visual" / "enter-sequential" / "repeat";
 #   - { prefix = "NOME" }: entra no prefixo NOME, que espera mais uma
-#     tecla — ver a tabela [prefixes.NOME];
+#     tecla — ver a tabela [prefixes.NOME]. A prefix may live inside
+#     another one ("# q", "| !"), but never open itself;
 #   - { verb = "delete" | "copy" | "cut" }: entra no verbo, que espera
 #     um objeto (ver [objects.*] abaixo) — SPEC.md §4.2 e §4.3;
 #   - { unit = "word" | "paragraph" }: entra na unidade, que espera uma
@@ -29,18 +30,18 @@
 # [objects.paragraph] são também usados tanto por uma unidade sozinha
 # (movimento puro) quanto por um verbo seguido da unidade (ex.:
 # "d w ;"); [objects.whole] é o arquivo inteiro (tecla "a"). O objeto
-# "linha atual" (verbo repetido, ex. "d d") não é dado — é a própria
-# gramática do verbo, em machine.rs.
+# "linha atual" tem tecla própria em [objects.line] ("d -"); o verbo
+# repetido ("d d") não é dado — é a própria gramática do verbo, em
+# machine.rs.
 #
 # [system] são os atalhos da classe sistema (Ctrl + tecla), válidos em
 # qualquer estado — nunca interceptados pela máquina modal.
 #
 # [universal] is the alternate class (Alt + key), also valid in
 # every state that falls through to the universal fallback (Insert/
-# Visual/Review — not Sequential): window management (navigate,
-# split, close, resize, docs/decisions/0015-windows.md) is what lives
-# here today, but the table isn't exclusive to windows — any action
-# can get an Alt key. `Backspace`/`Delete`/arrows/`Tab` stay fixed in
+# Visual/Review — not Sequential): moving between windows, the
+# previous buffer, and the Alt form of the prefixes that also have to
+# open from Insert — any action can get an Alt key. `Backspace`/`Delete`/arrows/`Tab` stay fixed in
 # code (`ae_keys::machine::universal_action`) — they aren't named
 # commands, just the base text editor.
 #
@@ -59,12 +60,10 @@
 
 [insert]
 "M-SPC" = "enter-visual"
-"M-w" = "toggle-wrap"
 
 [visual]
 RET = "enter-insert"
 "M-SPC" = "enter-insert"
-"M-w" = "toggle-wrap"
 
 # Navegação por caractere/linha (j k l ; = esquerda baixo cima direita)
 j = "move-left"
@@ -111,6 +110,13 @@ SPC = { prefix = "leader" }
 # amendment) — the same prefix "M-/" opens in [universal], so it
 # also works from Insert.
 "/" = { prefix = "split" }
+# "*" is the list radical: each key opens a list to pick from or read
+# (SPEC.md §5.15).
+"*" = { prefix = "list" }
+# "#" is the windows radical: it looks like a screen cut into panes
+# (SPEC.md §5.8). "M-#" in [universal] opens the same prefix. Growing
+# and shrinking re-arm it: "# + + +" keeps growing.
+"#" = { prefix = "windows", rearm = ["+", "-"] }
 # "@" reads as "at a point in time", as in git's reflog syntax
 # (HEAD@{1}, @{yesterday}): the history and review keys. "M-@" in
 # [universal] opens the same prefix from Insert.
@@ -122,13 +128,13 @@ SPC = { prefix = "leader" }
 # `rearm` lists the keys after which the prefix stays armed — the ones
 # that create or move cursors — so "| k k k" adds three cursors. The
 # first key after "|" sees the whole table; once re-armed, only these
-# keys stay in it, and any other key (d, Enter, u, ...) disarms it and
+# keys stay in it, and any other key (d, Enter, a, ...) disarms it and
 # runs as usual: "| k k d w ;" deletes a word at every cursor.
-"|" = { prefix = "selections", rearm = ["k", "l", "n", "j", ";"] }
+"|" = { prefix = "selections", rearm = ["k", "l", "TAB", "j", ";"] }
 
 [prefixes.go]
 g = "move-buffer-start"
-l = "goto-line"
+"-" = "goto-line"
 # "h" ("ir até o trecho atual") compõe o prefixo "ir para" com o
 # radical "trecho" (docs/decisions/0008-modo-de-revisao.md §4) — sem
 # efeito fora da revisão, que é a única tabela onde "trecho" existe
@@ -163,7 +169,6 @@ l = "file-backward"
 [prefixes.leader]
 SPC = "enter-sequential"
 f = "search"
-p = "open-command-palette"
 # Search and replace with a live preview (docs/decisions/
 # 0017-search-and-replace.md) — the prompt's own keys are [replace]
 # and [replace_step], below. "h" (help) stays unbound for now: there
@@ -172,41 +177,57 @@ r = "replace"
 
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2):
 # the direction radicals add a cursor below/above (k/l) or rotate the
-# primary (j/;), "n" adds the next occurrence, "d" removes the
-# primary selection (never text).
+# primary (j/;), Tab adds the next occurrence, "u" rejects the primary
+# selection (never text).
 [prefixes.selections]
 k = "add-cursor-below"
 l = "add-cursor-above"
-n = "select-next-occurrence"
+TAB = "select-next-occurrence"
 j = "rotate-primary-backward"
 ";" = "rotate-primary-forward"
-d = "remove-primary-selection"
-# From the text (PR 2): Shift intensifies n into every occurrence; f
-# searches, as in "Space f"; "/" divides, as in the split prefix; RET
-# and u accept/reject, as in review and the replace step. f, RET and u
-# open a pattern prompt that reads [replace]'s option keys.
-N = "select-all-occurrences"
+u = "remove-primary-selection"
+# From the text: "a" is all, as in "d a"; f searches, as in "Space f";
+# "/" divides, as in the split prefix; RET keeps, as in review and the
+# replace step, and "! RET" is its opposite. f, RET and "! RET" open a
+# pattern prompt that reads [replace]'s option keys.
+a = "select-all-occurrences"
 f = "select-matches"
 "/" = "split-selections-into-lines"
 RET = "keep-matching-selections"
-u = "remove-matching-selections"
+"!" = { prefix = "opposite" }
+
+# "!" is the opposite of the key that follows it (SPEC.md §5.12).
+[prefixes.opposite]
+RET = "remove-matching-selections"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
 # 0015-windows.md, split-key amendment) — the same direction
-# radicals as navigation/resize. No Shift form here, unlike when
-# splitting was still Alt+Shift+direction: the prefix itself already
-# says "split".
+# radicals as navigation. "-" is the line: "/ -" breaks long lines to
+# fit the window (the wrap), or stops breaking them.
 [prefixes.split]
 j = "split-left"
 ";" = "split-right"
 k = "split-below"
 l = "split-above"
+"-" = "toggle-wrap"
 
-# "M-q" in [universal]: the same direction radicals close the
-# neighbour that way, focus staying put; a digit closes the window
+# "#" in [visual], "M-#" in [universal]: the window itself (SPEC.md
+# §5.8). Grow and shrink re-arm the prefix.
+[prefixes.windows]
+RET = "zoom-window"
+q = { prefix = "close" }
+Q = "only-window"
+"=" = "equalize-windows"
+"/" = "toggle-split-axis"
+"+" = "grow-window"
+"-" = "shrink-window"
+
+# "# q": q again closes this window; the same direction radicals close
+# the neighbour that way, focus staying put; a digit closes the window
 # showing that number (1-9, left to right, top to bottom). Binding a
 # number is what makes the windows show their labels.
 [prefixes.close]
+q = "close-window"
 j = "close-window-left"
 ";" = "close-window-right"
 k = "close-window-down"
@@ -232,95 +253,75 @@ l = "paragraph-backward"
 [objects.whole]
 a = "whole-buffer"
 
+# The line radical: "d -" is the same as "d d".
+[objects.line]
+"-" = "current-line"
+
+# Ctrl+Enter only arrives where the terminal reports it (the Kitty
+# keyboard protocol); elsewhere it is a plain Enter. Ctrl+s always works.
 [system]
 s = "save"
+RET = "save"
 q = "quit"
 o = "open-file"
-k = "close-buffer"
 r = "reload-buffer"
 
 # The time prefix ("@" in [visual], "M-@" in [universal]): history,
 # checkpoints and the review. These stay system commands, named here
-# in a modal prefix. "@ @" (time, twice) lists every checkpoint; "v"
-# opens the review straight away and "V" (Shift intensifies) picks the
-# checkpoint first (docs/decisions/0008-modo-de-revisao.md §1/§4). "z"
+# in a modal prefix. "-" is the line: who wrote each one; "h" is the
+# hunk, as in the review it opens. The checkpoint list, the checkpoint
+# to review from and the message history are lists, so "*". "z"
 # is destructive: the hint and the palette show it apart, and it still
 # asks for the confirmation word.
 [prefixes.time]
 n = "checkpoint-new"
-"@" = "checkpoint-list"
 "=" = "checkpoint-diff"
 r = "checkpoint-restore"
-b = "checkpoint-blame"
-m = "message-history"
-v = "review-open"
-V = "review-open-picker"
+"-" = "checkpoint-blame"
+h = "review-open"
 z = { action = "history-delete", destructive = true }
 
-# Window management (docs/decisions/0015-windows.md §3, i3
-# amendment) — the whole Alt class, same radicals everywhere else
-# uses (j/;/k/l = left/right/down/up), $mod mapped to Alt (free under
-# i3, which uses Super). "M-Shift-direction" is deliberately left
-# unbound (reserved for a future move-window, as in i3) — splitting
-# moved to the "/" prefix below, since in ae a new window only ever
-# comes from a split, unlike i3's Shift+direction (move the window).
-# "grow-window"/"shrink-window" keep no key here on purpose — resize
-# mode ([resize], below) replaces them; they're still real commands,
-# just palette-only now.
+# "*" in [visual] (SPEC.md §5.15): the second key is the radical of what
+# is listed. Space is command, "@" time, ">" the command line's own
+# area (messages), "h" hunk.
+[prefixes.list]
+SPC = "open-command-palette"
+"@" = "checkpoint-list"
+">" = "message-history"
+h = "review-open-picker"
+b = "switch-buffer"
+
+# The Alt class: what works the same from every state, Insert included.
+# Moving between windows is the same direction radicals as everywhere
+# (j/;/k/l = left/right/down/up); "M-Shift-direction" is deliberately
+# left unbound (reserved for a future move-window, as in i3). The rest
+# of window management is the "#" prefix, opened here by "M-#"
+# (docs/decisions/0015-windows.md, zigen amendment).
 [universal]
 "M-j" = "focus-window-left"
 "M-;" = "focus-window-right"
 "M-k" = "focus-window-down"
 "M-l" = "focus-window-up"
-"M-f" = "zoom-window"
-"M-Q" = "close-window"
-"M-s" = "only-window"
-"M-i" = "equalize-windows"
-"M-e" = "toggle-split-axis"
-"M-r" = "enter-resize"
-# Buffers (SPEC.md §5.8): switching only alternates what the
-# window shows, so it's the Alt class, not Ctrl (open, save, reload and
-# close stay Ctrl). "M-b" goes back to the window's previous buffer —
-# press again to return, like Vim's Ctrl+^; Shift intensifies: "M-B"
-# opens the buffer list.
+# The two windows keys worth repeating, without the prefix.
+"M-+" = "grow-window"
+"M--" = "shrink-window"
+# "M-b" goes back to the window's previous buffer — press again to
+# return, like Vim's Ctrl+^ (SPEC.md §5.8). The buffer list is "* b".
 "M-b" = "previous-buffer"
-"M-B" = "switch-buffer"
-# "M-q" closes a window other than the active one, without moving to
-# it (docs/decisions/0015-windows.md, close-prefix amendment): a
-# direction, or the number every window shows while it's pending.
-# "M-Q" (close the active window) stays as it is.
-"M-q" = { prefix = "close" }
-# Same prefix "/" opens in [visual] (below) — so splitting works from
-# Insert too, without leaving it first (docs/decisions/0015-windows.md,
-# split-key amendment).
+# The same prefixes "#", "/" and "@" open in [visual], so they work
+# from Insert too, without leaving it first.
+"M-#" = { prefix = "windows", rearm = ["+", "-"] }
 "M-/" = { prefix = "split" }
-# Same prefix "@" opens in [visual]: history and review from Insert.
 "M-@" = { prefix = "time" }
-
-# [resize] (docs/decisions/0015-windows.md, i3 amendment): reached by
-# "M-r", above. Bare keys, like [review] — once inside, Alt isn't
-# needed anymore, the whole table is the mode. Same i3 default-config
-# mapping as its own resize mode (j/k/l/; bound to shrink/grow width/
-# height, not to a compass direction): the active window's own width/
-# height is what changes, whichever ancestor split actually borders
-# it on that axis (`WindowTree::resize_on_axis`). `Esc`/`Enter` always
-# leave the mode — fixed in `ae-keys::machine::handle_resize`, never
-# a table entry, same reasoning as [review]'s own `Esc`.
-[resize]
-j = "resize-shrink-width"
-";" = "resize-grow-width"
-k = "resize-grow-height"
-l = "resize-shrink-height"
-i = "equalize-windows"
 
 # The replace prompt opened by "SPC r" (docs/decisions/
 # 0017-search-and-replace.md §1). Not a modal state: while the prompt
 # is open, keys go here first. [replace] is for the two fields (search,
 # replacement); any key it doesn't claim is typed into the focused
-# field. "M-x"/"M-c"/"M-w" don't collide with [universal]/[visual]:
-# a prompt swallows every Alt key, so "M-w" can't reach toggle-wrap
-# from in here. `Esc` (cancel, buffer untouched) and `Backspace` are
-# fixed in ae, never entries here — same reasoning as [resize].
+# field. "M-r"/"M-c"/"M-w", the VS Code toggles, can't collide with
+# [universal]: a prompt swallows every Alt key. `Esc` (cancel, buffer
+# untouched) and `Backspace` are fixed in ae, never entries here, so
+# the prompt always has a way out.
 [replace]
 TAB = "replace-next-field"
 "<backtab>" = "replace-previous-field"
@@ -328,14 +329,14 @@ TAB = "replace-next-field"
 # field: replace every match (one transaction, one undo).
 RET = "replace-confirm"
 "M-RET" = "replace-step"
-"M-x" = "replace-toggle-regex"
+"M-r" = "replace-toggle-regex"
 "M-c" = "replace-cycle-case"
 "M-w" = "replace-toggle-whole-word"
 "<up>" = "replace-history-older"
 "<down>" = "replace-history-newer"
 
 # The step-through confirm step ("M-RET" above): bare keys, like
-# [review] and [resize]. The same radicals review uses — RET accepts,
+# [review]. The same radicals review uses — RET accepts,
 # u rejects (here: skips), k/l move down/up — so when the review keys
 # change, change these with them. Any key not here does nothing.
 [replace_step]
