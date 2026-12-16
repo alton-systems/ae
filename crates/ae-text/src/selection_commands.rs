@@ -168,6 +168,46 @@ impl Document {
         ))
     }
 
+    /// `| !`: what the selections leave out becomes the selections.
+    /// Refused when there are none, or when they cover everything. The
+    /// primary is the first piece after the old primary (the last one,
+    /// if none follows).
+    pub fn invert_selections(
+        &self,
+        cursors: &Cursors,
+        limit: usize,
+    ) -> Result<Cursors, SelectionRefusal> {
+        if !cursors.has_selection() {
+            return Err(SelectionRefusal::NoSelections);
+        }
+        let mut pieces = Vec::new();
+        let mut covered = 0;
+        for (from, to) in cursors.ranges().iter().map(bounds) {
+            if from == to {
+                continue;
+            }
+            if covered < from {
+                pieces.push(selection(covered, from));
+            }
+            covered = to;
+        }
+        if covered < self.len_chars() {
+            pieces.push(selection(covered, self.len_chars()));
+        }
+        if pieces.is_empty() {
+            return Err(SelectionRefusal::NoneLeft);
+        }
+        if pieces.len() > limit {
+            return Err(SelectionRefusal::TooMany);
+        }
+        let after = bounds(cursors.primary_ref()).1;
+        let primary = pieces
+            .iter()
+            .position(|piece| bounds(piece).0 >= after)
+            .unwrap_or(pieces.len() - 1);
+        Ok(Cursors::from_ranges(pieces, primary))
+    }
+
     /// `| /`: each selection split into one selection per line it
     /// covers, line endings left out, keeping its direction. Lines a
     /// selection only crosses with nothing on them (an empty line, the
@@ -428,6 +468,32 @@ mod tests {
         );
         assert_eq!(
             document.split_selections_into_lines(&Cursors::single(Cursor::default()), 10),
+            Err(SelectionRefusal::NoSelections)
+        );
+    }
+
+    #[test]
+    fn invert_selects_what_was_left_out() {
+        let mut doc = Document::empty();
+        doc.replace_all(&mut Cursor::at_start(), "aXbbYc");
+        let cursors = Cursors::from_ranges(vec![selection(1, 2), selection(4, 5)], 0);
+        let inverted = doc.invert_selections(&cursors, 10).unwrap();
+        assert_eq!(doc.selected_texts(&inverted), ["a", "bb", "c"]);
+        assert_eq!(inverted.primary_index(), 1, "the piece after the primary");
+        let back = doc.invert_selections(&inverted, 10).unwrap();
+        assert_eq!(doc.selected_texts(&back), ["X", "Y"]);
+        assert_eq!(
+            doc.invert_selections(&cursors, 2),
+            Err(SelectionRefusal::TooMany)
+        );
+        let all = Cursors::single(selection(0, 6));
+        assert_eq!(
+            doc.invert_selections(&all, 10),
+            Err(SelectionRefusal::NoneLeft)
+        );
+        let none = Cursors::single(Cursor::at_start());
+        assert_eq!(
+            doc.invert_selections(&none, 10),
             Err(SelectionRefusal::NoSelections)
         );
     }
