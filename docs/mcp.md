@@ -184,7 +184,7 @@ linhas.
 Toda mudança feita por aqui é journalada como `Author::Ai { agent,
 session }` (`docs/decisions/0005` §1): `agent` é o `clientInfo.name`
 que o cliente MCP declarou no `initialize`; `session` é gerado uma
-vez quando o processo `ae --mcp` sobe. `@ b` no `ae`
+vez quando o processo `ae --mcp` sobe. `@ -` no `ae`
 mostra essas edições como de qualquer outro autor — uma edição salva
 por aqui (`save_file`/`create_file`/restaurar um checkpoint) nunca
 aparece duplicada como `Author::External` quando um `ae` aberto
@@ -198,7 +198,7 @@ Na primeira chamada que de fato muda algo (`edit`, `create_file`,
 `save_file` ou `checkpoint_restore`), cada sessão ganha, automática e
 sozinha, um checkpoint chamado `before the <agent> session
 (<data e hora>)` — sem precisar chamar `checkpoint_create` à mão. Um
-só por sessão, nunca repetido. `@ @`, no `ae`, já identifica
+só por sessão, nunca repetido. `* @`, no `ae`, já identifica
 o autor de cada checkpoint na própria linha, então esse checkpoint
 aparece reconhecível mesmo sem procurar pelo nome.
 

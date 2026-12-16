@@ -66,7 +66,7 @@ de qualquer valor ser aplicado:
 | `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
-| `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
+| `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `/ -` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
@@ -126,20 +126,23 @@ indent_with_spaces = true
 Aplicado **por cima** de `crates/zigen/keymap/default.toml` —
 você só escreve as diferenças, nunca o keymap inteiro. O merge é por
 tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[prefixes.time]`,
-`[universal]`, `[resize]` etc. se combinam uma a uma com a tabela
-correspondente do padrão — `[universal]` é a classe alternar (Alt),
-janela (navegar/dividir/fechar/zoom/redimensionar/inverter eixo,
-docs/decisions/0015-windows.md, emenda i3) e qualquer outra tecla Alt
-que valha em todo estado; `[resize]` são as teclas de dentro do modo
-redimensionar (`Alt+r`), bare, sem Alt — ver `crates/zigen/SPEC.md` §5.8 pras
-duas. Quem usa um gerenciador de janelas que já reserva Alt pra si
-pode remapear as duas tabelas inteiras:
+`[universal]` etc. se combinam uma a uma com a tabela correspondente do
+padrão. `[universal]` is the Alt class, what works from every state:
+moving between windows, the previous buffer, and the Alt form of the
+`#`, `/` and `@` prefixes. The other window keys are
+`[prefixes.windows]`, `[prefixes.close]` and `[prefixes.split]`; see
+`crates/zigen/SPEC.md` §5.8. Someone whose window manager already takes
+Alt can remap them:
 
 ```toml
 [universal]
-"M-f" = false            # "Alt+f" não dá mais zoom
-"M-z" = "zoom-window"    # "Alt+z" dá, no lugar
+"M-b" = false              # Alt+b no longer goes to the previous buffer
+"M-z" = "zoom-window"      # Alt+z zooms, as "# Enter" does
 ```
+
+A prefix can hold another one (`q = { prefix = "close" }` in
+`[prefixes.windows]` is `# q`). One that leads back to itself is an
+error.
 
 `[replace]` and `[replace_step]` are the keys of the search-and-replace
 prompt (`Space r`, docs/decisions/0017-search-and-replace.md §1): the
@@ -152,8 +155,8 @@ can't be remapped there, so the prompt always has a way out:
 
 ```toml
 [replace]
-"M-x" = false                    # Alt+x no longer toggles regex
-"M-r" = "replace-toggle-regex"   # Alt+r does
+"M-r" = false                    # Alt+r no longer toggles regex
+"M-x" = "replace-toggle-regex"   # Alt+x does
 ```
 
 ### Sobrescrever um atalho
@@ -230,6 +233,15 @@ left in an old `keymap.toml` has no effect, and only warns:
 
 To change a history key now, write it in `[prefixes.time]`.
 
+### `[resize]` is no longer read
+
+The resize mode (`Alt+r`) is gone: `# +` and `# -` grow and shrink the
+window (`[prefixes.windows]`, crates/zigen/SPEC.md §5.8). A `[resize]`
+table left in an old `keymap.toml` has no effect, and only warns. A
+key bound to `enter-resize` is an error, like any unknown command. To
+move one axis only, bind `resize-grow-width`, `resize-shrink-width`,
+`resize-grow-height` or `resize-shrink-height` to a key of your own.
+
 ### Emergency keys
 
 If the key system itself doesn't load, ae opens on a few built-in keys
@@ -274,8 +286,8 @@ Removido com `chave = false`, como qualquer outro atalho:
 j = false            # desliga "j" (mover à esquerda)
 z = "move-left"      # e liga no lugar dele
 
-[prefixes.time]
-m = false            # desliga @ m (histórico de mensagens)
+[prefixes.list]
+">" = false          # desliga * > (histórico de mensagens)
 
 [aliases]
 w = "save"           # "w" na linha de comando acha/executa "save"

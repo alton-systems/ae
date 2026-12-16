@@ -363,3 +363,11 @@ in the legacy encoding (byte 0x7C) and under the Kitty protocol with
 only `DISAMBIGUATE_ESCAPE_CODES`, which keeps sending Shift+key as
 text — the same path `:` and the capitals already take. Every key
 inside the prefix is unchanged; markdown tables write it `\|`.
+
+## Amendment: keys follow zigen (2026-12-16)
+
+`| Tab` is the next occurrence (was `| n`), `| a` every occurrence (was
+`| N`), `| u` removes the primary (was `| d`), and `| ! Enter` removes
+the matching selections (was `| u`): `!` is "the opposite of". The keys
+that re-arm the prefix are `k l Tab j ;`. The actions are the same.
+crates/zigen/SPEC.md §5.12 has the table.
