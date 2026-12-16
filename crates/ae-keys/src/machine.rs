@@ -474,7 +474,7 @@ pub enum Action {
     /// `| Enter`: a prompt for a pattern; the selections containing a
     /// match are kept.
     KeepMatchingSelections,
-    /// `| ! Enter`: a prompt for a pattern; the selections containing a match
+    /// `| U`: a prompt for a pattern; the selections containing a match
     /// are removed.
     RemoveMatchingSelections,
     /// `| a`: every occurrence of the primary's word or text.
@@ -864,10 +864,6 @@ enum Pending {
     /// it claims runs and re-arms it again; any other key disarms it
     /// and is handled as if nothing were pending.
     RepeatPrefix(String),
-    /// A prefix declared with an `action`, opened: the action already
-    /// ran, so a key the prefix doesn't hold isn't a mistake. It closes
-    /// the prefix and is handled as if nothing were pending.
-    ActedPrefix(String),
     /// Um verbo esperando o primeiro objeto (docs/keys.md §4.3).
     /// Tecla inválida **persiste**: o verbo continua pendente.
     Verb(Verb),
@@ -1051,11 +1047,6 @@ impl Machine {
         self.pending = None;
     }
 
-    /// Whether something is pending: a verb, a unit or a prefix.
-    pub fn has_pending(&self) -> bool {
-        self.pending.is_some()
-    }
-
     /// Whether the pending prefix binds any key to a window number
     /// (`Action::CloseWindowNumber`) — then every window shows its
     /// number until the prefix resolves (docs/keys.md §5.8, the close
@@ -1063,9 +1054,9 @@ impl Machine {
     /// labels, whatever its name or key.
     pub fn pending_window_labels(&self) -> bool {
         match &self.pending {
-            Some(
-                Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name),
-            ) => self.keymap.prefix_binds_window_number(name),
+            Some(Pending::Prefix(name) | Pending::RepeatPrefix(name)) => {
+                self.keymap.prefix_binds_window_number(name)
+            }
             _ => false,
         }
     }
@@ -1093,7 +1084,7 @@ impl Machine {
     /// declares them.
     fn pending_hint_qwerty(&self, catalog: &ae_translations::Catalog) -> Option<PendingHint> {
         match self.pending.as_ref()? {
-            Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name) => {
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
                 Some(PendingHint {
                     keys: self.key_text_for_prefix(name),
                     label: self.keymap.describe(name, catalog),
@@ -1424,9 +1415,7 @@ impl Machine {
     fn binds_now(&self, key: &Key) -> bool {
         let keymap = &self.keymap;
         match &self.pending {
-            Some(
-                Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name),
-            ) => keymap
+            Some(Pending::Prefix(name) | Pending::RepeatPrefix(name)) => keymap
                 .prefixes
                 .get(name)
                 .is_some_and(|bindings| bindings.contains_key(key)),
@@ -1660,16 +1649,10 @@ impl Machine {
                 self.enter_sequential();
                 Vec::new()
             }
-            Binding::Prefix(name) => match self.keymap.opening_action(&name) {
-                Some(action) => {
-                    self.pending = Some(Pending::ActedPrefix(name));
-                    vec![action]
-                }
-                None => {
-                    self.pending = Some(Pending::Prefix(name));
-                    Vec::new()
-                }
-            },
+            Binding::Prefix(name) => {
+                self.pending = Some(Pending::Prefix(name));
+                Vec::new()
+            }
             Binding::Verb(verb) => {
                 // Só chega aqui fora do Visual (ex.: Sequential, que
                 // reprocessa cada tecla por handle_visual — então na
@@ -1690,9 +1673,8 @@ impl Machine {
 
     fn resolve_pending(&mut self, pending: Pending, key: Key, has_selection: bool) -> Vec<Action> {
         let rearmed = matches!(pending, Pending::RepeatPrefix(_));
-        let hands_on = rearmed || matches!(pending, Pending::ActedPrefix(_));
         match pending {
-            Pending::Prefix(name) | Pending::RepeatPrefix(name) | Pending::ActedPrefix(name) => {
+            Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
                 // Tecla inválida cancela (consome e não faz nada) —
                 // comportamento de antes do redesenho, que docs/keys.md
                 // não pede mudar pra prefixos. A re-armed prefix keeps
@@ -1721,7 +1703,7 @@ impl Machine {
                         }
                         actions
                     }
-                    None if hands_on => self.dispatch_key(key, has_selection),
+                    None if rearmed => self.dispatch_key(key, has_selection),
                     None => Vec::new(),
                 }
             }
@@ -2538,8 +2520,8 @@ mod tests {
         );
     }
 
-    /// "p" is the page, not the paragraph ("W"): half a screen, armed
-    /// until another key. "P" is the full screen, one key at a time.
+    /// "p" is the page, not the paragraph ("W"): half a screen. "P" is
+    /// the full one. Both stay armed until another key.
     #[test]
     fn p_is_the_page() {
         let mut machine = zigen();
@@ -2553,24 +2535,14 @@ mod tests {
             ]
         );
         assert_eq!(
-            press(&mut machine, "P k k"),
-            vec![Action::PageDown, Action::MoveDown]
+            press(&mut machine, "P k k l ;"),
+            vec![
+                Action::PageDown,
+                Action::PageDown,
+                Action::PageUp,
+                Action::MoveRight
+            ]
         );
-    }
-
-    #[test]
-    fn invert_runs_at_once_and_leaves_its_prefix_open_for_enter() {
-        let mut machine = zigen();
-        assert_eq!(press(&mut machine, "| !"), vec![Action::InvertSelections]);
-        assert!(machine.has_pending());
-        assert!(machine.pending_hint(&english_catalog()).is_some());
-        // Any other key closes it and runs as usual.
-        assert_eq!(press(&mut machine, "k"), vec![Action::MoveDown]);
-        assert!(!machine.has_pending());
-        // Esc only closes it.
-        press(&mut machine, "| !");
-        machine.handle_key(Key::escape(), true);
-        assert!(!machine.has_pending());
     }
 
     #[test]
@@ -2584,10 +2556,10 @@ mod tests {
                 Action::MoveLineUp
             ]
         );
-        assert!(machine.has_pending());
+        assert!(machine.pending_hint(&english_catalog()).is_some());
         press(&mut machine, "ESC");
         press(&mut machine, "- RET");
-        assert!(!machine.has_pending());
+        assert!(machine.pending_hint(&english_catalog()).is_none());
     }
 
     /// Shift+Enter means something only where a table binds it.
@@ -2857,6 +2829,7 @@ mod tests {
             ("! u", Action::Redo),
             ("! U", Action::RedoAll),
             ("| !", Action::InvertSelections),
+            ("| U", Action::RemoveMatchingSelections),
             ("TAB", Action::SearchNext),
             ("<backtab>", Action::SearchPrevious),
             ("- k", Action::MoveLineDown),
@@ -2879,11 +2852,6 @@ mod tests {
                     "{layout:?}: {keys}"
                 );
             }
-            let mut machine = zigen_on(layout);
-            assert_eq!(
-                press(&mut machine, "| ! RET"),
-                vec![Action::InvertSelections, Action::RemoveMatchingSelections]
-            );
             let right = match layout {
                 Layout::Qwerty => "# q ;",
                 Layout::QwertyAbnt => "# q ç",
@@ -2954,7 +2922,7 @@ mod tests {
 
     #[test]
     fn a_nested_prefix_shows_its_whole_path_and_esc_cancels_it() {
-        for (keys, path) in [("# q", "# q"), ("M-# q", "# q"), ("| !", "| !")] {
+        for (keys, path) in [("# q", "# q"), ("M-# q", "# q")] {
             let mut machine = zigen();
             press(&mut machine, keys);
             let hint = machine.pending_hint(&english_catalog()).unwrap();

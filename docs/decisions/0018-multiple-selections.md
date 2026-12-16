@@ -367,7 +367,8 @@ inside the prefix is unchanged; markdown tables write it `\|`.
 ## Amendment: keys follow zigen (2026-12-16)
 
 `| Tab` is the next occurrence (was `| n`), `| a` every occurrence (was
-`| N`), `| u` removes the primary (was `| d`), and `| ! Enter` removes
-the matching selections (was `| u`): `!` is "the opposite of". The keys
+`| N`), `| u` removes the primary (was `| d`), and `| U` removes the
+matching selections (was `| u`): `u` refuses, and Shift intensifies.
+`| !`, "the opposite", inverts the selections. The keys
 that re-arm the prefix are `k l Tab j ;`. The actions are the same.
 crates/zigen/SPEC.md §5.12 has the table.

@@ -571,9 +571,6 @@ pub struct App {
     /// The last text searched for (`Space f`, `>search`), which `Tab`
     /// and `Shift+Tab` go on looking for.
     last_search: Option<String>,
-    /// The selections `| !` inverted, while its prefix is still open:
-    /// `| ! Enter` filters these, not the inverted ones.
-    before_invert: Option<ae_text::Cursors>,
     /// The `Space r` prompt (docs/decisions/0017-search-and-replace.md
     /// §1), if open — like `prompt`, no key reaches the modal machine
     /// while it is. Always comes with `replace_preview`.
@@ -776,7 +773,6 @@ impl App {
             message_history: Vec::new(),
             prompt: None,
             last_search: None,
-            before_invert: None,
             replace_prompt: None,
             replace_preview: None,
             replace_history: Vec::new(),
@@ -1872,9 +1868,6 @@ impl App {
         {
             self.start_new_text();
         }
-        if !self.modal.has_pending() {
-            self.before_invert = None;
-        }
         self.end_session_if_single_cursor();
     }
 
@@ -2164,9 +2157,6 @@ impl App {
             Action::SelectMatches => self.open_pattern_prompt(PromptPurpose::SelectMatches),
             Action::KeepMatchingSelections => self.open_pattern_prompt(PromptPurpose::KeepMatching),
             Action::RemoveMatchingSelections => {
-                if let Some(cursors) = self.before_invert.take() {
-                    *self.document_and_cursors_mut().1 = cursors;
-                }
                 self.open_pattern_prompt(PromptPurpose::RemoveMatching)
             }
             Action::SelectAllOccurrences => {
@@ -2179,7 +2169,6 @@ impl App {
                 let result = self
                     .document()
                     .invert_selections(self.cursors(), ae_text::MAX_SELECTIONS);
-                self.before_invert = Some(self.cursors().clone());
                 self.set_selections(result);
             }
             Action::SplitSelectionsIntoLines => {
@@ -3155,7 +3144,7 @@ impl App {
         self.set_status_message(message);
     }
 
-    /// `| f`, `| Enter`, `| ! Enter` (docs/decisions/0018-multiple-selections.md
+    /// `| f`, `| Enter`, `| U` (docs/decisions/0018-multiple-selections.md
     /// §2): the replace prompt with only its search field — the same
     /// option keys, history and live highlight — over the selections
     /// (for `| f` with none, the whole buffer). Filtering needs
@@ -3807,7 +3796,7 @@ impl App {
 
     /// A pattern prompt's first-line status: how many selections `| f`
     /// would make (or that it would pass the cap), how many `| Enter`
-    /// keeps or `| ! Enter` removes — from the live matches, so it follows
+    /// keeps or `| U` removes — from the live matches, so it follows
     /// the pattern as it's typed.
     fn pattern_prompt_status(
         &self,
@@ -12147,6 +12136,10 @@ mod tests {
         assert_eq!(top_and_cursor_line(&mut app), (5, 8));
         app.press_keys("P k");
         assert_eq!(top_and_cursor_line(&mut app), (15, 18));
+        app.press_keys("k"); // armed as well
+        assert_eq!(top_and_cursor_line(&mut app), (25, 28));
+        app.press_keys("l ESC");
+        assert_eq!(top_and_cursor_line(&mut app), (15, 18));
         app.handle_key(key(KeyCode::PageDown));
         assert_eq!(top_and_cursor_line(&mut app), (25, 28));
         app.handle_key(key(KeyCode::PageDown));
@@ -12265,11 +12258,10 @@ mod tests {
     }
 
     #[test]
-    fn inverting_the_selections_and_removing_matches_from_the_old_ones() {
+    fn inverting_the_selections_is_one_key_and_done() {
         let mut app = app_with_text("a1b1");
         app.press_keys("| !");
         assert!(app.status_message().is_some(), "nothing selected");
-        app.press_keys("ESC");
         let selected = |app: &App| app.document().selected_texts(app.cursors());
         let select_ones = |app: &mut App| {
             let (doc, cursors) = app.document_and_cursors_mut();
@@ -12288,11 +12280,10 @@ mod tests {
         app.press_keys("| !");
         assert_eq!(selected(&app), ["a", "b"]);
         app.press_keys("| !");
-        assert_eq!(selected(&app), ["1", "1"], "the prefix closed by itself");
-        // Enter filters what was selected before the inversion.
-        app.press_keys("RET a RET");
-        assert_eq!(selected(&app), ["b"]);
-        assert!(app.before_invert.is_none());
+        assert_eq!(selected(&app), ["1", "1"]);
+        // Nothing stays open: the next key acts on the selections.
+        app.press_keys("| ! d");
+        assert_eq!(text(&app), "11");
     }
 
     #[test]
@@ -14380,7 +14371,7 @@ mod tests {
         assert_eq!(selected_texts(&app), vec!["bar", "baz"]);
 
         select_ranges(&mut app, &[(0, 3), (4, 7), (8, 11)]);
-        app.press_keys("| ! RET");
+        app.press_keys("| U");
         type_str(&mut app, "ba");
         assert_eq!(app.replace_status().unwrap().0, "removes 2 of 3");
         app.handle_key(key(KeyCode::Enter));
@@ -14391,7 +14382,7 @@ mod tests {
     fn filtering_never_leaves_zero_selections_and_needs_some() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app_on_file(dir.path(), "foo bar");
-        app.press_keys("| ! RET");
+        app.press_keys("| U");
         assert!(app.replace_prompt.is_none(), "no selections to filter");
         assert_eq!(
             app.status_message(),
@@ -14399,7 +14390,7 @@ mod tests {
         );
 
         select_ranges(&mut app, &[(0, 3), (4, 7)]);
-        app.press_keys("| ! RET");
+        app.press_keys("| U");
         type_str(&mut app, "o|a");
         app.handle_key(alt_key(KeyCode::Char('r')));
         assert_eq!(

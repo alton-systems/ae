@@ -28,7 +28,6 @@ command-desc-undo = desfazer
 command-desc-line = linha
 command-desc-page = página (meia tela)
 command-desc-full-page = página (tela inteira)
-command-desc-visual-opposite = o contrário
 command-desc-undo-to-saved = desfazer até o último salvamento
 command-desc-redo = refazer
 command-desc-redo-all = refazer tudo o que foi desfeito

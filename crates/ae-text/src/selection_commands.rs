@@ -91,7 +91,7 @@ impl Document {
         ))
     }
 
-    /// `| Enter` (`keep`) / `| ! Enter` (`!keep`): the selections that contain
+    /// `| Enter` (`keep`) / `| U` (`!keep`): the selections that contain
     /// a match of `query` are kept (or removed). Refused when there are
     /// no selections, or when none would be left. The primary stays if
     /// it is kept; otherwise the next kept selection after it (the last

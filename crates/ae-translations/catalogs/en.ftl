@@ -37,7 +37,6 @@ command-desc-undo = undo
 command-desc-line = line
 command-desc-page = page (half a screen)
 command-desc-full-page = page (a full screen)
-command-desc-visual-opposite = the opposite
 command-desc-undo-to-saved = undo back to the last save
 command-desc-redo = redo
 command-desc-redo-all = redo everything undone

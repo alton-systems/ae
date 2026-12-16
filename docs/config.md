@@ -142,14 +142,7 @@ Alt can remap them:
 
 A prefix can hold another one (`q = { prefix = "close" }` in
 `[prefixes.windows]` is `# q`). One that leads back to itself is an
-error. With `action`, the prefix also runs a command as soon as it
-opens, and a key it doesn't hold closes it and runs as usual: this is
-how `| !` inverts the selections and `| ! Enter` still exists.
-
-```toml
-[prefixes.selections]
-"!" = { prefix = "opposite", action = "invert-selections" }
-```
+error.
 
 `Page Down` and `Page Up` are `<pagedown>` and `<pageup>` in
 `[universal]`. `Shift+Enter` is `S-RET`; it only arrives where the
