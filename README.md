@@ -6,7 +6,8 @@ ae is the editor where you can trust the AI's work, because you see,
 understand and undo everything it does. In other editors the AI edits
 files; in ae it works through the editor, with a contract, a
 permission and an undo. The keys follow a system of radicals and
-compounds of their own, specified in [`docs/keys.md`](docs/keys.md).
+compounds of their own, called
+[zigen](crates/zigen/README.md) and specified in [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 
 ## The four pillars
 
@@ -60,13 +61,14 @@ An embedded Lisp for user scripting is postponed, not cancelled
 crates/
   ae/              # the binary: ratatui/crossterm interface, event loop, ae hook
   ae-text/         # editor state: documents, cursors, transactions (on helix-core)
-  ae-keys/         # the modal state machine and keyboard layout translation
+  ae-keys/         # the key machine: runs a key system, translates the keyboard layout
   ae-history/      # authored history, journal, checkpoints
   ae-commands/     # the typed command registry: name, arguments, effect
   ae-config/       # layered configuration: config.toml, keymap.toml, theme.toml
   ae-translations/ # interface catalogs (Project Fluent) and locale
   ae-mcp/          # the MCP adapter over ae-commands (ae --mcp)
   ae-syntax/       # Tree-sitter: syntax highlighting and symbols
+  zigen/           # the default key system, a piece: keymap, palette groups, specification
 docs/decisions/  # ADRs, one short note per important decision
 ```
 
@@ -109,7 +111,7 @@ Other entry points:
 
 Each key has one fixed meaning, and keys combine into commands: `d`
 (delete) + `;` (right) deletes a character, `d w ;` the next word.
-The full specification is [`docs/keys.md`](docs/keys.md).
+The full specification is [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 
 | Class | How | Examples |
 |---|---|---|

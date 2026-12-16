@@ -6,6 +6,10 @@ Aceita e implementada (redesenho "teclas como ideogramas"). Substitui
 `0003-nas-keys-como-keymap.md` no ponto em que ele dizia que o
 repositório nas-keys é a fonte da verdade.
 
+Since 2026-12-16 the specification is `crates/zigen/SPEC.md` and the
+keymap `crates/zigen/keymap/default.toml`
+(`0019-platform-of-pieces.md`, amendment).
+
 ## Contexto
 
 A ADR 0003 estabeleceu que o pacote de Emacs

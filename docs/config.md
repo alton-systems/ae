@@ -66,10 +66,10 @@ de qualquer valor ser aplicado:
 | `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
-| `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `docs/keys.md`) liga/desliga por cima disto, só na sessão atual. |
+| `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `M-w` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
-| `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (docs/keys.md §5.13). Off, ae opens straight on the empty buffer. |
+| `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows` e `start_screen` não valem em
@@ -123,7 +123,7 @@ indent_with_spaces = true
 
 ## `keymap.toml`
 
-Aplicado **por cima** de `crates/ae-keys/keymap/default.toml` —
+Aplicado **por cima** de `crates/zigen/keymap/default.toml` —
 você só escreve as diferenças, nunca o keymap inteiro. O merge é por
 tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[prefixes.time]`,
 `[universal]`, `[resize]` etc. se combinam uma a uma com a tabela
@@ -131,7 +131,7 @@ correspondente do padrão — `[universal]` é a classe alternar (Alt),
 janela (navegar/dividir/fechar/zoom/redimensionar/inverter eixo,
 docs/decisions/0015-windows.md, emenda i3) e qualquer outra tecla Alt
 que valha em todo estado; `[resize]` são as teclas de dentro do modo
-redimensionar (`Alt+r`), bare, sem Alt — ver `docs/keys.md` §5.8 pras
+redimensionar (`Alt+r`), bare, sem Alt — ver `crates/zigen/SPEC.md` §5.8 pras
 duas. Quem usa um gerenciador de janelas que já reserva Alt pra si
 pode remapear as duas tabelas inteiras:
 
@@ -159,7 +159,7 @@ can't be remapped there, so the prompt always has a way out:
 ### Sobrescrever um atalho
 
 Redeclare a tecla com o valor novo — mesmo formato de
-`default.toml` (ver `docs/keys.md`):
+`default.toml` (ver `crates/zigen/SPEC.md`):
 
 ```toml
 [visual]
@@ -188,7 +188,7 @@ g = false   # "g g" (início do arquivo) deixa de existir
 
 Depois do merge, vale a mesma validação que o `default.toml`
 embutido já passa: toda tecla precisa ter um formato reconhecido
-(ver `docs/keys.md` §2), e todo comando citado (ação, verbo, unidade,
+(ver `crates/zigen/SPEC.md` §2), e todo comando citado (ação, verbo, unidade,
 prefixo) precisa existir. Um comando inexistente:
 
 ```
@@ -221,7 +221,7 @@ erro:
 ### `[system_prefixes]` is no longer read
 
 The history keys moved from the `Ctrl+t` prefix to `@`
-(`[prefixes.time]`, docs/keys.md §5.14). A `[system_prefixes]` table
+(`[prefixes.time]`, crates/zigen/SPEC.md §5.14). A `[system_prefixes]` table
 left in an old `keymap.toml` has no effect, and only warns:
 
 ```
@@ -230,10 +230,18 @@ left in an old `keymap.toml` has no effect, and only warns:
 
 To change a history key now, write it in `[prefixes.time]`.
 
+### Emergency keys
+
+If the key system itself doesn't load, ae opens on a few built-in keys
+and says so: `Enter` writes, `Esc` stops, `p` opens the palette and `>`
+the command line, `Ctrl+s` saves, `Ctrl+q` quits, and the arrows and
+`Backspace` work as always. `keymap.toml` isn't read then. An error in
+your own `keymap.toml` never leads here: ae uses the default keys.
+
 ### Apelidos (`[aliases]`)
 
 A linha de comando da paleta (docs/decisions/0013-linha-de-comando.md,
-docs/keys.md §5.9) aceita apelidos — sinônimos curtos pra buscar e
+crates/zigen/SPEC.md §5.9) aceita apelidos — sinônimos curtos pra buscar e
 digitar um nome de comando. Vazio por padrão: nenhum apelido vem
 embutido, só o que você definir aqui.
 
@@ -361,7 +369,7 @@ window-close-only-window = Nothing else to close.
 
 Hoje passam por este catálogo as duas mensagens de janela (`Ctrl+w`,
 docs/decisions/0015-windows.md §3) e a descrição curta de cada
-comando (`command-desc-<nome>`, docs/keys.md regra 7, usada nas
+comando (`command-desc-<nome>`, crates/zigen/SPEC.md regra 7, usada nas
 dicas which-key e na paleta) — o resto da interface ainda está em
 português, direto no código, migrando em PRs seguintes (ADR 0016).
 Pra sobrescrever a descrição de um comando (ex.: "delete" pra algo

@@ -56,21 +56,23 @@ uma ADR própria decida o contrário.
   uma dependência fora da lista permitida em `deny.toml`. Ver
   `docs/decisions/0012-licenca-gpl.md` (substitui a 0002) e
   `CONTRIBUTING.md` (DCO, sem CLA).
-- **A especificação das teclas é `docs/keys.md`**, no próprio ae — a
-  ideia dos radicais e compostos (verbo + objeto, unidades, classes
-  por modificador), as regras, a tabela completa e o que falta. O
-  pacote de Emacs [nas-keys](https://github.com/2gab/nas-keys) deixou
-  de ser a fonte da verdade (ver
-  `docs/decisions/0004-especificacao-de-teclas-no-nas.md`); ele
-  continua existindo e será atualizado a partir de `docs/keys.md`,
-  não o contrário. Antes de tocar em `ae-keys` (crate), leia
-  `docs/keys.md`. Atalhos, estados, prefixos, verbos, unidades e
-  objetos vivem como **dados declarativos** (ex.:
-  `crates/ae-keys/keymap/default.toml`), nunca espalhados pelo
-  código Rust — a lógica em `machine.rs` só pode ser genérica (válida
-  pra qualquer verbo/unidade/prefixo), nunca uma tecla específica
-  hardcoded. Ver `docs/decisions/0003-nas-keys-como-keymap.md` e
-  `0004-especificacao-de-teclas-no-nas.md`.
+- **The key system is `zigen` (`crates/zigen`), a piece: data, no key
+  logic.** The specification is `crates/zigen/SPEC.md` (roots and
+  compounds, the rules, the whole table, what is missing), and
+  `docs/keys.md` only points to it. The keymap is
+  `crates/zigen/keymap/default.toml`, the palette's groups
+  `crates/zigen/keymap/groups.toml`. Read the specification before
+  touching any of it, and change it first. The Emacs package
+  [nas-keys](https://github.com/2gab/nas-keys) follows it, not the
+  other way around (`docs/decisions/0004-especificacao-de-teclas-no-nas.md`).
+- **`ae-keys` is only the key machine.** It takes a key system as input
+  (`KeySystem::load`) and must work with any: shortcuts, states,
+  prefixes, verbs, units and objects are declarative data, never
+  spread through the Rust code, and `machine.rs` holds only generic
+  logic, never a specific key. The one keymap it owns is
+  `crates/ae-keys/keymap/emergency.toml`, used only when the key system
+  fails to load (`docs/decisions/0019-platform-of-pieces.md`, amendment
+  2026-12-16). See also `docs/decisions/0003-nas-keys-como-keymap.md`.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
@@ -83,12 +85,13 @@ uma ADR própria decida o contrário.
 crates/
   ae/              # binário: interface ratatui/crossterm, loop de eventos; ae hook (ADR 0009 §5)
   ae-text/         # estado do editor: documentos, cursores, transações (usa helix-core)
-  ae-keys/         # máquina de estados modal e tradução de layout
+  ae-keys/         # the key machine: runs a key system, translates the layout; emergency keys
   ae-history/      # histórico com autoria, journal, checkpoints (ADR 0005); nível de evidência (ADR 0009 §4)
   ae-commands/     # registro de comandos tipados — nome, args, efeito (ADR 0006 §1)
   ae-config/       # configuração em camadas: config.toml, keymap.toml (ADR 0007)
   ae-translations/ # catálogos de interface (Project Fluent), locale (ADR 0016)
   ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
+  zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, SPEC.md
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
