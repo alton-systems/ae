@@ -113,3 +113,39 @@ exists:
 ## Related decisions (added 2026-12-14)
 
 - docs/decisions/0020-reader.md — PDF rendering as a heavy piece: a separate helper process (§3), which also keeps MuPDF's AGPL out of the nas binary.
+
+## Amendment (2026-12-16, zigen is the first piece)
+
+The key system is the first thing to leave the core, as **zigen**
+(`0024-the-name.md` §7), in a crate of its own, `crates/zigen`.
+
+1. **The data is the piece, the machine is the core.** zigen holds the
+   keymap, the palette's groups and the specification, and no key
+   logic. The crate depends on nothing and only hands out its files.
+   `ae-keys` keeps the machine (states, prefixes, verbs, units,
+   re-arming, hints, keyboard layouts), takes a key system as input and
+   knows none by name. `ae` is where the two meet: it loads zigen by
+   default.
+2. **The user's `keymap.toml` goes on top of the key system**, as
+   before. `ae-config` takes the base keymap as input too.
+3. **Emergency keys.** A key system that comes from outside can fail to
+   load, and an editor without keys can't even be closed. So the core
+   has a tiny keymap of its own,
+   `crates/ae-keys/keymap/emergency.toml`: `Enter` writes, `Esc` stops,
+   `p` opens the palette, `>` the command line, `Ctrl+s` saves,
+   `Ctrl+q` quits. The arrows, `Backspace`, `Delete` and `Tab` are the
+   machine's own under any keymap. From the palette and the command
+   line every command is within reach.
+   - It is used only if the keymap or the groups fail to load, and ae
+     says so when it opens.
+   - It is not a base for anything: the user's `keymap.toml` is written
+     against a key system that isn't there, and could remove the very
+     keys that are the way out, so it isn't read. An error in that file
+     alone falls back to the key system, as always, not to these keys.
+4. **Later**, zigen moves to its own repository
+   (`github.com/alton-systems/zigen`) and is installed with the package
+   manager (§3). Nothing in the core should have to change for that but
+   where the files come from.
+
+zigen carries no manifest yet, since there is no package machinery to
+read one, and data declares no effect.

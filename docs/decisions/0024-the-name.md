@@ -38,9 +38,10 @@ its name alone.
    parts, with no stable API to offer on crates.io.
 7. **The key system is called zigen** (字根, "character root"), the
    term the Wubi input method uses for the parts a character is typed
-   from — what the radicals of `docs/keys.md` are. It is a proper name,
+   from — what the radicals of `crates/zigen/SPEC.md` are. It is a proper name,
    so it follows rule 4, and it will move to its own repository. Until
-   then it stays in `ae-keys`.
+   then it is a crate here, `crates/zigen`
+   (`0019-platform-of-pieces.md`, amendment 2026-12-16).
 
 ## Consequences
 
