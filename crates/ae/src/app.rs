@@ -21,6 +21,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
+use crate::list::{ListItem, ListKind, ListTarget, PickList};
 use crate::palette::{Palette, PaletteMode};
 use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
@@ -728,8 +729,8 @@ pub struct App {
     /// `show_start_screen` whenever `*intro*` is created or switched
     /// to, and refreshed on the idle tick while `*intro*` is open.
     pub start_screen: Option<crate::start_screen::StartScreen>,
-    /// The buffer list (`* b`), while it's open.
-    pub buffer_list: Option<crate::buffer_list::BufferList>,
+    /// The list of names to choose from, while one is open (`* b`).
+    pub pick_list: Option<PickList>,
 }
 
 /// Os caminhos efetivos de uma carga de configuração — guardados só
@@ -804,7 +805,7 @@ impl App {
             last_viewport: (0, 0),
             last_window_area: ratatui::layout::Rect::default(),
             start_screen: None,
-            buffer_list: None,
+            pick_list: None,
         }
     }
 
@@ -1835,8 +1836,8 @@ impl App {
             return;
         }
 
-        if self.buffer_list.is_some() {
-            self.handle_buffer_list_key(key);
+        if self.pick_list.is_some() {
+            self.handle_pick_list_key(key);
             return;
         }
 
@@ -3389,7 +3390,7 @@ impl App {
     }
 
     pub fn handle_paste(&mut self, text: String) {
-        if let Some(list) = &mut self.buffer_list {
+        if let Some(list) = &mut self.pick_list {
             list.push_str(&text);
             return;
         }
@@ -6723,9 +6724,16 @@ impl App {
         }
     }
 
-    /// `* b`: the buffer list — every open buffer, most
-    /// recently used first.
+    /// `* b`: every open buffer, most recently used first. The
+    /// selection starts on the second, the buffer used just before this
+    /// one, the one most often wanted (like Alt+Tab).
     fn open_buffer_list(&mut self) {
+        let items = self.buffer_items();
+        let selected = usize::from(items.len() > 1);
+        self.pick_list = Some(PickList::new(ListKind::Buffers, items, selected));
+    }
+
+    fn buffer_items(&self) -> Vec<ListItem> {
         let mut order: Vec<usize> = (0..self.buffers.len()).collect();
         let current = self.active_buffer_index();
         order.sort_by_key(|&index| {
@@ -6734,36 +6742,43 @@ impl App {
                 std::cmp::Reverse(self.buffers[index].last_used),
             )
         });
-        let entries = order
-            .into_iter()
-            .map(|index| {
-                let buffer = &self.buffers[index];
-                crate::buffer_list::BufferEntry {
-                    uid: buffer.uid,
-                    name: self.display_name(buffer),
-                    modified: buffer.document.is_modified() && !buffer.read_only,
-                    special: buffer.special.is_some(),
-                }
-            })
-            .collect();
-        self.buffer_list = Some(crate::buffer_list::BufferList::new(entries));
+        let item = |index: usize| self.buffer_item(index, None, ListTarget::Buffer);
+        order.into_iter().map(item).collect()
     }
 
-    fn handle_buffer_list_key(&mut self, key: KeyEvent) {
-        let Some(list) = &mut self.buffer_list else {
+    /// The buffer at `index` as a list shows it.
+    fn buffer_item(
+        &self,
+        index: usize,
+        key: Option<String>,
+        target: impl Fn(BufferUid) -> ListTarget,
+    ) -> ListItem {
+        let buffer = &self.buffers[index];
+        ListItem {
+            target: target(buffer.uid),
+            key,
+            name: self.display_name(buffer),
+            modified: buffer.document.is_modified() && !buffer.read_only,
+            special: buffer.special.is_some(),
+        }
+    }
+
+    /// While a [`PickList`] is open: it takes every key.
+    fn handle_pick_list_key(&mut self, key: KeyEvent) {
+        let Some(list) = &mut self.pick_list else {
             return;
         };
         match key.code {
-            KeyCode::Esc => self.buffer_list = None,
+            KeyCode::Esc => self.pick_list = None,
             KeyCode::Up => list.move_selection(-1),
             KeyCode::Down => list.move_selection(1),
             KeyCode::Tab => list.complete(),
             KeyCode::Backspace => list.backspace(),
             KeyCode::Enter => {
-                let uid = list.selected_entry().map(|entry| entry.uid);
-                self.buffer_list = None;
-                if let Some(index) = uid.and_then(|uid| self.buffer_index_by_uid(uid)) {
-                    self.switch_active_window_to(index);
+                let target = list.selected_item().map(|item| item.target.clone());
+                self.pick_list = None;
+                if let Some(target) = target {
+                    self.go_to_list_target(target);
                 }
             }
             KeyCode::Char(c)
@@ -6774,6 +6789,16 @@ impl App {
                 list.push_char(c);
             }
             _ => {}
+        }
+    }
+
+    fn go_to_list_target(&mut self, target: ListTarget) {
+        match target {
+            ListTarget::Buffer(uid) => {
+                if let Some(index) = self.buffer_index_by_uid(uid) {
+                    self.switch_active_window_to(index);
+                }
+            }
         }
     }
 
@@ -15280,11 +15305,11 @@ mod tests {
     }
 
     fn list_names(app: &App) -> Vec<String> {
-        app.buffer_list
+        app.pick_list
             .as_ref()
-            .expect("buffer list open")
-            .visible_entries()
-            .map(|entry| entry.name.rsplit('/').next().unwrap().to_string())
+            .expect("a list open")
+            .visible_items()
+            .map(|item| item.name.rsplit('/').next().unwrap().to_string())
             .collect()
     }
 
@@ -15301,9 +15326,9 @@ mod tests {
                 "{layout:?}"
             );
             // The selection starts on the buffer used just before.
-            let list = app.buffer_list.as_ref().unwrap();
+            let list = app.pick_list.as_ref().unwrap();
             assert_eq!(
-                list.selected_entry().unwrap().name.rsplit('/').next(),
+                list.selected_item().unwrap().name.rsplit('/').next(),
                 Some("b.txt")
             );
 
@@ -15313,7 +15338,7 @@ mod tests {
             assert_eq!(names[0], "a.txt", "{layout:?}: best match first");
             assert!(!names.contains(&"[no name]".to_string()), "{names:?}");
             app.handle_key(key(KeyCode::Enter));
-            assert!(app.buffer_list.is_none());
+            assert!(app.pick_list.is_none());
             assert_eq!(active_name(&app), "a.txt");
         }
     }
@@ -15324,11 +15349,11 @@ mod tests {
         app.press_keys("* b");
         type_str(&mut app, "alp");
         app.handle_key(key(KeyCode::Tab));
-        let query = app.buffer_list.as_ref().unwrap().query.clone();
+        let query = app.pick_list.as_ref().unwrap().query.clone();
         assert!(query.ends_with("alpha.txt"), "{query}");
 
         app.handle_key(key(KeyCode::Esc));
-        assert!(app.buffer_list.is_none());
+        assert!(app.pick_list.is_none());
         assert_eq!(active_name(&app), "beta.txt");
     }
 
@@ -15342,10 +15367,10 @@ mod tests {
         app.press_keys("* b");
 
         let entries: Vec<_> = app
-            .buffer_list
+            .pick_list
             .as_ref()
             .unwrap()
-            .visible_entries()
+            .visible_items()
             .cloned()
             .collect();
         let intro = entries
@@ -15397,7 +15422,7 @@ mod tests {
     fn ctrl_b_does_nothing_now() {
         let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt"]);
         app.handle_key(ctrl_key(KeyCode::Char('b')));
-        assert!(app.buffer_list.is_none());
+        assert!(app.pick_list.is_none());
         assert!(app.prompt.is_none());
         assert_eq!(active_name(&app), "a.txt");
     }
