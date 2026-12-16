@@ -11,20 +11,20 @@ use ratatui::widgets::Paragraph;
 use ae_keys::{CatalogEntry, Key, PendingHint};
 use ae_translations::tr;
 
-use crate::app::{App, Overlay, PromptKind, ReviewPicker, checkpoint_row};
+use crate::app::{App, PromptKind, checkpoint_row};
 use crate::command_line::{CommandLine, CommandLineMode};
-use crate::file_selector::FileSelector;
+use crate::list::{self, ListKind, ListRow, ListView, PickList, Place, Tone};
 use crate::palette::Palette;
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 
 /// Cor das letras das opções numa dica which-key — provisória, até
 /// existir um sistema de temas de verdade (issue #10, "Temas por
 /// arquivo de dados").
-const HINT_KEY_COLOR: Color = Color::Yellow;
+pub(crate) const HINT_KEY_COLOR: Color = Color::Yellow;
 
 /// Cor de uma opção destrutiva (ex.: `@ z`) numa dica which-key —
 /// provisória, mesma ressalva de `HINT_KEY_COLOR`.
-const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
+pub(crate) const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     // Mantém o destaque de sintaxe de todo buffer em sincronia com
@@ -37,28 +37,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let root = frame.area();
 
-    if let Some(overlay) = &app.overlay {
-        draw_overlay(frame, root, overlay);
-        return;
-    }
-
-    if let Some(palette) = &app.palette {
-        draw_palette(frame, root, app, palette);
-        return;
-    }
-
-    if let Some(selector) = &app.file_selector {
-        draw_file_selector(frame, root, app.catalog(), selector);
-        return;
-    }
-
-    if let Some(list) = &app.buffer_list {
-        draw_buffer_list(frame, root, app.catalog(), list);
-        return;
-    }
-
-    if let Some(picker) = &app.review_picker {
-        draw_review_picker(frame, root, app.catalog(), picker);
+    if draw_open_list(frame, root, app) {
         return;
     }
 
@@ -234,142 +213,170 @@ fn draw_window_separator(frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// Uma visualização somente-leitura (diff, lista de checkpoints,
-/// autoria) ocupa a tela inteira, com o título em destaque — ver
-/// `App::overlay`, `Overlay`. `scroll` rola o texto verticalmente.
-fn draw_overlay(frame: &mut Frame, area: Rect, overlay: &Overlay) {
-    let mut lines = vec![Line::from(Span::styled(
-        overlay.title.clone(),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-    lines.extend(overlay.lines.iter().map(|line| Line::from(line.clone())));
-    frame.render_widget(Paragraph::new(lines).scroll((overlay.scroll, 0)), area);
+/// Draws the list that is open over the windows, if there is one, and
+/// says whether it did. They all go through [`list::draw`]: here is only
+/// what each one puts in it.
+fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> bool {
+    let catalog = app.catalog();
+    let message = app.status_message();
+    if let Some(overlay) = &app.overlay {
+        let view = ListView {
+            title: overlay.title.clone(),
+            query: None,
+            len: overlay.lines.len(),
+            row: &|n| ListRow::plain(overlay.lines[n].clone()),
+            place: Place::Scrolled(overlay.scroll as usize),
+            empty: None,
+            message,
+        };
+        list::draw(frame, area, &view);
+    } else if let Some(palette) = &app.palette {
+        draw_palette(frame, area, app, palette);
+    } else if let Some(selector) = &app.file_selector {
+        let paths: Vec<&std::path::Path> = selector.visible_entries().collect();
+        let view = ListView {
+            title: tr!(catalog, "file-selector-prompt"),
+            query: Some(&selector.query),
+            len: paths.len(),
+            row: &|n| ListRow::plain(paths[n].display().to_string()),
+            place: Place::Selected(selector.selected),
+            // Still scanning, an empty list isn't "no files" yet.
+            empty: Some(if selector.is_scanning() {
+                tr!(catalog, "file-selector-scanning")
+            } else {
+                tr!(catalog, "file-selector-empty")
+            }),
+            message,
+        };
+        list::draw(frame, area, &view);
+    } else if let Some(picked) = &app.pick_list {
+        draw_pick_list(frame, area, app, picked);
+    } else if let Some(picker) = &app.review_picker {
+        let checkpoints = picker.checkpoints();
+        let view = ListView {
+            title: tr!(catalog, "review-picker-title"),
+            query: None,
+            len: checkpoints.len(),
+            row: &|n| ListRow::plain(checkpoint_row(catalog, &checkpoints[n], checkpoints)),
+            place: Place::Selected(picker.selected),
+            empty: None,
+            message,
+        };
+        list::draw(frame, area, &view);
+    } else {
+        return false;
+    }
+    true
 }
 
-/// O rótulo que abre a sobreposição da paleta, antes da consulta
-/// digitada — reaproveitado pra posicionar o cursor do terminal no
-/// fim do texto (`draw_palette`), do mesmo jeito que `prompt_label`
-/// mais `": "` faz para `place_prompt_cursor`. The `  »  ` decoration
-/// stays in Rust, not the catalog (docs/decisions/0016-i18n.md, PR
-/// 5) — a trailing space inside a Fluent message is trimmed, and the
-/// cursor position depends on the exact character count.
-fn palette_prompt(catalog: &ae_translations::Catalog) -> String {
-    format!("{}  »  ", tr!(catalog, "palette-prompt"))
+/// The buffers, the windows or the lists: names to choose from.
+fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
+    let catalog = app.catalog();
+    let (title, empty) = match picked.kind {
+        ListKind::Buffers => (
+            tr!(catalog, "buffer-list-prompt"),
+            tr!(catalog, "buffer-list-empty"),
+        ),
+    };
+    let row = |n: usize| {
+        let Some(item) = picked.item(n) else {
+            return ListRow::plain(String::new());
+        };
+        let modified = if item.modified { " [+]" } else { "" };
+        ListRow {
+            key: item.key.clone(),
+            text: format!("{}{modified}", item.name),
+            tone: if item.special { Tone::Dim } else { Tone::Plain },
+        }
+    };
+    let view = ListView {
+        title,
+        query: Some(&picked.query),
+        len: picked.len(),
+        row: &row,
+        place: Place::Selected(picked.selected),
+        empty: Some(empty),
+        message: app.status_message(),
+    };
+    list::draw(frame, area, &view);
 }
 
-/// A paleta de comandos (`* Espaço`, docs/keys.md
-/// "paleta de comandos") ocupa a tela inteira, sem mexer no buffer —
-/// mesmo princípio de `draw_overlay`, mas com uma linha de busca no
-/// título (em vez de só um rótulo) e navegação por seleção em vez de
-/// rolagem. With an empty search, a title row opens each section
-/// (`Palette::section_title_at`). Comandos sem atalho mostram a forma da
-/// linha de comando na coluna de tecla (`shortcut_label`);
-/// um comando destrutivo (`entry.destructive`) usa a mesma cor de
-/// alerta do which-key (`HINT_DESTRUCTIVE_COLOR`) na linha inteira,
-/// mais um prefixo `!` na descrição — nunca um emoji, que pode ter
-/// largura ambígua num terminal.
+/// The command palette (`* Space`, docs/keys.md §5.9). With an empty
+/// search, a title row opens each section
+/// (`Palette::section_title_at`). A command without a key shows its
+/// command-line form in the keys' column (`shortcut_label`); a
+/// destructive one takes the alarm colour, and a `!` for where the
+/// colour doesn't stand out (the selection).
+///
+/// Once the command takes an argument there is nothing left to choose:
+/// what is typed is the argument, over its signature
+/// (docs/decisions/0013-linha-de-comando.md).
 fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
-    if let Some((command_name, arg_input)) = palette.argument_state() {
-        draw_command_line_arguments(frame, area, app, command_name, arg_input);
+    let catalog = app.catalog();
+    let title = tr!(catalog, "palette-prompt");
+    let message = app.status_message();
+    if let Some((command_name, argument)) = palette.argument_state() {
+        let view = ListView {
+            title,
+            query: Some(&format!("{command_name} {argument}")),
+            len: 0,
+            row: &|_| ListRow::plain(String::new()),
+            place: Place::Selected(0),
+            empty: app.command_line_signature(),
+            message,
+        };
+        list::draw(frame, area, &view);
         return;
     }
 
-    let prompt = palette_prompt(app.catalog());
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{prompt}{}", palette.query),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-
-    let entries: Vec<&CatalogEntry> = palette.visible_entries().collect();
-    if entries.is_empty() {
-        lines.push(Line::from(Span::styled(
-            tr!(app.catalog(), "palette-empty"),
-            Style::default().add_modifier(Modifier::DIM),
-        )));
-    } else {
-        // A janela visível rola o mínimo pra manter `palette.selected`
-        // sempre à vista — sem isto, `Down` além da última linha que
-        // cabe na tela selecionaria um item invisível, o que quebraria
-        // "setas movem a seleção" (docs/keys.md) na prática assim que
-        // a lista for maior que a tela. Recalculado a cada desenho a
-        // partir da seleção atual — não precisa de estado próprio.
-        let available_rows = (area.height as usize).saturating_sub(1).max(1);
-        let mut rows = Vec::new();
-        for (position, entry) in entries.iter().enumerate() {
-            if let Some(title) = palette.section_title_at(position) {
-                rows.push(PaletteRow::Title(title));
-            }
-            rows.push(PaletteRow::Entry(position, entry));
+    let mut rows = Vec::new();
+    let mut selected_row = 0;
+    for (position, entry) in palette.visible_entries().enumerate() {
+        if let Some(title) = palette.section_title_at(position) {
+            rows.push(PaletteRow::Title(title));
         }
-        let selected_row = rows
-            .iter()
-            .position(|row| matches!(row, PaletteRow::Entry(p, _) if *p == palette.selected))
-            .unwrap_or(0);
-        let start = selected_row.saturating_sub(available_rows - 1);
-        let end = (start + available_rows).min(rows.len());
-        let visible = &rows[start..end];
-
-        let shortcut_width = visible
-            .iter()
-            .map(|row| match row {
-                PaletteRow::Title(_) => 0,
-                PaletteRow::Entry(_, entry) => shortcut_label(entry).chars().count(),
-            })
-            .max()
-            .unwrap_or(0);
-        for row in visible {
-            let (position, entry) = match row {
-                PaletteRow::Title(key) => {
-                    lines.push(Line::from(Span::styled(
-                        app.catalog().get(key),
-                        Style::default().add_modifier(Modifier::DIM),
-                    )));
-                    continue;
-                }
-                PaletteRow::Entry(position, entry) => (*position, *entry),
-            };
-            let selected = position == palette.selected;
-            let mut base = Style::default();
-            if selected {
-                base = base.add_modifier(Modifier::REVERSED);
-            }
-            let shortcut = shortcut_label(entry);
-            let pad = shortcut_width.saturating_sub(shortcut.chars().count()) + 2;
-
-            // Mesma convenção do which-key pra ação destrutiva
-            // (`ui::which_key_lines`, `HINT_DESTRUCTIVE_COLOR`): a cor
-            // de alerta na linha inteira, nunca um caractere à parte —
-            // sem largura ambígua num terminal (regra 8). O prefixo
-            // `!` reforça o aviso mesmo onde a cor não se destaca
-            // (ex.: o estilo reverso da seleção).
-            let (shortcut_style, text_style, base_description) = if entry.destructive {
-                let alert = base.fg(HINT_DESTRUCTIVE_COLOR);
-                (alert, alert, format!("! {}", entry.description))
-            } else {
-                (base.fg(HINT_KEY_COLOR), base, entry.description.clone())
-            };
-            let description = with_aliases(&base_description, &entry.aliases);
-
-            let spans = vec![
-                Span::styled(shortcut, shortcut_style),
-                Span::styled(" ".repeat(pad), base),
-                Span::styled(description, text_style),
-            ];
-            lines.push(Line::from(spans));
+        if position == palette.selected {
+            selected_row = rows.len();
         }
+        rows.push(PaletteRow::Entry(entry));
     }
-
-    frame.render_widget(Paragraph::new(lines), area);
-
-    let cursor_x = area.x + (prompt.chars().count() + palette.query.chars().count()) as u16;
-    frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
+    let row = |n: usize| match &rows[n] {
+        PaletteRow::Title(key) => ListRow {
+            key: None,
+            text: catalog.get(key),
+            tone: Tone::Dim,
+        },
+        PaletteRow::Entry(entry) => {
+            let alarm = if entry.destructive { "! " } else { "" };
+            let description = with_aliases(&entry.description, &entry.aliases);
+            ListRow {
+                key: Some(shortcut_label(entry)),
+                text: format!("{alarm}{description}"),
+                tone: if entry.destructive {
+                    Tone::Alarm
+                } else {
+                    Tone::Plain
+                },
+            }
+        }
+    };
+    let view = ListView {
+        title,
+        query: Some(&palette.query),
+        len: rows.len(),
+        row: &row,
+        place: Place::Selected(selected_row),
+        empty: Some(tr!(catalog, "palette-empty")),
+        message,
+    };
+    list::draw(frame, area, &view);
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
-/// a command and its position in `Palette::visible_entries`.
+/// a command.
 enum PaletteRow<'a> {
     Title(String),
-    Entry(usize, &'a CatalogEntry),
+    Entry(&'a CatalogEntry),
 }
 
 /// Acrescenta os apelidos (`CatalogEntry::aliases`, docs/decisions/
@@ -384,192 +391,6 @@ fn with_aliases(description: &str, aliases: &[String]) -> String {
     } else {
         format!("{description}  ·  {}", aliases.join(", "))
     }
-}
-
-/// A linha de comando (docs/decisions/0013-linha-de-comando.md) —
-/// mesmo `palette_prompt`, mas mostrando `"{comando} {argumento}"` em
-/// vez da busca, sem lista (nada mais pra escolher: o comando já foi
-/// identificado). Uma segunda linha mostra a assinatura
-/// (`App::command_line_signature`) — "a echo area mostra a
-/// assinatura" (item 1 da ADR); uma terceira, só se houver, mostra o
-/// erro de validação (`App::status_message`, ex.: número de linha
-/// inválido) na cor de alerta do which-key — sem fechar a paleta,
-/// que é quem chamou isto continuar desenhando no próximo quadro.
-fn draw_command_line_arguments(
-    frame: &mut Frame,
-    area: Rect,
-    app: &App,
-    command_name: &str,
-    arg_input: &str,
-) {
-    let prompt = palette_prompt(app.catalog());
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{prompt}{command_name} {arg_input}"),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-    if let Some(signature) = app.command_line_signature() {
-        lines.push(Line::from(Span::styled(
-            signature,
-            Style::default().add_modifier(Modifier::DIM),
-        )));
-    }
-    if let Some(message) = app.status_message() {
-        lines.push(Line::from(Span::styled(
-            message.to_string(),
-            Style::default().fg(HINT_DESTRUCTIVE_COLOR),
-        )));
-    }
-
-    frame.render_widget(Paragraph::new(lines), area);
-
-    let prefix_len =
-        prompt.chars().count() + command_name.chars().count() + 1 + arg_input.chars().count();
-    let cursor_x = area.x + prefix_len as u16;
-    frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
-}
-
-/// The file selector's own label — same role as `palette_prompt`;
-/// same reason the decoration stays in Rust.
-fn file_selector_prompt(catalog: &ae_translations::Catalog) -> String {
-    format!("{}  »  ", tr!(catalog, "file-selector-prompt"))
-}
-
-/// O seletor de arquivos (`Ctrl+o`, docs/keys.md §5.7) ocupa a tela
-/// inteira, sem mexer no buffer — mesma estrutura de `draw_palette`
-/// (título com a busca, lista rolável com a seleção em destaque), só
-/// que sobre caminhos em vez de `CatalogEntry`. Enquanto a varredura
-/// ainda está rodando (`FileSelector::is_scanning`), a lista mesmo
-/// vazia não é "nenhum arquivo encontrado" — é "procurando".
-fn draw_file_selector(
-    frame: &mut Frame,
-    area: Rect,
-    catalog: &ae_translations::Catalog,
-    selector: &FileSelector,
-) {
-    let prompt = file_selector_prompt(catalog);
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{prompt}{}", selector.query),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-
-    let entries: Vec<&std::path::Path> = selector.visible_entries().collect();
-    if entries.is_empty() {
-        let message = if selector.is_scanning() {
-            tr!(catalog, "file-selector-scanning")
-        } else {
-            tr!(catalog, "file-selector-empty")
-        };
-        lines.push(Line::from(Span::styled(
-            message,
-            Style::default().add_modifier(Modifier::DIM),
-        )));
-    } else {
-        // Mesma rolagem mínima de `draw_palette` — mantém
-        // `selector.selected` sempre à vista.
-        let available_rows = (area.height as usize).saturating_sub(1).max(1);
-        let start = if entries.len() <= available_rows {
-            0
-        } else {
-            selector
-                .selected
-                .saturating_sub(available_rows - 1)
-                .min(entries.len() - available_rows)
-        };
-        let end = (start + available_rows).min(entries.len());
-        let visible = &entries[start..end];
-
-        for (offset, path) in visible.iter().enumerate() {
-            let selected = start + offset == selector.selected;
-            let mut style = Style::default();
-            if selected {
-                style = style.add_modifier(Modifier::REVERSED);
-            }
-            lines.push(Line::from(Span::styled(path.display().to_string(), style)));
-        }
-    }
-
-    frame.render_widget(Paragraph::new(lines), area);
-
-    let cursor_x = area.x + (prompt.chars().count() + selector.query.chars().count()) as u16;
-    frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
-}
-
-/// The buffer list (`* b`, docs/keys.md §5.8) — the file
-/// selector's look: the query on the first line, then the buffers,
-/// most recently used first, scrolled to keep the selection in view.
-/// "[+]" marks unsaved changes; special buffers (`*name*`) are dim.
-fn draw_buffer_list(
-    frame: &mut Frame,
-    area: Rect,
-    catalog: &ae_translations::Catalog,
-    list: &crate::buffer_list::BufferList,
-) {
-    let prompt = format!("{}  »  ", tr!(catalog, "buffer-list-prompt"));
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{prompt}{}", list.query),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-    let entries: Vec<_> = list.visible_entries().collect();
-    if entries.is_empty() {
-        lines.push(Line::from(Span::styled(
-            tr!(catalog, "buffer-list-empty"),
-            Style::default().add_modifier(Modifier::DIM),
-        )));
-    } else {
-        let available_rows = (area.height as usize).saturating_sub(1).max(1);
-        let start = if entries.len() <= available_rows {
-            0
-        } else {
-            list.selected
-                .saturating_sub(available_rows - 1)
-                .min(entries.len() - available_rows)
-        };
-        let end = (start + available_rows).min(entries.len());
-        for (offset, entry) in entries[start..end].iter().enumerate() {
-            let mut style = Style::default();
-            if entry.special {
-                style = style.add_modifier(Modifier::DIM);
-            }
-            if start + offset == list.selected {
-                style = style.add_modifier(Modifier::REVERSED);
-            }
-            let modified = if entry.modified { " [+]" } else { "" };
-            lines.push(Line::from(Span::styled(
-                format!("{}{modified}", entry.name),
-                style,
-            )));
-        }
-    }
-    frame.render_widget(Paragraph::new(lines), area);
-    let cursor_x = area.x + (prompt.chars().count() + list.query.chars().count()) as u16;
-    frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
-}
-
-/// `* h` (docs/decisions/0008-modo-de-revisao.md §4): a lista
-/// selecionável de checkpoints pra escolher o "antes" da revisão —
-/// mesmos dados de `* @` (`checkpoint_list`), mas navegável
-/// (`↑`/`↓`, `Enter` confirma, `Esc` cancela) em vez de só mostrada.
-fn draw_review_picker(
-    frame: &mut Frame,
-    area: Rect,
-    catalog: &ae_translations::Catalog,
-    picker: &ReviewPicker,
-) {
-    let mut lines = vec![Line::from(Span::styled(
-        tr!(catalog, "review-picker-title"),
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-
-    for (idx, checkpoint) in picker.checkpoints().iter().enumerate() {
-        let mut style = Style::default();
-        if idx == picker.selected {
-            style = style.add_modifier(Modifier::REVERSED);
-        }
-        let text = checkpoint_row(catalog, checkpoint, picker.checkpoints());
-        lines.push(Line::from(Span::styled(text, style)));
-    }
-
-    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// How to reach a command of the catalog, for display: its keys, or

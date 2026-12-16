@@ -1,7 +1,6 @@
 //! Binário do ae: interface ratatui/crossterm e loop de eventos.
 
 mod app;
-mod buffer_list;
 mod command_line;
 mod config_render;
 mod file_selector;
@@ -10,6 +9,7 @@ mod hook;
 mod hooks_install;
 #[cfg(all(test, unix))]
 mod key_encoding_tests;
+mod list;
 mod logging;
 mod palette;
 mod rename;
