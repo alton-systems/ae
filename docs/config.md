@@ -128,8 +128,8 @@ você só escreve as diferenças, nunca o keymap inteiro. O merge é por
 tabela: `[visual]`, `[prefixes.go]`, `[system]`, `[prefixes.time]`,
 `[universal]` etc. se combinam uma a uma com a tabela correspondente do
 padrão. `[universal]` is the Alt class, what works from every state:
-moving between windows, the previous buffer, and the Alt form of the
-`#`, `/` and `@` prefixes. The other window keys are
+moving between windows, the previous buffer, the Alt form of the `#`,
+`/`, `@` and `*` prefixes, and `F1`. The other window keys are
 `[prefixes.windows]`, `[prefixes.close]` and `[prefixes.split]`; see
 `crates/zigen/SPEC.md` §5.8. Someone whose window manager already takes
 Alt can remap them:
@@ -152,6 +152,31 @@ terminal reports it, and a table that doesn't bind it takes it as `RET`.
 [universal]
 "<pagedown>" = "half-page-down"   # half a screen, as "p k"
 ```
+
+`F1` is `<f1>`, also in `[universal]`; `<f1>` to `<f12>` can be bound in
+any table.
+
+The lists are `[prefixes.list]` (crates/zigen/SPEC.md §5.15). `* *`
+(`list-lists`) shows whatever else that table binds, so a list you add
+there is in it. `# 1` to `# 9` are `focus-window-1` to `focus-window-9`
+in `[prefixes.windows]`; a prefix that binds one, or a
+`close-window-<n>`, shows the numbers on the windows.
+
+`?` is `explain-keys` in `[visual]`: the keys after it are explained,
+with your keymap, instead of run (crates/zigen/SPEC.md §5.16).
+`[explain]` is what the first key after it opens instead, by default
+`SPC = "help-command"` and `"?" = "help"`. Its values are commands of the
+kind `[system]` takes; any other is an error:
+
+```toml
+[explain]
+SPC = false        # "? Space f" now explains "Space f"
+"h" = "help"       # the manual is "? h" too
+```
+
+What each key means on its own comes with the key system
+(`crates/zigen/keymap/radicals.toml`), not from `keymap.toml`: a key you
+bind that the table doesn't have is explained by what it runs alone.
 
 `[replace]` and `[replace_step]` are the keys of the search-and-replace
 prompt (`Space r`, docs/decisions/0017-search-and-replace.md §1): the
