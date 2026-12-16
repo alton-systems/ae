@@ -458,3 +458,24 @@ so inside tmux it never reached nas.
   it already did (§5).
 
 docs/keys.md §5.8 ("Buffers, Emacs-style") and §5.13 have the details.
+
+## Amendment (2026-12-16, zigen)
+
+Window management leaves the Alt letters for a prefix of its own, `#`,
+which looks like a screen cut into panes. `Alt+#` opens it from any
+state. This replaces the i3 and close-prefix amendments' keys, not
+their rules:
+
+- `# Enter` zoom, `# Q` only this window, `# =` equalize, `# /` flip
+  the split's axis, `# q` the close prefix, `# q q` close this window.
+  `Alt+f`, `Alt+s`, `Alt+i`, `Alt+e`, `Alt+q` and `Alt+Shift+Q` are
+  free.
+- `# +` / `# -` (and `Alt++` / `Alt+-`) run `grow-window` and
+  `shrink-window`, and re-arm the prefix. **The resize mode (`Alt+r`)
+  is gone.** Its `resize-*` commands stay, without a key: they reach
+  an outer border on the other axis, which grow and shrink don't.
+- The buffer list moves from `Alt+Shift+B` to `* b`, closing a buffer
+  has no key any more, and the wrap moves from `Alt+w` to `/ -`.
+- `Alt+direction` and `Alt+b` stay.
+
+crates/zigen/SPEC.md §5.8 and §5.15 have the tables.

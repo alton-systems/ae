@@ -117,14 +117,16 @@ The full specification is [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 |---|---|---|
 | Text | a bare key | `j` `;` `k` `l` move left, right, down, up; `d` `c` `x` delete, copy, cut an object; `s` selects; `y` pastes; `u` undoes; `Enter` enters Insert |
 | Intensity | Shift | takes a key to the extreme: `J` `:` line start/end, `K` `L` file end/start; `W` is the paragraph unit |
-| Go to | prefix `g` | `g g` start of the file, `g l` a line |
-| Leader | prefix `Space` | `Space f` search, `Space r` search and replace, `Space p` palette |
+| Go to | prefix `g` | `g g` start of the file, `g -` a line |
+| Leader | prefix `Space` | `Space f` search, `Space r` search and replace |
+| Lists | prefix `*` | `* Space` every command, `* b` open buffers, `* @` checkpoints, `* >` messages |
 | Command line | `>` | a command typed in the echo area, e.g. `>replace /old/new/` |
-| Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| n` next occurrence, `\| N` every occurrence, `\| f` select matches |
-| Split | prefix `/` | `/ ;` split right, `/ k` split below |
-| Toggle, windows and buffers | Alt | `Alt+Space` Insert ↔ Visual, `Alt+j` `;` `k` `l` move between windows, `Alt+f` zoom, `Alt+Shift+Q` close a window, `Alt+b` previous buffer, `Alt+Shift+B` buffer list |
-| System | Ctrl | `Ctrl+s` save, `Ctrl+o` open a file, `Ctrl+k` close a buffer, `Ctrl+q` quit |
-| Time | prefix `@` (`Alt+@` from Insert) | history and checkpoints: `@ n` new checkpoint, `@ v` review, `@ b` authorship, `@ @` every checkpoint |
+| Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| Tab` next occurrence, `\| a` every occurrence, `\| f` select matches |
+| Split | prefix `/` | `/ ;` split right, `/ k` split below, `/ -` wrap long lines |
+| Windows | prefix `#` (`Alt+#` from Insert) | `# Enter` zoom, `# q q` close this one, `# Q` keep only this one, `# +` / `# -` grow / shrink |
+| Toggle | Alt | `Alt+Space` Insert ↔ Visual, `Alt+j` `;` `k` `l` move between windows, `Alt+b` previous buffer |
+| System | Ctrl | `Ctrl+s` save (`Ctrl+Enter` too, where the terminal reports it), `Ctrl+o` open a file, `Ctrl+q` quit |
+| Time | prefix `@` (`Alt+@` from Insert) | history and checkpoints: `@ n` new checkpoint, `@ h` review, `@ -` authorship |
 
 Every key can be changed in `keymap.toml` ([`docs/config.md`](docs/config.md)).
 

@@ -416,3 +416,7 @@ Project-wide replace (§3), `.` repeating a replace, multiple cursors.
   practice.
 - A third helix crate is a direct dependency; it moves in lockstep with
   `helix-core`'s tag.
+
+## Amendment: regex is `Alt+r` (2026-12-16)
+
+The regex toggle moves from `Alt+x` to `Alt+r`, as in VS Code.

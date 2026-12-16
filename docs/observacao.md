@@ -137,7 +137,7 @@ desta etapa.
 ## O que cada evento faz
 
 - **`SessionStart`**: cria o checkpoint "before the claude-code
-  session" — o mesmo que `@ v` usa como "antes" padrão na
+  session" — o mesmo que `@ h` usa como "antes" padrão na
   revisão (ADR 0008 §1). Idempotente por sessão: retomar a mesma
   sessão não duplica o checkpoint. A new session that starts with
   nothing changed since the last one's checkpoint shares it instead of
@@ -170,7 +170,7 @@ já conhecia.
 
 Histórico gravado **antes** desta correção pode ter entradas com a
 chave antiga (o caminho como foi digitado, não canonicalizado). Não
-há migração: essas entradas continuam legíveis (`@ b`/`@ v`
+há migração: essas entradas continuam legíveis (`@ -`/`@ h`
 ainda leem o journal inteiro), só não se juntam automaticamente a uma
 entrada nova do mesmo arquivo gravada com a chave canônica — na
 prática, isso só importa pra um projeto cujo caminho (ou o de algum
@@ -185,7 +185,7 @@ mesma sessão do `ae`) nunca é uma chave **válida** pra este
 projeto — `ae_history::is_valid_project_key` é a regra única: só um
 caminho absoluto dentro da raiz canônica do projeto conta. O
 checkpoint de sessão (`ae hook session-start`, e o equivalente em
-`ae-commands`), a revisão (`@ v`) e restaurar um checkpoint
+`ae-commands`), a revisão (`@ h`) e restaurar um checkpoint
 (`@ r`) ignoram (nunca apagam) uma chave assim — sem isto, ela
 apareceria em toda revisão deste projeto como "arquivo removido", e
 aceitar ou rejeitar esse trecho recriaria um arquivo no lugar errado.
@@ -195,7 +195,7 @@ aceitar ou rejeitar esse trecho recriaria um arquivo no lugar errado.
 `fora da raiz`), e remove (com confirmação `[s/N]`; `--yes` pula) só
 esses dois registros — nunca o `journal.jsonl` nem os objetos
 guardados (a história, incluindo a autoria dessas entradas, continua
-legível por `@ b`). Não migra uma chave relativa pra canônica
+legível por `@ -`). Não migra uma chave relativa pra canônica
 automaticamente, mesmo que o arquivo exista de forma inequívoca sob a
 raiz — só lista o motivo; quem decide se aquele arquivo deveria voltar
 a ser rastreado é quem roda o comando, editando-o de novo.
@@ -221,20 +221,20 @@ aberta.
    (ou criar) um arquivo de texto qualquer — qualquer pedido que use
    `Edit`/`Write` serve.
 3. Abra `ae` no mesmo projeto, abra o arquivo que o agente tocou, e
-   pressione `@ b` — a edição do agente deve aparecer na lista,
+   pressione `@ -` — a edição do agente deve aparecer na lista,
    com o autor `IA (claude-code, sessão <algo>)` e o nível
    `[confirmada]` ao lado.
-4. Pressione `@ v` para abrir a revisão — o cabeçalho do trecho
+4. Pressione `@ h` para abrir a revisão — o cabeçalho do trecho
    editado pelo agente deve mostrar a mesma autoria confirmada.
 5. Peça para o agente editar o mesmo arquivo de novo; entre as duas
    edições, mude o arquivo você mesmo por fora do Claude Code (por
    exemplo, com `echo texto >> arquivo` no terminal). A edição do meio
-   deve aparecer em `@ b` como `externo`, com o nível
+   deve aparecer em `@ -` como `externo`, com o nível
    `[desconhecida]` — nunca como `IA`.
 6. `@ r` com o id do checkpoint "before the claude-code session"
-   (visível em `@ @`) deve desfazer o que o agente fez na
+   (visível em `* @`) deve desfazer o que o agente fez na
    sessão.
-7. Com a revisão ainda aberta (`@ v`), peça para o agente editar
+7. Com a revisão ainda aberta (`@ h`), peça para o agente editar
    mais um arquivo (ou o mesmo, noutro trecho) sem fechá-la. Em
    poucos segundos — o mesmo intervalo da checagem de mudança externa
    — o novo trecho deve aparecer sozinho, com uma mensagem como
@@ -243,7 +243,7 @@ aberta.
 
 ## Revisão viva
 
-Enquanto `@ v`/`@ V` está aberta, o `ae` confere
+Enquanto `@ h`/`* h` está aberta, o `ae` confere
 periodicamente (mesmo laço e intervalo de `check_external_changes`,
 `main.rs::EXTERNAL_CHANGE_CHECK_INTERVAL`) se `journal.jsonl` mudou
 desde a última vez que os trechos foram montados — um `stat`, barato;
@@ -251,7 +251,7 @@ só remonta de verdade se `mtime`/tamanho mudaram. Isso cobre o caso
 comum desta ADR: uma sessão do Claude Code (via `ae hook`, rodando
 num processo separado) continuar editando o projeto enquanto alguém
 revisa o que ela já fez. Sem isto, a revisão ficava presa no instante
-em que foi aberta — só um `@ x`/`@ v` de novo mostraria o
+em que foi aberta — só um `Esc`/`@ h` de novo mostraria o
 trabalho mais recente.
 
 A remontagem preserva a posição do cursor pelo `hunk_hash` do trecho
