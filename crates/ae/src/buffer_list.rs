@@ -1,4 +1,4 @@
-//! The buffer list (`Alt+Shift+b`, docs/keys.md §5.8): every open
+//! The buffer list (`* b`, docs/keys.md §5.8): every open
 //! buffer, most recently used first, in the same picker UI as the file
 //! selector (`Ctrl+o`) — a query line, a list, `↑`/`↓`, `Enter`, `Esc`
 //! — plus `Tab` to complete the query to the selected name. Fuzzy

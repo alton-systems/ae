@@ -255,7 +255,7 @@ impl WindowTree {
     /// Resizes the nearest ancestor `Split` of `target` whose axis is
     /// `axis`, skipping any nearer split of the other axis on the
     /// way up — unlike `resize`, which always stops at the immediate
-    /// parent regardless of its axis. Used by resize mode
+    /// parent regardless of its axis. Used by the `resize-*` commands
     /// (docs/decisions/0015-windows.md, i3 amendment): `j`/`;`
     /// (shrink/grow width) only ever touch a `Horizontal` border,
     /// `k`/`l` (grow/shrink height) only ever a `Vertical` one,

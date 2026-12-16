@@ -10,9 +10,9 @@ expression: rendered
                                                             
 [V] [no name] [+]                                       1:10
 d  delete                                                   
-: to the end of the line      ; up to here                  
-J to the start of the line    K to the end of the file      
-L to the start of the file    W paragraph                   
-a the whole file              j up to here, backward        
-k this line and the next      l this line and the previous  
-w word
+- the current line            : to the end of the line      
+; up to here                  J to the start of the line    
+K to the end of the file      L to the start of the file    
+W paragraph                   a the whole file              
+j up to here, backward        k this line and the next      
+l this line and the previous  w word

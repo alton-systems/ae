@@ -61,6 +61,9 @@ command-desc-paragraph = parágrafo
 command-desc-go = ir para
 command-desc-leader = líder
 command-desc-split = dividir
+command-desc-windows = janelas
+command-desc-list = listas
+command-desc-opposite = o contrário
 command-desc-close = fechar uma janela
 command-desc-char-left = até aqui, pra trás
 command-desc-char-right = até aqui
@@ -135,8 +138,6 @@ command-desc-grow-window = aumentar esta janela
 command-desc-shrink-window = diminuir esta janela
 command-desc-zoom-window = ampliar esta janela (tela cheia)
 command-desc-toggle-split-axis = inverter esta divisão entre lado a lado e empilhada
-command-desc-enter-resize = modo de redimensionar
-command-desc-resize = redimensionar
 command-desc-resize-shrink-width = diminuir a largura
 command-desc-resize-grow-width = aumentar a largura
 command-desc-resize-grow-height = aumentar a altura
@@ -167,6 +168,7 @@ keymap-error-unknown-action = ação desconhecida no keymap: { $name }
 keymap-error-unknown-object = objeto desconhecido no keymap: { $name }
 keymap-error-unknown-command = [aliases] aponta pra um comando que não existe: { $name }
 keymap-error-alias-shadows-command = [aliases] não pode usar { $name }: já é o nome de um comando existente
+keymap-error-prefix-loop = o prefixo { $name } abre a si mesmo
 
 # ae_config::ConfigErrorKind — same keys as en.ftl's own block; see
 # that file's comment for what they're for.
@@ -176,6 +178,7 @@ config-error-project-only-option = a opção { $key } só vale na configuração
 config-error-read-failed = não foi possível ler: { $details }
 config-error-internal-merge-error = erro interno ao combinar o keymap: { $details }
 config-error-system-prefixes-table-leftover = [system_prefixes] não é mais lido — as teclas de histórico saíram de Ctrl+t pra [prefixes.time], aberto por "@" (docs/keys.md §5.14)
+config-error-resize-table-leftover = [resize] não é mais lido — o modo redimensionar acabou; "# +" e "# -" redimensionam a janela (crates/zigen/SPEC.md §5.8)
 config-error-commands-table-leftover = [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/ae/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = nome antigo { $old }, use { $new }
 config-error-expected-table-at-root = esperava uma tabela na raiz
@@ -225,18 +228,18 @@ buffer-selector-no-file-found = Nenhum arquivo encontrado.
 buffer-no-previous = Nenhum buffer anterior nesta janela.
 buffer-list-prompt = Buffer
 buffer-list-empty = nenhum buffer bate
-buffer-close-unsaved-confirm = { $name } tem alterações não salvas — Ctrl+K de novo fecha sem salvar.
-buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — Ctrl+Q de novo sai sem salvar, Ctrl+S salva o buffer atual
+buffer-close-unsaved-confirm = { $name } tem alterações não salvas — { $close } de novo fecha sem salvar.
+buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — { $quit } de novo sai sem salvar, { $save } salva o buffer atual
 buffer-read-only = Buffer somente leitura.
-buffer-save-overwrite-confirm = { $name } mudou no disco desde a última leitura — Ctrl+S de novo sobrescreve, Ctrl+R recarrega.
+buffer-save-overwrite-confirm = { $name } mudou no disco desde a última leitura — { $save } de novo sobrescreve, { $reload } recarrega.
 buffer-save-ok = Salvo.
 buffer-save-no-name = Sem nome de arquivo; nada para salvar.
 buffer-save-error = Erro ao salvar: { $error }
-buffer-reload-confirm = { $name } tem alterações não salvas — Ctrl+R de novo descarta e recarrega.
+buffer-reload-confirm = { $name } tem alterações não salvas — { $reload } de novo descarta e recarrega.
 buffer-reload-ok = Recarregado.
 buffer-reload-already-synced = Já estava sincronizado com o disco.
 buffer-reload-error = Erro ao recarregar: { $error }
-buffer-external-change-pending = { $file } mudou no disco — Ctrl+R recarrega
+buffer-external-change-pending = { $file } mudou no disco — { $reload } recarrega
 buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
 buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
 buffer-undo-none = Nada para desfazer.
@@ -246,7 +249,6 @@ config-saved-and-reloaded = Salvo e configuração recarregada.
 config-saved-and-reloaded-with-warnings = Salvo e configuração recarregada. Aviso(s) — { $warnings }
 config-saved-not-reloaded = Salvo, mas a configuração não foi recarregada — { $errors }
 state-label-review = Revisão
-state-label-resize = Redimensionar
 buffer-unnamed = [sem nome]
 selections-only-one = Só uma seleção — nada a remover.
 selections-no-line-below = Não há linha abaixo pra pôr um cursor.
@@ -268,7 +270,7 @@ selections-prompt-select-count = { $count ->
 selections-prompt-keep-count = mantém { $kept } de { $total }
 selections-prompt-remove-count = remove { $removed } de { $total }
 
-# Checkpoints e histórico (@ n/@/=/b/r/z) — PR 4b.
+# Checkpoints e histórico (@ n/=/-/r/z, * @) — PR 4b.
 history-not-available = Histórico não disponível.
 checkpoint-pre-restore-name = antes de restaurar { $name }
 checkpoint-pre-restore-unknown = antes de restaurar um checkpoint
@@ -344,7 +346,7 @@ authors-mixed = misto ({ $parts })
 evidence-confirmed = confirmada
 evidence-unknown = desconhecida
 
-# Revisão (@ v/V, g h, Esc, u) — PR 4b.
+# Revisão (@ h, * h, g h, Esc, u) — PR 4b.
 review-no-ai-session = Nenhuma sessão de IA pra revisar ainda.
 review-live-update = revisão atualizada: { $sign }{ $count ->
         [one] { $count } trecho
@@ -398,7 +400,7 @@ review-hunk-removed-file = { $file }  arquivo removido  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
-review-footer-hint = g h ir até lá  ·  Esc sair da revisão
+review-footer-hint = { $goto } ir até lá  ·  Esc sair da revisão
 review-footer-hint-empty = Esc sair da revisão
 review-action-blocked = Ação não disponível na revisão.
 
@@ -437,7 +439,6 @@ review-group-reject-unsaved = { $count ->
         [one] 1 trecho rejeitado; arquivo com alterações não salvas.
        *[other] { $count } trechos rejeitados como uma mudança só; arquivo com alterações não salvas.
     }
-resize-footer-hint = Esc/Enter concluído
 
 # Rótulos de prompt pra checkpoints/histórico (@ n/r/z) — PR 4b.
 # history-delete-confirm-word é a palavra de onde o prompt e a

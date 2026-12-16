@@ -119,7 +119,7 @@ async fn main() -> io::Result<()> {
     // Criado antes de qualquer outra coisa (até do log) pra que o
     // panic hook, instalado logo abaixo, já tenha o mesmo `Arc` que
     // `app` vai usar — um pânico em qualquer ponto depois daqui força
-    // o flush do journal, mesmo que o fio normal (Ctrl+Q, Ctrl+K,
+    // o flush do journal, mesmo que o fio normal (Ctrl+q, `close-buffer`,
     // Ctrl+S) nunca seja alcançado.
     let history: SharedJournal = Arc::new(Mutex::new(None));
     install_panic_hook(history.clone());
@@ -745,10 +745,6 @@ fn cursor_style_for(app: &App) -> SetCursorStyle {
         // Revisão (ADR 0008 §2/§4): buffer somente leitura, mesmo
         // bloco do Visual — não há texto sendo digitado.
         ModalState::Review => SetCursorStyle::SteadyBlock,
-        // Resize (docs/decisions/0015-windows.md, i3 amendment):
-        // same underscore as Sequential — another transient state,
-        // waiting for more keys before returning to normal.
-        ModalState::Resize => SetCursorStyle::SteadyUnderScore,
     }
 }
 

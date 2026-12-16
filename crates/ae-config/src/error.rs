@@ -133,6 +133,10 @@ pub enum ConfigErrorKind {
     /// keys moved to `[prefixes.time]`, `@`
     /// (`crate::keymap_layer::legacy_system_prefixes_warning`).
     SystemPrefixesTableLeftover,
+    /// The user's `keymap.toml` still has a `[resize]` table: ignored,
+    /// never an error — the resize mode is gone, `# +`/`# -` resize
+    /// (`crate::keymap_layer::legacy_resize_warning`).
+    ResizeTableLeftover,
     /// `keymap.toml` do usuário ainda usa um nome antigo de ação
     /// (docs/decisions/0013-linha-de-comando.md) — aviso, nunca erro
     /// (`crate::keymap_layer::legacy_action_warnings`).
@@ -178,6 +182,7 @@ impl ConfigErrorKind {
             ConfigErrorKind::SystemPrefixesTableLeftover => {
                 "config-error-system-prefixes-table-leftover"
             }
+            ConfigErrorKind::ResizeTableLeftover => "config-error-resize-table-leftover",
             ConfigErrorKind::RenamedAction { .. } => "config-error-renamed-action",
             ConfigErrorKind::ExpectedTableAtRoot => "config-error-expected-table-at-root",
             ConfigErrorKind::UnknownThemeScope { .. } => "config-error-unknown-theme-scope",
@@ -207,6 +212,7 @@ impl ConfigErrorKind {
             ConfigErrorKind::Keymap(err) => err.catalog_args(),
             ConfigErrorKind::CommandsTableLeftover => vec![],
             ConfigErrorKind::SystemPrefixesTableLeftover => vec![],
+            ConfigErrorKind::ResizeTableLeftover => vec![],
             ConfigErrorKind::RenamedAction { old, new } => {
                 vec![("old", old.clone().into()), ("new", new.clone().into())]
             }
@@ -265,6 +271,11 @@ impl fmt::Display for ConfigErrorKind {
                 f,
                 "[system_prefixes] is no longer read — the history keys moved from Ctrl+t \
                  to [prefixes.time], opened by \"@\""
+            ),
+            ConfigErrorKind::ResizeTableLeftover => write!(
+                f,
+                "[resize] is no longer read — the resize mode is gone; \"# +\" and \
+                 \"# -\" resize a window"
             ),
             ConfigErrorKind::RenamedAction { old, new } => {
                 write!(f, "old name {old:?}, use {new:?}")
@@ -471,6 +482,7 @@ mod tests {
             ConfigErrorKind::Keymap(ae_keys::KeymapError::InvalidKey("x".to_string())),
             ConfigErrorKind::CommandsTableLeftover,
             ConfigErrorKind::SystemPrefixesTableLeftover,
+            ConfigErrorKind::ResizeTableLeftover,
             ConfigErrorKind::RenamedAction {
                 old: "x".to_string(),
                 new: "y".to_string(),
@@ -515,6 +527,7 @@ mod tests {
                 | ConfigErrorKind::Keymap(_)
                 | ConfigErrorKind::CommandsTableLeftover
                 | ConfigErrorKind::SystemPrefixesTableLeftover
+                | ConfigErrorKind::ResizeTableLeftover
                 | ConfigErrorKind::RenamedAction { .. }
                 | ConfigErrorKind::ExpectedTableAtRoot
                 | ConfigErrorKind::UnknownThemeScope { .. }

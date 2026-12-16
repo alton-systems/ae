@@ -52,6 +52,16 @@ fn legacy_system_prefixes_warning(file: &Path, user_value: &toml::Value) -> Opti
     has_table.then(|| ConfigError::new(file, ConfigErrorKind::SystemPrefixesTableLeftover))
 }
 
+/// Warns (never errors) when the user's `keymap.toml` still has a
+/// `[resize]` table: the mode it was for is gone. Ignored, as above.
+fn legacy_resize_warning(file: &Path, user_value: &toml::Value) -> Option<ConfigError> {
+    let has_table = matches!(
+        user_value.get("resize"),
+        Some(toml::Value::Table(table)) if !table.is_empty()
+    );
+    has_table.then(|| ConfigError::new(file, ConfigErrorKind::ResizeTableLeftover))
+}
+
 /// Avisa (nunca erro) quando o `keymap.toml` do *usuário* ainda usa
 /// um nome antigo de ação — varre todo valor-folha de `user_value`
 /// (antes do merge com o padrão, que não usa mais o nome antigo)
@@ -134,6 +144,7 @@ pub(crate) fn load_keymap(
     let mut warnings = legacy_action_warnings(file, &user_value);
     warnings.extend(legacy_commands_table_warning(file, &user_value));
     warnings.extend(legacy_system_prefixes_warning(file, &user_value));
+    warnings.extend(legacy_resize_warning(file, &user_value));
 
     let merged = merge_root(default_value, user_value);
     let merged_source = toml::to_string(&merged).map_err(|err| {
@@ -229,7 +240,7 @@ fn merge_bindings(base: toml::Value, over: toml::Value) -> toml::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ae_keys::{Action, Binding, Key, KeyCode};
+    use ae_keys::{Action, Binding, Key};
     use std::path::PathBuf;
 
     fn file() -> PathBuf {
@@ -277,11 +288,11 @@ mod tests {
     fn rebinds_a_universal_alt_binding_to_a_different_key() {
         // docs/decisions/0015-windows.md, amendment 2026-12-12:
         // [universal] merges like [visual]/[system] — a user
-        // keymap.toml can rebind close-window off Alt+f.
+        // keymap.toml can give close-window an Alt key of its own.
         let padrao = zigen_keymap();
         assert_eq!(
-            padrao.universal.get(&Key::with_alt(KeyCode::Char('Q'))),
-            Some(&Binding::Action(Action::CloseWindow))
+            padrao.universal.get(&Key::alt_char('b')),
+            Some(&Binding::Action(Action::PreviousBuffer))
         );
 
         let (keymap, _) = load_zigen(Some("[universal]\n\"M-z\" = \"close-window\"\n"))
@@ -292,22 +303,22 @@ mod tests {
         );
         // the rest of the default stays intact.
         assert_eq!(
-            keymap.universal.get(&Key::alt_char('s')),
-            Some(&Binding::Action(Action::OnlyWindow))
+            keymap.universal.get(&Key::alt_char('b')),
+            Some(&Binding::Action(Action::PreviousBuffer))
         );
     }
 
     #[test]
     fn replace_tables_merge_like_any_other_and_reject_misplaced_actions() {
         // docs/decisions/0017-search-and-replace.md §1: the replace
-        // prompt's keys are remappable per key, like [resize].
+        // prompt's keys are remappable per key, like [visual].
         let (keymap, _) = load_zigen(Some(
-            "[replace]\n\"M-x\" = false\n\"M-r\" = \"replace-toggle-regex\"\n",
+            "[replace]\n\"M-r\" = false\n\"M-x\" = \"replace-toggle-regex\"\n",
         ))
         .expect("should load");
-        assert!(!keymap.replace.contains_key(&Key::alt_char('x')));
+        assert!(!keymap.replace.contains_key(&Key::alt_char('r')));
         assert_eq!(
-            keymap.replace.get(&Key::alt_char('r')),
+            keymap.replace.get(&Key::alt_char('x')),
             Some(&ae_keys::ReplaceAction::ToggleRegex)
         );
         assert_eq!(
@@ -393,6 +404,18 @@ mod tests {
             warnings.is_empty(),
             "an empty [commands] isn't really a \"leftover\" table"
         );
+    }
+
+    #[test]
+    fn a_leftover_resize_table_warns_but_never_errors() {
+        let (keymap, warnings) =
+            load_zigen(Some("[resize]\nj = \"resize-shrink-width\"\n")).expect("should load");
+        assert_eq!(warnings.len(), 1);
+        assert!(matches!(
+            *warnings[0].kind,
+            ConfigErrorKind::ResizeTableLeftover
+        ));
+        assert_eq!(keymap, zigen_keymap());
     }
 
     #[test]

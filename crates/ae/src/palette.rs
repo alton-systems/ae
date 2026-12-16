@@ -1,4 +1,4 @@
-//! A paleta de comandos (`Espaço p` / `Shift+Espaço`, docs/keys.md
+//! A paleta de comandos (`* Espaço` / `Shift+Espaço`, docs/keys.md
 //! "paleta de comandos") — uma sobreposição de busca sobre o catálogo
 //! de comandos do keymap (`ae_keys::Machine::command_catalog`), sem
 //! mexer no buffer (`App::palette`, `ui::draw_palette`). Separado de
@@ -355,16 +355,16 @@ mod tests {
                 "palette-group-system",
             ]
         );
-        // Ctrl+k, Ctrl+o, Ctrl+r, Ctrl+s, M-b, M-B.
+        // * b, Ctrl+o, Ctrl+r, Ctrl+s, M-b, and no key.
         assert_eq!(
             sections[4].1,
             [
-                "close-buffer",
+                "switch-buffer",
                 "open-file",
                 "reload-buffer",
                 "save",
                 "previous-buffer",
-                "switch-buffer",
+                "close-buffer",
             ]
         );
         // Commands without a key come last in their group, by name.

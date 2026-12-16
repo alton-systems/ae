@@ -91,7 +91,7 @@ impl Document {
         ))
     }
 
-    /// `| Enter` (`keep`) / `| u` (`!keep`): the selections that contain
+    /// `| Enter` (`keep`) / `| ! Enter` (`!keep`): the selections that contain
     /// a match of `query` are kept (or removed). Refused when there are
     /// no selections, or when none would be left. The primary stays if
     /// it is kept; otherwise the next kept selection after it (the last
@@ -128,9 +128,9 @@ impl Document {
         Ok(Cursors::from_ranges(kept, primary))
     }
 
-    /// `| N`: every occurrence of the primary's text — its selection,
+    /// `| a`: every occurrence of the primary's text — its selection,
     /// or the word under it — as a selection, matched exactly (case
-    /// included) and as a whole word when the text is one, like `| n`.
+    /// included) and as a whole word when the text is one, like `| Tab`.
     /// The primary stays on its own occurrence.
     pub fn select_all_occurrences(
         &self,

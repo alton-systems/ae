@@ -257,7 +257,7 @@ fn palette_prompt(catalog: &ae_translations::Catalog) -> String {
     format!("{}  »  ", tr!(catalog, "palette-prompt"))
 }
 
-/// A paleta de comandos (`Espaço p`/`Shift+Espaço`, docs/keys.md
+/// A paleta de comandos (`* Espaço`/`Shift+Espaço`, docs/keys.md
 /// "paleta de comandos") ocupa a tela inteira, sem mexer no buffer —
 /// mesmo princípio de `draw_overlay`, mas com uma linha de busca no
 /// título (em vez de só um rótulo) e navegação por seleção em vez de
@@ -494,7 +494,7 @@ fn draw_file_selector(
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
-/// The buffer list (`Alt+Shift+b`, docs/keys.md §5.8) — the file
+/// The buffer list (`* b`, docs/keys.md §5.8) — the file
 /// selector's look: the query on the first line, then the buffers,
 /// most recently used first, scrolled to keep the selection in view.
 /// "[+]" marks unsaved changes; special buffers (`*name*`) are dim.
@@ -545,9 +545,9 @@ fn draw_buffer_list(
     frame.set_cursor_position((cursor_x.min(area.x + area.width.saturating_sub(1)), area.y));
 }
 
-/// `@ V` (docs/decisions/0008-modo-de-revisao.md §4): a lista
+/// `* h` (docs/decisions/0008-modo-de-revisao.md §4): a lista
 /// selecionável de checkpoints pra escolher o "antes" da revisão —
-/// mesmos dados de `@ @` (`checkpoint_list`), mas navegável
+/// mesmos dados de `* @` (`checkpoint_list`), mas navegável
 /// (`↑`/`↓`, `Enter` confirma, `Esc` cancela) em vez de só mostrada.
 fn draw_review_picker(
     frame: &mut Frame,
@@ -1732,16 +1732,11 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             return vec![Line::from(tr!(app.catalog(), "review-footer-hint-empty"))];
         }
         let mut lines = which_key_lines(hint, width);
-        lines.push(Line::from(tr!(app.catalog(), "review-footer-hint")));
-        return lines;
-    }
-
-    // [resize]'s hint is persistent the same way (docs/decisions/
-    // 0015-windows.md, i3 amendment): it shows for as long as the
-    // state is Resize, not just while a key is pending.
-    if let Some(hint) = app.modal.resize_hint(app.catalog()) {
-        let mut lines = which_key_lines(hint, width);
-        lines.push(Line::from(tr!(app.catalog(), "resize-footer-hint")));
+        lines.push(Line::from(tr!(
+            app.catalog(),
+            "review-footer-hint",
+            "goto" => app.command_key_label("goto-hunk")
+        )));
         return lines;
     }
 
@@ -2231,7 +2226,7 @@ mod tests {
     }
 
     #[test]
-    fn which_key_hint_of_the_time_prefix_shows_all_nine_options() {
+    fn which_key_hint_of_the_time_prefix_shows_every_option() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let mut document = Document::empty();
@@ -2256,7 +2251,7 @@ mod tests {
     /// Monta um projeto com um checkpoint automático de sessão de IA
     /// (`before`) e o conteúdo atual em disco (`after`), um por
     /// arquivo em `files` — sem abrir a revisão ainda (quem chama
-    /// decide `@ v`/`@ V`).
+    /// decide `@ h`/`* h`).
     fn setup_review_project(
         files: &[(&str, &str, &str)],
     ) -> (tempfile::TempDir, tempfile::TempDir, App) {
@@ -2312,8 +2307,6 @@ mod tests {
 
     #[test]
     fn tela_de_revisao_com_dois_arquivos_e_varios_trechos() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let (project, _state, mut app) = setup_review_project(&[
             (
                 "a.txt",
@@ -2323,8 +2316,7 @@ mod tests {
             ("b.txt", "b original\n", "b editado pela ia\n"),
         ]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        app.press_keys("M-@ h");
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 24), &project);
         insta::assert_snapshot!(rendered);
@@ -2336,10 +2328,9 @@ mod tests {
 
         let (project, _state, mut app) = setup_review_project(files);
         app.attach_catalog(ae_translations::Catalog::load(language, None).0);
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        app.press_keys("M-@ h");
         // Only the review window: its summary needs the whole width.
-        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT));
+        app.press_keys("# Q");
         for key in keys.chars() {
             let code = match key {
                 '\n' => KeyCode::Enter,
@@ -2462,8 +2453,7 @@ mod tests {
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
         app.flush_history();
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        app.press_keys("M-@ h");
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 20), &project);
         insta::assert_snapshot!(rendered);
@@ -2476,8 +2466,7 @@ mod tests {
         let (project, _state, mut app) =
             setup_review_project(&[("a.txt", "antes\n", "depois da ia\n")]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        app.press_keys("M-@ h");
         // "h k" leva ao único trecho.
         app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE));
         app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
@@ -2561,13 +2550,10 @@ mod tests {
 
     #[test]
     fn echo_area_da_revisao_e_persistente_mesmo_sem_nada_pendente() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let (project, _state, mut app) =
             setup_review_project(&[("a.txt", "antes\n", "depois da ia\n")]);
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+        app.press_keys("M-@ h");
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 14), &project);
         insta::assert_snapshot!(rendered);
@@ -2575,8 +2561,6 @@ mod tests {
 
     #[test]
     fn the_review_picker_lists_selectable_checkpoints() {
-        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
         let (project, state, mut app) =
             setup_review_project(&[("a.txt", "antes\n", "depois da ia\n")]);
 
@@ -2594,8 +2578,7 @@ mod tests {
         )
         .unwrap();
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('@'), KeyModifiers::ALT));
-        app.handle_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT));
+        app.press_keys("* h");
 
         // Times are shown in the machine's own zone; the snapshot uses
         // UTC's.
@@ -3399,13 +3382,10 @@ mod tests {
             app.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
         }
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        app.handle_key(KeyEvent::new(
-            KeyCode::Char('Q'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        )); // Alt+Shift+q: close-window
+        app.press_keys("# q q");
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer: unsaved, asks to confirm first
-        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)); // close-buffer again: closes without saving
+        app.run_command("close-buffer"); // close-buffer: unsaved, asks to confirm first
+        app.run_command("close-buffer"); // close-buffer again: closes without saving
 
         let rendered = render_to_string(&mut app, 30, 6);
         insta::assert_snapshot!(rendered);
@@ -3707,7 +3687,7 @@ mod tests {
     fn screen_with_an_invalid_replace_regex() {
         use ratatui::crossterm::event::KeyCode;
         let mut app = replace_screen_app("foo");
-        press_alt(&mut app, KeyCode::Char('x'));
+        press_alt(&mut app, KeyCode::Char('r'));
         type_in(&mut app, "(");
         insta::assert_snapshot!(render_to_string(&mut app, 70, 5));
     }
@@ -3856,9 +3836,7 @@ mod tests {
         let path = dir.path().join("a.txt");
         std::fs::write(&path, "foo x\nfoo y\n").unwrap();
         let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
-        for c in "|nn".chars() {
-            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
-        }
+        app.press_keys("| TAB TAB");
         app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert_eq!(app.cursors().len(), 2);
 
@@ -3890,7 +3868,7 @@ mod tests {
         assert!(status.ends_with("2 sel  2:4"), "{status}");
     }
 
-    /// The close prefix (docs/keys.md §5.8): while `Alt+q` is pending,
+    /// The close prefix (docs/keys.md §5.8): while `# q` is pending,
     /// every window shows its number large in its centre; the labels
     /// go away once the prefix resolves.
     #[test]
@@ -3905,7 +3883,7 @@ mod tests {
         let before = render_to_string(&mut app, 60, 20);
         assert!(!before.contains('█'), "no labels before the prefix");
 
-        app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT));
+        app.press_keys("# q");
         let labelled = render_to_string(&mut app, 60, 20);
         insta::assert_snapshot!(labelled);
 
@@ -3913,15 +3891,15 @@ mod tests {
         assert!(!render_to_string(&mut app, 60, 20).contains('█'));
     }
 
-    /// The palette lists the new keys: the close prefix's (`M-q j`,
-    /// `M-q 1`) and the multiple-selections prefix's (`| k`).
+    /// The palette lists the new keys: the close prefix's (`# q j`,
+    /// `# q 1`) and the multiple-selections prefix's (`| k`).
     #[test]
     fn the_palette_shows_the_close_and_selections_keys() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         for (query, expected) in [
-            ("close the window to the left", "M-q j"),
-            ("close window 1", "M-q 1"),
+            ("close the window to the left", "# q j"),
+            ("close window 1", "# q 1"),
             ("add a cursor below", "| k"),
         ] {
             let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
@@ -3994,11 +3972,7 @@ mod tests {
         press(&mut app, KeyCode::Enter, KeyModifiers::NONE); // Insert
         press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE); // unsaved
         press(&mut app, KeyCode::Char(' '), KeyModifiers::ALT); // Visual
-        press(
-            &mut app,
-            KeyCode::Char('B'),
-            KeyModifiers::ALT | KeyModifiers::SHIFT,
-        );
+        app.press_keys("* b");
 
         // Trailing spaces trimmed: their count depends on how long the
         // temporary directory's path is.

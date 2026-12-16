@@ -101,7 +101,7 @@ pub fn read_marks(history_dir: &Path) -> io::Result<Vec<ReviewMark>> {
 }
 
 /// As marcas já registradas para uma revisão específica (um
-/// `from_checkpoint`) — o que `@ v`/`@ V` cruzam contra os
+/// `from_checkpoint`) — o que `@ h`/`* h` cruzam contra os
 /// trechos recalculados ao reabrir (ADR 0008 §5).
 pub fn marks_for_checkpoint(
     history_dir: &Path,

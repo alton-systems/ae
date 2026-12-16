@@ -1,8 +1,8 @@
 # The areas the command palette groups commands by, in display order
 # (SPEC.md §5.9). They follow the key classes of SPEC.md §4:
 # movement and editing are the plain keys of Visual, selections the "|"
-# prefix, windows the Alt class, buffers the Ctrl class plus the Alt
-# keys that switch buffers, history the "@" prefix and the review, and
+# prefix, windows the "#" and "/" prefixes plus the Alt keys that move
+# between them, buffers the Ctrl class plus "M-b" and "* b", history the "@" prefix and the review, and
 # system what acts on the editor itself.
 #
 # Not part of the user's keymap: remapping a key doesn't change what a
@@ -54,7 +54,6 @@ commands = [
     "close-window-7", "close-window-8", "close-window-9",
     "only-window", "equalize-windows", "zoom-window", "toggle-split-axis",
     "grow-window", "shrink-window",
-    "enter-resize",
     "resize-shrink-width", "resize-grow-width",
     "resize-grow-height", "resize-shrink-height",
     "toggle-wrap",

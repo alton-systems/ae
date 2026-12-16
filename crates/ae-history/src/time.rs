@@ -1,5 +1,5 @@
-//! Date/time shown to the user: checkpoint and authorship lists (`@ @`,
-//! `@ V`, `@ b`). The history itself only stores seconds since the
+//! Date/time shown to the user: checkpoint and authorship lists (`* @`,
+//! `* h`, `@ -`). The history itself only stores seconds since the
 //! Unix epoch; the time zone is a display concern.
 
 use jiff::Timestamp;

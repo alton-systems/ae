@@ -16,10 +16,10 @@ expression: "render(&mut app, 80, 26)"
 ~            digite  >sponsor<Enter>  para apoiar o ae                          
 ~                                                                               
 ~            digite  Ctrl+o           para abrir um arquivo                     
-~            digite  Space p          para todos os comandos                    
+~            digite  * Space          para todos os comandos                    
 ~            digite  >                para a linha de comando                   
 ~            digite  / ç              para dividir a janela                     
-~            digite  @ v              para revisar as mudanças da IA            
+~            digite  @ h              para revisar as mudanças da IA            
 ~            digite  Ctrl+q           para sair                                 
 ~                                                                               
 ~                                                                               

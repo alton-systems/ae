@@ -1,5 +1,5 @@
 //! The key machine: the modal states (Insert, Visual, Sequential,
-//! Review, Resize), prefixes, verbs, units and re-arming, the hints for
+//! Review), prefixes, verbs, units and re-arming, the hints for
 //! what can follow, and the translation from the physical keyboard
 //! layout ([`layout`]). Apart from the terminal interface, so it can be
 //! tested without one.
