@@ -80,11 +80,8 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    Sequential — uma frase inteira de comandos. Com Alt (`Alt+Espaço`),
    alterna entre escrever texto e dar comandos (Insert ↔ Visual) — o
    exemplo central da classe alternar (§4). `Espaço t` fica reservado
-   para falar com a IA (a "tia"); `Shift+Espaço` abre a paleta de
-   comandos, só no Visual — essa combinação depende do protocolo de
-   teclado do Kitty pra distinguir de um `Espaço` comum (sem ele,
-   continua sendo só o líder). `* Space`, the list of commands, opens
-   the same palette in any terminal (§5.9, §5.15).
+   para falar com a IA (a "tia"). `* Space`, the list of commands,
+   opens the palette (§5.9, §5.15).
 
    **A doubled key means "this"**: `d d` is this line, `# q q` this
    window, `g g` the plain destination of "go". It never means "list";
@@ -152,9 +149,10 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 
 | Key | Meaning | Where |
 |---|---|---|
-| `-` | the line | `d -`, `g -`, `/ -`, `@ -` |
+| `-` | the line | `- k`, `- Enter`, `d -`, `g -`, `/ -`, `@ -` |
+| `p` | the page, what fits on the screen | `p k`, `P k` (§5.1) |
 | `*` | a list | `* Space`, `* b`, … (§5.15) |
-| `!` | the opposite of the key after it | `\| ! Enter` (§5.12) |
+| `!` | the opposite of the key after it | `! u`, `! U` (§5.2), `\| ! Enter` (§5.12) |
 | `#` | windows (a screen cut into panes) | §5.8 |
 | `/` | split | §5.8, `\| /` |
 | `\|` | cursors and selections | §5.12 |
@@ -179,13 +177,15 @@ comportamento é o que `default.toml` implementa.
 | `K` / `L` | fim / início do arquivo |
 | `w j` / `w ;` | palavra anterior / próxima palavra |
 | `W k` / `W l` | próximo parágrafo / parágrafo anterior |
+| `p k` / `p l` | half a screen down / up; the prefix re-arms (`p k k`) |
+| `P k` / `P l`, `Page Down` / `Page Up` | a full screen down / up |
+| `Tab` / `Shift+Tab` | the next / previous match of the last search (`Space f`, `>search`) |
 
 `w` é um radical de unidade: sozinho, não faz nada e espera uma
 direção. `W` (Shift+`w`) é a mesma unidade, intensificada pela regra 3
 — parágrafo em vez de palavra, a próxima escala. Uma direção sem
 sentido para a unidade (ex.: `w k`) não faz nada — a unidade é
-cancelada, como um prefixo. `p` sozinho (sem Shift) é reservado e não
-faz nada — ver §6.
+cancelada, como um prefixo.
 
 **Com a quebra de linha visual ligada** (`wrap`/`/ -`,
 docs/decisions/0011-quebra-de-linha.md §4), `k`/`l` (`move-down`/
@@ -197,13 +197,22 @@ status sempre mostra linha:coluna **lógicas**, quebra ligada ou não.
 Sem a quebra ligada, `k`/`l` continuam exatamente como antes desta
 ADR.
 
-`Page Down`/`Page Up` (sem modificador) movem o cursor por uma tela
-inteira, preservando a coluna — tratadas direto em `ae`
-(`App::handle_key`), nunca pelo `ae-keys`: o tamanho de "uma página"
-é o tamanho do terminal, que a máquina modal não tem como conhecer
-(ela é terminal-agnóstica de propósito, igual a Ctrl/`Shift+Espaço`,
-resolvidos antes dela pelo mesmo motivo). Funcionam em qualquer
-estado que tenha um documento na tela.
+**Pages.** `p` is the page, and Shift takes it to the full screen
+(rule 3). `p` re-arms after `k` and `l`, as `# +` does (§5.8): `p k k k`
+goes down a screen and a half, and any other key leaves the prefix and
+runs as usual. `P` doesn't: `P k` is one screen. The view and the cursor
+move together, by the same number of rows on the screen, keeping the
+column; the view stops when the last line is at the bottom, and the
+cursor goes on to the end of the text. `Page Down` and `Page Up` are the
+same full-screen actions, in `[universal]`, so they work from every
+state. How tall a screen is only the terminal knows: the key system
+names the action, and `ae` does the counting.
+
+**The matches of a search.** `Tab` goes to the next match after the
+cursor and `Shift+Tab` to the one before, wrapping around at the ends,
+until another search. With a selection being marked, it extends to the
+match, like any move. Nothing searched yet, or no match left: the echo
+area says so. They aren't objects: `d Tab` is nothing.
 
 ### 5.2 Verbos e ações (estado Visual)
 
@@ -215,7 +224,12 @@ estado que tenha um documento na tela.
 | `s` | selecionar | marca o início da seleção; mover estende | marca de novo no cursor |
 | `S` | selecionar tudo | | |
 | `y` | colar | age na hora | substitui a seleção |
-| `u` | desfazer | age na hora | |
+| `u` | undo one edit | acts at once | |
+| `U` | undo back to the last save (or load) | acts at once | |
+| `! u` | redo the last edit undone | acts at once | |
+| `! U` | redo everything undone | acts at once | |
+| `- k` / `- l` | move the line down / up | the current line | the lines the selection touches |
+| `- Enter` / `- Shift+Enter` | open a new line below / above, and enter Insert | acts at once | |
 | `.` | repetir | repete o último **composto que alterou o texto** (ex.: `d w ;`) na posição atual do cursor | |
 
 Depois de um verbo agir sobre uma seleção, a seleção é desfeita.
@@ -226,6 +240,30 @@ no Emacs. Já `d`/`x` **com uma seleção** não copiam
 (`DeleteSelection`) — só `x` com seleção copia (`Cut`); a tabela acima
 reflete essa diferença: a célula "com seleção" de `d` não fala de área
 de transferência, a de `x` fala ("recorta").
+
+**Undo and redo** (`u`, and Shift takes it to the extreme, rule 3; `!`
+is the opposite of the key after it). Redo is linear: an edit made after
+an undo drops what was undone. `U` needs the saved text to be behind:
+with nothing edited since, or with the save itself undone, it says so
+and changes nothing. `U` and `! U` are one change in the authored
+history each, whatever they cross; a redo is recorded with the author of
+the edit it brings back, which for a change reloaded from the disk isn't
+you. So `! U` across edits by different authors records one change for
+each run. `[+]` means "differs from the last save or load": going back
+to that text, by `u`, `U` or a redo, clears it.
+
+**The line** (`-`). `- k` and `- l` re-arm the prefix: `- k k k` moves
+the line three down. A selection takes along every line it touches,
+except one it stops right at the start of, and stays selected. With
+several cursors each one's line moves, and neighbours move as one block;
+a block already at the edge of the file stays. Each step is one undo.
+`- Enter` gives each cursor a new line.
+
+**`Shift+Enter`** only arrives where the terminal reports it, through
+the Kitty keyboard protocol, like `Ctrl+Enter` (§5.7). Elsewhere it is
+the same byte as `Enter`, so `- Shift+Enter` opens the line below. It
+is written `S-RET` in the keymap, and any table that doesn't bind it
+takes it as `Enter`.
 
 ### 5.3 Objetos (o que vem depois de um verbo)
 
@@ -508,8 +546,7 @@ also tmux's default prefix, so inside tmux it never reached ae):
 
 | Atalho | Ação |
 |---|---|
-| `Shift+Espaço` | abre a paleta de comandos — só no Visual; depende do protocolo de teclado do Kitty (`supports_keyboard_enhancement`) pra distinguir de um `Espaço` comum |
-| `* Space` | the list of commands (§5.15): the same palette, in any terminal |
+| `* Space` | the list of commands (§5.15): the palette |
 | `>` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
 The list is every command that can run on its own, with the user's
@@ -528,7 +565,7 @@ buffers and files (Ctrl, `Alt+b`, `* b`), history and review (`@`, and
 their lists in `*`), system. Inside a section they are sorted by key, with the ones without
 a key last. Which area a command belongs to is data:
 `crates/zigen/keymap/groups.toml`. A search has no sections; the best
-match comes first.
+match comes first, and a name typed in full before any other.
 
 Com a paleta aberta: `↑`/`↓` movem a seleção na lista (dando a volta
 nas duas pontas), `Enter` executa o comando selecionado — com atalho,
@@ -680,8 +717,8 @@ remapeado.
 Dessa queda ficam de fora, **bloqueadas por nome de ação** (nunca por
 tecla física — um movimento ou verbo remapeado continua bloqueado
 pelo nome, não pela tecla original): qualquer verbo
-(`delete`/`copy`/`cut`), `start-selection`, `select-all`, `paste` e
-`repeat` — nenhum faz sentido num buffer que não se edita. Uma tecla
+(`delete`/`copy`/`cut`), `start-selection`, `select-all`, `paste`,
+`repeat`, the undo family and the line keys (§5.2) — nenhum faz sentido num buffer que não se edita. Uma tecla
 bloqueada avisa na echo area, nunca falha em silêncio.
 
 | Teclas | Ação | Por quê, contra as regras do §3 |
@@ -690,6 +727,7 @@ bloqueada avisa na echo area, nunca falha em silêncio.
 | `H k` / `H l` | próximo / arquivo anterior | `H` (Shift de `h`) escala trecho → arquivo — regra 3, o mesmo salto de escala que leva palavra a parágrafo; só existe em `[review]`, porque "mais de um arquivo" só faz sentido aqui |
 | `Enter` | aceita o trecho sob o cursor (marca como revisado, persiste) | reaproveita o que `Enter` já significa em todo outro estado — avançar/confirmar o que está pendente (Visual: entra no Insert; Sequential: executa a frase) |
 | `u` | rejeita o trecho sob o cursor (desfaz, só no arquivo real, se o texto ainda for o que a IA deixou) | não é uma tecla nova: é o `u` de sempre (desfazer), com o alvo "o trecho atual" em vez de "a última transação" — mesmo significado, alvo diferente |
+| `a` / `U` | accept / reject every hunk left | `a` is "all", as in `d a`; Shift takes `u` to the extreme (rule 3). The same two as in the replace prompt's step-through (§5.11) |
 | `g h` | manda o trecho sob o cursor pra janela irmã (arquivo real, na linha certa), sem sair da revisão | vive em `[prefixes.go]` (§5.5), não em `[review]` — compõe "ir para" (`g`) com "trecho" (`h`), por isso continua global, inclusive fora da janela de revisão |
 | `Esc` | sai da revisão, volta pro Visual | um degrau a mais na mesma cascata de `Esc` de sempre (cancela pendente; sem pendente, desfaz seleção; sem seleção, isto) |
 
@@ -705,6 +743,13 @@ aberto só pra isto e salvo na hora); "Trecho rejeitado; arquivo com
 alterações não salvas." quando já havia um buffer aberto (a rejeição
 entra ali, sem salvar sozinho — o usuário decide quando salvar, como
 qualquer outra edição dele).
+
+**`a` and `U`** act on the hunks not decided yet; the accepted ones
+stay accepted. `U` makes one change per file (one undo step), with the
+checks of `u`: a hunk whose text isn't what was left is refused, with
+its whole group, and the others go on. The echo area counts what was
+rejected, names the files left with unsaved changes, and says what was
+refused and where.
 
 **Grouped hunks** (docs/decisions/0017-search-and-replace.md §7): the
 hunks of one multi-region edit — a replace, or the undo of one, by you
@@ -845,7 +890,15 @@ the primary only right after `|`. `Esc` only disarms it.
 | `\| a` | every occurrence of the primary's text — its selection, or the word under it — becomes a selection (whole word when the text is one, case-sensitive); the primary stays on its own |
 | `\| f` | a prompt for a pattern: every match inside the selections (with none, in the whole buffer) becomes a selection; empty matches are left out |
 | `\| /` | each selection becomes one selection per line it covers, line endings left out; lines it only crosses with nothing on them give none |
+| `\| !` | inverts: everything the selections leave out becomes the selections |
 | `\| Enter` / `\| ! Enter` | a prompt for a pattern: keep / remove the selections that contain a match. Needs selections; never leaves zero — then the prompt says so and stays open |
+
+`| !` acts at once, and the prefix stays open for `Enter`: then
+`| ! Enter` filters the selections there were before inverting. Any
+other key leaves the prefix and runs as usual (`| ! d` deletes what
+wasn't selected), and `Esc` only leaves it. In the keymap:
+`"!" = { prefix = "opposite", action = "invert-selections" }`. Needs
+selections, and refuses when they cover the whole text.
 
 The prompts of `| f`, `| Enter` and `| ! Enter` are the `Space r` prompt
 (§5.11) with only the search field: the same `Alt+r` / `Alt+c` /
@@ -1028,7 +1081,6 @@ it.
 | Teclas | Reservadas para |
 |---|---|
 | `i` / `o` | objetos "dentro de" e "em volta de" (como o `i"` e o `a(` do Vim) |
-| `p` | sem uso — a unidade parágrafo é `W` (Shift+`w`), não `p` |
 | `h k` / `h l` | em buffers comuns (fora da revisão): um futuro "próxima/anterior mudança" — `h` já significa "trecho alterado" (§5.10), contra o checkpoint mais recente, presumivelmente; não decidido, só reservado |
 | números `0`–`9` | contagem antes de um comando (ex.: `3 w ;`) |
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |
