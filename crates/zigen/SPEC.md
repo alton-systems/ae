@@ -85,7 +85,9 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 
    **A doubled key means "this"**: `d d` is this line, `# q q` this
    window, `g g` the plain destination of "go". It never means "list";
-   lists are the `*` radical (§5.15).
+   lists are the `*` radical (§5.15). `* *` and `? ?` aren't this rule:
+   the second key keeps its own meaning, a list of lists, and asking
+   about the asking.
 3. **Shift intensifica.** Leva o significado ao extremo — tanto a
    *distância* de uma direção (`j` → `J`: um caractere → o início da
    linha) quanto o *tamanho* de uma unidade (`w` → `W`: palavra →
@@ -137,7 +139,8 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 | Ir para | prefixo `g` | saltar para um destino | Visual |
 | Líder | prefixo `Espaço` | comandos de alto nível sobre o texto | Visual |
 | Windows | prefix `#` (`Alt+#` from any state) | the window itself: zoom, close, resize (§5.8) | Visual (`Alt+#`: all) |
-| Lists | prefix `*` | open a list to pick from or read (§5.15) | Visual |
+| Lists | prefix `*` (`Alt+*` from any state) | open a list to pick from or read (§5.15) | Visual (`Alt+*`: all) |
+| Ask | `?` before any keys | what the keys mean, without running them (§5.16) | Visual |
 | Time | prefix `@` (`Alt+@` from any state) | history, checkpoints and the review: the text at a point in time (§5.14) | Visual (`Alt+@`: all) |
 
 Para decidir onde uma ação nova entra: mexe no **texto**, sem
@@ -158,6 +161,11 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 | `\|` | cursors and selections | §5.12 |
 | `@` | a point in time | §5.14, `* @` |
 | `>` | the command line and its area | §5.9, `* >` |
+| `?` | ask: what is this? | §5.16 |
+
+The meanings are data too, `crates/zigen/keymap/radicals.toml`: what
+`? d -` answers with (§5.16). A key used in the keymap without an entry
+there fails a test.
 
 The exception is `# +` / `# -`: next to `+`, `-` is "less", not the
 line.
@@ -322,7 +330,6 @@ dois lugares.
 |---|---|
 | `Espaço f` | buscar |
 | `Espaço r` | search and replace, with a live preview (§5.11) |
-| `Espaço h` | ajuda (reservado, não implementado — ver §7) |
 | `Espaço Espaço` | entrar no Sequential |
 
 Os movimentos por palavra e parágrafo **não** ficam no líder — são a
@@ -417,6 +424,7 @@ already takes Alt can remap them all (docs/config.md).
 | `Alt+#` | the windows prefix (below) | the Alt form opens the same prefix from Insert |
 | `Alt+/` | the split prefix (below); `Alt+/ -` toggles the wrap | the same |
 | `Alt+@` | the time prefix (§5.14) | the same |
+| `Alt+*` | the list prefix (§5.15): `Alt+* b` is the buffer list, from Insert too | the same |
 
 `Alt+Shift+j`/`;`/`k`/`l` ficam deliberadamente sem ação — reservadas
 pra um futuro "mover janela", como no i3 (docs/decisions/
@@ -432,6 +440,7 @@ amendment):
 | `# Enter` | **zoom** the active window (full screen; again restores the layout and its proportions) | `Enter` goes into what is here |
 | `# q` + `j` `;` `k` `l` or `1`–`9` | close another window (the close prefix, below) | **q**uit, as in `Ctrl+q` |
 | `# q q` | close this window (its buffer stays open) | doubled = "this" (§3) |
+| `# 1`–`# 9` | go to the window showing that number | the number is the window's name |
 | `# Q` | keep only this window | Shift intensifies: close all the others |
 | `# =` | equalize every window's size | `=` |
 | `# /` | flip the axis of the split that directly holds the active window (side by side ↔ stacked) | `/` is split |
@@ -449,6 +458,12 @@ move. There is no resize mode any more. Its four commands
 `resize-shrink-height`), which pick the axis and can reach an outer
 split, stay in the palette and on the command line, without a key, and
 say so when there is no border on that axis.
+
+Right after `#`, every window shows its number, the same one `# q`
+shows (below); `# 2` goes there. The numbers go away once the prefix is
+re-armed, when the digits no longer mean anything. With no window of
+that number, the echo area says so. Going to a window ends the zoom,
+like any change of focus.
 
 A nova janela sempre fica com o mesmo cursor/rolagem da janela que a
 originou — editar depois em qualquer uma das duas não desloca o
@@ -504,11 +519,11 @@ its centre, like tmux's `display-panes`. The numbers follow the
 layout, left to right and top to bottom, so the same layout always
 gets the same numbers. The active window's own number closes it,
 the same as `# q q`. `Esc` cancels; any other key cancels
-without running. The digits mean something only after `# q`, so
+without running. The digits mean something only after `#` and `# q`, so
 they never meet `Alt+1`…`Alt+9`, reserved for workspaces. A prefix
-shows the labels because it binds a number (`close-window-<n>`), not
-because of its name — the hint lists only the directions, since the
-windows label themselves.
+shows the labels because it binds a number (`close-window-<n>`,
+`focus-window-<n>`), not because of its name — the hint leaves the
+numbers out, since the windows label themselves.
 
 The rules of `# q q` hold for every one of them: the last window is never
 closed; closing the review window ends the review session; closing
@@ -534,11 +549,15 @@ also tmux's default prefix, so inside tmux it never reached ae):
   on the one before it); typing filters, fuzzy, the file name weighing
   more than its directory; `Tab` completes the query to the selected
   name; `Enter` switches the active window to it; `Esc` cancels.
+  `Delete` closes the highlighted buffer, whichever window shows it, and
+  the list stays open. With unsaved changes it asks first, like
+  `close-buffer`: `Delete` again on the same buffer closes it, and any
+  other key is a no. `Backspace` only edits the query.
   `[+]` marks unsaved changes; special buffers are dimmed.
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
-  `*messages*` (`* >`). They're listed and switched to like any
+  `*messages*` (`* >`), `*help*` (§5.16). They're listed and switched to like any
   buffer. Switching away from the review's own window ends the review
   session, as `Ctrl+o` and `>close-buffer` from it do.
 
@@ -664,7 +683,7 @@ quatro sinais:
 | (nome de comando) | busca/despacho por nome — igual à paleta, sem lista: `Tab` completa por prefixo contra o catálogo (nome e apelido); um candidato só completa direto, mais de um mostra a lista curta acima da linha (estilo Helix) | — |
 | `(` | avaliar uma expressão | o Steel embutido (docs/decisions/0007-configuracao-em-camadas.md §6) |
 | `!` | um comando externo, com proveniência | o executor de comandos com proveniência (docs/decisions/0006-ia-trabalha-pelo-nas.md §5) |
-| `?` | "a tia" | ainda não existe (citada em §6/§7) |
+| `?` | "a tia" | ainda não existe (citada em §6/§7). Only here, as `>?`: in Visual `?` asks what keys mean (§5.16) |
 
 Os três últimos só mostram o aviso fixo da etapa, uma vez, ao entrar
 no submodo — nenhuma tecla seguinte repete o aviso. Em qualquer outra
@@ -1055,8 +1074,8 @@ are in `crates/ae/src/key_encoding_tests.rs`. `Alt+#` (Shift+3) and
 
 `*` (Shift+8) is the list radical: a star already stands for "all of
 them" in a file pattern. Each key after it is the radical of what is
-listed. It lives in `[prefixes.list]`, in Visual and Review; there is
-no Alt form, so from Insert leave it first.
+listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
+(`[universal]`) opens the same prefix from any state, Insert included.
 
 | Keys | List | Why this key |
 |---|---|---|
@@ -1065,11 +1084,62 @@ no Alt form, so from Insert leave it first.
 | `* >` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
 | `* h` | the checkpoints to review from; choosing one opens the review (§5.10) | `h` is the changed hunk |
 | `* b` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
+| `* #` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
+| `* *` | the lists: every other key of this table; `Enter` opens one | `*` is list |
+
+`* *` isn't a table of its own: it shows whatever else the prefix that
+holds `list-lists` binds, so a list added or remapped in
+`[prefixes.list]` is in it.
+
+They are all drawn by the same view and move the same way: the arrows
+choose, going around at the ends, typing filters where there is
+something to filter, `Enter` picks and `Esc` closes.
 
 A list shown as text to read, like `* @`, scrolls with the keys that
 move down and up in `[visual]`, `k` and `l` by default, and with the
 arrows. A remap of those keys applies there too. Any other key closes
 it.
+
+`Alt+*` (Shift+8 on both layouts) arrives like `Alt+@` (§5.14).
+
+### 5.16 Help (`?`)
+
+`?` asks. In Visual and Review it takes the keys that follow and
+explains them instead of running them:
+
+| Keys | Answer |
+|---|---|
+| `?` + any keys | what they do together, then what each key means |
+| `? Space` | pick a command: its description, its keys and its declared effect (`Space` is command) |
+| `? ?` | this document, read-only, in the `*help*` buffer (asking about the asking) |
+
+`F1`, from any state, and `>help` open the same document as `? ?`.
+
+`? d -` answers
+
+```
+d - delete the current line · d delete (verb) · - line
+```
+
+The keys are read as they would run from the current state, with the
+user's keymap: `?` waits while they are incomplete, showing what can
+follow, like a pending prefix, and answers as soon as they resolve or
+can't. A combination that does nothing says so, and still says what
+each key means. A system key works too: `? Ctrl+s` explains it and
+saves nothing. `Esc` leaves without asking. The answer stays in the
+echo area, which grows to hold it, until the next key.
+
+What each key means is this key system's, not ae's:
+`crates/zigen/keymap/radicals.toml` names the meaning of each key and
+the few places where it is another one (`-` is "less" in `#`; a doubled
+key is "this"). The texts are the catalog keys `radical-<name>`. Shift
+isn't in the table unless it changes the meaning: `J` is `j`, taken to
+the extreme (rule 3). Alt and Ctrl are named by their class (§4).
+
+`? Space` and `? ?` are data, `[explain]` in `default.toml`, read only
+for the first key after `?`. That is their price: the keys under `Space`
+can't be asked about as `? Space f`; `? Space` and the command's name
+answer that. In Insert `?` is text.
 
 ## 6. Teclas reservadas (não implementadas)
 
@@ -1081,20 +1151,13 @@ it.
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |
 | `g c` | ir para uma posição em caracteres |
 | `g f` | ir para a definição de uma função (LSP) |
-| `Espaço h` | ajuda |
 | `Espaço t` | falar com a IA (a "tia") |
-| `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `# q` close windows and never collide with these |
+| `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `#` and `# q` are windows and never collide with these |
 
 ## 7. O que não está implementado, e por quê
 
-- **`Espaço h` (ajuda):** a paleta de comandos (§5.9) e as dicas de
-  verbo/prefixo/unidade (regra 8) já cobrem boa parte da descoberta
-  por busca — o que falta é uma ajuda mais rica (docstring completa,
-  exemplos), além do nome e da descrição curta que a paleta já
-  mostra.
 - **`Espaço t` (falar com a IA):** não há IA integrada neste marco
-  (ver README, Marco 4) — não tem pra onde apontar ainda, igual
-  `Espaço h`.
+  (ver README, Marco 4) — não tem pra onde apontar ainda.
 - **`g c` / `g f`:** `g c` (posição em caracteres) não tem um caso de
   uso claro ainda; `g f` depende de um cliente LSP, que não existe
   neste marco.
@@ -1142,6 +1205,8 @@ it.
    traduzir, não bloqueia o PR).
    A command that runs on its own also goes in one group of
    `crates/zigen/keymap/groups.toml`, the palette's section (§5.9).
+   A key used for the first time also needs its meaning in
+   `crates/zigen/keymap/radicals.toml` (§5.16).
 4. **Mantenha os testes passando** (`cargo test -p ae-keys`) e cubra
    o comportamento novo com um teste. Se o comportamento de uma tecla
    existente mudar, ajuste o teste correspondente e explique por quê
