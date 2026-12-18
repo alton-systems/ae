@@ -2,7 +2,7 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-Command palette  »                                
+commands  »                                       
 movement                                          
 :           end of line                           
 ;           next character                        

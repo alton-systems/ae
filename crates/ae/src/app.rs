@@ -399,6 +399,8 @@ struct ReviewHunk {
     /// no "antes" entra só no `hunk_hash` (§5), calculada na hora, sem
     /// precisar ficar guardada aqui.
     after_start_line: usize,
+    /// 1-indexed in the "before", for the line numbers of a preview.
+    before_start_line: usize,
     hash: String,
     authors: Vec<Author>,
     decision: Option<ae_history::ReviewDecision>,
@@ -509,12 +511,37 @@ pub struct ReviewPicker {
     /// Mais recente primeiro — mesma ordem que `* @` já mostra.
     checkpoints: Vec<CheckpointManifest>,
     pub selected: usize,
+    /// What the selected checkpoint's review would show, beside the
+    /// list. Worked out when the selection moves.
+    pub preview: Option<CheckpointPreview>,
 }
 
 impl ReviewPicker {
     pub fn checkpoints(&self) -> &[CheckpointManifest] {
         &self.checkpoints
     }
+}
+
+/// What has changed since a checkpoint: the files, and the first hunk
+/// as the review would show it.
+pub struct CheckpointPreview {
+    pub checkpoint: String,
+    /// Each file with the lines added and removed.
+    pub files: Vec<(String, usize, usize)>,
+    pub first: Option<PreviewHunk>,
+}
+
+pub struct PreviewHunk {
+    pub file: String,
+    /// Which of its file's hunks this is, from 1, and how many there are.
+    pub number: usize,
+    pub of: usize,
+    pub before: String,
+    pub before_start_line: usize,
+    pub after: String,
+    pub after_start_line: usize,
+    /// Written by the AI, wholly or in part.
+    pub by_ai: bool,
 }
 
 /// Uma linha de entrada ativa na barra de status — equivalente ao
@@ -5539,7 +5566,72 @@ impl App {
         self.review_picker = Some(ReviewPicker {
             checkpoints: ordered,
             selected,
+            preview: None,
         });
+        self.refresh_review_preview();
+    }
+
+    /// Works out the preview of the checkpoint selected in `* h`, unless
+    /// it is already the one shown.
+    fn refresh_review_preview(&mut self) {
+        let Some(history_dir) = self.history_dir() else {
+            return;
+        };
+        let Some(picker) = &self.review_picker else {
+            return;
+        };
+        let Some(checkpoint) = picker.checkpoints.get(picker.selected) else {
+            return;
+        };
+        if picker
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.checkpoint == checkpoint.id)
+        {
+            return;
+        }
+        let mut hunks = self.gather_review_hunks(checkpoint, &history_dir);
+        // A history key is the file's full path: shown from the project.
+        if let Some(root) = self.project_root() {
+            for hunk in &mut hunks {
+                if let Ok(relative) = Path::new(&hunk.file).strip_prefix(root) {
+                    hunk.file = relative.display().to_string();
+                }
+            }
+        }
+        let mut files: Vec<(String, usize, usize)> = Vec::new();
+        for hunk in &hunks {
+            let added = hunk.after.lines().count();
+            let removed = hunk.before.lines().count();
+            match files.iter_mut().find(|(file, ..)| *file == hunk.file) {
+                Some((_, a, r)) => {
+                    *a += added;
+                    *r += removed;
+                }
+                None => files.push((hunk.file.clone(), added, removed)),
+            }
+        }
+        let first = hunks.first().map(|hunk| PreviewHunk {
+            file: hunk.file.clone(),
+            number: 1,
+            of: hunks.iter().filter(|h| h.file == hunk.file).count(),
+            before: hunk.before.clone(),
+            before_start_line: hunk.before_start_line,
+            after: hunk.after.clone(),
+            after_start_line: hunk.after_start_line,
+            by_ai: hunk
+                .authors
+                .iter()
+                .any(|author| matches!(author, Author::Ai { .. })),
+        });
+        let preview = CheckpointPreview {
+            checkpoint: checkpoint.id.clone(),
+            files,
+            first,
+        };
+        if let Some(picker) = &mut self.review_picker {
+            picker.preview = Some(preview);
+        }
     }
 
     fn handle_review_picker_key(&mut self, key: KeyEvent) {
@@ -5552,12 +5644,14 @@ impl App {
                 if len > 0 {
                     picker.selected = (picker.selected + 1) % len;
                 }
+                self.refresh_review_preview();
             }
             KeyCode::Up => {
                 let len = picker.checkpoints.len();
                 if len > 0 {
                     picker.selected = (picker.selected + len - 1) % len;
                 }
+                self.refresh_review_preview();
             }
             KeyCode::Enter => {
                 let Some(picker) = self.review_picker.take() else {
@@ -5681,6 +5775,7 @@ impl App {
                     before: old_text,
                     after: String::new(),
                     after_start_line: 1,
+                    before_start_line: 1,
                     hash,
                     authors,
                     decision,
@@ -5737,6 +5832,7 @@ impl App {
                     before: hunk.old_text,
                     after: hunk.new_text,
                     after_start_line: hunk.new_start_line,
+                    before_start_line: hunk.old_start_line,
                     hash,
                     authors: origin.authors,
                     decision,
@@ -7517,7 +7613,7 @@ fn checkpoint_created_message(
 /// name is text in whichever language ae used that day, and is ignored.
 /// `all` is the project's list, to name the checkpoint a restore was
 /// about to bring back.
-fn checkpoint_label(
+pub(crate) fn checkpoint_label(
     catalog: &ae_translations::Catalog,
     checkpoint: &CheckpointManifest,
     all: &[CheckpointManifest],

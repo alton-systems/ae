@@ -259,11 +259,11 @@ buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
 buffer-open-error = Erro ao abrir '{ $path }': { $error }
 buffer-selector-no-file-found = Nenhum arquivo encontrado.
 buffer-no-previous = Nenhum buffer anterior nesta janela.
-buffer-list-prompt = Buffer
+buffer-list-prompt = buffers
 buffer-list-empty = nenhum buffer bate
-window-list-prompt = Janela
+window-list-prompt = janelas
 window-list-empty = nenhuma janela bate
-list-list-prompt = Lista
+list-list-prompt = listas
 list-list-empty = nenhuma lista bate
 buffer-close-unsaved-confirm = { $name } tem alterações não salvas — { $close } de novo fecha sem salvar.
 buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — { $quit } de novo sai sem salvar, { $save } salva o buffer atual
@@ -337,7 +337,7 @@ checkpoint-excluded-not-utf8 = não-UTF8
 
 checkpoint-list-empty = Nenhum checkpoint ainda.
 checkpoint-list-error = Erro ao listar checkpoints: { $error }
-checkpoint-list-title = Checkpoints (mais recente primeiro) — qualquer tecla fecha
+checkpoint-list-title = checkpoints, mais recente primeiro
 checkpoint-kind-automatic = automático
 checkpoint-kind-named = nomeado
 checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
@@ -416,7 +416,7 @@ review-save-error = Erro ao gravar '{ $file }': { $error }
 review-reject-unsaved = Trecho rejeitado; arquivo com alterações não salvas.
 review-reject-saved = Trecho rejeitado e salvo.
 review-removed-file-no-destination = Arquivo removido — não há onde ir; rejeitar recria o arquivo.
-review-picker-title = Revisar — escolha um checkpoint  »  ↑/↓ escolhe, Enter confirma, Esc cancela
+review-picker-title = revisar a partir de um checkpoint
 review-summary = Revisão — { $files ->
         [0] nenhum arquivo
         [one] 1 arquivo
@@ -516,9 +516,9 @@ message-history-empty = Nenhuma mensagem ainda.
 # cortado, e a posição do cursor depois do rótulo depende da
 # contagem exata de caracteres (`palette_prompt`/
 # `file_selector_prompt`).
-palette-prompt = Paleta de comandos
+palette-prompt = comandos
 # The palette that only says what a command does (? Space).
-palette-explain-prompt = O que ele faz?
+palette-explain-prompt = explicar um comando
 palette-empty = nenhum comando encontrado
 # The palette's sections: the commands used lately, then one per group
 # of `crates/zigen/keymap/groups.toml`.
@@ -530,7 +530,7 @@ palette-group-windows = janelas
 palette-group-buffers = buffers e arquivos
 palette-group-history = histórico e revisão
 palette-group-system = sistema
-file-selector-prompt = Abrir arquivo
+file-selector-prompt = arquivos
 file-selector-scanning = procurando…
 file-selector-empty = nenhum arquivo encontrado
 
@@ -795,3 +795,25 @@ effect-shell = roda outro programa
 effect-network = usa a rede
 # How the Delete key is called in a message.
 key-delete = Delete
+
+## As listas (crates/zigen/SPEC.md §5.15).
+list-filter = digite para filtrar
+list-key-run = executar
+list-key-explain = explicar
+list-key-open = abrir
+list-key-go = ir
+list-key-review = revisar
+list-key-move = mover
+list-key-name = nome
+list-key-complete = completar
+list-key-history = histórico
+list-key-close-buffer = fechar buffer
+list-key-scroll = rolar
+list-key-close = fechar
+## Ao lado de um checkpoint em "* h".
+review-preview-nothing = nada mudou desde então
+review-preview-more = { $count ->
+    [one] mais um arquivo
+   *[other] mais { $count } arquivos
+}
+review-preview-hunk = { $file } · trecho { $number }/{ $of }

@@ -1,9 +1,8 @@
 ---
 source: crates/ae/src/ui.rs
-assertion_line: 3887
 expression: rendered
 ---
-Buffer  »
+buffers  »
 /project/main.rs [+]
 /project/notes.md
 *intro*

@@ -199,6 +199,11 @@ impl Palette {
         self.selected = next as usize;
     }
 
+    /// How many commands are listed: the count a search narrows.
+    pub fn total(&self) -> usize {
+        self.all.len()
+    }
+
     pub fn selected_entry(&self) -> Option<&CatalogEntry> {
         let &idx = self.visible.get(self.selected)?;
         self.all.get(idx)

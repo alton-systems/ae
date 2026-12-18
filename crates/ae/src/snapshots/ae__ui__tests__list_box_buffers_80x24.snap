@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, width, height)"
+---
+ 1 line 1 of the text behind the box, wh│ 1 line 1 of the text behind the box, w
+ 2 line 2 of the text behind the box, wh│ 2 line 2 of the text behind the box, w
+ 3 line 3 of the text behind the box, wh│ 3 line 3 of the text behind the box, w
+ 4 line 4 of the text behind the box, wh│ 4 line 4 of the text behind the box, w
+ 5 line 5 of the text behind the box, wh│ 5 line 5 of the text behind the box, w
+ 6 line 6 of the text behind the box, wh│ 6 line 6 of the text behind the box, w
+ 7 line 7 of the text behind the box, wh│ 7 line 7 of the text behind the box, w
+ 8 line 8 of the text behind the box, wh│ 8 line 8 of the text behind the box, w
+ 9 line 9 ╭─ buffers ────────────────────────────────────────── 1/1 ─╮the box, w
+10 line 10│ »   type to filter                                       │ the box, 
+11 line 11├──────────────────────────────────────────────────────────┤ the box, 
+12 line 12│▌ [no name] [+]                                           │ the box, 
+13 line 13├──────────────────────────────────────────────────────────┤ the box, 
+14 line 14│ enter open   ↑↓ move   del close buffer        esc close │ the box, 
+15 line 15╰──────────────────────────────────────────────────────────╯ the box, 
+16 line 16 of the text behind the box, w│16 line 16 of the text behind the box, 
+17 line 17 of the text behind the box, w│17 line 17 of the text behind the box, 
+18 line 18 of the text behind the box, w│18 line 18 of the text behind the box, 
+19 line 19 of the text behind the box, w│19 line 19 of the text behind the box, 
+20 line 20 of the text behind the box, w│20 line 20 of the text behind the box, 
+21 line 21 of the text behind the box, w│21 line 21 of the text behind the box, 
+22 line 22 of the text behind the box, w│22 line 22 of the text behind the box, 
+[no name] [+]                        1:1│[V] [no name] [+]                   1:1
