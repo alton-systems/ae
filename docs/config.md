@@ -354,6 +354,19 @@ pra aquele escopo.
 | `"ui.selection"` | `reverse` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
 | `"ui.selection.secondary"` | `bg = "#51565C"` | Every other selection — a muted background, never underline (that means a link) |
 | `"ui.cursor.secondary"` | `reverse` | Every cursor but the primary, one cell at its head |
+| `"ui.cursor"` | `fg = "#E8772E"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched |
+| `"ui.backdrop"` | `fg = "#2F353D"` | The text behind an open list (its characters stay, in this style alone) |
+| `"ui.list"` | `fg = "#C9CDD2"` | The list box: its text, and its background if given one |
+| `"ui.list.border"` | `fg = "#5D6672"` | The box's lines, a preview's rules, the filter's placeholder |
+| `"ui.list.title"` | `fg = "#E6E8EB"`, `bold` | The list's name in the top border |
+| `"ui.list.dim"` | `fg = "#7D8692"` | The count, a command's area, a checkpoint's time, what each key does |
+| `"ui.list.key"` | `fg = "#E6E8EB"`, `bold` | Keys: a command's on the right, the list's own on its last line |
+| `"ui.list.selected"` | `fg = "#E6E8EB"`, `bg = "#1C2330"` | The selected row |
+| `"ui.state.ai"` | `fg = "#6EA8FF"` | What is the AI's: a checkpoint's author |
+| `"ui.state.alarm"` | `fg = "#FF6B5E"` | A destructive command, a question or error about a list |
+| `"ui.diff.added"` | `fg = "#C9CDD2"`, `bg = "#1A1F26"` | A line a person added, in a preview |
+| `"ui.diff.ai"` | `fg = "#6EA8FF"`, `bg = "#0F1A2B"` | A line the AI added, in a preview |
+| `"ui.diff.removed"` | `fg = "#FF6B5E"`, `bg = "#241416"` | A removed line, in a preview |
 
 The `ui.*` scopes style interface marks drawn over the text, not
 syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare
@@ -372,7 +385,10 @@ ignorado em silêncio.
 ### Cores reservadas pra estado
 
 Azul `#6EA8FF` (IA), amarelo `#F2B705` (falta revisar) e vermelho
-`#FF6B5E` (alarme/negação) nunca aparecem no tema padrão. Um
+`#FF6B5E` (alarme/negação) nunca aparecem no tema padrão. The
+exception is the scopes that show those states: `ui.state.*`,
+`ui.diff.ai` and `ui.diff.removed` use them by default, and never warn.
+Um
 `theme.toml` seu pode usá-las — não é proibido — mas `ae
 --check-config` e a abertura normal avisam (aviso, nunca erro):
 
