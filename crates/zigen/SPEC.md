@@ -364,8 +364,8 @@ alternates what a window shows, so it's the alternate class, `Alt+b`
 reload stay Ctrl.
 
 **`Ctrl+o` — seletor de arquivos.** Em vez de um prompt de caminho,
-abre uma sobreposição de tela inteira com a lista de arquivos do
-projeto (mesma interação da paleta de comandos, §5.9: `↑`/`↓` movem a
+abre a lista de arquivos do projeto, na caixa de todas as listas
+(§5.15) (mesma interação da paleta de comandos, §5.9: `↑`/`↓` movem a
 seleção dando a volta nas duas pontas, `Enter` abre o item
 selecionado, `Esc` cancela, qualquer caractere normal entra na busca
 aproximada). A busca vale pelo nome do arquivo e pelo caminho inteiro,
@@ -1095,6 +1095,25 @@ holds `list-lists` binds, so a list added or remapped in
 They are all drawn by the same view and move the same way: the arrows
 choose, going around at the ends, typing filters where there is
 something to filter, `Enter` picks and `Esc` closes.
+
+**The box.** A list floats over the text in a box of box-drawing
+characters, centred, about 60% of the screen's width (60 to 100
+columns) and up to 60% of its height. The text behind it stays, the
+same characters in a dimmed colour, and the windows don't move; `Esc`
+leaves the screen as it was. The list's name and its count (shown out
+of all, `9/87`) sit in the top border. Under them, where there is
+something to type, the prompt: `»` and the filter. Then the rows, and
+on the last line the list's own keys, or a question about the list in
+their place. A row is what the item is, the letters the filter matched
+in the cursor's colour; the palette adds the command's area, dimmed,
+and its keys on the right. The selected row is a shade lighter, with a
+`▌` in the cursor's colour at its left edge. A list whose items have
+something to show has a preview on the right: the checkpoints to
+review from (`* h`) show who made each one, the files changed since
+and the first hunk in the authorship colours. A terminal under 60
+columns or 15 rows gets the list over the whole screen instead, title
+and filter on the first line. Every colour is a `ui.*` scope of the
+theme (docs/config.md).
 
 A list shown as text to read, like `* @`, scrolls with the keys that
 move down and up in `[visual]`, `k` and `l` by default, and with the
