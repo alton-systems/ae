@@ -18,4 +18,4 @@ pub use config::{Config, WrapOption};
 pub use error::{ConfigError, ConfigErrorKind, OptionProblem, format_errors_for_log};
 pub use loader::{Loaded, load};
 pub use paths::{config_home, project_config_path, user_config_dir};
-pub use theme::{RESERVED_STATE_COLORS, Style, Theme};
+pub use theme::{RESERVED_STATE_COLORS, STATE_SCOPES, Style, Theme};
