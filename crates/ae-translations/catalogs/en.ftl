@@ -283,11 +283,11 @@ buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
 buffer-open-error = Error opening '{ $path }': { $error }
 buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
-buffer-list-prompt = Buffer
+buffer-list-prompt = buffers
 buffer-list-empty = no buffer matches
-window-list-prompt = Window
+window-list-prompt = windows
 window-list-empty = no window matches
-list-list-prompt = List
+list-list-prompt = lists
 list-list-empty = no list matches
 buffer-close-unsaved-confirm = { $name } has unsaved changes — { $close } again closes without saving.
 buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — { $quit } again quits without saving, { $save } saves the current buffer
@@ -363,7 +363,7 @@ checkpoint-excluded-not-utf8 = not UTF-8
 
 checkpoint-list-empty = No checkpoints yet.
 checkpoint-list-error = Error listing checkpoints: { $error }
-checkpoint-list-title = Checkpoints (newest first) — any key closes
+checkpoint-list-title = checkpoints, newest first
 checkpoint-kind-automatic = automatic
 checkpoint-kind-named = named
 checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
@@ -441,7 +441,7 @@ review-save-error = Error saving '{ $file }': { $error }
 review-reject-unsaved = Hunk rejected; file has unsaved changes.
 review-reject-saved = Hunk rejected and saved.
 review-removed-file-no-destination = Removed file — nowhere to go; reject recreates the file.
-review-picker-title = Review — choose a checkpoint  »  ↑/↓ chooses, Enter confirms, Esc cancels
+review-picker-title = review from a checkpoint
 review-summary = Review — { $files ->
         [0] no files
         [one] 1 file
@@ -537,9 +537,9 @@ message-history-empty = No messages yet.
 # trailing space inside a Fluent message is trimmed, and the cursor
 # position after the prompt depends on its exact character count
 # (`palette_prompt`/`file_selector_prompt`).
-palette-prompt = Command palette
+palette-prompt = commands
 # The palette that only says what a command does (? Space).
-palette-explain-prompt = What does it do?
+palette-explain-prompt = explain a command
 palette-empty = no command found
 # The palette's sections: the commands used lately, then one per group
 # of `crates/zigen/keymap/groups.toml`.
@@ -551,7 +551,7 @@ palette-group-windows = windows
 palette-group-buffers = buffers and files
 palette-group-history = history and review
 palette-group-system = system
-file-selector-prompt = Open file
+file-selector-prompt = files
 file-selector-scanning = searching…
 file-selector-empty = no file found
 
@@ -819,3 +819,26 @@ effect-shell = runs another program
 effect-network = uses the network
 # How the Delete key is called in a message.
 key-delete = Delete
+
+## The lists (crates/zigen/SPEC.md §5.15): what the last line of the
+## box says each key does, and the dim text where the filter goes.
+list-filter = type to filter
+list-key-run = run
+list-key-explain = explain
+list-key-open = open
+list-key-go = go
+list-key-review = review
+list-key-move = move
+list-key-name = name
+list-key-complete = complete
+list-key-history = history
+list-key-close-buffer = close buffer
+list-key-scroll = scroll
+list-key-close = close
+## Beside a checkpoint in "* h": what its review would show.
+review-preview-nothing = nothing changed since
+review-preview-more = { $count ->
+    [one] one more file
+   *[other] { $count } more files
+}
+review-preview-hunk = { $file } · hunk { $number }/{ $of }

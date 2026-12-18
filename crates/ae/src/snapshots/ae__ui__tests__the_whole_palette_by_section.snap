@@ -2,133 +2,242 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-Command palette  »                                                      
-movement                                                                
-:                         end of line                                   
-;                         next character                                
-<backtab>                 previous match of the last search             
-<pagedown>                a screen down                                 
-<pageup>                  a screen up                                   
-g -                       go to a line                                  
-j                         previous character                            
-J                         start of line                                 
-k                         line below                                    
-K                         end of file                                   
-l                         line above                                    
-L                         start of file                                 
-p k                       half a screen down                            
-p l                       half a screen up                              
-SPC f                     search                                        
-TAB                       next match of the last search                 
-w                         word                                          
-w ;                       next word                                     
-w j                       previous word                                 
-W                         paragraph                                     
-W k                       next paragraph                                
-W l                       previous paragraph                            
-editing                                                                 
-! u                       redo                                          
-! U                       redo everything undone                        
-- k                       move the line down                            
-- l                       move the line up                              
-- RET                     open a line below                             
-- S-RET                   open a line above                             
-.                         repeat the last command that changed the text 
-c                         copy                                          
-d                         delete                                        
-M-SPC                     enter insert mode                             
-SPC r                     search and replace                            
-SPC SPC                   sequential mode                               
-u                         undo                                          
-U                         undo back to the last save                    
-x                         cut                                           
-y                         paste                                         
-> enter-visual            enter visual mode                             
-selections                                                              
-s                         mark selection                                
-S                         select all                                    
-| !                       invert the selections                         
-| /                       split the selections into lines               
-| ;                       next selection becomes primary                
-| a                       select every occurrence                       
-| f                       select the matches of a pattern               
-| j                       previous selection becomes primary            
-| k                       add a cursor below                            
-| l                       add a cursor above                            
-| RET                     keep the selections matching a pattern        
-| TAB                     select the next occurrence                    
-| u                       remove the primary selection                  
-| U                       remove the selections matching a pattern      
-> keep-primary-selection  keep only the primary selection               
-windows                                                                 
-# +                       grow this window                              
-# -                       shrink this window                            
-# /                       flip this split between side-by-side and stack
-# 1                       go to window 1                                
-# 2                       go to window 2                                
-# 3                       go to window 3                                
-# 4                       go to window 4                                
-# 5                       go to window 5                                
-# 6                       go to window 6                                
-# 7                       go to window 7                                
-# 8                       go to window 8                                
-# 9                       go to window 9                                
-# =                       equalize window sizes                         
-# q 1                     close window 1                                
-# q 2                     close window 2                                
-# q 3                     close window 3                                
-# q 4                     close window 4                                
-# q 5                     close window 5                                
-# q 6                     close window 6                                
-# q 7                     close window 7                                
-# q 8                     close window 8                                
-# q 9                     close window 9                                
-# q ;                     close the window to the right                 
-# q j                     close the window to the left                  
-# q k                     close the window below                        
-# q l                     close the window above                        
-# q q                     close this window                             
-# Q                       keep only this window                         
-# RET                     zoom this window (fullscreen)                 
-* #                       window list                                   
-/ -                       toggle visual line wrap                       
-/ ;                       split to the right                            
-/ j                       split to the left                             
-/ k                       split below                                   
-/ l                       split above                                   
-M-;                       go to the window on the right                 
-M-j                       go to the window on the left                  
-M-k                       go to the window below                        
-M-l                       go to the window above                        
-> resize-grow-height      grow height                                   
-> resize-grow-width       grow width                                    
-> resize-shrink-height    shrink height                                 
-> resize-shrink-width     shrink width                                  
-buffers and files                                                       
-* b                       buffer list                                   
-Ctrl+o                    open file                                     
-Ctrl+r                    reload the buffer from disk                   
-Ctrl+s                    save                                          
-M-b                       previous buffer (this window)                 
-> close-buffer            close the current buffer                      
-history and review                                                      
-* >                       message history                               
-* @                       list checkpoints                              
-* h                       review — choose the checkpoint                
-@ -                       authorship (file history)                     
-@ =                       diff between checkpoints                      
-@ h                       review the most recent AI session             
-@ n                       new checkpoint                                
-@ r                       restore checkpoint                            
-@ z                       ! delete project history                      
-g h                       go to the current hunk                        
-system                                                                  
-* *                       the lists                                     
-* SPC                     command palette                               
-<f1>                      the manual of the keys                        
->                         command line                                  
-?                         explain keys                                  
-? SPC                     explain a command                             
-Ctrl+q                    quit the editor                               
-> intro                   show the start screen                         
-> sponsor                 how to support ae
+1                                                                                                                                                                         
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 122/122 ─╮                                   
+                                   │ »   type to filter                                                                               │                                   
+                                   ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
+                                   │  movement                                                                                        │                                   
+                                   │▌ end of line                                       movement                                   :  │                                   
+                                   │  next character                                    movement                                   ;  │                                   
+                                   │  previous match of the last search                 movement                           <backtab>  │                                   
+                                   │  a screen down                                     movement                          <pagedown>  │                                   
+                                   │  a screen up                                       movement                            <pageup>  │                                   
+                                   │  go to a line                                      movement                                 g -  │                                   
+                                   │  previous character                                movement                                   j  │                                   
+                                   │  start of line                                     movement                                   J  │                                   
+                                   │  line below                                        movement                                   k  │                                   
+                                   │  end of file                                       movement                                   K  │                                   
+                                   │  line above                                        movement                                   l  │                                   
+                                   │  start of file                                     movement                                   L  │                                   
+                                   │  half a screen down                                movement                                 p k  │                                   
+                                   │  half a screen up                                  movement                                 p l  │                                   
+                                   │  search                                            movement                               SPC f  │                                   
+                                   │  next match of the last search                     movement                                 TAB  │                                   
+                                   │  word                                              movement                                   w  │                                   
+                                   │  next word                                         movement                                 w ;  │                                   
+                                   │  previous word                                     movement                                 w j  │                                   
+                                   │  paragraph                                         movement                                   W  │                                   
+                                   │  next paragraph                                    movement                                 W k  │                                   
+                                   │  previous paragraph                                movement                                 W l  │                                   
+                                   │  editing                                                                                         │                                   
+                                   │  redo                                              editing                                  ! u  │                                   
+                                   │  redo everything undone                            editing                                  ! U  │                                   
+                                   │  move the line down                                editing                                  - k  │                                   
+                                   │  move the line up                                  editing                                  - l  │                                   
+                                   │  open a line below                                 editing                                - RET  │                                   
+                                   │  open a line above                                 editing                              - S-RET  │                                   
+                                   │  repeat the last command that changed the text     editing                                    .  │                                   
+                                   │  copy                                              editing                                    c  │                                   
+                                   │  delete                                            editing                                    d  │                                   
+                                   │  enter insert mode                                 editing                                M-SPC  │                                   
+                                   │  search and replace                                editing                                SPC r  │                                   
+                                   │  sequential mode                                   editing                              SPC SPC  │                                   
+                                   │  undo                                              editing                                    u  │                                   
+                                   │  undo back to the last save                        editing                                    U  │                                   
+                                   │  cut                                               editing                                    x  │                                   
+                                   │  paste                                             editing                                    y  │                                   
+                                   │  enter visual mode                                 editing                       > enter-visual  │                                   
+                                   │  selections                                                                                      │                                   
+                                   │  mark selection                                    selections                                 s  │                                   
+                                   │  select all                                        selections                                 S  │                                   
+                                   │  invert the selections                             selections                               | !  │                                   
+                                   │  split the selections into lines                   selections                               | /  │                                   
+                                   │  next selection becomes primary                    selections                               | ;  │                                   
+                                   │  select every occurrence                           selections                               | a  │                                   
+                                   │  select the matches of a pattern                   selections                               | f  │                                   
+                                   │  previous selection becomes primary                selections                               | j  │                                   
+                                   │  add a cursor below                                selections                               | k  │                                   
+                                   │  add a cursor above                                selections                               | l  │                                   
+                                   │  keep the selections matching a pattern            selections                             | RET  │                                   
+                                   │  select the next occurrence                        selections                             | TAB  │                                   
+                                   │  remove the primary selection                      selections                               | u  │                                   
+                                   │  remove the selections matching a pattern          selections                               | U  │                                   
+                                   │  keep only the primary selection                   selections          > keep-primary-selection  │                                   
+                                   │  windows                                                                                         │                                   
+                                   │  grow this window                                  windows                                  # +  │                                   
+                                   │  shrink this window                                windows                                  # -  │                                   
+                                   │  flip this split between side-by-side and stacked  windows                                  # /  │                                   
+                                   │  go to window 1                                    windows                                  # 1  │                                   
+                                   │  go to window 2                                    windows                                  # 2  │                                   
+                                   │  go to window 3                                    windows                                  # 3  │                                   
+                                   │  go to window 4                                    windows                                  # 4  │                                   
+                                   │  go to window 5                                    windows                                  # 5  │                                   
+                                   │  go to window 6                                    windows                                  # 6  │                                   
+                                   │  go to window 7                                    windows                                  # 7  │                                   
+                                   │  go to window 8                                    windows                                  # 8  │                                   
+                                   │  go to window 9                                    windows                                  # 9  │                                   
+                                   │  equalize window sizes                             windows                                  # =  │                                   
+                                   │  close window 1                                    windows                                # q 1  │                                   
+                                   │  close window 2                                    windows                                # q 2  │                                   
+                                   │  close window 3                                    windows                                # q 3  │                                   
+                                   │  close window 4                                    windows                                # q 4  │                                   
+                                   │  close window 5                                    windows                                # q 5  │                                   
+                                   │  close window 6                                    windows                                # q 6  │                                   
+                                   │  close window 7                                    windows                                # q 7  │                                   
+                                   │  close window 8                                    windows                                # q 8  │                                   
+                                   │  close window 9                                    windows                                # q 9  │                                   
+                                   │  close the window to the right                     windows                                # q ;  │                                   
+                                   │  close the window to the left                      windows                                # q j  │                                   
+                                   │  close the window below                            windows                                # q k  │                                   
+                                   │  close the window above                            windows                                # q l  │                                   
+                                   │  close this window                                 windows                                # q q  │                                   
+                                   │  keep only this window                             windows                                  # Q  │                                   
+                                   │  zoom this window (fullscreen)                     windows                                # RET  │                                   
+                                   │  window list                                       windows                                  * #  │                                   
+                                   │  toggle visual line wrap                           windows                                  / -  │                                   
+                                   │  split to the right                                windows                                  / ;  │                                   
+                                   │  split to the left                                 windows                                  / j  │                                   
+                                   │  split below                                       windows                                  / k  │                                   
+                                   │  split above                                       windows                                  / l  │                                   
+                                   │  go to the window on the right                     windows                                  M-;  │                                   
+                                   │  go to the window on the left                      windows                                  M-j  │                                   
+                                   │  go to the window below                            windows                                  M-k  │                                   
+                                   │  go to the window above                            windows                                  M-l  │                                   
+                                   │  grow height                                       windows                 > resize-grow-height  │                                   
+                                   │  grow width                                        windows                  > resize-grow-width  │                                   
+                                   │  shrink height                                     windows               > resize-shrink-height  │                                   
+                                   │  shrink width                                      windows                > resize-shrink-width  │                                   
+                                   │  buffers and files                                                                               │                                   
+                                   │  buffer list                                       buffers and files                        * b  │                                   
+                                   │  open file                                         buffers and files                     Ctrl+o  │                                   
+                                   │  reload the buffer from disk                       buffers and files                     Ctrl+r  │                                   
+                                   │  save                                              buffers and files                     Ctrl+s  │                                   
+                                   │  previous buffer (this window)                     buffers and files                        M-b  │                                   
+                                   │  close the current buffer                          buffers and files             > close-buffer  │                                   
+                                   │  history and review                                                                              │                                   
+                                   │  message history                                   history and review                       * >  │                                   
+                                   │  list checkpoints                                  history and review                       * @  │                                   
+                                   │  review — choose the checkpoint                    history and review                       * h  │                                   
+                                   │  authorship (file history)                         history and review                       @ -  │                                   
+                                   │  diff between checkpoints                          history and review                       @ =  │                                   
+                                   │  review the most recent AI session                 history and review                       @ h  │                                   
+                                   │  new checkpoint                                    history and review                       @ n  │                                   
+                                   │  restore checkpoint                                history and review                       @ r  │                                   
+                                   │  ! delete project history                          history and review                       @ z  │                                   
+                                   │  go to the current hunk                            history and review                       g h  │                                   
+                                   │  system                                                                                          │                                   
+                                   │  the lists                                         system                                   * *  │                                   
+                                   │  command palette                                   system                                 * SPC  │                                   
+                                   │  the manual of the keys                            system                                  <f1>  │                                   
+                                   │  command line                                      system                                     >  │                                   
+                                   │  explain keys                                      system                                     ?  │                                   
+                                   │  explain a command                                 system                                 ? SPC  │                                   
+                                   │  quit the editor                                   system                                Ctrl+q  │                                   
+                                   │  show the start screen                             system                               > intro  │                                   
+                                   │  how to support ae                                 system                             > sponsor  │                                   
+                                   ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
+                                   │ enter run   ↑↓ move   tab name                                                         esc close │                                   
+                                   ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                                   
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+                                                                                                                                                                          
+[V] [no name]                                                                                                                                                          1:1

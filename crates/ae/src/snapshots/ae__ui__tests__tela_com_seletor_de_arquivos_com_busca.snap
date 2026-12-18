@@ -1,7 +1,6 @@
 ---
 source: crates/ae/src/ui.rs
-assertion_line: 2297
 expression: rendered
 ---
-Open file  »  widget                              
+files  »  widget                                  
 widget.rs

@@ -11,9 +11,9 @@ use ratatui::widgets::Paragraph;
 use ae_keys::{CatalogEntry, Key, PendingHint};
 use ae_translations::tr;
 
-use crate::app::{AnswerPart, App, PromptKind, checkpoint_row};
+use crate::app::{AnswerPart, App, CheckpointPreview, PromptKind, checkpoint_label};
 use crate::command_line::{CommandLine, CommandLineMode};
-use crate::list::{self, ListKind, ListRow, ListView, PickList, Place, Tone};
+use crate::list::{self, ListKind, ListRow, ListView, PickList, Place, PreviewLine, Tone};
 use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 
@@ -37,13 +37,15 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let root = frame.area();
 
-    if draw_open_list(frame, root, app) {
-        return;
-    }
-
-    app.expire_status_message_if_needed();
-
-    let echo_lines = echo_area_lines(app, root.width as usize);
+    // An open list floats over the windows, which are drawn as usual
+    // behind it. Its messages are in it, so the echo area keeps still.
+    let list_open = list_is_open(app);
+    let echo_lines = if list_open {
+        vec![Line::default()]
+    } else {
+        app.expire_status_message_if_needed();
+        echo_area_lines(app, root.width as usize)
+    };
     let echo_height = (echo_lines.len() as u16).max(1);
 
     // The old single root split was [text_area, status_area,
@@ -173,11 +175,15 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         }
     }
 
+    draw_echo_area(frame, echo_area, &echo_lines);
+    if list_open {
+        draw_open_list(frame, root, app);
+        return;
+    }
+
     if app.modal.pending_window_labels() {
         draw_window_labels(frame, app, &drawn_windows);
     }
-
-    draw_echo_area(frame, echo_area, &echo_lines);
 
     if app.command_line.is_some() {
         place_command_line_cursor(frame, echo_area, app);
@@ -213,23 +219,48 @@ fn draw_window_separator(frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// Draws the list that is open over the windows, if there is one, and
-/// says whether it did. They all go through [`list::draw`]: here is only
-/// what each one puts in it.
-fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> bool {
+/// Whether a list is open over the windows.
+fn list_is_open(app: &App) -> bool {
+    app.overlay.is_some()
+        || app.palette.is_some()
+        || app.file_selector.is_some()
+        || app.pick_list.is_some()
+        || app.review_picker.is_some()
+}
+
+/// The keys every list moves with, from the catalog.
+fn list_key(
+    catalog: &ae_translations::Catalog,
+    key: &'static str,
+    what: &str,
+) -> (&'static str, String) {
+    (key, catalog.get(&format!("list-key-{what}")))
+}
+
+/// Draws the list that is open over the windows. They all go through
+/// [`list::draw`]: here is only what each one puts in it.
+fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
     let catalog = app.catalog();
     let message = app.status_message();
+    let theme = app.theme();
+    let close = list_key(catalog, "esc", "close");
+    let moves = list_key(catalog, "↑↓", "move");
     if let Some(overlay) = &app.overlay {
         let view = ListView {
             title: overlay.title.clone(),
             query: None,
+            placeholder: None,
             len: overlay.lines.len(),
             row: &|n| ListRow::plain(overlay.lines[n].clone()),
             place: Place::Scrolled(overlay.scroll as usize),
             empty: None,
             message,
+            count: None,
+            full_len: overlay.lines.len(),
+            keys: vec![list_key(catalog, "↑↓", "scroll"), close],
+            preview: None,
         };
-        list::draw(frame, area, &view);
+        list::draw(frame, area, theme, &view);
     } else if let Some(palette) = &app.palette {
         draw_palette(frame, area, app, palette);
     } else if let Some(selector) = &app.file_selector {
@@ -237,6 +268,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> bool {
         let view = ListView {
             title: tr!(catalog, "file-selector-prompt"),
             query: Some(&selector.query),
+            placeholder: Some(tr!(catalog, "list-filter")),
             len: paths.len(),
             row: &|n| ListRow::plain(paths[n].display().to_string()),
             place: Place::Selected(selector.selected),
@@ -247,43 +279,168 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> bool {
                 tr!(catalog, "file-selector-empty")
             }),
             message,
+            count: Some((paths.len(), selector.total())),
+            full_len: selector.total(),
+            keys: vec![list_key(catalog, "enter", "open"), moves, close],
+            preview: None,
         };
-        list::draw(frame, area, &view);
+        list::draw(frame, area, theme, &view);
     } else if let Some(picked) = &app.pick_list {
         draw_pick_list(frame, area, app, picked);
     } else if let Some(picker) = &app.review_picker {
         let checkpoints = picker.checkpoints();
+        let now = ae_history::now_unix();
+        let row = |n: usize| {
+            let checkpoint = &checkpoints[n];
+            let author = crate::app::format_author(catalog, &checkpoint.author);
+            let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
+            ListRow {
+                key: None,
+                lead: Some(ae_history::format_short_timestamp(
+                    checkpoint.created_at,
+                    now,
+                )),
+                text: checkpoint_label(catalog, checkpoint, checkpoints),
+                area: Some((author, if ai { Tone::Ai } else { Tone::Dim })),
+                tone: Tone::Plain,
+            }
+        };
+        let preview = checkpoints
+            .get(picker.selected)
+            .zip(picker.preview.as_ref())
+            .map(|(checkpoint, preview)| checkpoint_preview(app, checkpoint, preview));
         let view = ListView {
             title: tr!(catalog, "review-picker-title"),
             query: None,
+            placeholder: None,
             len: checkpoints.len(),
-            row: &|n| ListRow::plain(checkpoint_row(catalog, &checkpoints[n], checkpoints)),
+            row: &row,
             place: Place::Selected(picker.selected),
             empty: None,
             message,
+            count: Some((checkpoints.len(), checkpoints.len())),
+            full_len: checkpoints.len(),
+            keys: vec![list_key(catalog, "enter", "review"), moves, close],
+            preview,
         };
-        list::draw(frame, area, &view);
-    } else {
-        return false;
+        list::draw(frame, area, theme, &view);
     }
-    true
+}
+
+/// Beside a checkpoint to review from: who made it and when, the files
+/// changed since, and the first hunk in the authorship colours.
+fn checkpoint_preview(
+    app: &App,
+    checkpoint: &ae_history::CheckpointManifest,
+    preview: &CheckpointPreview,
+) -> Vec<PreviewLine> {
+    let catalog = app.catalog();
+    let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
+    let kind = if checkpoint.automatic {
+        tr!(catalog, "checkpoint-kind-automatic")
+    } else {
+        tr!(catalog, "checkpoint-kind-named")
+    };
+    let author = crate::app::format_author(catalog, &checkpoint.author);
+    let when = ae_history::format_short_timestamp(checkpoint.created_at, ae_history::now_unix());
+    let mut lines = vec![
+        PreviewLine {
+            left: vec![(kind, Tone::Dim)],
+            right: Some((
+                format!("{author} · {when}"),
+                if ai { Tone::Ai } else { Tone::Dim },
+            )),
+            ..PreviewLine::default()
+        },
+        PreviewLine::default(),
+    ];
+    if preview.files.is_empty() {
+        lines.push(PreviewLine::text(
+            tr!(catalog, "review-preview-nothing"),
+            Tone::Dim,
+        ));
+        return lines;
+    }
+    const FILES_SHOWN: usize = 5;
+    for (file, added, removed) in preview.files.iter().take(FILES_SHOWN) {
+        lines.push(PreviewLine {
+            left: vec![(file.clone(), Tone::Plain)],
+            right: Some((format!("+{added} -{removed}"), Tone::Dim)),
+            ..PreviewLine::default()
+        });
+    }
+    if preview.files.len() > FILES_SHOWN {
+        lines.push(PreviewLine::text(
+            tr!(catalog, "review-preview-more", "count" => preview.files.len() - FILES_SHOWN),
+            Tone::Dim,
+        ));
+    }
+    let Some(hunk) = &preview.first else {
+        return lines;
+    };
+    lines.push(PreviewLine::default());
+    lines.push(PreviewLine {
+        left: vec![(
+            tr!(
+                catalog,
+                "review-preview-hunk",
+                "file" => hunk.file.clone(),
+                "number" => hunk.number,
+                "of" => hunk.of
+            ),
+            Tone::Faint,
+        )],
+        rule: true,
+        ..PreviewLine::default()
+    });
+    let last = (hunk.before_start_line + hunk.before.lines().count())
+        .max(hunk.after_start_line + hunk.after.lines().count());
+    let width = last.to_string().len();
+    let diff_line = |sign: char, number: usize, text: &str, tone: Tone| PreviewLine {
+        left: vec![(
+            format!("{sign} {number:>width$}  {}", text.replace('\t', "    ")),
+            tone,
+        )],
+        fill: Some(tone),
+        ..PreviewLine::default()
+    };
+    for (i, text) in hunk.before.lines().enumerate() {
+        lines.push(diff_line(
+            '-',
+            hunk.before_start_line + i,
+            text,
+            Tone::Removed,
+        ));
+    }
+    let added = if hunk.by_ai {
+        Tone::AddedByAi
+    } else {
+        Tone::Added
+    };
+    for (i, text) in hunk.after.lines().enumerate() {
+        lines.push(diff_line('+', hunk.after_start_line + i, text, added));
+    }
+    lines
 }
 
 /// The buffers, the windows or the lists: names to choose from.
 fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
     let catalog = app.catalog();
-    let (title, empty) = match picked.kind {
+    let (title, empty, enter) = match picked.kind {
         ListKind::Buffers => (
             tr!(catalog, "buffer-list-prompt"),
             tr!(catalog, "buffer-list-empty"),
+            "open",
         ),
         ListKind::Windows => (
             tr!(catalog, "window-list-prompt"),
             tr!(catalog, "window-list-empty"),
+            "go",
         ),
         ListKind::Lists => (
             tr!(catalog, "list-list-prompt"),
             tr!(catalog, "list-list-empty"),
+            "open",
         ),
     };
     let row = |n: usize| {
@@ -293,55 +450,85 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
         let modified = if item.modified { " [+]" } else { "" };
         ListRow {
             key: item.key.clone(),
+            lead: None,
             text: format!("{}{modified}", item.name),
+            area: None,
             tone: if item.special { Tone::Dim } else { Tone::Plain },
         }
     };
+    // Where the line is short, the keys at its end go first: `Tab` before
+    // `Delete`.
+    let mut keys = vec![
+        list_key(catalog, "enter", enter),
+        list_key(catalog, "↑↓", "move"),
+    ];
+    if picked.kind == ListKind::Buffers {
+        keys.push(list_key(catalog, "del", "close-buffer"));
+    }
+    keys.push(list_key(catalog, "tab", "name"));
+    keys.push(list_key(catalog, "esc", "close"));
     let view = ListView {
         title,
         query: Some(&picked.query),
+        placeholder: Some(tr!(catalog, "list-filter")),
         len: picked.len(),
         row: &row,
         place: Place::Selected(picked.selected),
         empty: Some(empty),
         message: app.status_message(),
+        count: Some((picked.len(), picked.total())),
+        full_len: picked.total(),
+        keys,
+        preview: None,
     };
-    list::draw(frame, area, &view);
+    list::draw(frame, area, app.theme(), &view);
 }
 
 /// The command palette (`* Space`, docs/keys.md §5.9). With an empty
 /// search, a title row opens each section
-/// (`Palette::section_title_at`). A command without a key shows its
-/// command-line form in the keys' column (`shortcut_label`); a
-/// destructive one takes the alarm colour, and a `!` for where the
-/// colour doesn't stand out (the selection).
+/// (`Palette::section_title_at`). Each command shows its area dim and,
+/// on the right, its keys, or its command-line form when it has none
+/// (`shortcut_label`); a destructive one takes the alarm colour, and a
+/// `!` for where the colour doesn't stand out.
 ///
 /// Once the command takes an argument there is nothing left to choose:
 /// what is typed is the argument, over its signature
 /// (docs/decisions/0013-linha-de-comando.md).
 fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
     let catalog = app.catalog();
-    let title = match palette.purpose {
-        PalettePurpose::Run => tr!(catalog, "palette-prompt"),
-        PalettePurpose::Explain => tr!(catalog, "palette-explain-prompt"),
+    let (title, enter) = match palette.purpose {
+        PalettePurpose::Run => (tr!(catalog, "palette-prompt"), "run"),
+        PalettePurpose::Explain => (tr!(catalog, "palette-explain-prompt"), "explain"),
     };
     let message = app.status_message();
+    let close = list_key(catalog, "esc", "close");
     if let Some((command_name, argument)) = palette.argument_state() {
         let view = ListView {
             title,
             query: Some(&format!("{command_name} {argument}")),
+            placeholder: None,
             len: 0,
             row: &|_| ListRow::plain(String::new()),
             place: Place::Selected(0),
             empty: app.command_line_signature(),
             message,
+            count: None,
+            full_len: palette.total(),
+            keys: vec![
+                list_key(catalog, "enter", "run"),
+                list_key(catalog, "tab", "complete"),
+                list_key(catalog, "↑↓", "history"),
+                close,
+            ],
+            preview: None,
         };
-        list::draw(frame, area, &view);
+        list::draw(frame, area, app.theme(), &view);
         return;
     }
 
     let mut rows = Vec::new();
     let mut selected_row = 0;
+    let mut shown = 0;
     for (position, entry) in palette.visible_entries().enumerate() {
         if let Some(title) = palette.section_title_at(position) {
             rows.push(PaletteRow::Title(title));
@@ -350,19 +537,30 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
             selected_row = rows.len();
         }
         rows.push(PaletteRow::Entry(entry));
+        shown += 1;
     }
     let row = |n: usize| match &rows[n] {
         PaletteRow::Title(key) => ListRow {
             key: None,
+            lead: None,
             text: catalog.get(key),
+            area: None,
             tone: Tone::Dim,
         },
         PaletteRow::Entry(entry) => {
             let alarm = if entry.destructive { "! " } else { "" };
             let description = with_aliases(&entry.description, &entry.aliases);
+            let area = entry.group.as_ref().map(|group| {
+                (
+                    catalog.get(&format!("palette-group-{}", group.name)),
+                    Tone::Dim,
+                )
+            });
             ListRow {
                 key: Some(shortcut_label(entry)),
+                lead: None,
                 text: format!("{alarm}{description}"),
+                area,
                 tone: if entry.destructive {
                     Tone::Alarm
                 } else {
@@ -374,13 +572,23 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
     let view = ListView {
         title,
         query: Some(&palette.query),
+        placeholder: Some(tr!(catalog, "list-filter")),
         len: rows.len(),
         row: &row,
         place: Place::Selected(selected_row),
         empty: Some(tr!(catalog, "palette-empty")),
         message,
+        count: Some((shown, palette.total())),
+        full_len: palette.total(),
+        keys: vec![
+            list_key(catalog, "enter", enter),
+            list_key(catalog, "↑↓", "move"),
+            list_key(catalog, "tab", "name"),
+            close,
+        ],
+        preview: None,
     };
-    list::draw(frame, area, &view);
+    list::draw(frame, area, app.theme(), &view);
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
@@ -941,7 +1149,7 @@ fn styled_line(
 /// A `ui.*` theme scope as a ratatui style to lay **over** the text's
 /// own (syntax) style — only what the scope declares, nothing
 /// inherited from `"text"`, unlike [`resolved_style`].
-fn ui_scope_style(theme: &ae_config::Theme, key: &str) -> Style {
+pub(crate) fn ui_scope_style(theme: &ae_config::Theme, key: &str) -> Style {
     let scope = theme.style(key);
     let mut style = Style::default();
     if let Some((r, g, b)) = scope.fg {
@@ -2477,6 +2685,190 @@ mod tests {
         insta::assert_snapshot!(rendered);
     }
 
+    /// A screen of text for a list to float over.
+    fn app_on_some_text() -> App {
+        let text: String = (1..=60)
+            .map(|n| format!("line {n} of the text behind the box, which stays there\n"))
+            .collect();
+        let mut document = Document::empty();
+        let mut cursor = ae_text::Cursor::at_start();
+        document.replace_all(&mut cursor, &text);
+        document.set_cursor(&mut cursor, 0);
+        App::with_layout(document, Layout::Qwerty)
+    }
+
+    #[test]
+    fn every_list_floats_in_a_box_over_the_text() {
+        for (width, height) in [(80, 24), (160, 44)] {
+            let mut app = app_on_some_text();
+            app.run_command("split-right");
+            for (name, keys) in [
+                ("palette", "* SPC"),
+                ("palette_filtered", "* SPC w i n"),
+                ("palette_arguments", "* SPC g o t o - l i n e SPC"),
+                ("explain", "? SPC"),
+                ("buffers", "* b"),
+                ("windows", "* #"),
+                ("lists", "* *"),
+            ] {
+                app.press_keys(keys);
+                insta::assert_snapshot!(
+                    format!("list_box_{name}_{width}x{height}"),
+                    render_to_string(&mut app, width, height)
+                );
+                app.press_keys("ESC");
+            }
+        }
+    }
+
+    #[test]
+    fn the_checkpoints_to_review_show_a_preview() {
+        let (project, state, mut app) = setup_review_project(&[
+            ("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n"),
+            ("b.txt", "bee\n", "bee\nhive\n"),
+        ]);
+        let proj = ae_history::ProjectId::discover(project.path()).unwrap();
+        let history_dir = proj.ensure_history_dir(state.path()).unwrap();
+        ae_history::create_checkpoint(
+            &history_dir,
+            "by hand",
+            ae_history::Author::User,
+            200,
+            false,
+            &[],
+        )
+        .unwrap();
+        app.press_keys("* h");
+        // Times are shown in the machine's own zone.
+        let now = ae_history::now_unix();
+        let rendered = |app: &mut App, width, height| {
+            render_to_string(app, width, height)
+                .replace(&ae_history::format_short_timestamp(100, now), "1970-01-01")
+                .replace(&ae_history::format_short_timestamp(200, now), "1970-01-01")
+        };
+        insta::assert_snapshot!("checkpoint_preview_100x30", rendered(&mut app, 100, 30));
+        insta::assert_snapshot!("checkpoint_preview_80x24", rendered(&mut app, 80, 24));
+        app.press_keys("<up>");
+        insta::assert_snapshot!(
+            "checkpoint_preview_nothing_changed",
+            rendered(&mut app, 100, 30)
+        );
+    }
+
+    /// The text read in a box wraps instead of being cut.
+    #[test]
+    fn a_text_to_read_wraps_in_the_box() {
+        let mut app = app_on_some_text();
+        app.overlay = Some(crate::app::Overlay {
+            title: "a text".to_string(),
+            lines: vec!["word ".repeat(30), String::new(), "the end".to_string()],
+            scroll: 0,
+        });
+        insta::assert_snapshot!(render_to_string(&mut app, 80, 24));
+    }
+
+    #[test]
+    fn a_small_terminal_gets_the_list_over_the_whole_screen() {
+        for (width, height) in [(59, 24), (80, 14)] {
+            let mut app = app_on_some_text();
+            app.press_keys("* SPC");
+            let screen = render_to_string(&mut app, width, height);
+            assert!(
+                screen.starts_with("commands  »"),
+                "{width}x{height}:\n{screen}"
+            );
+            assert!(!screen.contains('╭'));
+            assert!(!screen.contains("line 1 of"), "nothing behind it");
+        }
+        let mut app = app_on_some_text();
+        app.press_keys("* SPC");
+        let screen = render_to_string(&mut app, 60, 15);
+        assert!(
+            screen.contains('╭') && screen.contains("line 1 of"),
+            "{screen}"
+        );
+    }
+
+    /// The box over the text, in the theme's colours: the text behind
+    /// dimmed, the selected row lighter with a ▌, the matched letters in
+    /// the cursor's colour.
+    #[test]
+    fn the_box_takes_its_colours_from_the_theme() {
+        let cell = |terminal: &Terminal<TestBackend>, x: u16, y: u16| {
+            terminal.backend().buffer()[(x, y)].clone()
+        };
+        let find = |terminal: &Terminal<TestBackend>, text: &str| -> (u16, u16) {
+            let buffer = terminal.backend().buffer();
+            for y in 0..buffer.area.height {
+                let row: String = (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect();
+                if let Some(at) = row.find(text) {
+                    return (row[..at].chars().count() as u16, y);
+                }
+            }
+            panic!("{text:?} not on screen");
+        };
+        let rgb = |(r, g, b): (u8, u8, u8)| Color::Rgb(r, g, b);
+        let theme = ae_config::Theme::default();
+        let mut app = app_on_some_text();
+        app.press_keys("* SPC w i n");
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+
+        // Behind: the same characters, in the backdrop colour.
+        let behind = cell(&terminal, 3, 0);
+        assert_eq!(behind.symbol(), "l");
+        assert_eq!(behind.fg, rgb(theme.style("ui.backdrop").fg.unwrap()));
+
+        let (x, y) = find(&terminal, "▌");
+        let selected_bg = rgb(theme.style("ui.list.selected").bg.unwrap());
+        let accent = rgb(theme.style("ui.cursor").fg.unwrap());
+        assert_eq!(cell(&terminal, x, y).fg, accent);
+        assert_eq!(cell(&terminal, x + 5, y).bg, selected_bg);
+        let row: String = (x..x + 40)
+            .map(|x| cell(&terminal, x, y).symbol().to_string())
+            .collect();
+        let w = row.find("win").expect("the best match is a window command") as u16;
+        assert_eq!(cell(&terminal, x + w, y).fg, accent);
+        assert_eq!(
+            cell(&terminal, x + w + 3, y).fg,
+            rgb(theme.style("ui.list.selected").fg.unwrap())
+        );
+
+        let (x, y) = find(&terminal, "╭");
+        assert_eq!(
+            cell(&terminal, x, y).fg,
+            rgb(theme.style("ui.list.border").fg.unwrap())
+        );
+        let (x, y) = find(&terminal, "»");
+        assert_eq!(cell(&terminal, x, y).fg, accent);
+
+        // A theme of one's own restyles it.
+        let mut app = app_on_some_text();
+        app.attach_theme(
+            ae_config::Theme::over_default("[\"ui.list.selected\"]\nbg = \"#112233\"\n").unwrap(),
+        );
+        app.press_keys("* SPC");
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let (x, y) = find(&terminal, "▌");
+        assert_eq!(cell(&terminal, x + 3, y).bg, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    /// Esc leaves the screen as it was before the list opened.
+    #[test]
+    fn esc_brings_back_the_screen_as_it_was() {
+        for keys in ["* SPC", "* b", "* #", "* *", "? SPC"] {
+            let mut app = app_on_some_text();
+            app.press_keys("k k k k");
+            let before = render_to_string(&mut app, 80, 24);
+            app.press_keys(keys);
+            assert_ne!(render_to_string(&mut app, 80, 24), before, "{keys}");
+            app.press_keys("ESC");
+            assert_eq!(render_to_string(&mut app, 80, 24), before, "{keys}");
+        }
+    }
+
     #[test]
     fn tela_com_mensagem_longa_cortada() {
         let mut document = Document::empty();
@@ -2961,7 +3353,7 @@ mod tests {
     fn the_whole_palette_by_section() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.press_keys("* SPC");
-        let rendered = render_to_string(&mut app, 72, 139);
+        let rendered = render_to_string(&mut app, 170, 240);
         insta::assert_snapshot!(rendered);
     }
 

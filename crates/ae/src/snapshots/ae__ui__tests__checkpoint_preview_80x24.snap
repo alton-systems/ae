@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/ui.rs
+expression: "rendered(&mut app, 80, 24)"
+---
+1                                                                               
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+          ╭─ review from a checkpoint ───────────────────────── 2/2 ─╮          
+          │  1970-01-01  by hand  │ automatic       AI (claude-code) │          
+          │▌ 1970-01-01  before…  │                                  │          
+          │                       │ a.txt                      +2 -1 │          
+          │                       │ b.txt                      +1 -0 │          
+          │                       │                                  │          
+          │                       │ ─ a.txt · hunk 1/2 ───────────── │          
+          │                       │ - 2  two                         │          
+          │                       │ + 2  2                           │          
+          │                       │                                  │          
+          │                       │                                  │          
+          ├───────────────────────┴──────────────────────────────────┤          
+          │ enter review   ↑↓ move                         esc close │          
+          ╰──────────────────────────────────────────────────────────╯          
+                                                                                
+                                                                                
+                                                                                
+[V] [no name]                                                                1:1

@@ -155,6 +155,11 @@ impl FileSelector {
         }
     }
 
+    /// Every path known so far, matching or not.
+    pub fn total(&self) -> usize {
+        self.display.len()
+    }
+
     pub fn is_scanning(&self) -> bool {
         self.receiver.is_some()
     }

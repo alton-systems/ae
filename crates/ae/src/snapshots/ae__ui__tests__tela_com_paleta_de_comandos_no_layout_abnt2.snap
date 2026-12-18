@@ -1,7 +1,6 @@
 ---
 source: crates/ae/src/ui.rs
-assertion_line: 2180
 expression: rendered
 ---
-Command palette  »  next character                
+commands  »  next character                       
 ç  next character
