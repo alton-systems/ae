@@ -2679,9 +2679,10 @@ mod tests {
 
         // Times are shown in the machine's own zone; the snapshot uses
         // UTC's.
+        let now = ae_history::now_unix();
         let rendered = render_to_string(&mut app, 80, 10)
-            .replace(&ae_history::format_timestamp(100), "1970-01-01 00:01:40")
-            .replace(&ae_history::format_timestamp(200), "1970-01-01 00:03:20");
+            .replace(&ae_history::format_short_timestamp(100, now), "1970-01-01")
+            .replace(&ae_history::format_short_timestamp(200, now), "1970-01-01");
         insta::assert_snapshot!(rendered);
     }
 
