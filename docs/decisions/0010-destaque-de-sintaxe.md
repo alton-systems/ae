@@ -239,3 +239,14 @@ desconhecida.
 
 - docs/decisions/0021-nmd-notebook-format.md — a new grammar to add, `nmd`.
 - docs/decisions/0023-authorship-beyond-the-commit.md — the layers drawn over the highlighting (§4 above) share one presentation.
+
+## Amendment (2026-12-17): scopes that show a state
+
+The lists' box (crates/zigen/SPEC.md §5.15) draws the AI's lines and
+removed lines in the reserved colours, so those come from the theme
+too. The scopes that stand for a state, `ui.state.ai`,
+`ui.state.alarm`, `ui.diff.ai` and `ui.diff.removed`
+(`ae_config::STATE_SCOPES`), have them by default and never warn. The
+rule above still holds everywhere else: syntax and every other `ui.*`
+scope stay off the reserved colours, and a theme that puts one there
+still warns.

@@ -38,6 +38,10 @@ pub const RESERVED_STATE_COLORS: [(u8, u8, u8); 3] = [
 /// (docs/decisions/0018-multiple-selections.md §5). In `theme.toml`
 /// they're written as quoted keys (`["ui.replace.new"]`), since a bare
 /// dotted key would be a nested TOML table.
+///
+/// `ui.list*`, `ui.cursor` and `ui.backdrop` are the floating box the
+/// lists open in (crates/zigen/SPEC.md §5.15). [`STATE_SCOPES`] show a
+/// state, so they are where the reserved colours belong.
 const SCOPE_KEYS: &[&str] = &[
     "text",
     "comment",
@@ -54,6 +58,28 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.selection",
     "ui.selection.secondary",
     "ui.cursor.secondary",
+    "ui.cursor",
+    "ui.backdrop",
+    "ui.list",
+    "ui.list.border",
+    "ui.list.title",
+    "ui.list.dim",
+    "ui.list.key",
+    "ui.list.selected",
+    "ui.state.ai",
+    "ui.state.alarm",
+    "ui.diff.added",
+    "ui.diff.ai",
+    "ui.diff.removed",
+];
+
+/// The scopes that stand for a state, the AI's or an alarm: a reserved
+/// colour there is what it is for, and doesn't warn.
+pub const STATE_SCOPES: &[&str] = &[
+    "ui.state.ai",
+    "ui.state.alarm",
+    "ui.diff.ai",
+    "ui.diff.removed",
 ];
 
 /// O tema embutido "console" (item 3 do roadmap da etapa) — único
@@ -110,6 +136,55 @@ bg = "#51565C"
 
 ["ui.cursor.secondary"]
 reverse = true
+
+# The accent of the lists: the prompt's », the selected row's ▌ and the
+# letters that match the filter.
+["ui.cursor"]
+fg = "#E8772E"
+bold = true
+
+# The text behind an open list: the same characters, quieter.
+["ui.backdrop"]
+fg = "#2F353D"
+
+["ui.list"]
+fg = "#C9CDD2"
+
+["ui.list.border"]
+fg = "#5D6672"
+
+["ui.list.title"]
+fg = "#E6E8EB"
+bold = true
+
+["ui.list.dim"]
+fg = "#7D8692"
+
+["ui.list.key"]
+fg = "#E6E8EB"
+bold = true
+
+["ui.list.selected"]
+fg = "#E6E8EB"
+bg = "#1C2330"
+
+["ui.state.ai"]
+fg = "#6EA8FF"
+
+["ui.state.alarm"]
+fg = "#FF6B5E"
+
+["ui.diff.added"]
+fg = "#C9CDD2"
+bg = "#1A1F26"
+
+["ui.diff.ai"]
+fg = "#6EA8FF"
+bg = "#0F1A2B"
+
+["ui.diff.removed"]
+fg = "#FF6B5E"
+bg = "#241416"
 "##;
 
 /// O estilo de um escopo — qualquer campo ausente de um
@@ -146,6 +221,14 @@ impl Theme {
     }
 }
 
+impl Theme {
+    /// The default theme with `source`, a `theme.toml`, laid over it;
+    /// warnings are dropped. For a theme that isn't read from disk.
+    pub fn over_default(source: &str) -> Result<Theme, ConfigError> {
+        load_theme(Path::new("theme.toml"), Some(source)).map(|(theme, _)| theme)
+    }
+}
+
 impl Default for Theme {
     fn default() -> Self {
         load_theme(Path::new("theme.toml"), None)
@@ -176,6 +259,9 @@ pub(crate) fn load_theme(
 
     let mut warnings = Vec::new();
     for (key, style) in &styles {
+        if STATE_SCOPES.contains(&key.as_str()) {
+            continue;
+        }
         for color in [style.fg, style.bg].into_iter().flatten() {
             if !RESERVED_STATE_COLORS.contains(&color) {
                 continue;
@@ -353,7 +439,7 @@ mod tests {
     fn tema_padrao_nunca_usa_cor_reservada() {
         let (theme, warnings) = load_theme(file(), None).expect("padrão deveria carregar");
         assert!(warnings.is_empty());
-        for key in SCOPE_KEYS {
+        for key in SCOPE_KEYS.iter().filter(|key| !STATE_SCOPES.contains(key)) {
             let style = theme.style(key);
             if let Some(fg) = style.fg {
                 assert!(
@@ -440,6 +526,17 @@ mod tests {
         let current = theme.style("ui.replace.current");
         assert!(!current.reverse);
         assert!(current.underline);
+    }
+
+    #[test]
+    fn a_state_scope_takes_a_reserved_colour_without_warning() {
+        let theme = Theme::default();
+        assert_eq!(theme.style("ui.state.ai").fg, Some((0x6E, 0xA8, 0xFF)));
+        let (_, warnings) =
+            load_theme(file(), Some("[\"ui.state.alarm\"]\nfg = \"#F2B705\"\n")).unwrap();
+        assert!(warnings.is_empty());
+        let (_, warnings) = load_theme(file(), Some("[\"ui.list\"]\nfg = \"#F2B705\"\n")).unwrap();
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]

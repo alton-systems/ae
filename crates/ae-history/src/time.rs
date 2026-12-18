@@ -11,6 +11,31 @@ pub fn format_timestamp(secs: u64) -> String {
     format_timestamp_in(secs, TimeZone::system())
 }
 
+/// `secs` as short as a list column allows, next to `now`: `HH:MM` on
+/// the same day, `MM-DD` in the same year, `YYYY-MM-DD` before that.
+pub fn format_short_timestamp(secs: u64, now: u64) -> String {
+    short_timestamp_in(secs, now, TimeZone::system())
+}
+
+fn short_timestamp_in(secs: u64, now: u64, zone: TimeZone) -> String {
+    let zoned = |secs: u64| {
+        i64::try_from(secs)
+            .ok()
+            .and_then(|secs| Timestamp::from_second(secs).ok())
+            .unwrap_or(Timestamp::MAX)
+            .to_zoned_datetime(zone.clone())
+    };
+    let (then, today) = (zoned(secs), zoned(now));
+    let format = if then.date() == today.date() {
+        "%H:%M"
+    } else if then.year() == today.year() {
+        "%m-%d"
+    } else {
+        "%Y-%m-%d"
+    };
+    then.strftime(format).to_string()
+}
+
 fn format_timestamp_in(secs: u64, zone: TimeZone) -> String {
     i64::try_from(secs)
         .ok()
@@ -43,6 +68,16 @@ mod tests {
             format_timestamp_in(1_797_293_923, sao_paulo),
             "2026-12-14 21:18:43"
         );
+    }
+
+    #[test]
+    fn the_short_form_drops_what_today_already_says() {
+        let utc = |secs, now| short_timestamp_in(secs, now, TimeZone::UTC);
+        // 2024-11-19 07:06:40 UTC.
+        let then = 1_732_000_000;
+        assert_eq!(utc(then, then + 3_600), "07:06");
+        assert_eq!(utc(then, then + 86_400), "11-19");
+        assert_eq!(utc(then, then + 86_400 * 60), "2024-11-19");
     }
 
     #[test]

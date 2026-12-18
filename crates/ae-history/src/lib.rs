@@ -83,5 +83,5 @@ pub use review::{
     hunk_hash, hunk_origin, journal_group_summary, marks_for_checkpoint, read_log_entries,
     read_marks, record_log_entry, record_mark, review_marks_path, reviews_log_path,
 };
-pub use time::format_timestamp;
+pub use time::{format_short_timestamp, format_timestamp};
 pub use trash::move_to_trash;
