@@ -167,3 +167,14 @@ docs/keys.md §5.8, about the split prefix instead.
 Everywhere else in this ADR — the argument engine, the shared
 history, the aliases, the Tab-completion candidates — is unchanged;
 only the key itself, and where its ABNT2 story is told, move.
+
+## Amendment (2026-12-21, the `(` submode is `Ashilla`)
+
+The `(` submode of §3 is named after the language
+[ADR 0025](0025-ashilla-for-the-light-tier.md) chose: `Ashilla`, not
+`Steel`, and "o Steel embutido" in that table is Ashilla. In the code,
+`CommandLineMode::Steel` is now `CommandLineMode::Ashilla`
+(`crates/ae/src/command_line.rs`), and the catalog key
+`command-line-steel-not-implemented` is
+`command-line-ashilla-not-implemented`. Nothing else in this ADR
+changes.

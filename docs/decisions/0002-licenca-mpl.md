@@ -36,3 +36,12 @@ Steel (MPL-2.0) — mesma família de licença, sem atrito de compatibilidade.
   revisão aqui além de verificar compatibilidade ao adicionar uma dependência
   nova (a maioria do ecossistema Rust usa MIT/Apache-2.0, compatíveis com
   MPL-2.0 em modo de combinação de arquivos, não de projeto).
+
+## Amendment (2026-12-21, Steel was not adopted)
+
+This ADR says ae would one day depend on Steel under MPL-2.0. Steel
+was never adopted: its licence is MIT OR Apache-2.0, not MPL-2.0, and
+[ADR 0025](0025-ashilla-for-the-light-tier.md) rejected it. The
+embedded Lisp is **Ashilla**, ae's own language, written in this
+repository under ae's licence (now GPL-3.0-or-later, ADR 0012). As a
+superseded ADR, nothing else here changes.

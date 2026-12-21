@@ -178,3 +178,14 @@ qualquer uso, só o único ponto em que ele teria outro significado.
   data apart from `default.toml`: remapping a key doesn't change what a
   command is about, so a user's `keymap.toml` has nothing to say there.
   A test requires every runnable command to be in exactly one group.
+
+## Amendment (2026-12-21, `(` is for Ashilla)
+
+The `(` prefix of §6 is reserved for **Ashilla** expressions, the
+language [ADR 0025](0025-ashilla-for-the-light-tier.md) chose; read
+"Lisp/Steel" and "Steel" in §6 as Ashilla. The notice now says
+"evaluating expressions is coming with Ashilla" (catalog key
+`command-line-ashilla-not-implemented`). When evaluation arrives, a
+line is compiled by the package's own compiler as a new version of its
+module, with exactly that package's authority (ADR 0025, decision 6).
+The rule about where `(` is special is unchanged.

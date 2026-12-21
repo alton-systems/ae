@@ -74,6 +74,13 @@ uma ADR própria decida o contrário.
   `crates/ae-keys/keymap/emergency.toml`, used only when the key system
   fails to load (`docs/decisions/0019-platform-of-pieces.md`, amendment
   2026-12-16). See also `docs/decisions/0003-nas-keys-como-keymap.md`.
+- **The light tier's language is Ashilla**
+  (`docs/decisions/0025-ashilla-for-the-light-tier.md`): ae's own small
+  Lisp VM, in safe Rust, with source files ending in `.ashl`. ae's own
+  packages may run in-process; third-party packages go to the heavy
+  tier until the ADR's decision 8 is met. The VM stays in
+  `spikes/lisp-spike` until phase 6a moves it into the workspace as the
+  `ashilla` crate.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
@@ -98,7 +105,7 @@ docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
   steel-spike/   # exception: in the workspace so its tests run in CI; ae doesn't use it (docs/spikes/steel.md)
   luau-spike/    # same exception, the same questions on Luau and Fennel (docs/spikes/luau.md, ADR 0025)
-  lisp-spike/    # same exception, the same questions on a Lisp VM of ae's own, in safe Rust (docs/spikes/lisp.md)
+  lisp-spike/    # same exception, the same questions on a Lisp VM of ae's own, in safe Rust: Ashilla, until phase 6a (docs/spikes/lisp.md)
 ```
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —

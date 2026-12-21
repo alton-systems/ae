@@ -1,4 +1,4 @@
-# 0025 — The light tier's engine: ae's own Lisp VM
+# 0025 — The light tier's engine: Ashilla, ae's own Lisp VM
 
 - **Status:** Accepted (2026-12-21).
 - **Date:** 2026-12-21. Drafted, revised three times and decided the
@@ -135,7 +135,7 @@ below.
 ## Decision
 
 **The light tier's engine is a small Lisp VM of ae's own, in safe
-Rust, grown from `spikes/lisp-spike`.**
+Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
 
 1. **Each light package runs in its own engine:**
    - its own heap, symbols and base library;
@@ -202,6 +202,18 @@ Rust, grown from `spikes/lisp-spike`.**
    kept on the stack, fuel charged per basic block, the interrupt
    checked at back-edges and calls. That is a goal, not a condition.
 
+### The name
+
+The language is **Ashilla**: "the Ashilla programming language".
+
+- The crate, and later its repository, is `ashilla`. Like zigen, it is
+  a piece with a name of its own, not an `ae-` part of the core
+  ([ADR 0024](0024-the-name.md)).
+- Source files end in **`.ashl`**. Not `.ash`, which belongs to the ash
+  shell. A package's init file is `init.ashl`.
+- The VM stays in `spikes/lisp-spike` until phase 6a moves it into the
+  workspace as the `ashilla` crate, in a PR of its own.
+
 **What would reopen it:**
 
 - an isolation flaw that can't be fixed within the design;
@@ -258,38 +270,27 @@ In each case, Luau is the alternative already measured.
   `spikes/steel-spike` and `spikes/luau-spike` can go then. Their tests
   have already been ported.
 
-## What other ADRs will need
+## Other ADRs amended (2026-12-21)
 
-Not changed yet:
+Each got a dated amendment; their text is otherwise unchanged.
 
-- **[0002](0002-licenca-mpl.md)** (MPL-2.0, superseded by 0012): it
-  says ae would depend on Steel under MPL-2.0. Steel is MIT OR
-  Apache-2.0, and wasn't adopted. As a superseded ADR it only needs a
-  note pointing here.
+- **[0002](0002-licenca-mpl.md)** (MPL-2.0, superseded by 0012): Steel
+  was never adopted, and wasn't MPL-2.0; the embedded Lisp is Ashilla,
+  under ae's licence.
 - **[0007](0007-configuracao-em-camadas.md)**: the programmable layer
-  is "Steel", with `init.scm` (§1, §5, §6, "Fora de escopo"). Name the
-  chosen engine and its init file. With ae's own Lisp, `init.scm`
-  can stay. §6's third condition (a command gets only the functions
-  of its declared effects) becomes "only the capabilities of its
-  declared effects, as values".
+  is Ashilla, its init file `init.ashl`. §6's third condition becomes
+  "only the capabilities of its declared effects, as values".
 - **[0012](0012-licenca-gpl.md)**: §2's example of in-process code is
-  "um script Steel". Make it the light tier's engine. For Luau, add
-  that C++ linked into ae (Luau, MIT) counts as in-process like any
-  crate. `deny.toml` needs no change either way.
-- **[0013](0013-linha-de-comando.md)**: §6 reserves `(` for "Lisp/Steel"
-  expressions and shows "avaliar expressões chega com o Steel". Point it
-  at the chosen REPL path.
-- **[0014](0014-linha-de-comando-direta.md)**: §3's table names the `(`
-  submode `Steel`, and "Consequências" lists
-  `CommandLineMode::Steel`. Rename both after the engine, or to
-  something neutral like `Eval`. The code follows:
-  `CommandLineMode::Steel` in `crates/ae/src/command_line.rs`, the
-  catalog key `command-line-steel-not-implemented` in `en.ftl` and
-  `pt-BR.ftl`, and a comment in `crates/ae-commands/src/commands.rs`.
-- **[0019](0019-platform-of-pieces.md)**: the status, §1 ("light
-  packages in Steel"), §3's heading and its last line ("arrives with
-  Steel in phase 6") name Steel. Its "Related decisions" line about
-  this ADR describes the Steel draft (third-party packages in the
-  heavy tier) and links to this file by its current name. §2's
-  "invisible by construction" can cite capabilities as values. If this
-  file is renamed once decided, that link changes with it.
+  an Ashilla script. `deny.toml` needs no change.
+- **[0013](0013-linha-de-comando.md)**: `(` is reserved for Ashilla,
+  and the notice says "evaluating expressions is coming with Ashilla".
+- **[0014](0014-linha-de-comando-direta.md)**: the `(` submode is
+  `Ashilla`. The code follows: `CommandLineMode::Ashilla` in
+  `crates/ae/src/command_line.rs`, the catalog key
+  `command-line-ashilla-not-implemented` in `en.ftl` and `pt-BR.ftl`,
+  and a comment in `crates/ae-commands/src/commands.rs`. The zigen
+  specification's mention of the notice follows too.
+- **[0019](0019-platform-of-pieces.md)**: light packages are in
+  Ashilla; §2 is made concrete by capabilities as values; the
+  "Related decisions" line, which describes this ADR's first draft, is
+  put in context.

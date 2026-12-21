@@ -2098,7 +2098,7 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
                 lines.push(Line::from(spans));
             }
         }
-        CommandLineMode::Steel(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
+        CommandLineMode::Ashilla(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
     }
     if let Some(message) = app.status_message() {
         lines.push(Line::from(Span::styled(
@@ -2131,7 +2131,7 @@ fn command_line_display_text(command_line: &CommandLine) -> String {
         CommandLineMode::Arguments(args) => {
             format!("{} {}", args.command_name(), args.arg_input())
         }
-        CommandLineMode::Steel(text) => format!("({text}"),
+        CommandLineMode::Ashilla(text) => format!("({text}"),
         CommandLineMode::Shell(text) => format!("!{text}"),
         CommandLineMode::Ai(text) => format!("?{text}"),
     };
@@ -3496,10 +3496,10 @@ mod tests {
         arguments_mode.enter_arguments("goto-line".to_string(), "5".to_string());
         assert_eq!(command_line_display_text(&arguments_mode), "> goto-line 5");
 
-        let mut steel_mode = CommandLine::new();
-        steel_mode.push_char('(');
-        steel_mode.push_char('+');
-        assert_eq!(command_line_display_text(&steel_mode), "> (+");
+        let mut ashilla_mode = CommandLine::new();
+        ashilla_mode.push_char('(');
+        ashilla_mode.push_char('+');
+        assert_eq!(command_line_display_text(&ashilla_mode), "> (+");
 
         let mut shell_mode = CommandLine::new();
         shell_mode.push_char('!');

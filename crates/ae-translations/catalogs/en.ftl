@@ -256,7 +256,7 @@ config-error-unknown-language = { $key }: unknown language { $value } — use { 
 
 # App's palette & direct command-line dispatch (docs/decisions/
 # 0016-i18n.md §2) — PR 4a.
-command-line-steel-not-implemented = evaluating expressions is coming with Steel
+command-line-ashilla-not-implemented = evaluating expressions is coming with Ashilla
 command-line-shell-not-implemented = the command runner with provenance doesn't exist yet
 command-line-ai-not-implemented = the AI isn't here yet
 command-line-unknown-command = unknown command: "{ $typed }"

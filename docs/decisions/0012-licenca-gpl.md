@@ -133,3 +133,13 @@ do projeto — sem transferir nem licenciar nada a mais. Documentado em
 ## Related decisions (added 2026-12-14)
 
 - docs/decisions/0020-reader.md — MuPDF (AGPL-3.0) for drawing PDF pages, kept only in a separate helper process so AGPL §13 never reaches the nas binary (or hayro instead); `deny.toml` unchanged until it's checked.
+
+## Amendment (2026-12-21, the in-process language is Ashilla)
+
+§2's example of in-process code, "um script Steel", now reads: a
+script in **Ashilla**, the light tier's language
+([ADR 0025](0025-ashilla-for-the-light-tier.md)). The rule is
+unchanged: a package running inside ae's process must be
+GPL-compatible. Ashilla itself is part of ae, under GPL-3.0-or-later,
+with no dependency beyond Rust's `std`, so `deny.toml` needs no
+change.
