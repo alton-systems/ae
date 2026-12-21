@@ -17,7 +17,7 @@ use crate::registry::{Registry, typed_command};
 /// Todos os comandos nativos: marcados `exposed_to_ai: true` nesta
 /// etapa — a marcação já existe (ADR 0006 §5/ADR 0007 §5: "estar no
 /// registro não basta"), mas nenhum comando nativo tem razão pra
-/// ficar de fora ainda. Um comando de usuário (quando o Steel
+/// ficar de fora ainda. Um comando de usuário (quando o Ashilla
 /// chegar) é que nasce privado por padrão.
 pub fn register_all(registry: &mut Registry) {
     registry.register(typed_command(

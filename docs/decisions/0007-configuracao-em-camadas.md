@@ -167,3 +167,21 @@ escrever o arquivo na mão seria invisível pra `Ctrl+t a`.
   a mesma regra de tudo-ou-nada da §3 vale pro recarregamento.
 - `nas --check-config` é a primeira vez que o binário faz algo além
   de abrir o editor — sai antes de montar qualquer terminal.
+
+## Amendment (2026-12-21, the programmable layer is Ashilla)
+
+[ADR 0025](0025-ashilla-for-the-light-tier.md) chose the engine this
+ADR called Steel: the programmable layer is **Ashilla**, ae's own small
+Lisp, in safe Rust. Read "Steel" above (§1, §5, §6, "Fora de escopo")
+as Ashilla. The rest of the layer's design is unchanged.
+
+- **The init file is `init.ashl`**, not `init.scm`. Ashilla source
+  files end in `.ashl` (`.ash` belongs to the ash shell).
+- **§6's third condition becomes stronger:** a command gets only the
+  *capabilities* of the effects it declared, as values the host makes
+  and passes in. Not only are the functions for undeclared effects
+  absent; no name in the language reaches a file, a process or the
+  engine, and authority exists only in those values (ADR 0025,
+  decision 2).
+- §6's first two conditions (commands registered at runtime, the same
+  effects as `ae-commands`) stand as written.

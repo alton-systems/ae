@@ -667,11 +667,11 @@ apelido), e a lista mostra os dois juntos ("salvar  ·  w"), nunca o
 apelido no lugar do nome real — que é sempre o que a paleta grava no
 histórico e o que de fato executa.
 
-O prefixo `"("` fica reservado pra avaliar expressões, quando o Steel
+O prefixo `"("` fica reservado pra avaliar expressões, quando o Ashilla
 existir (docs/decisions/0007-configuracao-em-camadas.md §6) — só como
 **primeiro caractere, com a paleta ainda vazia** (onde uma expressão
-Steel começaria); por enquanto, digitá-lo nesse ponto só mostra
-"avaliar expressões chega com o Steel" na echo area, sem entrar na
+Ashilla começaria); por enquanto, digitá-lo nesse ponto só mostra
+"avaliar expressões chega com o Ashilla" na echo area, sem entrar na
 busca. No meio de um nome já digitado, ou dentro de um argumento, é
 um caractere comum — buscar `"fn foo("` ou nomear um checkpoint
 `"antes (v2)"` funcionam normalmente.
@@ -703,7 +703,7 @@ quatro sinais:
 | Sinal | Entra em | O que falta pra existir |
 |---|---|---|
 | (nome de comando) | busca/despacho por nome — igual à paleta, sem lista: `Tab` completa por prefixo contra o catálogo (nome e apelido); um candidato só completa direto, mais de um mostra a lista curta acima da linha (estilo Helix) | — |
-| `(` | avaliar uma expressão | o Steel embutido (docs/decisions/0007-configuracao-em-camadas.md §6) |
+| `(` | avaliar uma expressão | o Ashilla embutido (docs/decisions/0007-configuracao-em-camadas.md §6) |
 | `!` | um comando externo, com proveniência | o executor de comandos com proveniência (docs/decisions/0006-ia-trabalha-pelo-nas.md §5) |
 | `?` | "a tia" | ainda não existe (citada em §6/§7). Only here, as `>?`: in Visual `?` asks what keys mean (§5.16) |
 

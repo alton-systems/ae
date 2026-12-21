@@ -14,6 +14,8 @@ runs as its own CI step.
 The decision this feeds is
 [ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md). It
 compares all three engines, and on 2026-12-21 chose this one.
+The language is now named **Ashilla**, with source files ending in
+`.ashl`; this report keeps the spike's own words, "the VM" and "ours".
 
 ## What was asked
 

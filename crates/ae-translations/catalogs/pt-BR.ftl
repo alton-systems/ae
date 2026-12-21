@@ -239,7 +239,7 @@ config-error-unknown-language = { $key }: idioma desconhecido { $value } — use
 
 # Mesmas chaves do bloco de en.ftl — paleta & linha de comando
 # direta (PR 4a).
-command-line-steel-not-implemented = avaliar expressões chega com o Steel
+command-line-ashilla-not-implemented = avaliar expressões chega com o Ashilla
 command-line-shell-not-implemented = o executor de comandos com proveniência ainda não existe
 command-line-ai-not-implemented = a IA ainda não existe
 command-line-unknown-command = comando desconhecido: "{ $typed }"

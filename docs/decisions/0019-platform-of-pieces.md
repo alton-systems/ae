@@ -150,3 +150,25 @@ The key system is the first thing to leave the core, as **zigen**
 
 zigen carries no manifest yet, since there is no package machinery to
 read one, and data declares no effect.
+
+## Amendment (2026-12-21, light packages are in Ashilla)
+
+[ADR 0025](0025-ashilla-for-the-light-tier.md) decided the light
+tier's engine: **Ashilla**, ae's own small Lisp VM in safe Rust, not
+Steel. Read "Steel" in the status, in §1 ("light packages in Steel")
+and in §3 ("with Steel, phase 6", "It arrives with Steel in phase 6")
+as Ashilla.
+
+- **§2, "invisible by construction",** is now concrete: a package
+  holds authority only as capability values the host makes for the
+  effects it declared and passes to its code. No global holds one, no
+  name in the language reaches a file or process, and every effect
+  goes through one host function that records it (ADR 0025,
+  decision 2).
+- **The "Related decisions" line about ADR 0025** describes its first
+  draft, which proposed Steel. The decision reached the same split by
+  another route: ae's own packages run in-process now, and third-party
+  packages go to the heavy tier until the conditions in ADR 0025's
+  decision 8 are met.
+- **Ashilla source files end in `.ashl`.** The language moves into the
+  workspace as the `ashilla` crate in phase 6a.

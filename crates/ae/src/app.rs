@@ -2439,9 +2439,9 @@ impl App {
                 self.update_command_line_search();
             }
             // "(" fica reservado pra avaliar expressões quando o
-            // Steel existir (docs/decisions/0013-linha-de-comando.md
+            // Ashilla existir (docs/decisions/0013-linha-de-comando.md
             // §7) — só no **primeiro** caractere da linha, com a
-            // paleta ainda vazia (onde uma expressão Steel
+            // paleta ainda vazia (onde uma expressão Ashilla
             // começaria): por ora, só avisa, sem entrar na busca. No
             // meio do nome ou de um argumento já em andamento, "("
             // é um caractere normal — cai no braço geral abaixo (ex.:
@@ -2456,7 +2456,7 @@ impl App {
                     })
                     && !in_arguments =>
             {
-                self.set_status_message(tr!(self.catalog, "command-line-steel-not-implemented"));
+                self.set_status_message(tr!(self.catalog, "command-line-ashilla-not-implemented"));
             }
             KeyCode::Char(c)
                 if !key
@@ -2527,8 +2527,8 @@ impl App {
         };
         command_line.push_char(c);
         let key = match command_line.mode() {
-            CommandLineMode::Steel(text) if text.is_empty() => {
-                Some("command-line-steel-not-implemented")
+            CommandLineMode::Ashilla(text) if text.is_empty() => {
+                Some("command-line-ashilla-not-implemented")
             }
             CommandLineMode::Shell(text) if text.is_empty() => {
                 Some("command-line-shell-not-implemented")
@@ -2662,7 +2662,7 @@ impl App {
     /// exato que pede argumento, já entra em modo de argumentos
     /// direto, mesma UX de `handle_palette_tab`. No modo de
     /// argumentos, completa pelo tipo (`complete_active_argument`,
-    /// compartilhado com a paleta). Nos três sinais (Steel/shell/IA),
+    /// compartilhado com a paleta). Nos três sinais (Ashilla/shell/IA),
     /// não faz nada — não há nada pra completar.
     fn handle_command_line_tab(&mut self) {
         let Some(command_line) = &self.command_line else {
@@ -2683,7 +2683,7 @@ impl App {
                 }
             }
             CommandLineMode::Arguments(_) => self.complete_active_argument(),
-            CommandLineMode::Steel(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
+            CommandLineMode::Ashilla(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
         }
     }
 
@@ -8705,7 +8705,7 @@ mod tests {
         assert_eq!(app.palette.as_ref().unwrap().query, "");
         assert_eq!(
             app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Steel")
+            Some("evaluating expressions is coming with Ashilla")
         );
     }
 
@@ -8719,7 +8719,7 @@ mod tests {
         assert_eq!(app.palette.as_ref().unwrap().query, "go(");
         assert_ne!(
             app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Steel")
+            Some("evaluating expressions is coming with Ashilla")
         );
     }
 
@@ -8736,7 +8736,7 @@ mod tests {
         );
         assert_ne!(
             app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Steel")
+            Some("evaluating expressions is coming with Ashilla")
         );
     }
 

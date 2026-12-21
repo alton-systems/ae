@@ -259,7 +259,7 @@ const MAX_NAME_COMPLETIONS: usize = 10;
 
 /// O modo da linha de comando direta (`/`, docs/decisions/0014-
 /// linha-de-comando-direta.md) — o primeiro caractere digitado, com
-/// `Name` ainda vazio, decide entre os quatro: `(` (Steel), `!`
+/// `Name` ainda vazio, decide entre os quatro: `(` (Ashilla), `!`
 /// (shell) e `?` (IA) guardam só o texto depois do sinal, pra exibir
 /// — nenhum dos três tem o que fazer com ele ainda, só o aviso fixo
 /// mostrado uma vez (`App::push_command_line_char`). Em qualquer
@@ -276,7 +276,7 @@ pub enum CommandLineMode {
     /// Nome identificado — mesmo motor de argumentos da paleta
     /// (docs/decisions/0013-linha-de-comando.md).
     Arguments(CommandArgs),
-    Steel(String),
+    Ashilla(String),
     Shell(String),
     Ai(String),
 }
@@ -330,9 +330,9 @@ impl CommandLine {
     }
 
     /// Digita um caractere comum. Primeiro caractere com `Name`
-    /// ainda vazio: `(`/`!`/`?` decidem o modo (Steel/shell/IA) em
+    /// ainda vazio: `(`/`!`/`?` decidem o modo (Ashilla/shell/IA) em
     /// vez de entrar no texto — em qualquer outra posição (`Name`
-    /// não vazio, ou já dentro de `Arguments`/Steel/shell/IA), os
+    /// não vazio, ou já dentro de `Arguments`/Ashilla/shell/IA), os
     /// três símbolos são caracteres comuns.
     pub fn push_char(&mut self, c: char) {
         let is_first_char =
@@ -340,7 +340,7 @@ impl CommandLine {
         if is_first_char {
             match c {
                 '(' => {
-                    self.mode = CommandLineMode::Steel(String::new());
+                    self.mode = CommandLineMode::Ashilla(String::new());
                     return;
                 }
                 '!' => {
@@ -360,7 +360,7 @@ impl CommandLine {
                 completions.clear();
             }
             CommandLineMode::Arguments(args) => args.push_char(c),
-            CommandLineMode::Steel(text)
+            CommandLineMode::Ashilla(text)
             | CommandLineMode::Shell(text)
             | CommandLineMode::Ai(text) => {
                 text.push(c);
@@ -384,7 +384,7 @@ impl CommandLine {
                     return;
                 }
             }
-            CommandLineMode::Steel(text)
+            CommandLineMode::Ashilla(text)
             | CommandLineMode::Shell(text)
             | CommandLineMode::Ai(text) => {
                 text.pop();
@@ -564,9 +564,9 @@ mod tests {
     /// paleta (docs/decisions/0013-linha-de-comando.md §6).
     #[test]
     fn sinais_no_primeiro_caractere_decidem_o_submodo() {
-        let mut steel = CommandLine::new();
-        steel.push_char('(');
-        assert_eq!(steel.mode(), &CommandLineMode::Steel(String::new()));
+        let mut ashilla = CommandLine::new();
+        ashilla.push_char('(');
+        assert_eq!(ashilla.mode(), &CommandLineMode::Ashilla(String::new()));
 
         let mut shell = CommandLine::new();
         shell.push_char('!');
@@ -590,14 +590,14 @@ mod tests {
             "'(' no meio do nome é um caractere comum"
         );
 
-        let mut steel = CommandLine::new();
-        steel.push_char('(');
-        steel.push_char('!');
-        steel.push_char('?');
+        let mut ashilla = CommandLine::new();
+        ashilla.push_char('(');
+        ashilla.push_char('!');
+        ashilla.push_char('?');
         assert_eq!(
-            steel.mode(),
-            &CommandLineMode::Steel("!?".to_string()),
-            "dentro do Steel, '!' e '?' não trocam de submodo"
+            ashilla.mode(),
+            &CommandLineMode::Ashilla("!?".to_string()),
+            "dentro do Ashilla, '!' e '?' não trocam de submodo"
         );
     }
 
