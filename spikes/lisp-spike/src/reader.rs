@@ -1,6 +1,6 @@
-//! The reader: text to data. Symbols are interned per engine.
+//! The reader: text to data. Symbols are interned per engine, in its
+//! heap, which charges them.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// How deeply data may nest, in source and in macro output. The
@@ -8,64 +8,24 @@ use std::rc::Rc;
 /// this bounds them.
 pub(crate) const MAX_DEPTH: usize = 200;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub(crate) struct Sym(pub(crate) u32);
+pub(crate) use crate::heap::Sym;
+use crate::heap::{Heap, OutOfMemory};
 
-/// One engine's symbols. A macro expansion adds aliases: fresh symbols
-/// that print like the original but that no source text can name.
-#[derive(Default)]
-pub(crate) struct Symbols {
-    names: Vec<Rc<str>>,
-    ids: HashMap<Rc<str>, Sym>,
-    alias_of: Vec<Option<Sym>>,
-    /// The bytes of every distinct name, which live as long as the
-    /// engine (aliases share their original's).
-    bytes: usize,
+/// Why reading failed.
+#[derive(Debug)]
+pub(crate) enum ReadError {
+    Syntax(String),
+    /// A new symbol didn't fit in the budget.
+    OutOfMemory,
 }
 
-impl Symbols {
-    pub(crate) fn intern(&mut self, name: &str) -> Sym {
-        if let Some(&s) = self.ids.get(name) {
-            return s;
-        }
-        let s = Sym(self.names.len() as u32);
-        self.bytes += name.len();
-        let name: Rc<str> = name.into();
-        self.names.push(name.clone());
-        self.alias_of.push(None);
-        self.ids.insert(name, s);
-        s
-    }
-
-    /// A fresh symbol standing for `orig` in one macro expansion.
-    pub(crate) fn alias(&mut self, orig: Sym) -> Sym {
-        let s = Sym(self.names.len() as u32);
-        self.names.push(self.names[orig.0 as usize].clone());
-        self.alias_of.push(Some(orig));
-        s
-    }
-
-    pub(crate) fn name(&self, s: Sym) -> &str {
-        &self.names[s.0 as usize]
-    }
-
-    /// The symbol an alias stands for, through any number of
-    /// expansions; a plain symbol is its own root.
-    pub(crate) fn root(&self, mut s: Sym) -> Sym {
-        while let Some(orig) = self.alias_of[s.0 as usize] {
-            s = orig;
-        }
-        s
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.names.len()
-    }
-
-    pub(crate) fn name_bytes(&self) -> usize {
-        self.bytes
+impl From<OutOfMemory> for ReadError {
+    fn from(_: OutOfMemory) -> ReadError {
+        ReadError::OutOfMemory
     }
 }
+
+type RResult<T> = Result<T, ReadError>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Datum {
@@ -116,7 +76,7 @@ pub(crate) fn make_list(mut items: Vec<Datum>, tail: Datum) -> Datum {
     }
 }
 
-pub(crate) fn read_all(src: &str, syms: &mut Symbols) -> Result<Vec<Datum>, String> {
+pub(crate) fn read_all(src: &str, heap: &mut Heap) -> RResult<Vec<Datum>> {
     let mut r = Reader {
         src,
         b: src.as_bytes(),
@@ -128,7 +88,7 @@ pub(crate) fn read_all(src: &str, syms: &mut Symbols) -> Result<Vec<Datum>, Stri
         if r.i >= r.b.len() {
             return Ok(out);
         }
-        out.push(r.datum(syms, 0)?);
+        out.push(r.datum(heap, 0)?);
     }
 }
 
@@ -147,7 +107,7 @@ impl Reader<'_> {
         self.b.get(self.i).copied()
     }
 
-    fn skip(&mut self) -> Result<(), String> {
+    fn skip(&mut self) -> RResult<()> {
         loop {
             match self.peek() {
                 Some(c) if c.is_ascii_whitespace() => self.i += 1,
@@ -165,7 +125,9 @@ impl Reader<'_> {
                     loop {
                         match self.peek() {
                             None => {
-                                return Err(format!("comment opened at byte {start} never ends"));
+                                return Err(ReadError::Syntax(format!(
+                                    "comment opened at byte {start} never ends"
+                                )));
                             }
                             Some(b'|') if self.b.get(self.i + 1) == Some(&b'#') => {
                                 self.i += 2;
@@ -180,43 +142,48 @@ impl Reader<'_> {
         }
     }
 
-    fn datum(&mut self, syms: &mut Symbols, depth: usize) -> Result<Datum, String> {
+    fn datum(&mut self, heap: &mut Heap, depth: usize) -> RResult<Datum> {
         if depth > MAX_DEPTH {
-            return Err(format!(
+            return Err(ReadError::Syntax(format!(
                 "nested more than {MAX_DEPTH} deep at byte {}",
                 self.i
-            ));
+            )));
         }
         self.skip()?;
         let at = self.i;
         let Some(c) = self.peek() else {
-            return Err("unexpected end of input".to_string());
+            return Err(ReadError::Syntax("unexpected end of input".to_string()));
         };
         match c {
             b'(' => {
                 self.i += 1;
-                self.list(syms, depth, b')')
+                self.list(heap, depth, b')')
             }
             b'[' => {
                 self.i += 1;
-                self.list(syms, depth, b']')
+                self.list(heap, depth, b']')
             }
-            b')' | b']' => Err(format!("unexpected '{}' at byte {at}", c as char)),
+            b')' | b']' => Err(ReadError::Syntax(format!(
+                "unexpected '{}' at byte {at}",
+                c as char
+            ))),
             b'\'' => {
                 self.i += 1;
-                let quoted = self.datum(syms, depth + 1)?;
+                let quoted = self.datum(heap, depth + 1)?;
                 Ok(Datum::List(
-                    vec![Datum::Sym(syms.intern("quote")), quoted].into(),
+                    vec![Datum::Sym(heap.intern("quote")?), quoted].into(),
                     None,
                 ))
             }
             b'"' => self.string(),
             b'#' if self.b.get(self.i + 1) == Some(&b'(') => {
                 self.i += 2;
-                match self.list(syms, depth, b')')? {
+                match self.list(heap, depth, b')')? {
                     Datum::Nil => Ok(Datum::Vector(Vec::new().into())),
                     Datum::List(items, None) => Ok(Datum::Vector(items)),
-                    _ => Err(format!("a vector can't be dotted (byte {at})")),
+                    _ => Err(ReadError::Syntax(format!(
+                        "a vector can't be dotted (byte {at})"
+                    ))),
                 }
             }
             _ => {
@@ -226,54 +193,66 @@ impl Reader<'_> {
                     }
                     self.i += 1;
                 }
-                atom(&self.src[at..self.i], at, syms)
+                atom(&self.src[at..self.i], at, heap)
             }
         }
     }
 
-    fn list(&mut self, syms: &mut Symbols, depth: usize, close: u8) -> Result<Datum, String> {
+    fn list(&mut self, heap: &mut Heap, depth: usize, close: u8) -> RResult<Datum> {
         let open = self.i - 1;
         let mut items = Vec::new();
         loop {
             self.skip()?;
             match self.peek() {
-                None => return Err(format!("list opened at byte {open} is never closed")),
+                None => {
+                    return Err(ReadError::Syntax(format!(
+                        "list opened at byte {open} is never closed"
+                    )));
+                }
                 Some(c) if c == close => {
                     self.i += 1;
                     break;
                 }
                 Some(c @ (b')' | b']')) => {
-                    return Err(format!("mismatched '{}' at byte {}", c as char, self.i));
+                    return Err(ReadError::Syntax(format!(
+                        "mismatched '{}' at byte {}",
+                        c as char, self.i
+                    )));
                 }
                 Some(b'.') if self.b.get(self.i + 1).is_none_or(|&c| delimiter(c)) => {
                     if items.is_empty() {
-                        return Err(format!("nothing before '.' at byte {}", self.i));
+                        return Err(ReadError::Syntax(format!(
+                            "nothing before '.' at byte {}",
+                            self.i
+                        )));
                     }
                     self.i += 1;
-                    let tail = self.datum(syms, depth + 1)?;
+                    let tail = self.datum(heap, depth + 1)?;
                     self.skip()?;
                     if self.peek() != Some(close) {
-                        return Err(format!(
+                        return Err(ReadError::Syntax(format!(
                             "expected '{}' after a dotted tail, at byte {}",
                             close as char, self.i
-                        ));
+                        )));
                     }
                     self.i += 1;
                     return Ok(make_list(items, tail));
                 }
-                Some(_) => items.push(self.datum(syms, depth + 1)?),
+                Some(_) => items.push(self.datum(heap, depth + 1)?),
             }
         }
         Ok(make_list(items, Datum::Nil))
     }
 
-    fn string(&mut self) -> Result<Datum, String> {
+    fn string(&mut self) -> RResult<Datum> {
         let start = self.i;
         self.i += 1;
         let mut out = String::new();
         loop {
             let Some(c) = self.peek() else {
-                return Err(format!("string opened at byte {start} never ends"));
+                return Err(ReadError::Syntax(format!(
+                    "string opened at byte {start} never ends"
+                )));
             };
             match c {
                 b'"' => {
@@ -289,7 +268,12 @@ impl Reader<'_> {
                         Some(b'0') => '\0',
                         Some(b'\\') => '\\',
                         Some(b'"') => '"',
-                        _ => return Err(format!("unknown escape at byte {}", self.i)),
+                        _ => {
+                            return Err(ReadError::Syntax(format!(
+                                "unknown escape at byte {}",
+                                self.i
+                            )));
+                        }
                     });
                     self.i += 2;
                 }
@@ -310,21 +294,23 @@ impl Reader<'_> {
     }
 }
 
-fn atom(token: &str, at: usize, syms: &mut Symbols) -> Result<Datum, String> {
+fn atom(token: &str, at: usize, heap: &mut Heap) -> RResult<Datum> {
     match token {
         "#t" | "#true" => Ok(Datum::Bool(true)),
         "#f" | "#false" => Ok(Datum::Bool(false)),
-        "." => Err(format!("unexpected '.' at byte {at}")),
-        _ if token.starts_with('#') => Err(format!("unknown syntax {token} at byte {at}")),
+        "." => Err(ReadError::Syntax(format!("unexpected '.' at byte {at}"))),
+        _ if token.starts_with('#') => Err(ReadError::Syntax(format!(
+            "unknown syntax {token} at byte {at}"
+        ))),
         _ => {
             let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
             if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) {
                 token
                     .parse::<i64>()
                     .map(Datum::Int)
-                    .map_err(|_| format!("integer out of range: {token}"))
+                    .map_err(|_| ReadError::Syntax(format!("integer out of range: {token}")))
             } else {
-                Ok(Datum::Sym(syms.intern(token)))
+                Ok(Datum::Sym(heap.intern(token)?))
             }
         }
     }

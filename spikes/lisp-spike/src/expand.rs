@@ -20,7 +20,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::compile::{CErr, Specials};
-use crate::reader::{Datum, MAX_DEPTH, Sym, Symbols, make_list};
+use crate::heap::Heap;
+use crate::reader::{Datum, MAX_DEPTH, Sym, make_list};
 
 pub(crate) struct Rules {
     literals: Vec<Sym>,
@@ -99,7 +100,7 @@ impl Rules {
     pub(crate) fn expand(
         &self,
         form: &Datum,
-        syms: &mut Symbols,
+        heap: &mut Heap,
         budget: &mut Budget,
     ) -> Result<Datum, CErr> {
         let Datum::List(items, tail) = form else {
@@ -117,11 +118,11 @@ impl Rules {
                 &items[1..],
                 tail.as_deref(),
                 &mut b,
-                syms,
+                heap,
                 budget,
             )? {
                 let mut renames = HashMap::new();
-                let out = self.instantiate(template, &b, &mut renames, syms, budget, 0)?;
+                let out = self.instantiate(template, &b, &mut renames, heap, budget, 0)?;
                 if !out.depth_within(2 * MAX_DEPTH) {
                     return Err(msg("macro expansion nested too deep"));
                 }
@@ -131,7 +132,7 @@ impl Rules {
         Err(msg(format!(
             "no syntax-rules pattern of {} matches this use",
             match &items[0] {
-                Datum::Sym(s) => syms.name(*s).to_string(),
+                Datum::Sym(s) => heap.name(*s).to_string(),
                 _ => "the macro".to_string(),
             }
         )))
@@ -142,14 +143,14 @@ impl Rules {
         p: &Datum,
         f: &Datum,
         b: &mut Binds,
-        syms: &Symbols,
+        heap: &Heap,
         budget: &mut Budget,
     ) -> Result<bool, CErr> {
         budget.burn(1)?;
         Ok(match p {
             Datum::Sym(s) if *s == self.underscore => true,
             Datum::Sym(s) if self.literals.contains(s) => {
-                matches!(f, Datum::Sym(x) if syms.root(*x) == syms.root(*s))
+                matches!(f, Datum::Sym(x) if heap.root(*x) == heap.root(*s))
             }
             Datum::Sym(s) => {
                 b.insert(*s, Bind::One(f.clone()));
@@ -157,9 +158,9 @@ impl Rules {
             }
             Datum::List(ps, pt) => match f {
                 Datum::List(fs, ft) => {
-                    self.match_seq(ps, pt.as_deref(), fs, ft.as_deref(), b, syms, budget)?
+                    self.match_seq(ps, pt.as_deref(), fs, ft.as_deref(), b, heap, budget)?
                 }
-                Datum::Nil => self.match_seq(ps, pt.as_deref(), &[], None, b, syms, budget)?,
+                Datum::Nil => self.match_seq(ps, pt.as_deref(), &[], None, b, heap, budget)?,
                 _ => false,
             },
             other => other == f,
@@ -174,7 +175,7 @@ impl Rules {
         fs: &[Datum],
         ft: Option<&Datum>,
         b: &mut Binds,
-        syms: &Symbols,
+        heap: &Heap,
         budget: &mut Budget,
     ) -> Result<bool, CErr> {
         let ellipsis = ps
@@ -186,7 +187,7 @@ impl Rules {
                     return Ok(false);
                 }
                 for (p, f) in ps.iter().zip(fs) {
-                    if !self.matches(p, f, b, syms, budget)? {
+                    if !self.matches(p, f, b, heap, budget)? {
                         return Ok(false);
                     }
                 }
@@ -196,7 +197,7 @@ impl Rules {
                     Some(tail_pattern) => {
                         let tail = ft.cloned().unwrap_or(Datum::Nil);
                         let rest = make_list(rest.to_vec(), tail);
-                        self.matches(tail_pattern, &rest, b, syms, budget)
+                        self.matches(tail_pattern, &rest, b, heap, budget)
                     }
                 }
             }
@@ -216,14 +217,14 @@ impl Rules {
                 }
                 let n = fs.len() - before.len() - after.len();
                 for (p, f) in before.iter().zip(fs) {
-                    if !self.matches(p, f, b, syms, budget)? {
+                    if !self.matches(p, f, b, heap, budget)? {
                         return Ok(false);
                     }
                 }
                 let mut each: Vec<Binds> = Vec::with_capacity(n);
                 for f in &fs[before.len()..before.len() + n] {
                     let mut bi = Binds::new();
-                    if !self.matches(repeated, f, &mut bi, syms, budget)? {
+                    if !self.matches(repeated, f, &mut bi, heap, budget)? {
                         return Ok(false);
                     }
                     each.push(bi);
@@ -238,7 +239,7 @@ impl Rules {
                     b.insert(v, Bind::Many(seq));
                 }
                 for (p, f) in after.iter().zip(&fs[before.len() + n..]) {
-                    if !self.matches(p, f, b, syms, budget)? {
+                    if !self.matches(p, f, b, heap, budget)? {
                         return Ok(false);
                     }
                 }
@@ -270,7 +271,7 @@ impl Rules {
         t: &Datum,
         b: &Binds,
         renames: &mut HashMap<Sym, Sym>,
-        syms: &mut Symbols,
+        heap: &mut Heap,
         budget: &mut Budget,
         depth: usize,
     ) -> Result<Datum, CErr> {
@@ -284,22 +285,29 @@ impl Rules {
                 Some(Bind::Many(_)) => {
                     return Err(msg(format!(
                         "pattern variable {} needs a '...' after it",
-                        syms.name(*s)
+                        heap.name(*s)
                     )));
                 }
                 None if *s == self.ellipsis => return Err(msg("unexpected '...' in a template")),
-                None => Datum::Sym(*renames.entry(*s).or_insert_with(|| syms.alias(*s))),
+                None => match renames.get(s) {
+                    Some(alias) => Datum::Sym(*alias),
+                    None => {
+                        let alias = heap.alias(*s)?;
+                        renames.insert(*s, alias);
+                        Datum::Sym(alias)
+                    }
+                },
             },
             Datum::List(items, tail) => {
-                let out = self.instantiate_seq(items, b, renames, syms, budget, depth)?;
+                let out = self.instantiate_seq(items, b, renames, heap, budget, depth)?;
                 let tail = match tail {
-                    Some(t) => self.instantiate(t, b, renames, syms, budget, depth + 1)?,
+                    Some(t) => self.instantiate(t, b, renames, heap, budget, depth + 1)?,
                     None => Datum::Nil,
                 };
                 make_list(out, tail)
             }
             Datum::Vector(items) => Datum::Vector(
-                self.instantiate_seq(items, b, renames, syms, budget, depth)?
+                self.instantiate_seq(items, b, renames, heap, budget, depth)?
                     .into(),
             ),
             other => other.clone(),
@@ -311,7 +319,7 @@ impl Rules {
         items: &[Datum],
         b: &Binds,
         renames: &mut HashMap<Sym, Sym>,
-        syms: &mut Symbols,
+        heap: &mut Heap,
         budget: &mut Budget,
         depth: usize,
     ) -> Result<Vec<Datum>, CErr> {
@@ -323,7 +331,7 @@ impl Rules {
                 .get(i + 1)
                 .is_some_and(|n| matches!(n, Datum::Sym(s) if *s == self.ellipsis));
             if !repeated {
-                out.push(self.instantiate(item, b, renames, syms, budget, depth + 1)?);
+                out.push(self.instantiate(item, b, renames, heap, budget, depth + 1)?);
                 i += 1;
                 continue;
             }
@@ -352,7 +360,7 @@ impl Rules {
                 for (v, xs) in &seqs {
                     bj.insert(*v, xs[j].clone());
                 }
-                out.push(self.instantiate(item, &bj, renames, syms, budget, depth + 1)?);
+                out.push(self.instantiate(item, &bj, renames, heap, budget, depth + 1)?);
             }
             i += 2;
         }

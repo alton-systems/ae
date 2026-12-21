@@ -199,6 +199,25 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
 
    Until then, ae's own packages run in-process and third-party
    packages go to the heavy tier.
+
+   **Progress (2026-12-21).** Two parts are begun, and none is met:
+   - The accounting is closed by construction for objects, symbols,
+     compiled code, frames and the capability list: one gate in the
+     heap charges them, and any other way fails to compile
+     ([`lisp.md`](../spikes/lisp.md), "The accounting, closed by
+     construction").
+   - The real-heap check runs in CI as a test, with a stated
+     tolerance.
+
+   Still open:
+   - the audit of what stays a rule rather than a type: builtins'
+     temporaries, the value stack, the globals table, the compiler's
+     working memory;
+   - continuous fuzzing;
+   - the tests in ae's own suite (phase 6a);
+   - the outside review.
+
+   Third-party packages still go to the heavy tier.
 9. **Hot work stays in Rust.** Packages decide and compose. Anything
    that walks a whole buffer is a host function the package calls,
    behind an effect like any other.
