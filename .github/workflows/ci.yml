@@ -39,6 +39,16 @@ jobs:
       - name: cargo bench (luau-spike, quick)
         run: cargo bench -p luau-spike --bench cost -- --quick
 
+  # ae has to be able to catch panics (ADR 0025: mlua panics when a
+  # value is passed to the wrong VM), so no profile, Cargo config or
+  # workflow may set panic = "abort".
+  panic-unwind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: no panic = "abort" anywhere
+        run: python3 .github/scripts/check-panic-unwind.py
+
   msrv:
     runs-on: ubuntu-latest
     steps:
