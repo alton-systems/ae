@@ -314,6 +314,20 @@ mod tests {
         rendered
     }
 
+    /// With the windows prefix pending, a lone window has nothing to pick
+    /// by number, so no big label is drawn over the screen: it used to
+    /// clear a box over the sponsor lines (">sponsor<En").
+    #[test]
+    fn the_windows_prefix_leaves_the_start_screen_whole() {
+        let mut app = app_with_start_screen(Layout::Qwerty);
+        app.press_keys("#");
+        let rendered = render(&mut app, 200, 50);
+        assert!(rendered.contains(">sponsor<Enter>"), "{rendered}");
+        assert!(rendered.contains("Sponsor ae development!"), "{rendered}");
+        assert!(!rendered.contains('█'), "{rendered}");
+        insta::assert_snapshot!(rendered);
+    }
+
     fn app_with_start_screen(layout: Layout) -> App {
         let mut app = App::with_layout(Document::empty(), layout);
         app.start_on_intro();

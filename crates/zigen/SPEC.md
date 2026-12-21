@@ -475,7 +475,8 @@ split, stay in the palette and on the command line, without a key, and
 say so when there is no border on that axis.
 
 Right after `#`, every window shows its number, the same one `# q`
-shows (below); `# 2` goes there. The numbers go away once the prefix is
+shows (below); `# 2` goes there. A lone window shows none: there is
+nothing to pick, and the label would only hide its text. The numbers go away once the prefix is
 re-armed, when the digits no longer mean anything. With no window of
 that number, the echo area says so. Going to a window ends the zoom,
 like any change of focus.
