@@ -28,4 +28,4 @@ written with.
 - [0022 — Working modes with AI](0022-working-modes-with-ai.md)
 - [0023 — Authorship beyond the commit, and layers over the text](0023-authorship-beyond-the-commit.md)
 - [0024 — The name ae, and no family names](0024-the-name.md)
-- [0025 — The light tier's engine (Luau and Steel compared)](0025-steel-for-the-light-tier.md) (Proposed)
+- [0025 — The light tier's engine (Steel, Luau and a Lisp VM of ae's own compared)](0025-steel-for-the-light-tier.md) (Proposed)
