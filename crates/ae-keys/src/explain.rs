@@ -41,6 +41,8 @@ pub(crate) enum Outcome {
     Runs(Vec<&'static str>),
     /// Complete, but plain typing, which has no command name.
     Types,
+    /// Complete: a key held for a command that isn't there yet.
+    Reserved(String),
     Nothing,
 }
 
@@ -177,6 +179,7 @@ fn leads_to(binding: &Binding) -> Outcome {
         Binding::EnterSequential => Outcome::Runs(vec!["enter-sequential"]),
         Binding::Repeat => Outcome::Runs(vec!["repeat"]),
         Binding::ExplainKeys => Outcome::Runs(vec!["explain-keys"]),
+        Binding::Reserved(name) => Outcome::Reserved(name.clone()),
     }
 }
 

@@ -1362,7 +1362,7 @@ impl App {
         leaves
     }
 
-    /// `# Q` — keeps only the active window, closing every other
+    /// `# q !` — keeps only the active window, closing every other
     /// one; every buffer stays open, shown or not. If the review
     /// window is one of the ones being closed (review is open, but
     /// some other window is active), this ends the review session —
@@ -2207,6 +2207,9 @@ impl App {
             Action::FocusWindowNumber(number) => self.focus_numbered_window(number),
             Action::ShowExplanation => self.show_explanation(),
             Action::OnlyWindow => self.only_this_window(),
+            Action::ReservedKey => {
+                self.set_status_message(tr!(self.catalog, "key-reserved"));
+            }
             Action::EqualizeWindows => self.layout.equalize(),
             Action::GrowWindow => self.resize_active_window(true),
             Action::ShrinkWindow => self.resize_active_window(false),
@@ -6519,7 +6522,7 @@ impl App {
     /// (`ReviewSession::origin_window`), se ainda existir; senão a
     /// irmã da própria janela de revisão na árvore de layout
     /// (`WindowTree::sibling`); sem nenhuma das duas (ex.: a revisão
-    /// ficou sendo a única janela via `# Q`), cria uma nova
+    /// ficou sendo a única janela via `# q !`), cria uma nova
     /// divisão pra mostrar o arquivo. Sem trecho atual, não tem
     /// efeito. Um trecho "arquivo removido" não tem arquivo nenhum pra
     /// abrir — avisa em vez de abrir um buffer vazio numa "linha" que
@@ -12845,6 +12848,19 @@ mod tests {
     }
 
     #[test]
+    fn the_reserved_reopen_key_only_says_it_is_not_there_yet() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("/ ;"); // split-right
+        app.press_keys("# q !"); // only-window
+        assert_eq!(app.windows.len(), 1);
+
+        app.press_keys("# ! q"); // reserved: reopen-window
+        assert_eq!(app.windows.len(), 1, "nothing is reopened yet");
+        let expected = tr!(app.catalog, "key-reserved");
+        assert_eq!(app.status_message(), Some(expected.as_str()));
+    }
+
+    #[test]
     fn close_window_refuses_to_close_the_last_window_but_closes_any_other() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
 
@@ -12874,7 +12890,7 @@ mod tests {
         assert_eq!(app.windows.len(), 3);
         let active = app.active_window;
 
-        app.press_keys("# Q"); // only-window
+        app.press_keys("# q !"); // only-window
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, active);
         assert_eq!(
@@ -13413,7 +13429,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('j'))); // focus-window-left: the code window
         assert_eq!(app.active_window, code_window);
 
-        app.press_keys("# Q"); // only-window
+        app.press_keys("# q !"); // only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, code_window);
@@ -13429,7 +13445,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.press_keys("# Q"); // only-window
+        app.press_keys("# q !"); // only-window
 
         assert_eq!(app.windows.len(), 1);
         assert_eq!(app.active_window, review_window);
@@ -13445,7 +13461,7 @@ mod tests {
         let (mut app, _code_window, _path, _project_dir, _state_home) = app_with_review_open();
         let review_window = app.active_window;
 
-        app.press_keys("# Q"); // only-window
+        app.press_keys("# q !"); // only-window
         assert_eq!(app.windows.len(), 1);
 
         app.handle_key(key(KeyCode::Esc));
@@ -13556,7 +13572,7 @@ mod tests {
         let review_window = app.active_window;
         move_cursor_to_hunk(&mut app, 0);
 
-        app.press_keys("# Q"); // only-window
+        app.press_keys("# q !"); // only-window
         assert_eq!(app.windows.len(), 1);
         assert!(app.review.is_some());
 

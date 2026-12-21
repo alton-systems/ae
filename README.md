@@ -126,7 +126,7 @@ The full specification is [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 | Command line | `>` | a command typed in the echo area, e.g. `>replace /old/new/` |
 | Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| Tab` next occurrence, `\| a` every occurrence, `\| f` select matches |
 | Split | prefix `/` | `/ ;` split right, `/ k` split below, `/ -` wrap long lines |
-| Windows | prefix `#` (`Alt+#` from Insert) | `# 1`–`# 9` go to a window, `# Enter` zoom, `# q q` close this one, `# Q` keep only this one, `# +` / `# -` grow / shrink |
+| Windows | prefix `#` (`Alt+#` from Insert) | `# 1`–`# 9` go to a window, `# Enter` zoom, `# q q` close this one, `# q !` close the others, `# +` / `# -` grow / shrink |
 | Toggle | Alt | `Alt+Space` Insert ↔ Visual, `Alt+j` `;` `k` `l` move between windows, `Alt+b` previous buffer |
 | System | Ctrl | `Ctrl+s` save (`Ctrl+Enter` too, where the terminal reports it), `Ctrl+o` open a file, `Ctrl+q` quit |
 | Time | prefix `@` (`Alt+@` from Insert) | history and checkpoints: `@ n` new checkpoint, `@ h` review, `@ -` authorship |

@@ -22,7 +22,8 @@ pub fn effect_of(target: &CommandTarget) -> Effect {
             | Binding::EnterSequential
             | Binding::Prefix(_)
             | Binding::Unit(_)
-            | Binding::ExplainKeys => Effect::Pure,
+            | Binding::ExplainKeys
+            | Binding::Reserved(_) => Effect::Pure,
         },
     }
 }
@@ -140,6 +141,7 @@ fn of_action(action: Action) -> Effect {
         | Action::FocusWindowNumber(_)
         | Action::ShowExplanation
         | Action::OnlyWindow
+        | Action::ReservedKey
         | Action::EqualizeWindows
         | Action::GrowWindow
         | Action::ShrinkWindow

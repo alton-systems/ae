@@ -24,7 +24,10 @@
 #   - { verb = "delete" | "copy" | "cut" }: entra no verbo, que espera
 #     um objeto (ver [objects.*] abaixo) — SPEC.md §4.2 e §4.3;
 #   - { unit = "word" | "paragraph" }: entra na unidade, que espera uma
-#     direção — ver [objects.word]/[objects.paragraph] e SPEC.md §4.1.
+#     direção — ver [objects.word]/[objects.paragraph] e SPEC.md §4.1;
+#   - { reserved = "NAME" }: the key is held for command NAME, which
+#     isn't there yet. Pressing it only says so; the hint and "? keys"
+#     describe it, marked reserved, and the palette leaves it out.
 #
 # Os objetos horizontais e verticais que um verbo aceita (movimento por
 # caractere e por linha) não são declarados aqui — são derivados direto
@@ -81,8 +84,9 @@ J = "move-line-start"
 L = "move-buffer-start"
 K = "move-buffer-end"
 
-# Undo. Shift intensifies: back to the last save. "!" is the opposite
-# of the key after it: "! u" redoes one edit, "! U" all of them.
+# Undo. Shift intensifies: back to the last save. "!" is not: before
+# an action it does the opposite, so "! u" redoes one edit, "! U" all
+# of them (SPEC.md §3).
 u = "undo"
 U = "undo-to-saved"
 "!" = { prefix = "opposite" }
@@ -188,7 +192,8 @@ l = "hunk-backward"
 k = "file-forward"
 l = "file-backward"
 
-# "!" in [visual]: the opposite of the undo keys (SPEC.md §5.2).
+# "!" in [visual]: not, before an action, so the opposite of the undo
+# keys (SPEC.md §5.2).
 [prefixes.opposite]
 u = "redo"
 U = "redo-all"
@@ -239,7 +244,7 @@ a = "select-all-occurrences"
 f = "select-matches"
 "/" = "split-selections-into-lines"
 RET = "keep-matching-selections"
-# The opposite of the selections: what they leave out.
+# Not, in the target position: not these, what they leave out.
 "!" = "invert-selections"
 
 # "/" in [visual], or "M-/" in [universal] (docs/decisions/
@@ -255,7 +260,8 @@ l = "split-above"
 
 # "#" in [visual], "M-#" in [universal]: the window itself (SPEC.md
 # §5.8). Grow and shrink re-arm the prefix. A digit goes to the window
-# showing that number: the same numbers as "# q", below.
+# showing that number: the same numbers as "# q", below. "!" before
+# the action is not: "# ! q", not close, is reopen.
 [prefixes.windows]
 1 = "focus-window-1"
 2 = "focus-window-2"
@@ -268,7 +274,7 @@ l = "split-above"
 9 = "focus-window-9"
 RET = "zoom-window"
 q = { prefix = "close" }
-Q = "only-window"
+"!" = { prefix = "windows-not" }
 "=" = "equalize-windows"
 "/" = "toggle-split-axis"
 "+" = "grow-window"
@@ -277,9 +283,11 @@ Q = "only-window"
 # "# q": q again closes this window; the same direction radicals close
 # the neighbour that way, focus staying put; a digit closes the window
 # showing that number (1-9, left to right, top to bottom). Binding a
-# number is what makes the windows show their labels.
+# number is what makes the windows show their labels. "!" in the
+# target position is not this one: "# q !" closes every other window.
 [prefixes.close]
 q = "close-window"
+"!" = "only-window"
 j = "close-window-left"
 ";" = "close-window-right"
 k = "close-window-down"
@@ -293,6 +301,11 @@ l = "close-window-up"
 7 = "close-window-7"
 8 = "close-window-8"
 9 = "close-window-9"
+
+# "# !": not, before the action. Not close is reopen, which isn't there
+# yet: the key is held for it.
+[prefixes.windows-not]
+q = { reserved = "reopen-window" }
 
 [objects.word]
 j = "word-backward"
