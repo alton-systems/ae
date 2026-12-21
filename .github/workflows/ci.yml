@@ -24,10 +24,11 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # The Steel spike's cost benchmark (docs/spikes/steel.md, question
-  # 3), quick mode: it checks the Steel and Rust minimaps agree and
-  # prints the numbers. The spike's tests already run in `check`.
-  steel-spike-bench:
+  # The spikes' cost benchmarks (docs/spikes/steel.md and
+  # docs/spikes/luau.md, question 3), quick mode: they check each
+  # engine's minimap agrees with Rust's and print the numbers. The
+  # spikes' tests already run in `check`.
+  spike-benches:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +36,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo bench (steel-spike, quick)
         run: cargo bench -p steel-spike --bench cost -- --quick
+      - name: cargo bench (luau-spike, quick)
+        run: cargo bench -p luau-spike --bench cost -- --quick
 
   msrv:
     runs-on: ubuntu-latest
