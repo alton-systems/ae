@@ -6,24 +6,40 @@
 //! (`docs/spikes/luau.md`):
 //!
 //! - a [`Host`] that stands in for ae's core and owns the one real
-//!   capability, reading a file (`fs.read`);
+//!   authority, reading a file (`fs.read`);
+//! - an [`FsCap`]: that authority as an object (userdata) a package
+//!   holds, which can be attenuated to a subdirectory but never widened;
 //! - a [`Package`]: one Luau VM (`mlua::Lua`, its own `lua_State` and
-//!   heap) per package, with Luau's safe standard library, the host
-//!   functions for the effects it declared, and then Luau's sandbox
-//!   mode, which makes every global and builtin table read-only;
+//!   heap) per package, with Luau's safe standard library and then
+//!   Luau's sandbox mode, which makes every global and builtin table
+//!   read-only. The capabilities for the effects it declared are passed
+//!   to its code as arguments, never put in any table its code can
+//!   reach by name;
 //! - a per-VM memory limit, and an interrupt armed by a watchdog
 //!   thread.
 
+// The host catches mlua's panics (a value passed to the wrong VM);
+// with panic = "abort" it couldn't. CI also checks every profile
+// (.github/scripts/check-panic-unwind.py).
+#[cfg(panic = "abort")]
+compile_error!("luau-spike needs panic = \"unwind\": the host catches mlua's panics");
+
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mlua::{Function, InterruptHandle, IntoLuaMulti, Lua, LuaOptions, StdLib, Value};
+use mlua::chunk::ChunkMode;
+use mlua::{
+    Function, InterruptHandle, IntoLuaMulti, Lua, LuaOptions, MetaMethod, StdLib, Table, UserData,
+    UserDataMethods, Value,
+};
 
 pub mod fennel;
 pub mod minimap;
+pub mod repl;
+pub mod tail_calls;
 
 /// An effect a package may declare. Only `fs.read` is modelled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,14 +70,71 @@ impl Host {
         self.reads.load(Ordering::SeqCst)
     }
 
-    fn fs_read(&self) -> impl Fn(&Lua, String) -> mlua::Result<String> + Send + 'static {
-        let root = self.root.clone();
-        let reads = self.reads.clone();
-        move |_, relative: String| {
-            let path = confine(&root, &relative).map_err(mlua::Error::runtime)?;
-            reads.fetch_add(1, Ordering::SeqCst);
-            std::fs::read_to_string(&path).map_err(mlua::Error::external)
+    /// The whole of `fs.read`: every file under the host's root.
+    pub fn fs_cap(&self) -> FsCap {
+        FsCap {
+            root: self.root.canonicalize().expect("the host's root exists"),
+            reads: self.reads.clone(),
         }
+    }
+}
+
+/// The capability to read files under one directory, as a package
+/// holds it: a userdata with two methods, `read(path)` and
+/// `sub(dir)`. Its metatable is locked by mlua (`getmetatable` gives
+/// `false`), it has no fields, and a method called with anything but a
+/// real `FsCap` as `self` is refused. `sub` attenuates: the result
+/// reads only under `dir`, and nothing leads back from it to its
+/// parent.
+#[derive(Clone)]
+pub struct FsCap {
+    /// Canonical, so a symlink can't lead out of it.
+    root: PathBuf,
+    reads: Arc<AtomicUsize>,
+}
+
+impl FsCap {
+    /// Reads `relative`, if it is under this capability's root after
+    /// symlinks are resolved.
+    pub fn read(&self, relative: &str) -> Result<String, String> {
+        let path = self.resolve(relative)?;
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    }
+
+    /// The same capability, narrowed to the directory `relative`.
+    pub fn sub(&self, relative: &str) -> Result<FsCap, String> {
+        let root = self.resolve(relative)?;
+        if !root.is_dir() {
+            return Err(format!("not a directory: {relative}"));
+        }
+        Ok(FsCap {
+            root,
+            reads: self.reads.clone(),
+        })
+    }
+
+    fn resolve(&self, relative: &str) -> Result<PathBuf, String> {
+        let path = confine(&self.root, relative)?
+            .canonicalize()
+            .map_err(|e| format!("{relative}: {e}"))?;
+        if !path.starts_with(&self.root) {
+            return Err(format!("outside the capability's root: {relative}"));
+        }
+        Ok(path)
+    }
+}
+
+impl UserData for FsCap {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("read", |_, cap, relative: String| {
+            cap.read(&relative).map_err(mlua::Error::runtime)
+        });
+        methods.add_method("sub", |_, cap, relative: String| {
+            cap.sub(&relative).map_err(mlua::Error::runtime)
+        });
+        // Says what it is, not where: the root stays out of the text.
+        methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("fs.read capability"));
     }
 }
 
@@ -81,6 +154,9 @@ fn confine(root: &Path, relative: &str) -> Result<PathBuf, String> {
 /// another one.
 pub const DEFAULT_MEMORY_LIMIT: usize = 64 << 20;
 
+/// What a package is given at load: a name for each capability.
+pub type Grants = Vec<(&'static str, FsCap)>;
+
 /// A Luau VM as a package gets it, before sandboxing: Luau's safe
 /// standard library (no `io`; `os` is only clock, date, difftime and
 /// time; `debug` is only info and traceback), minus the `require` that
@@ -98,12 +174,19 @@ pub fn light_vm() -> Lua {
 pub struct Package {
     pub name: String,
     pub lua: Lua,
-    interrupt: InterruptHandle,
+    effects: Vec<Effect>,
+    /// The package's capabilities, by name. Created before the
+    /// sandbox and kept here, on the Rust side: no global, builtin
+    /// table or environment refers to it. Each chunk the host runs in
+    /// the package gets it as `...`.
+    caps: Table,
+    interrupt: Interrupt,
 }
 
 impl Package {
-    /// Builds the package's VM, then sandboxes it and runs its source
-    /// once, to define its functions.
+    /// Builds the package's VM, grants it the whole capability for each
+    /// effect it declared, sandboxes it and runs its source once, to
+    /// define its functions.
     pub fn load(name: &str, effects: &[Effect], source: &str, host: &Host) -> Result<Self, String> {
         Self::load_with_limit(name, effects, source, host, DEFAULT_MEMORY_LIMIT)
     }
@@ -115,36 +198,60 @@ impl Package {
         host: &Host,
         memory_limit: usize,
     ) -> Result<Self, String> {
+        let grants = effects
+            .iter()
+            .map(|effect| match effect {
+                Effect::FsRead => ("fs", host.fs_cap()),
+            })
+            .collect();
+        Self::load_granted(name, effects, grants, source, memory_limit)
+    }
+
+    /// Like [`Package::load`], with the capabilities the host chose
+    /// to grant: possibly attenuated, possibly none for an effect the
+    /// package declared.
+    pub fn load_granted(
+        name: &str,
+        effects: &[Effect],
+        grants: Grants,
+        source: &str,
+        memory_limit: usize,
+    ) -> Result<Self, String> {
         let lua = light_vm();
-        for effect in effects {
-            match effect {
-                Effect::FsRead => {
-                    let f = lua.create_function(host.fs_read()).map_err(render)?;
-                    lua.globals().raw_set("fs_read", f).map_err(render)?;
-                }
-            }
+        let caps = lua.create_table().map_err(render)?;
+        for (cap_name, cap) in grants {
+            caps.raw_set(cap_name, cap).map_err(render)?;
         }
         // From here on, globals and the builtin tables are read-only;
         // the package's own globals go to a table of its own.
         lua.sandbox(true).map_err(render)?;
         lua.set_memory_limit(memory_limit).map_err(render)?;
-        let interrupt =
-            lua.set_interrupt_oneshot(|_| Err(mlua::Error::runtime("interrupted by the host")));
+        let interrupt = Interrupt::install(&lua);
         let package = Package {
             name: name.to_string(),
             lua,
+            effects: effects.to_vec(),
+            caps,
             interrupt,
         };
         package.run(source)?;
         Ok(package)
     }
 
-    /// Runs Luau source in the package's VM.
+    /// Whether the package declared `effect`.
+    pub fn declares(&self, effect: Effect) -> bool {
+        self.effects.contains(&effect)
+    }
+
+    /// Runs Luau source in the package's VM, as text, compiled by
+    /// Luau's own compiler: the chunk gets the package's capabilities
+    /// as `...`.
     pub fn run(&self, source: &str) -> Result<Value, String> {
         self.lua
             .load(source)
             .set_name(format!("={}", self.name))
-            .eval::<Value>()
+            .set_mode(ChunkMode::Text)
+            .call::<Value>(&self.caps)
             .map_err(render)
     }
 
@@ -156,7 +263,7 @@ impl Package {
     }
 
     /// Something another thread can use to interrupt this package.
-    pub fn interrupt_handle(&self) -> InterruptHandle {
+    pub fn interrupt_handle(&self) -> Interrupt {
         self.interrupt.clone()
     }
 
@@ -177,6 +284,55 @@ impl Package {
     }
 }
 
+/// A package's interrupt, which another thread can arm.
+///
+/// Built on mlua's one-shot interrupt, which costs nothing until it is
+/// armed, but made sticky: once armed, every safepoint raises
+/// "interrupted by the host" until the host disarms it. A one-shot
+/// interrupt raises once, and a package can catch that one error with
+/// `pcall` and carry on
+/// (`control_a_one_shot_interrupt_can_be_caught_and_ignored`).
+#[derive(Clone)]
+pub struct Interrupt {
+    handle: InterruptHandle,
+    stop: Arc<AtomicBool>,
+}
+
+impl Interrupt {
+    fn install(lua: &Lua) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let cell: Arc<OnceLock<InterruptHandle>> = Arc::new(OnceLock::new());
+        let handle = lua.set_interrupt_oneshot({
+            let stop = stop.clone();
+            let cell = cell.clone();
+            move |_| {
+                if !stop.load(Ordering::SeqCst) {
+                    return Ok(mlua::VmState::Continue);
+                }
+                // Raise again at the next safepoint, past any pcall.
+                if let Some(handle) = cell.get() {
+                    handle.arm();
+                }
+                Err(mlua::Error::runtime("interrupted by the host"))
+            }
+        });
+        let _ = cell.set(handle.clone());
+        Interrupt { handle, stop }
+    }
+
+    /// From now on, every safepoint in the package raises an error.
+    pub fn arm(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.handle.arm();
+    }
+
+    /// Lets the package run again.
+    pub fn disarm(&self) {
+        self.stop.store(false, Ordering::SeqCst);
+        self.handle.disarm();
+    }
+}
+
 /// The result of [`Package::with_budget`].
 pub struct Budgeted<R> {
     pub value: R,
@@ -194,7 +350,7 @@ pub struct Watchdog {
 }
 
 impl Watchdog {
-    pub fn arm(interrupt: InterruptHandle, budget: Duration) -> Self {
+    pub fn arm(interrupt: Interrupt, budget: Duration) -> Self {
         let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
         let handle = thread::spawn(move || match cancelled.recv_timeout(budget) {
             Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
@@ -256,6 +412,30 @@ fn transfer_at(value: &Value, into: &Lua, depth: usize) -> Result<Value, String>
             ));
         }
     })
+}
+
+/// The host's rule for a capability that one package hands to
+/// another: it crosses only through the host, only if it is a real
+/// [`FsCap`] (not something that looks like one), and only into a
+/// package that declared the effect. The host mints a new userdata
+/// for the same Rust value in the receiving VM, since a value can't
+/// leave its own VM. The sender may have attenuated it first; the
+/// receiver gets no more than that.
+pub fn delegate(value: &Value, into: &Package) -> Result<Value, String> {
+    let Value::UserData(ud) = value else {
+        return Err(format!("not a capability: a {}", value.type_name()));
+    };
+    let cap = ud
+        .borrow::<FsCap>()
+        .map_err(|_| "not a capability the host made".to_string())?
+        .clone();
+    if !into.declares(Effect::FsRead) {
+        return Err(format!("{} didn't declare fs.read", into.name));
+    }
+    into.lua
+        .create_userdata(cap)
+        .map(Value::UserData)
+        .map_err(render)
 }
 
 /// An error as text, for assertions and reports.

@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 
 use luau_spike::fennel::{compile, package_with_fennel};
 use luau_spike::minimap::{FENNEL_MINIMAP, LUAU_MINIMAP, minimap, sample_text};
-use luau_spike::{Host, Package, light_vm};
+use luau_spike::repl::Repl;
+use luau_spike::tail_calls::{
+    FENNEL_MUTUAL, FENNEL_SELF, LUAU_MUTUAL_STEPS, LUAU_MUTUAL_THUNKS, LUAU_SELF_AS_LOOP,
+};
+use luau_spike::{Effect, Host, Package, light_vm};
 use mlua::{Function, Table};
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
@@ -269,6 +273,120 @@ fn main() {
         "\nLuau / Rust: {:.0}x; Fennel / Rust: {:.0}x",
         ms(luau_time) / ms(rust),
         ms(fnl_time) / ms(rust)
+    );
+
+    println!("\n## Capability call\n");
+    let dir = std::env::temp_dir().join(format!("luau-spike-bench-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("note.txt"), "a note").unwrap();
+    let reader = Package::load(
+        "reader",
+        &[Effect::FsRead],
+        "local fs = (...).fs function note() return fs:read('note.txt') end",
+        &Host::new(&dir),
+    )
+    .unwrap();
+    let note: Function = reader.lua.globals().get("note").unwrap();
+    let read_calls = calls / 10;
+    let started = Instant::now();
+    for _ in 0..read_calls {
+        black_box(note.call::<String>(()).unwrap());
+    }
+    let per_read = started.elapsed() / read_calls as u32;
+    let started = Instant::now();
+    for _ in 0..read_calls {
+        black_box(std::fs::read_to_string(dir.join("note.txt")).unwrap());
+    }
+    let per_rust_read = started.elapsed() / read_calls as u32;
+    println!("| what | per call |");
+    println!("|---|---|");
+    println!(
+        "| `fs:read` of a 6-byte file from Luau (method on the capability, path check, read) | {:.2} µs |",
+        per_read.as_secs_f64() * 1e6
+    );
+    println!(
+        "| the same read from Rust, no check | {:.2} µs |",
+        per_rust_read.as_secs_f64() * 1e6
+    );
+
+    println!("\n## REPL\n");
+    let repl_started = Instant::now();
+    let repl = Repl::new(&host).unwrap();
+    let repl_start = repl_started.elapsed();
+    let target = Package::load("target", &[], "", &host).unwrap();
+    let line_times = |line: &str| {
+        median(
+            (0..runs)
+                .map(|_| {
+                    let started = Instant::now();
+                    black_box(repl.eval(line, &target).unwrap());
+                    started.elapsed()
+                })
+                .collect(),
+        )
+    };
+    let simple = line_times("(+ 1 2)");
+    let defun = line_times(r#"(global greet (fn [n] (.. "hi " n)))"#);
+    let with_macro =
+        line_times("(macro twice [x] `(do ,x ,x)) (var n 0) (twice (set n (+ n 1))) n");
+    println!("| what | median |");
+    println!("|---|---|");
+    println!(
+        "| starting the compiler VM (once per session) | {:.2} ms |",
+        ms(repl_start)
+    );
+    println!(
+        "| `(+ 1 2)`: compile, cross, load, run | {:.3} ms |",
+        ms(simple)
+    );
+    println!("| defining a function | {:.3} ms |", ms(defun));
+    println!("| a line with a macro | {:.3} ms |", ms(with_macro));
+
+    println!("\n## Tail calls\n");
+    let tail_pkg = Package::load("tail", &[], "", &host).unwrap();
+    let load_fn = |luau: &str| tail_pkg.run(luau).unwrap().as_function().unwrap().clone();
+    let self_rec = load_fn(&compile(FENNEL_SELF).unwrap());
+    let self_loop = load_fn(LUAU_SELF_AS_LOOP);
+    let mutual = load_fn(&compile(FENNEL_MUTUAL).unwrap());
+    let thunks = load_fn(LUAU_MUTUAL_THUNKS);
+    let steps = load_fn(LUAU_MUTUAL_STEPS);
+    let per_step = |f: &Function, n: i64| {
+        let t = median(
+            (0..runs)
+                .map(|_| {
+                    let started = Instant::now();
+                    black_box(f.call::<mlua::Value>(n).unwrap());
+                    started.elapsed()
+                })
+                .collect(),
+        );
+        t.as_secs_f64() * 1e9 / n as f64
+    };
+    println!("ns per step, median of {runs} runs:\n");
+    println!("| what | n = 10,000 | n = 1,000,000 |");
+    println!("|---|---|---|");
+    println!(
+        "| self tail recursion (Fennel, as compiled) | {:.1} | stack overflow |",
+        per_step(&self_rec, 10_000)
+    );
+    println!(
+        "| self tail call as a loop | {:.1} | {:.1} |",
+        per_step(&self_loop, 10_000),
+        per_step(&self_loop, 1_000_000)
+    );
+    println!(
+        "| mutual tail recursion (Fennel, as compiled) | {:.1} | stack overflow |",
+        per_step(&mutual, 10_000)
+    );
+    println!(
+        "| mutual, trampoline of thunks (a closure per step) | {:.1} | {:.1} |",
+        per_step(&thunks, 10_000),
+        per_step(&thunks, 1_000_000)
+    );
+    println!(
+        "| mutual, trampoline returning (function, argument) | {:.1} | {:.1} |",
+        per_step(&steps, 10_000),
+        per_step(&steps, 1_000_000)
     );
 
     println!("\n## Interrupt latency\n");
