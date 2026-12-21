@@ -117,6 +117,54 @@ fn main() {
             .collect()
     });
 
+    println!("\n## The budget against the real heap\n");
+    println!("| package filled to a 16 MiB budget with | charged | live heap |");
+    println!("|---|---|---|");
+    for (label, fill) in [
+        (
+            "pairs",
+            "(let loop ((l '())) (map-set! state 'l l) (loop (cons 1 l)))",
+        ),
+        (
+            "8-slot vectors",
+            "(let loop ((l '())) (map-set! state 'l l) (loop (cons (make-vector 8 0) l)))",
+        ),
+        (
+            "short strings",
+            "(let loop ((l '())) (map-set! state 'l l) (loop (cons (string-append \"ab\" \"cd\") l)))",
+        ),
+        (
+            "map entries",
+            "(let ((m (make-map))) (map-set! state 'm m) (let loop ((i 0)) (map-set! m i i) (loop (+ i 1))))",
+        ),
+        (
+            "closures",
+            "(let loop ((l '())) (map-set! state 'l l) (loop (cons (lambda () l) l)))",
+        ),
+    ] {
+        let before = LIVE.load(Ordering::Relaxed);
+        let mut p = Package::load_granted(
+            "full",
+            &[],
+            vec![],
+            "",
+            &host,
+            lisp_spike::Limits {
+                memory: 16 << 20,
+                ..lisp_spike::DEFAULT_LIMITS
+            },
+        )
+        .unwrap();
+        assert!(p.run(fill).is_err());
+        p.collect_garbage();
+        let live = LIVE.load(Ordering::Relaxed) - before;
+        println!(
+            "| {label} | {:.1} MiB | {:.1} MiB |",
+            mib(p.memory_used() as isize),
+            mib(live)
+        );
+    }
+
     println!("\n## Per call\n");
     // There are no host functions in the language: the only way out is
     // a capability. `command` calls a builtin instead.
