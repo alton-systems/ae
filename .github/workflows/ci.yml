@@ -24,8 +24,8 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # The spikes' cost benchmarks (docs/spikes/steel.md and
-  # docs/spikes/luau.md, question 3), quick mode: they check each
+  # The spikes' cost benchmarks (docs/spikes/steel.md,
+  # docs/spikes/luau.md and docs/spikes/lisp.md, question 3), quick mode: they check each
   # engine's minimap agrees with Rust's and print the numbers. The
   # spikes' tests already run in `check`.
   spike-benches:
@@ -38,6 +38,8 @@ jobs:
         run: cargo bench -p steel-spike --bench cost -- --quick
       - name: cargo bench (luau-spike, quick)
         run: cargo bench -p luau-spike --bench cost -- --quick
+      - name: cargo bench (lisp-spike, quick)
+        run: cargo bench -p lisp-spike --bench cost -- --quick
 
   # ae has to be able to catch panics (ADR 0025: mlua panics when a
   # value is passed to the wrong VM), so no profile, Cargo config or

@@ -253,3 +253,41 @@ fn syntax_errors_are_errors() {
     }
     assert_eq!(int(&mut p, "(+ 1 1)"), 2);
 }
+
+#[test]
+fn inline_operators_behave_like_the_procedures() {
+    // `(+ a b)` and its kin run inline when they name the base's
+    // procedure; everything else goes through the procedure itself.
+    let mut p = package();
+    eval(
+        &mut p,
+        "(define (add a b) (+ a b)) (define (less a b) (< a b))",
+    );
+    assert_eq!(int(&mut p, "(add 2 3)"), 5);
+    for (code, error) in [
+        ("(add 9223372036854775807 1)", "+: integer overflow"),
+        ("(add 1 \"x\")", "+: expected an integer"),
+        ("(quotient 1 0)", "quotient"),
+        ("(less 1 'a)", "<: expected an integer"),
+    ] {
+        let err = p.run(code).unwrap_err().to_string();
+        assert!(err.contains(error), "{code}: {err}");
+    }
+    // A local `+` is the local, a module's `+` replaces the base's even
+    // for code compiled before it, and a macro's `+` is the module's
+    // whatever the use site binds.
+    assert_eq!(int(&mut p, "(let ((+ *)) (+ 3 4))"), 12);
+    eval(
+        &mut p,
+        "(define-syntax plus (syntax-rules () ((_ a b) (+ a b))))",
+    );
+    assert_eq!(int(&mut p, "(let ((+ *)) (plus 3 4))"), 7);
+    eval(&mut p, "(define (+ a b) (* a b))");
+    assert_eq!(int(&mut p, "(add 3 4)"), 12);
+    assert_eq!(int(&mut p, "(plus 3 4)"), 12);
+    // `caps` and `state` are never operators.
+    assert_eq!(
+        int(&mut p, "(let ((r (try (state 1 2) (lambda (e) 0)))) r)"),
+        0
+    );
+}
