@@ -27,9 +27,11 @@ fuzz_target!(|data: &[u8]| {
     assert!(p.memory_used() <= LIMITS.memory);
     p.set_fuel(LIMITS.fuel);
     // A second chunk in the same package after the first one, whatever
-    // it did, then a reload; both keep working.
+    // it did (it may have redefined `+` in its module), then a reload,
+    // which starts the module over.
     let after = p.run("(+ 1 1)");
-    assert!(after == Ok(Data::Int(2)) || matches!(after, Err(Error::OutOfMemory)), "{after:?}");
+    assert!(!matches!(after, Err(Error::Internal(_))), "{after:?}");
+    assert!(p.memory_used() <= LIMITS.memory);
     if let Err(e) = p.reload("(define (two) (+ 1 1))") {
         assert_eq!(e, Error::OutOfMemory, "reload failed");
         return;
