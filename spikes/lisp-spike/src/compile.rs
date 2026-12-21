@@ -446,8 +446,21 @@ impl<'m> Compiler<'m> {
             return Ok(());
         }
         // An alias not bound by its own expansion means what its
-        // original means at the module's level.
+        // original means where the macro was defined: a chunk's
+        // parameters (`caps`, `state`, the same in every chunk of a
+        // package), or else the module's level. The locals in between
+        // are the user's, and can't capture it.
         let g = self.syms.root(s);
+        if g != s
+            && self.mode == Mode::Module
+            && let Some(i) = self
+                .scopes
+                .first()
+                .and_then(|chunk| chunk.iter().position(|v| *v == g))
+        {
+            e.op(Op::Local((self.scopes.len() - 1) as u16, i as u16));
+            return Ok(());
+        }
         if self.sp.reserved(g) || self.macros.contains_key(&g) {
             return Err(msg(format!("{} is syntax, not a value", self.syms.name(g))));
         }

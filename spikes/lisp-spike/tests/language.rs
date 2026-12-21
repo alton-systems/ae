@@ -197,6 +197,17 @@ fn hygienic_macros() {
         ),
         10
     );
+    // A template's free names mean what they meant where the macro was
+    // defined, the chunk's `state` included, whatever the use site binds.
+    eval(
+        &mut p,
+        "(define-syntax remember (syntax-rules () ((_ k v) (map-set! state 'k v))))",
+    );
+    eval(
+        &mut p,
+        "(let ((state 'shadowed) (map-set! 0)) (remember answer 42))",
+    );
+    assert_eq!(int(&mut p, "(map-ref state 'answer)"), 42);
     // Quoted template symbols come out as plain symbols.
     eval(
         &mut p,

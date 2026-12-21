@@ -297,7 +297,8 @@ fn macros_run_no_code_when_they_expand() {
     assert!(err.to_string().contains("templates"), "{err}");
     w.a.run(r#"(define-syntax read-secret (syntax-rules () ((_) (read-file (map-ref caps 'fs) "secret.txt"))))"#)
         .unwrap();
-    assert!(w.a.run("(read-secret)").is_err());
+    let err = w.a.run("(read-secret)").unwrap_err();
+    assert!(err.to_string().contains("no key fs"), "{err}");
     assert_eq!(w.host.reads(), 0);
 }
 
