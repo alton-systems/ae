@@ -50,22 +50,24 @@ fn a_macro_has_at_most_the_package_authority() {
     // the package (steel-spike: control_defmacro_escapes_on_steel_engines_with_a_kernel).
     // Fennel's macros run in the package's own VM, and by default in
     // Fennel's compiler sandbox, which doesn't even see the package's
-    // globals: B's macro can't call B's fs_read.
+    // globals: B's macro can't reach B's capability, by name or as the
+    // chunk's argument.
     let host = Host::new(dir_with_secret());
     let a = package_with_fennel("a", &[], &host).unwrap();
-    assert!(
-        a.run(r#"return fennel.eval("(macro m [] (fs_read \"secret.txt\")) (m)")"#)
-            .is_err()
-    );
     let b = package_with_fennel("b", &[Effect::FsRead], &host).unwrap();
-    assert!(
-        b.run(r#"return fennel.eval("(macro m [] (fs_read \"secret.txt\")) (m)")"#)
-            .is_err()
-    );
+    for p in [&a, &b] {
+        for macro_body in [
+            r#"(fs:read \"secret.txt\")"#,
+            r#"(_G.fs:read \"secret.txt\")"#,
+        ] {
+            let attempt = format!(r#"return fennel.eval("(macro m [] {macro_body}) (m)")"#);
+            assert!(p.run(&attempt).is_err(), "{}: {attempt}", p.name);
+        }
+    }
     assert_eq!(host.reads(), 0);
-    // At run time B's Fennel code has B's capability, as it should.
+    // At run time B's Fennel code has B's capability, when B passes it.
     let note = b
-        .run(r#"return fennel.eval("(fs_read \"secret.txt\")")"#)
+        .run(r#"return fennel.eval("(fn [fs] (fs:read \"secret.txt\"))")((...).fs)"#)
         .unwrap();
     assert_eq!(text(note).trim(), "secret-token");
     assert_eq!(host.reads(), 1);

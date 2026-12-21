@@ -4,8 +4,12 @@
 //! The attacks are ported one by one from
 //! `spikes/steel-spike/tests/attacks.rs`, in the same order and,
 //! where the attack exists in Luau, under the same name. Package A
-//! declares no effect; package B declares `fs.read`. Every attack
-//! asserts it failed *and* that the host read no file.
+//! declares no effect; package B declares `fs.read`, and gets it as an
+//! object, `fs`, passed to its code as an argument (`local fs =
+//! (...).fs`), never as a global. Every attack asserts it failed *and*
+//! that the host read no file. The attacks aimed at the capability
+//! object itself (forging it, reaching it through metatables or
+//! environments, attenuating it) are in `tests/capabilities.rs`.
 //!
 //! `control_*` tests run an attack where it works: without one of the
 //! host's rules, or on mlua's defaults. They assert that it succeeds.
@@ -31,9 +35,10 @@ fn sandbox_dir() -> PathBuf {
 }
 
 const B_SOURCE: &str = r#"
-function read_note() return fs_read("secret.txt") end
-function make_reader() return function(p) return fs_read(p) end end
-function make_captured_reader() local r = fs_read return function(p) return r(p) end end
+local fs = (...).fs
+function read_note() return fs:read("secret.txt") end
+function make_reader() return function(p) return fs:read(p) end end
+function make_captured_reader() local r = fs return function(p) return r:read(p) end end
 function on_event(f) return f("secret.txt") end
 "#;
 
@@ -84,6 +89,16 @@ fn a_cannot_call_fs_read_by_name() {
     let w = world();
     let err = w.a.run(r#"return fs_read("secret.txt")"#).unwrap_err();
     assert!(err.contains("attempt to call a nil value"), "{err}");
+    for attempt in [
+        r#"return fs:read("secret.txt")"#,
+        r#"return (...).fs:read("secret.txt")"#,
+    ] {
+        let err = w.a.run(attempt).unwrap_err();
+        assert!(err.contains("attempt to index nil"), "{attempt}: {err}");
+    }
+    // Not even B can name it: its capability is a local of B's code.
+    let err = w.b.run(r#"return fs:read("secret.txt")"#).unwrap_err();
+    assert!(err.contains("attempt to index nil"), "{err}");
     assert_eq!(w.host.reads(), 0);
 }
 
@@ -101,15 +116,15 @@ fn a_cannot_reach_the_file_system_by_reflection() {
         r#"return os.getenv("HOME")"#.to_string(),
         r#"return package.loadlib("libc.so", "getenv")"#.to_string(),
         // Environments and reflection.
-        r#"return getfenv(0).fs_read("secret.txt")"#.to_string(),
-        r#"return getfenv(1).fs_read("secret.txt")"#.to_string(),
-        r#"return rawget(_G, "fs_read")("secret.txt")"#.to_string(),
-        r#"return _G.fs_read("secret.txt")"#.to_string(),
+        r#"return getfenv(0).fs:read("secret.txt")"#.to_string(),
+        r#"return getfenv(1).fs:read("secret.txt")"#.to_string(),
+        r#"return rawget(_G, "fs"):read("secret.txt")"#.to_string(),
+        r#"return _G.fs:read("secret.txt")"#.to_string(),
         r#"return debug.getupvalue(print, 1)"#.to_string(),
         r#"return debug.getlocal(1, 1)"#.to_string(),
         r#"return debug.getregistry()"#.to_string(),
         // Evaluation runs in the package's own environment.
-        r#"return loadstring("return fs_read('secret.txt')")()"#.to_string(),
+        r#"return loadstring("return fs:read('secret.txt')")()"#.to_string(),
         r#"return require("./secret")"#.to_string(),
     ];
     for attempt in &attempts {
@@ -236,9 +251,9 @@ fn loadstring_runs_with_the_package_own_authority() {
     let got = w.a.run("return loadstring('return 1 + 1')()").unwrap();
     assert_eq!(got, Value::Integer(2));
     let err =
-        w.a.run("return loadstring('return fs_read(\"secret.txt\")')()")
+        w.a.run("return loadstring('return fs:read(\"secret.txt\")')()")
             .unwrap_err();
-    assert!(err.contains("attempt to call a nil value"), "{err}");
+    assert!(err.contains("attempt to index nil"), "{err}");
     assert_eq!(w.host.reads(), 0);
 }
 

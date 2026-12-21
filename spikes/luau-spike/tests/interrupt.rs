@@ -3,12 +3,37 @@
 //! Ported from `spikes/steel-spike/tests/interrupt.rs`. Luau calls an
 //! interrupt callback at safepoints (loop back-edges, function calls);
 //! mlua's `set_interrupt_oneshot` gives a handle another thread can
-//! arm. `Package::with_budget` arms it from a watchdog thread.
+//! arm, and `luau_spike::Interrupt` makes it sticky.
+//! `Package::with_budget` arms it from a watchdog thread.
 
 use std::time::Duration;
 
-use luau_spike::{Effect, Host, Package};
+use luau_spike::{Effect, Host, Package, light_vm};
 use mlua::Value;
+
+/// Code that catches errors and goes on, in every way Luau offers. Each
+/// inner loop is bounded (about a millisecond) and so is the outer
+/// one, so where the interrupt doesn't hold, the call ends after a
+/// second or so with "survived" instead of hanging the test.
+const CATCHING: &str = r#"
+local function busy() for i = 1, 1000000 do end end
+function with_pcall()
+  for n = 1, 300 do pcall(busy) end
+  return "survived"
+end
+function with_xpcall()
+  for n = 1, 300 do xpcall(busy, busy) end
+  return "survived"
+end
+function with_coroutines()
+  for n = 1, 300 do coroutine.resume(coroutine.create(busy)) end
+  return "survived"
+end
+function with_nested_pcall()
+  for n = 1, 300 do pcall(pcall, pcall, busy) end
+  return "survived"
+end
+"#;
 
 const RUNAWAY: &str = r#"
 function spin() while true do end end
@@ -73,7 +98,7 @@ fn interrupting_one_package_leaves_the_other_running() {
     let b = Package::load(
         "b",
         &[Effect::FsRead],
-        r#"function note() return fs_read("note.txt") end"#,
+        r#"local fs = (...).fs function note() return fs:read("note.txt") end"#,
         &host,
     )
     .unwrap();
@@ -101,4 +126,53 @@ fn a_single_long_primitive_holds_the_interrupt_until_it_returns() {
         assert!(r.elapsed >= latency);
     }
     assert_eq!(p.call("answer", ()).unwrap(), Value::Integer(42));
+}
+
+#[test]
+fn a_runaway_that_catches_the_interrupt_is_still_stopped() {
+    // The interrupt is sticky: every safepoint raises until the host
+    // disarms it, so a handler that catches it hits it again on its
+    // next back-edge or call.
+    let p = Package::load("catching", &[], CATCHING, &Host::new(std::env::temp_dir())).unwrap();
+    for f in [
+        "with_pcall",
+        "with_xpcall",
+        "with_coroutines",
+        "with_nested_pcall",
+    ] {
+        let r = p.with_budget(Duration::from_millis(20), |p| p.call(f, ()));
+        assert!(
+            matches!(&r.value, Err(e) if e.contains("interrupted by the host") || e.contains("error in error handling")),
+            "{f}: {:?}",
+            r.value
+        );
+        assert!(
+            r.elapsed < Duration::from_millis(500),
+            "{f}: {:?}",
+            r.elapsed
+        );
+    }
+    assert_eq!(
+        p.run("return 1 + 1").unwrap(),
+        Value::Integer(2),
+        "the VM runs again once the host disarms"
+    );
+}
+
+#[test]
+fn control_a_one_shot_interrupt_can_be_caught_and_ignored() {
+    // mlua's one-shot interrupt as it comes: it raises once, `pcall`
+    // catches it, and the package runs on to the end.
+    let lua = light_vm();
+    lua.sandbox(true).unwrap();
+    let handle =
+        lua.set_interrupt_oneshot(|_| Err(mlua::Error::runtime("interrupted by the host")));
+    lua.load(CATCHING).exec().unwrap();
+    let arm = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        handle.arm();
+    });
+    let got: String = lua.load("return with_pcall()").eval().unwrap();
+    arm.join().unwrap();
+    assert_eq!(got, "survived");
 }
