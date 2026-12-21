@@ -10,9 +10,10 @@ the `ae` binary changed. The code is in `spikes/luau-spike`, beside
 workspace, and its benchmark runs as its own CI step.
 
 The decision this feeds is
-[ADR 0025](../decisions/0025-steel-for-the-light-tier.md), still
-Proposed, and decided only after a third spike: a small Lisp VM of
-ae's own, in safe Rust ([`lisp.md`](lisp.md)).
+[ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md), decided
+after a third spike: a small Lisp VM of ae's own, in safe Rust
+([`lisp.md`](lisp.md)). On 2026-12-21 it chose that VM; Luau stays the
+alternative already measured.
 
 ## Setup
 

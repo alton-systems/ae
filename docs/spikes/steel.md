@@ -8,10 +8,10 @@ a feature: nothing in the `ae` binary changed. The code is in
 workspace, and its benchmark runs as its own CI step.
 
 The decision this feeds is
-[ADR 0025](../decisions/0025-steel-for-the-light-tier.md), status
-Proposed. A second spike asked the same questions of Luau
-([`luau.md`](luau.md)), and a third of a Lisp VM of ae's own
-([`lisp.md`](lisp.md)); the ADR compares all three.
+[ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md). A second
+spike asked the same questions of Luau ([`luau.md`](luau.md)), and a
+third of a Lisp VM of ae's own ([`lisp.md`](lisp.md)); the ADR compares
+all three, and on 2026-12-21 chose ae's own VM. Steel was rejected.
 
 ## Setup
 

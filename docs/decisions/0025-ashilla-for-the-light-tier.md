@@ -1,17 +1,18 @@
-# 0025 — The light tier's engine
+# 0025 — The light tier's engine: ae's own Lisp VM
 
-- **Status:** Proposed. All three spikes have reported. This draft
-  recommends ae's own Lisp VM, with the conditions below. The author
-  decides.
-- **Date:** 2026-12-21. Revised the same day three times:
-  - with the Luau spike;
-  - with its follow-up (capabilities as objects, a REPL path, tail
-    calls);
-  - with the Lisp VM spike.
+- **Status:** Accepted (2026-12-21).
+- **Date:** 2026-12-21. Drafted, revised three times and decided the
+  same day:
+  - the first draft proposed Steel with limits, as "Steel for the
+    light tier, with limits";
+  - it was revised with the Luau spike;
+  - then with that spike's follow-up (capabilities as objects, a REPL
+    path, tail calls);
+  - then with the Lisp VM spike, which it recommended;
+  - the author accepted that recommendation.
 
-  The first draft proposed Steel with limits and was called "Steel for
-  the light tier, with limits". The file keeps that name until this ADR
-  is decided, so that ADR 0019's link to it still works.
+  Until it was accepted, the file was
+  `0025-steel-for-the-light-tier.md`.
 
 ## Context
 
@@ -84,16 +85,16 @@ All three spikes' tests run in CI (`spikes/steel-spike`,
      versions, live reload);
    - the cost measured in question 3.
 
-## Where this stands
+## Why ae's own VM
 
-- **Steel is rejected** on the first criterion:
+- **Steel was rejected** on the first criterion:
   - its isolation depends on five workarounds around its internals;
   - one allocation can abort ae.
 
   It is also 7 times slower than Luau, and can't offer its own
   standard library.
-- **Luau and ours both pass the first criterion**, on the same tests.
-  They pass in different ways:
+- **Luau and ours both passed the first criterion**, on the same tests.
+  They passed in different ways:
   - **Luau has the stronger track record.** It is a mature VM, designed
     as a sandbox and attacked at scale.
 
@@ -118,7 +119,7 @@ All three spikes' tests run in CI (`spikes/steel-spike`,
   - **But ae has to own a language and a VM**, and its speed needs
     work.
 
-**Recommendation: ae's own Lisp VM**, with the conditions in the draft
+**ae's own Lisp VM was chosen**, with the conditions in the decision
 below.
 
 - **It meets the first criterion by construction, not by host rules.**
@@ -131,10 +132,7 @@ below.
   Third-party packages don't run in it in-process until it has had the
   scrutiny below; until then they go to the heavy tier (plan B).
 
-If the author weighs Luau's maturity and speed above ownership, the
-draft for Luau below still holds, unchanged by this spike.
-
-## Draft decision, if ae's own VM is chosen
+## Decision
 
 **The light tier's engine is a small Lisp VM of ae's own, in safe
 Rust, grown from `spikes/lisp-spike`.**
@@ -214,54 +212,25 @@ Rust, grown from `spikes/lisp-spike`.**
 
 In each case, Luau is the alternative already measured.
 
-## Draft decision, if Luau is chosen
-
-**Luau is the light tier's engine.** Fennel is supported as a source
-language, compiled to Luau by the host.
-
-1. **Each light package runs in its own Luau VM**, built as the spike
-   builds it:
-   - mlua's `luau` feature;
-   - the safe standard library, without mlua's default `require`;
-   - then sandbox mode, a memory limit, and a sticky interrupt.
-2. **Capabilities are objects, given as arguments.** For each effect
-   a package declares, the host makes a capability (a userdata) and
-   passes it to the package's code; no global holds one. A capability
-   crosses to another package only through the host, only if the
-   receiver declared the effect, and never wider than the sender held
-   it. Code that must hold less authority goes in its own VM, since
-   code given `getfenv` or `debug` climbs to its caller.
-3. **Every call into a package runs under a time budget**, through an
-   interrupt that raises at every safepoint until the host disarms
-   it. The memory limit is set per package.
-4. **Only plain data crosses between packages**, copied by the host.
-   The host never loads anything a package produced in binary mode:
-   Luau doesn't verify bytecode.
-5. **Third-party packages may run in-process**: every attack either
-   failed by construction or was covered by a rule the host keeps in
-   one place, and the engine is designed to run untrusted code.
-6. **Fennel is compiled by the host, not in the package**, at install
-   time, in a throwaway sandboxed VM.
-7. **The REPL follows the Luau spike's path**: a line compiled in a VM
-   that holds no capability, loaded by the package as source.
-8. **Hot work stays in Rust.**
-9. **ae builds with `panic = "unwind"`**, which CI checks, and catches
-   unwinds where packages meet the host: mlua panics when a value is
-   passed to the wrong VM.
-10. **The attack tests move into ae's own test suite.**
-
-It would be reopened by a Luau or mlua release that breaks one of the
-spike's rules without a replacement, or by a published sandbox escape
-in Luau that isn't fixed promptly.
-
 ## Alternatives considered
 
 - **Steel.** Rejected, on the evidence of the Steel spike (PR #87) and
   the comparison above. The first draft of this ADR proposed it, with
   only official packages in-process; that draft is in this file's
   history.
-- **Luau**, with Fennel. Its draft decision is above. It is the
-  alternative if ae shouldn't own a VM.
+- **Luau**, with Fennel compiled to Luau by the host. It passed the
+  first criterion and is 8 times faster on the minimap. Its draft
+  decision is in this file's history (PR #89): one Luau VM per
+  package, with mlua's default `require` removed, sandbox mode, a
+  memory limit and a sticky interrupt; capabilities as userdata given
+  as arguments; only plain data crossing between packages; no binary
+  chunks; ae built with `panic = "unwind"` to catch mlua's panics; and
+  a C++17 compiler on every platform. It was not chosen because its
+  isolation inside one VM depends on host rules (code given `getfenv`
+  or `debug` climbs to its caller), and because ae's own semantics
+  (capabilities, revocation, authorship, live reload) would live
+  around it rather than in it. It stays the alternative already
+  measured if this decision is reopened.
 - **WebAssembly.** Not measured here, and still an option for
   portable, isolated computation: a package's heavy work compiled to
   WASM and run with its own memory and fuel limits, in-process or in a
@@ -269,8 +238,6 @@ in Luau that isn't fixed promptly.
   no Lisp, and every package would need a toolchain of its own.
 
 ## Consequences
-
-**If ae's own VM is chosen:**
 
 - **ae owns a language.** That means:
   - its documentation;
@@ -291,20 +258,9 @@ in Luau that isn't fixed promptly.
   `spikes/steel-spike` and `spikes/luau-spike` can go then. Their tests
   have already been ported.
 
-**If Luau is chosen:**
+## What other ADRs will need
 
-- ae's build needs a C++17 compiler on every platform, and clean
-  release builds take about a minute.
-- Package authors write Luau, or Fennel compiled to Luau, without
-  proper tail calls unless ae adds a compiler pass.
-- ae must catch mlua's panics at the boundary, or make them
-  impossible in its own API.
-- `spikes/luau-spike` becomes the starting point; the other two
-  spikes can go.
-
-## What other ADRs will need once this is accepted
-
-Not changed yet. Once this ADR is decided, whichever engine it picks:
+Not changed yet:
 
 - **[0002](0002-licenca-mpl.md)** (MPL-2.0, superseded by 0012): it
   says ae would depend on Steel under MPL-2.0. Steel is MIT OR
