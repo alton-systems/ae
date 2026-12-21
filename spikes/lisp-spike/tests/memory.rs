@@ -116,3 +116,67 @@ fn a_file_larger_than_the_budget_is_refused_before_it_is_read() {
     assert!(err.to_string().contains("don't fit"), "{err}");
     assert_eq!(host.reads(), 0);
 }
+
+#[test]
+fn interned_symbols_are_charged_for_their_names() {
+    // Symbols live as long as the engine. Each new one is charged for
+    // its name, so interning long distinct names stops at the budget,
+    // like any other allocation. Found while writing the report: the
+    // name was checked against the room left, then never charged.
+    let host = Host::new(std::env::temp_dir());
+    let small = Limits {
+        memory: 4 << 20,
+        ..DEFAULT_LIMITS
+    };
+    let mut p = Package::load_granted("symbols", &[], vec![], "", &host, small).unwrap();
+    let long = "x".repeat(64 << 10);
+    p.run(&format!("(define long \"{long}\")")).unwrap();
+    let source = r#"(let loop ((i 0))
+        (map-set! state 'made i)
+        (string->symbol (string-append long (number->string i)))
+        (loop (+ i 1)))"#;
+    assert_eq!(p.run(source), Err(Error::OutOfMemory));
+    // 4 MiB holds fewer than 64 names of 64 KiB. Charged only a flat
+    // amount per symbol, the loop made about 65,000: 4 GiB of names.
+    p.set_memory_limit(8 << 20);
+    let made = p.run("(map-ref state 'made)").unwrap().as_int().unwrap();
+    assert!(made < 64, "{made} symbols of 64 KiB in a 4 MiB budget");
+}
+
+#[test]
+fn compiled_code_is_charged_while_it_lives() {
+    // `eval-in` compiles text into code that lives as long as a
+    // procedure made from it. Each compile is charged for its code, so
+    // keeping the procedures of many compiles stops at the budget, and
+    // dropping them gives the room back.
+    let host = Host::new(std::env::temp_dir());
+    let small = Limits {
+        memory: 4 << 20,
+        ..DEFAULT_LIMITS
+    };
+    let mut p = Package::load_granted("code", &[], vec![], "", &host, small).unwrap();
+    // A function with 4,000 constants: about 64 KiB of code, from a
+    // source of 20 KiB that is kept once.
+    let body = (0..4000)
+        .map(|i| (i * 7919).to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    p.run(&format!("(define source \"(lambda () (vector {body}))\")"))
+        .unwrap();
+    let keep = r#"(let loop ((i 0))
+        (map-set! state 'made i)
+        (map-set! state i (eval-in '() source))
+        (loop (+ i 1)))"#;
+    assert_eq!(p.run(keep), Err(Error::OutOfMemory));
+    p.set_memory_limit(8 << 20);
+    let made = p.run("(map-ref state 'made)").unwrap().as_int().unwrap();
+    assert!(made < 64, "{made} compiles kept in a 4 MiB budget");
+    // The procedures still work, and dropping them frees their code.
+    let got = p.run("(vector-length ((map-ref state 0)))").unwrap();
+    assert_eq!(got, Data::Int(4000));
+    let full = p.memory_used();
+    p.run("(for-each (lambda (k) (map-delete! state k)) (map-keys state))")
+        .unwrap();
+    p.collect_garbage();
+    assert!(p.memory_used() < full / 4, "{} of {full}", p.memory_used());
+}

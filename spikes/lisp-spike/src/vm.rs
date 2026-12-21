@@ -15,7 +15,7 @@
 //! the host's interrupt can't: they unwind the whole call.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,7 +32,10 @@ use crate::value::{Handle, Key, Obj, Value};
 pub(crate) const FRAME_BYTES: usize = 128;
 /// Charged per entry in the capability list.
 pub(crate) const CAP_BYTES: usize = 64;
-/// Charged per symbol.
+/// Charged per compiled function, besides its code, constants and
+/// quoted data.
+pub(crate) const PROTO_BYTES: usize = 128;
+/// Charged per symbol, besides its name.
 pub(crate) const SYM_BYTES: usize = 64;
 
 /// The base library written in the language itself.
@@ -117,6 +120,11 @@ pub(crate) struct Machine {
     pub(crate) caps: Value,
     /// Values the host holds (procedures it was handed).
     pub(crate) pinned: Vec<Value>,
+    /// Every function this engine compiled, with what it is charged.
+    /// Code lives outside the heap, as long as a closure, a frame or a
+    /// chunk holds it; a collection drops the entries of dead code.
+    code: Vec<(Weak<Proto>, usize)>,
+    code_bytes: usize,
 }
 
 impl Machine {
@@ -158,6 +166,8 @@ impl Machine {
             state: Value::Nil,
             caps: Value::Nil,
             pinned: Vec::new(),
+            code: Vec::new(),
+            code_bytes: 0,
         };
         let forms = read_all(PRELUDE, &mut m.syms).map_err(Error::Syntax)?;
         let mut no_macros = HashMap::new();
@@ -188,7 +198,7 @@ impl Machine {
         mode: Mode,
         macros: &mut HashMap<Sym, Rc<Rules>>,
     ) -> Result<Rc<Proto>, CErr> {
-        Compiler::new(
+        let proto = Compiler::new(
             &mut self.syms,
             &mut self.slots,
             macros,
@@ -198,12 +208,39 @@ impl Machine {
             &mut self.fuel,
             &self.stop,
         )
-        .chunk(params, forms)
+        .chunk(params, forms)?;
+        self.register(&proto);
+        Ok(proto)
     }
 
-    /// Charges the symbol table and the capability list.
+    /// Charges a compiled function and the ones inside it, each for as
+    /// long as it lives.
+    fn register(&mut self, proto: &Rc<Proto>) {
+        let own = PROTO_BYTES
+            + proto.name.len()
+            + proto.code.len() * std::mem::size_of::<Op>()
+            + proto.consts.len() * SLOT
+            + proto.quotes.iter().map(datum_bytes).sum::<usize>()
+            + proto.protos.len() * SLOT;
+        self.code.push((Rc::downgrade(proto), own));
+        self.code_bytes += own;
+        for inner in &proto.protos {
+            self.register(inner);
+        }
+    }
+
+    /// What lives outside the heap's objects and is charged with them.
+    fn other_bytes(&self) -> usize {
+        self.syms.len() * SYM_BYTES
+            + self.syms.name_bytes()
+            + self.clist.len() * CAP_BYTES
+            + self.code_bytes
+    }
+
+    /// Charges the symbol table, names included, and the capability
+    /// list. Neither shrinks while the engine lives.
     pub(crate) fn account(&mut self) -> Result<(), Error> {
-        self.heap.other = self.syms.len() * SYM_BYTES + self.clist.len() * CAP_BYTES;
+        self.heap.other = self.other_bytes();
         if self.heap.fits(0) {
             Ok(())
         } else {
@@ -308,6 +345,10 @@ impl Machine {
             roots.extend(t.env.map(Value::Obj));
         }
         self.heap.collect(roots);
+        // Code no closure or frame holds any more is gone with them.
+        self.code.retain(|(proto, _)| proto.strong_count() > 0);
+        self.code_bytes = self.code.iter().map(|(_, bytes)| bytes).sum();
+        self.heap.other = self.other_bytes();
     }
 
     /// Calls `f` with `args` and runs to the end.
