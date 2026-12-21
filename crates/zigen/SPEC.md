@@ -1101,9 +1101,9 @@ listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 | Keys | List | Why this key |
 |---|---|---|
 | `* Space` | every command: the palette (§5.9) | `Space` is command |
-| `* @` | the checkpoints, newest first, to read | `@` is time |
+| `* @` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
 | `* >` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
-| `* h` | the checkpoints to review from; choosing one opens the review (§5.10) | `h` is the changed hunk |
+| `* h` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
 | `* b` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
 | `* #` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
 | `* *` | the lists: every other key of this table; `Enter` opens one | `*` is list |
@@ -1129,16 +1129,17 @@ something to type, the prompt: `»` and the filter. Then the rows, and
 on the last line the list's own keys, or a question about the list in
 their place. A row is what the item is, the letters the filter matched
 in the cursor's colour; the palette adds its keys on the right, and
-the command's area, dimmed, where no section title says it (§5.9). The selected row is a shade lighter, with a
-`▌` in the cursor's colour at its left edge. A list whose items have
-something to show has a preview on the right: the checkpoints to
-review from (`* h`) show who made each one, the files changed since
-and the first hunk in the authorship colours. A terminal under 60
+the command's area, dimmed, where no section title says it (§5.9).
+The selected row is a shade lighter, with a `▌` in the cursor's colour
+at its left edge. A list whose items have something to show has a
+preview on the right: the checkpoints (`* @`, `* h`) show who made
+each one, the files changed since and the first hunk in the
+authorship colours. A terminal under 60
 columns or 15 rows gets the list over the whole screen instead, title
 and filter on the first line. Every colour is a `ui.*` scope of the
 theme (docs/config.md).
 
-A list shown as text to read, like `* @`, scrolls with the keys that
+A text to read, like the comparison `* @` opens or `@ =`, scrolls with the keys that
 move down and up in `[visual]`, `k` and `l` by default, and with the
 arrows. A remap of those keys applies there too. Any other key closes
 it.

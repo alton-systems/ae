@@ -370,16 +370,14 @@ checkpoint-list-error = Error listing checkpoints: { $error }
 list-title-checkpoint-list = checkpoints
 checkpoint-kind-automatic = automatic
 checkpoint-kind-named = named
-checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
-        [0] no files
-        [one] 1 file
-       *[other] { $count } files
-    })
 
 checkpoint-diff-need-two = Need at least two checkpoints to compare.
 checkpoint-diff-empty = No differences.
 checkpoint-diff-error = Error generating diff: { $error }
 checkpoint-diff-title = Diff: { $from } → { $to } — any key closes
+checkpoint-diff-now-title = Diff: { $from } → now — any key closes
+checkpoint-diff-now-empty = Nothing has changed since this checkpoint.
+checkpoint-list-no-match = No checkpoint matches.
 
 checkpoint-blame-empty = No edits recorded for { $file }.
 checkpoint-blame-error = Error reading history: { $error }
@@ -391,6 +389,7 @@ checkpoint-not-found-by-query = No checkpoint found for "{ $query }".
 checkpoint-restore-confirm-unsaved = Unsaved: { $files }.
 checkpoint-restore-confirm-untracked = Not tracked by this checkpoint, going to original or trash: { $files }.
 checkpoint-restore-confirm-suffix = { $key } again with the same name confirms.
+checkpoint-restore-confirm-again = { $key } again confirms.
 checkpoint-restore-done = Restored checkpoint "{ $name }" ({ $count ->
         [0] no files
         [one] 1 file
@@ -841,6 +840,8 @@ list-key-history = history
 list-key-close-buffer = close buffer
 list-key-scroll = scroll
 list-key-close = close
+list-key-compare = compare with now
+list-key-restore = restore
 ## Beside a checkpoint in "* h": what its review would show.
 review-preview-nothing = nothing changed since
 review-preview-more = { $count ->

@@ -13,7 +13,10 @@ use ae_translations::tr;
 
 use crate::app::{AnswerPart, App, CheckpointPreview, PromptKind, checkpoint_label};
 use crate::command_line::{CommandLine, CommandLineMode};
-use crate::list::{self, ListKind, ListRow, ListView, PickList, Place, PreviewLine, Tone};
+use crate::list::{
+    self, CheckpointPicker, CheckpointPurpose, ListKind, ListRow, ListView, PickList, Place,
+    PreviewLine, Tone,
+};
 use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 
@@ -225,7 +228,7 @@ fn list_is_open(app: &App) -> bool {
         || app.palette.is_some()
         || app.file_selector.is_some()
         || app.pick_list.is_some()
-        || app.review_picker.is_some()
+        || app.checkpoint_picker.is_some()
 }
 
 /// One key of a list's footer: the keys, named as everywhere
@@ -290,44 +293,71 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
         list::draw(frame, area, theme, &view);
     } else if let Some(picked) = &app.pick_list {
         draw_pick_list(frame, area, app, picked);
-    } else if let Some(picker) = &app.review_picker {
-        let checkpoints = picker.checkpoints();
-        let now = ae_history::now_unix();
-        let row = |n: usize| {
-            let checkpoint = &checkpoints[n];
-            let author = crate::app::format_author(catalog, &checkpoint.author);
-            let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
-            ListRow {
-                key: None,
-                lead: Some(ae_history::format_short_timestamp(
-                    checkpoint.created_at,
-                    now,
-                )),
-                text: checkpoint_label(catalog, checkpoint, checkpoints),
-                area: Some((author, if ai { Tone::Ai } else { Tone::Dim })),
-                tone: Tone::Plain,
-            }
-        };
-        let preview = checkpoints
-            .get(picker.selected)
-            .zip(picker.preview.as_ref())
-            .map(|(checkpoint, preview)| checkpoint_preview(app, checkpoint, preview));
-        let view = ListView {
-            title: tr!(catalog, "list-title-review-open-picker"),
-            query: None,
-            placeholder: None,
-            len: checkpoints.len(),
-            row: &row,
-            place: Place::Selected(picker.selected),
-            empty: None,
-            message,
-            count: Some((checkpoints.len(), checkpoints.len())),
-            full_len: checkpoints.len(),
-            keys: vec![list_key(catalog, &[Key::enter()], "review"), moves, close],
-            preview,
-        };
-        list::draw(frame, area, theme, &view);
+    } else if let Some(picker) = &app.checkpoint_picker {
+        draw_checkpoint_picker(frame, area, app, picker);
     }
+}
+
+/// `* @` and `* h`: the checkpoints, newest first, with the selected
+/// one's preview beside them.
+fn draw_checkpoint_picker(frame: &mut Frame, area: Rect, app: &App, picker: &CheckpointPicker) {
+    let catalog = app.catalog();
+    let all = picker.all();
+    let now = ae_history::now_unix();
+    let row = |n: usize| {
+        let Some(checkpoint) = picker.checkpoint(n) else {
+            return ListRow::plain(String::new());
+        };
+        let author = crate::app::format_author(catalog, &checkpoint.author);
+        let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
+        ListRow {
+            key: None,
+            lead: Some(ae_history::format_short_timestamp(
+                checkpoint.created_at,
+                now,
+            )),
+            text: checkpoint_label(catalog, checkpoint, all),
+            area: Some((author, if ai { Tone::Ai } else { Tone::Dim })),
+            tone: Tone::Plain,
+        }
+    };
+    let preview = picker
+        .selected_checkpoint()
+        .zip(picker.preview.as_ref())
+        .filter(|(checkpoint, preview)| preview.checkpoint == checkpoint.id)
+        .map(|(checkpoint, preview)| checkpoint_preview(app, checkpoint, preview));
+    let moves = list_key(catalog, &UP_DOWN, "move");
+    let close = list_key(catalog, &[Key::escape()], "close");
+    let (title, keys) = match picker.purpose {
+        CheckpointPurpose::Review => (
+            tr!(catalog, "list-title-review-open-picker"),
+            vec![list_key(catalog, &[Key::enter()], "review"), moves, close],
+        ),
+        CheckpointPurpose::Browse => (
+            tr!(catalog, "list-title-checkpoint-list"),
+            vec![
+                list_key(catalog, &[Key::enter()], "compare"),
+                list_key(catalog, &[Key::with_alt(KeyCode::Enter)], "restore"),
+                moves,
+                close,
+            ],
+        ),
+    };
+    let view = ListView {
+        title,
+        query: Some(&picker.query),
+        placeholder: Some(tr!(catalog, "list-filter")),
+        len: picker.len(),
+        row: &row,
+        place: Place::Selected(picker.selected),
+        empty: Some(tr!(catalog, "checkpoint-list-no-match")),
+        message: app.status_message(),
+        count: Some((picker.len(), all.len())),
+        full_len: all.len(),
+        keys,
+        preview,
+    };
+    list::draw(frame, area, app.theme(), &view);
 }
 
 /// Beside a checkpoint to review from: who made it and when, the files
@@ -2759,6 +2789,37 @@ mod tests {
         app.press_keys("<up>");
         insta::assert_snapshot!(
             "checkpoint_preview_nothing_changed",
+            rendered(&mut app, 100, 30)
+        );
+    }
+
+    /// `* @` is the same list, to compare or restore, and filters.
+    #[test]
+    fn the_checkpoint_list_is_a_list_with_a_preview() {
+        let (project, state, mut app) =
+            setup_review_project(&[("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n")]);
+        let proj = ae_history::ProjectId::discover(project.path()).unwrap();
+        let history_dir = proj.ensure_history_dir(state.path()).unwrap();
+        ae_history::create_checkpoint(
+            &history_dir,
+            "by hand",
+            ae_history::Author::User,
+            200,
+            false,
+            &[],
+        )
+        .unwrap();
+        let now = ae_history::now_unix();
+        let rendered = |app: &mut App, width, height| {
+            render_to_string(app, width, height)
+                .replace(&ae_history::format_short_timestamp(100, now), "1970-01-01")
+                .replace(&ae_history::format_short_timestamp(200, now), "1970-01-01")
+        };
+        app.press_keys("* @ <down>");
+        insta::assert_snapshot!("checkpoint_list_100x30", rendered(&mut app, 100, 30));
+        app.press_keys("b y");
+        insta::assert_snapshot!(
+            "checkpoint_list_filtered_100x30",
             rendered(&mut app, 100, 30)
         );
     }
