@@ -118,6 +118,11 @@ fn main() {
     });
 
     println!("\n## The budget against the real heap\n");
+    let numbers: Vec<String> = (0..4000).map(|i| (i * 7919).to_string()).collect();
+    let kept_compiles = format!(
+        "(let loop ((i 0) (l '())) (map-set! state 'l l) (loop (+ i 1) (cons (eval-in '() \"(lambda () (vector {}))\") l)))",
+        numbers.join(" ")
+    );
     println!("| package filled to a 16 MiB budget with | charged | live heap |");
     println!("|---|---|---|");
     for (label, fill) in [
@@ -141,6 +146,12 @@ fn main() {
             "closures",
             "(let loop ((l '())) (map-set! state 'l l) (loop (cons (lambda () l) l)))",
         ),
+        (
+            "symbols with 64 KiB names",
+            "(let grow ((s \"x\") (n 0)) (if (< n 16) (grow (string-append s s) (+ n 1)) \
+             (let loop ((i 0)) (string->symbol (string-append s (number->string i))) (loop (+ i 1)))))",
+        ),
+        ("procedures from separate compiles", &kept_compiles),
     ] {
         let before = LIVE.load(Ordering::Relaxed);
         let mut p = Package::load_granted(

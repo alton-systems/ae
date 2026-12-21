@@ -18,6 +18,9 @@ pub(crate) struct Symbols {
     names: Vec<Rc<str>>,
     ids: HashMap<Rc<str>, Sym>,
     alias_of: Vec<Option<Sym>>,
+    /// The bytes of every distinct name, which live as long as the
+    /// engine (aliases share their original's).
+    bytes: usize,
 }
 
 impl Symbols {
@@ -26,6 +29,7 @@ impl Symbols {
             return s;
         }
         let s = Sym(self.names.len() as u32);
+        self.bytes += name.len();
         let name: Rc<str> = name.into();
         self.names.push(name.clone());
         self.alias_of.push(None);
@@ -56,6 +60,10 @@ impl Symbols {
 
     pub(crate) fn len(&self) -> usize {
         self.names.len()
+    }
+
+    pub(crate) fn name_bytes(&self) -> usize {
+        self.bytes
     }
 }
 
