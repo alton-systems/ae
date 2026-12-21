@@ -263,11 +263,11 @@ buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
 buffer-open-error = Erro ao abrir '{ $path }': { $error }
 buffer-selector-no-file-found = Nenhum arquivo encontrado.
 buffer-no-previous = Nenhum buffer anterior nesta janela.
-buffer-list-prompt = buffers
+list-title-switch-buffer = buffers
 buffer-list-empty = nenhum buffer bate
-window-list-prompt = janelas
+list-title-list-windows = janelas
 window-list-empty = nenhuma janela bate
-list-list-prompt = listas
+list-title-list-lists = listas
 list-list-empty = nenhuma lista bate
 buffer-close-unsaved-confirm = { $name } tem alterações não salvas — { $close } de novo fecha sem salvar.
 buffer-quit-unsaved-confirm = Alterações não salvas em: { $names } — { $quit } de novo sai sem salvar, { $save } salva o buffer atual
@@ -341,7 +341,7 @@ checkpoint-excluded-not-utf8 = não-UTF8
 
 checkpoint-list-empty = Nenhum checkpoint ainda.
 checkpoint-list-error = Erro ao listar checkpoints: { $error }
-checkpoint-list-title = checkpoints, mais recente primeiro
+list-title-checkpoint-list = checkpoints
 checkpoint-kind-automatic = automático
 checkpoint-kind-named = nomeado
 checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
@@ -420,7 +420,7 @@ review-save-error = Erro ao gravar '{ $file }': { $error }
 review-reject-unsaved = Trecho rejeitado; arquivo com alterações não salvas.
 review-reject-saved = Trecho rejeitado e salvo.
 review-removed-file-no-destination = Arquivo removido — não há onde ir; rejeitar recria o arquivo.
-review-picker-title = revisar a partir de um checkpoint
+list-title-review-open-picker = revisão
 review-summary = Revisão — { $files ->
         [0] nenhum arquivo
         [one] 1 arquivo
@@ -460,8 +460,8 @@ review-hunk-removed-file = { $file }  arquivo removido  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
-review-footer-hint = { $goto } ir até lá  ·  Esc sair da revisão
-review-footer-hint-empty = Esc sair da revisão
+review-footer-hint = { $goto } ir até lá  ·  { $esc } sair da revisão
+review-footer-hint-empty = { $esc } sair da revisão
 review-action-blocked = Ação não disponível na revisão.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one
@@ -520,7 +520,8 @@ message-history-empty = Nenhuma mensagem ainda.
 # cortado, e a posição do cursor depois do rótulo depende da
 # contagem exata de caracteres (`palette_prompt`/
 # `file_selector_prompt`).
-palette-prompt = comandos
+list-title-open-command-palette = comandos
+list-title-message-history = mensagens
 # The palette that only says what a command does (? Space).
 palette-explain-prompt = explicar um comando
 palette-empty = nenhum comando encontrado
@@ -574,7 +575,7 @@ history-prune-keys-removed = { $count ->
 check-config-valid = Configuração válida.
 config-warnings-prefix = Aviso(s) na configuração — { $details }
 config-invalid-using-default = Configuração inválida, usando o padrão — { $details }
-key-system-emergency = Teclas de emergência: Enter escreve, Esc para, p paleta, > linha de comando, Ctrl+S salva, Ctrl+Q sai — o sistema de teclas não carregou: { $details }
+key-system-emergency = Teclas de emergência: enter escreve, esc para, p paleta, > linha de comando, ctrl+s salva, ctrl+q sai — o sistema de teclas não carregou: { $details }
 catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,

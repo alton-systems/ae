@@ -8,4 +8,4 @@ expression: "render_to_string(&mut app, 60, 7)"
                                                             
 [V] [no name] [+]                                        1:1
 select  foo                                     3 selections
-M-r regex  ·  M-c case: smart  ·  M-w word  ·  RET select
+alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  enter s

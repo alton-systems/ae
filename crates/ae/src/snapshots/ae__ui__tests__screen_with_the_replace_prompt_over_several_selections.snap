@@ -8,4 +8,4 @@ expression: screen
                                                                                 
 [V] [no name] [+]                                                            2:5
 replace  foo  →                                                           2 of 2
-M-r regex  ·  M-c case: smart  ·  M-w word  ·  in 2 selections  ·  RET replaceme
+alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  in 2 selections  ·  enter r

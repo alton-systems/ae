@@ -11,12 +11,12 @@ expression: "render_to_string(&mut app, width, height)"
  7 line 7 ╭─ lists ──────────────────────────────────────────── 6/6 ─╮the box, w
  8 line 8 │ »   type to filter                                       │the box, w
  9 line 9 ├──────────────────────────────────────────────────────────┤the box, w
-10 line 10│▌ window list                                        * #  │ the box, 
-11 line 11│  message history                                    * >  │ the box, 
-12 line 12│  list checkpoints                                   * @  │ the box, 
-13 line 13│  command palette                                  * SPC  │ the box, 
-14 line 14│  buffer list                                        * b  │ the box, 
-15 line 15│  review — choose the checkpoint                     * h  │ the box, 
+10 line 10│▌ windows                                            * #  │ the box, 
+11 line 11│  messages                                           * >  │ the box, 
+12 line 12│  checkpoints                                        * @  │ the box, 
+13 line 13│  commands                                       * space  │ the box, 
+14 line 14│  buffers                                            * b  │ the box, 
+15 line 15│  review                                             * h  │ the box, 
 16 line 16├──────────────────────────────────────────────────────────┤ the box, 
 17 line 17│ enter open   ↑↓ move   tab name                esc close │ the box, 
 18 line 18╰──────────────────────────────────────────────────────────╯ the box, 

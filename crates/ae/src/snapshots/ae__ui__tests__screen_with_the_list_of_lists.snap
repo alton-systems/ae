@@ -3,9 +3,9 @@ source: crates/ae/src/ui.rs
 expression: "render_to_string(&mut app, 60, 10)"
 ---
 lists  »                                                    
-* #    window list                                          
-* >    message history                                      
-* @    list checkpoints                                     
-* SPC  command palette                                      
-* b    buffer list                                          
-* h    review — choose the checkpoint
+* #      windows                                            
+* >      messages                                           
+* @      checkpoints                                        
+* space  commands                                           
+* b      buffers                                            
+* h      review

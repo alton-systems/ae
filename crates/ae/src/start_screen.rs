@@ -12,7 +12,7 @@
 
 use std::time::SystemTime;
 
-use ae_keys::{CatalogEntry, KeyCode};
+use ae_keys::CatalogEntry;
 use ae_translations::tr;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -80,30 +80,16 @@ struct TypeRow {
     description: String,
 }
 
-/// How a key sequence reads on the start screen: like the palette's
-/// shortcut label (`Ctrl+` on the first key when it's a system key),
-/// but the space bar is "Space", not the keymap's "SPC", and a key the
-/// layout types as itself shows as itself (`Machine::display_key`).
+/// How a key sequence reads on the start screen: as everywhere else
+/// (`ae_keys::keys_label`), a key the layout types as itself showing as
+/// itself (`Machine::display_key`).
 pub(crate) fn key_label(app: &App, entry: &CatalogEntry) -> String {
-    entry
+    let keys: Vec<_> = entry
         .keys
         .iter()
-        .enumerate()
-        .map(|(i, key)| {
-            let key = app.modal.display_key(*key);
-            let name = if key.code == KeyCode::Char(' ') && !key.alt {
-                "Space".to_string()
-            } else {
-                key.to_string()
-            };
-            if i == 0 && entry.ctrl {
-                format!("Ctrl+{name}")
-            } else {
-                name
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .map(|key| app.modal.display_key(*key))
+        .collect();
+    ae_keys::keys_label(&keys, entry.ctrl)
 }
 
 fn centered(spans: Vec<Span<'static>>, width: usize, area_width: usize) -> Line<'static> {
@@ -401,8 +387,8 @@ mod tests {
         .expect("valid keymap with open-file on e");
         app.modal.set_keymap(keymap);
         let rendered = render(&mut app, 80, 26);
-        assert!(rendered.contains("Ctrl+e "), "{rendered}");
-        assert!(!rendered.contains("Ctrl+o "), "{rendered}");
+        assert!(rendered.contains("ctrl+e "), "{rendered}");
+        assert!(!rendered.contains("ctrl+o "), "{rendered}");
     }
 
     #[test]
@@ -424,7 +410,7 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("{needle:?} not on screen"))
         };
-        let (x, y) = find("Ctrl+o");
+        let (x, y) = find("ctrl+o");
         assert!(buffer[(x, y)].modifier.contains(Modifier::BOLD));
         let (x, y) = find("<Enter>");
         assert!(buffer[(x, y)].modifier.contains(Modifier::DIM));

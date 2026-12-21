@@ -7,7 +7,7 @@ expression: "rendered(&mut app, 80, 24)"
                                                                                 
                                                                                 
                                                                                 
-          ╭─ review from a checkpoint ───────────────────────── 2/2 ─╮          
+          ╭─ review ──────────────┬──────────────────────────── 2/2 ─╮          
           │  1970-01-01  by hand  │ automatic       AI (claude-code) │          
           │▌ 1970-01-01  before…  │                                  │          
           │                       │ a.txt                      +2 -1 │          

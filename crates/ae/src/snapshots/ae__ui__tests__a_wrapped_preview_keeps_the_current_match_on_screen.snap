@@ -8,10 +8,10 @@ expression: screen
 [V] [no name] [+]          4:1
 replace  x  →  a long replacem
   search and replace          
-RET replace this match        
-TAB back to the fields        
 U skip all the rest           
 a replace all the rest        
+enter replace this match      
 k next match                  
 l previous match              
+tab back to the fields        
 u skip this match

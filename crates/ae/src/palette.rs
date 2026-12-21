@@ -68,11 +68,7 @@ fn key_order(entry: &CatalogEntry) -> impl Ord + use<> {
         .iter()
         .enumerate()
         .map(|(i, key)| {
-            let shown = if i == 0 && entry.ctrl {
-                format!("Ctrl+{key}")
-            } else {
-                key.to_string()
-            };
+            let shown = ae_keys::key_label(*key, i == 0 && entry.ctrl);
             let capitals = shown.chars().filter(|c| c.is_uppercase()).count();
             (shown.to_lowercase(), capitals)
         })
@@ -385,15 +381,15 @@ mod tests {
                 "palette-group-system",
             ]
         );
-        // * b, Ctrl+o, Ctrl+r, Ctrl+s, M-b, and no key.
+        // * b, alt+b, ctrl+o, ctrl+r, ctrl+s, and no key.
         assert_eq!(
             sections[4].1,
             [
                 "switch-buffer",
+                "previous-buffer",
                 "open-file",
                 "reload-buffer",
                 "save",
-                "previous-buffer",
                 "close-buffer",
             ]
         );

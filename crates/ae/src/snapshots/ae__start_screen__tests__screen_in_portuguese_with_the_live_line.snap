@@ -14,12 +14,12 @@ expression: "render(&mut app, 80, 26)"
 ~                       Patrocine o desenvolvimento do ae!                      
 ~            digite  >sponsor<Enter>  para apoiar o ae                          
 ~                                                                               
-~            digite  Ctrl+o           para abrir um arquivo                     
-~            digite  * Space          para todos os comandos                    
+~            digite  ctrl+o           para abrir um arquivo                     
+~            digite  * space          para todos os comandos                    
 ~            digite  >                para a linha de comando                   
 ~            digite  / ç              para dividir a janela                     
 ~            digite  @ h              para revisar as mudanças da IA            
-~            digite  Ctrl+q           para sair                                 
+~            digite  ctrl+q           para sair                                 
 ~                                                                               
 ~                 ● 394 trechos para revisar · 12 de claude-code                
 ~                                                                               

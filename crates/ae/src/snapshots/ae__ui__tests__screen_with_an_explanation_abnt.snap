@@ -13,6 +13,6 @@ expression: "render_to_string(&mut app, width, 14)"
                                                                       
                                                                       
                                                                       
-                                                                      
 [V] [no name]                                                      1:1
-M-/ ç split to the right · M-/ split (Alt: from any mode) · ç right
+alt+/ ç split to the right · alt+/ split (Alt: from any mode)         
+ç right

@@ -13,4 +13,4 @@ expression: "reviewed_screen(&files, \"en\", \"hku\")"
                                                                                 
                                                                                 
 [Review] *review*                                                            1:1
-Esc exit the review
+esc exit the review

@@ -1206,10 +1206,14 @@ impl Machine {
         let mut keys: Vec<String> = self
             .keymap
             .key_for_explain()
-            .map(|key| self.shown_key(key).to_string())
+            .map(|key| crate::key_label(self.shown_key(key), false))
             .into_iter()
             .collect();
-        keys.extend(asked.iter().map(|k| self.shown_key(k.key).to_string()));
+        keys.extend(
+            asked
+                .iter()
+                .map(|k| crate::key_label(self.shown_key(k.key), k.ctrl)),
+        );
         let keys = keys.join(" ");
         let next = match explain::read(&self.keymap, self.state, asked).outcome {
             Outcome::Waits(pending) => self.hint_for(&pending, catalog),
@@ -1616,7 +1620,7 @@ impl Machine {
             .keys_for_prefix(name)
             .unwrap_or_default()
             .into_iter()
-            .map(|key| self.shown_key(key).to_string())
+            .map(|key| crate::key_label(self.shown_key(key), false))
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -1624,14 +1628,14 @@ impl Machine {
     fn key_text_for_verb(&self, verb: Verb) -> String {
         self.keymap
             .key_for_verb(verb)
-            .map(|k| self.shown_key(k).to_string())
+            .map(|k| crate::key_label(self.shown_key(k), false))
             .unwrap_or_default()
     }
 
     fn key_text_for_unit(&self, unit: Unit) -> String {
         self.keymap
             .key_for_unit(unit)
-            .map(|k| self.shown_key(k).to_string())
+            .map(|k| crate::key_label(self.shown_key(k), false))
             .unwrap_or_default()
     }
 

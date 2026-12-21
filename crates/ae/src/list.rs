@@ -74,7 +74,7 @@ pub(crate) struct ListView<'a> {
     pub full_len: usize,
     /// The list's own keys and what they do, for its last line. The last
     /// one, the way out, goes to the right.
-    pub keys: Vec<(&'static str, String)>,
+    pub keys: Vec<(String, String)>,
     /// What the selected item holds, beside the rows. `None` in a list
     /// whose items have nothing to show.
     pub preview: Option<Vec<PreviewLine>>,
