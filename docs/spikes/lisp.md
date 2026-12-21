@@ -155,7 +155,7 @@ same names as the other spikes where the attack exists:
 | Authority passed on purpose | not tested | `delegate` | `delegate` checks the sender holds the capability and the receiver declared the effect. It makes a child record and logs it (`passing_authority_on_purpose_goes_through_the_host_and_is_recorded`) |
 | A panics the host | **yes** | none found | none found (`a_package_cannot_panic_the_host`, the property tests, and fuzzing: see "Testing") |
 
-**What can't be stopped in-process:** a logic bug in about 4,000 lines
+**What can't be stopped in-process:** a logic bug in about 4,300 lines
 of our own VM, which no one but this spike has attacked. It has no
 `unsafe`, so memory corruption would take a bug in `rustc` or `std`.
 The other two VMs rest on 97,000 lines (Steel) and 63,000 lines of
@@ -464,7 +464,7 @@ above: one heap environment per step.
 
 ## Testing
 
-- **86 tests**:
+- **98 tests**:
   - the language, 8;
   - the attacks, 15;
   - capabilities, 15;
@@ -476,7 +476,9 @@ above: one heap environment per step.
   - tail calls, 5;
   - the minimap, 1;
   - properties, 8;
-  - the fuzz smoke test, 1.
+  - the fuzz smoke test, 1;
+  - the heap's gate, 11 (`tests/gate.rs`);
+  - the budget against the real heap, 1 (`tests/real_heap.rs`).
 - **Property tests** (`tests/properties.rs`), with a generator of
   their own, a few hundred cases each:
   - reading a written literal gives it back;
@@ -509,20 +511,24 @@ above: one heap environment per step.
 
 | | lines | of which code |
 |---|---|---|
-| reader (`reader.rs`) | 331 | 291 |
-| macro expander (`expand.rs`) | 361 | 324 |
-| compiler (`compile.rs`) | 1,001 | 897 |
-| VM (`vm.rs`) | 983 | 873 |
-| heap and collector (`heap.rs`, `value.rs`) | 290 | 227 |
-| builtins (`builtins.rs`) | 974 | 842 |
+| reader (`reader.rs`) | 317 | 285 |
+| macro expander (`expand.rs`) | 369 | 332 |
+| compiler (`compile.rs`) | 1,012 | 906 |
+| VM (`vm.rs`) | 945 | 846 |
+| heap, collector and the budget's gate (`heap.rs`, `value.rs`) | 658 | 461 |
+| builtins (`builtins.rs`) | 972 | 835 |
 | errors, prelude (`error.rs`, `prelude.scm`) | 69 | 46 |
-| **the language** | **4,009** | **3,500** |
+| **the language** | **4,342** | **3,711** |
 | host: capabilities, buffers, the record (`host.rs`) | 474 | 393 |
-| packages, budgets, data crossing, interrupt (`package.rs`, `lib.rs`) | 698 | 555 |
+| packages, budgets, data crossing, interrupt (`package.rs`, `lib.rs`) | 706 | 559 |
 | REPL (`repl.rs`) | 29 | 11 |
 | test fixtures (`minimap.rs`, `tail_calls.rs`) | 137 | 106 |
-| **all of `src/`** | **5,347** | **4,565** |
-| tests, bench, fuzz targets | 3,239 | |
+| **all of `src/`** | **5,688** | **4,780** |
+| tests, bench, fuzz targets | 3,603 | |
+
+The figures are as of the change that closed the accounting by
+construction (2026-12-21); the heap grew by about 230 lines of code
+with it.
 
 For scale: Steel is about 97,000 lines, and Luau's VM, compiler and
 AST about 63,000 lines plus mlua's 24,000. A production version of
@@ -558,9 +564,9 @@ language is meant to stay small. It would need:
   Every earlier test and the fuzzer had missed them, because they
   checked the accounting against itself. **The lesson is the review's:
   safe Rust kept this VM free of memory corruption, and did nothing
-  for these.** A production version needs a real-allocator check in
-  CI, and an audit of every structure that grows with what a package
-  does.
+  for these.** Both lessons are now in the code: the accounting is
+  closed by construction, and the real-allocator check runs in CI (see
+  "The accounting, closed by construction" below).
 - **Handles and the collector.** A builtin that allocates twice can
   start a collection in between. A new object it holds only in a Rust
   local isn't a root, so it would be freed and its handle would find
@@ -623,6 +629,72 @@ language is meant to stay small. It would need:
 - `spikes/lisp-spike/benches/cost.rs`: question 3.
 - `spikes/lisp-spike/fuzz/`: the libFuzzer targets
   (`cargo +nightly fuzz run reader`, or `eval`).
+
+## The accounting, closed by construction
+
+Added after ADR 0025 was decided (2026-12-21). Until then, staying
+within the budget was a rule each caller kept: call `ensure`, then
+allocate, then let the machine recompute what lives outside the heap.
+Both holes above were a caller that didn't keep it. Now it is a
+property of the types, in `src/heap.rs`:
+
+- **One gate.** Every byte charged goes through one private function,
+  `Heap::charge`. It refuses what doesn't fit without charging
+  anything, and nothing else adds to what is charged. The amount is
+  computed in the heap from what is stored, so a caller can't choose
+  it.
+- **What it covers:** objects, and the entries a map grows by;
+  symbols, with their names, and macro aliases; compiled code, for as
+  long as it lives; call frames; the capability list.
+- **Only the heap can make the values that reach it.** `Handle`,
+  `Sym` and `Code` have private fields. The functions that make one
+  charge first, and build what they hold (a vector's slots, a string's
+  copy) only once the charge fits.
+- **Nothing grows behind its back.** No `&mut` to an object leaves the
+  heap: its setters change a slot in place, and `map_set` charges a new
+  key first. The symbol table, the capability list and the counters are
+  private fields. `Frames` is the only way to push a call frame, and
+  it charges the push.
+- **Compiled code has to be admitted.** A closure and a frame hold
+  `Code`, never the compiler's `Proto`. Only `Heap::admit` makes one,
+  after charging the function and every function inside it.
+
+`tests/gate.rs` shows the rule holds. It copies the crate's sources,
+adds a few lines to `builtins.rs` and compiles the copy with `rustc`:
+
+- **PR #89's `string->symbol` and `account`, as written then**, don't
+  compile. The machine has no symbol table, capability list or counter
+  to set any more; they moved into the heap as private fields.
+- **PR #89's `eval-in`** put the compiled function straight into a
+  closure. Today that is a type error (E0308): a closure holds `Code`.
+- **The ways one might try the same thing today** are each refused, by
+  privacy:
+  - minting a `Sym`, a `Code` or a `Handle`;
+  - reaching the symbol table;
+  - setting the counters or calling the gate;
+  - storing an object, or reaching one mutably;
+  - pushing a frame without the charge.
+- **A control probe** that goes through the gate compiles. So a failure
+  is known to come from the rule, not from the harness.
+
+`tests/real_heap.rs` is the bench's real-allocator table as a test, so
+it runs in CI. It fills a 4 MiB budget seven ways, including both of
+PR #89's shapes. It requires the live heap to stay within **twice what
+is charged, plus 256 KiB** for the engine and the measurement. It
+measures 1.00 to 1.64 times. With the first hole put back (names
+charged a flat 64 bytes), the test fails at 1,023 times.
+
+**What this does not cover**, and stays a rule rather than a type:
+
+- the memory a builtin uses while it works, such as a string being
+  built or a list read into a `Vec`, which `ensure` checks before it is
+  built;
+- the VM's value stack and its table of globals;
+- the compiler's working memory, bounded by fuel.
+
+The gate also catches an `ensure` that is too small: the allocation is
+then refused as out of memory instead of going past the budget. The
+minimap's time didn't change (181 ms).
 
 ## Where the Steel and Luau spikes' tests went
 

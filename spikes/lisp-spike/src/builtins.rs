@@ -5,8 +5,11 @@
 //!
 //! - it burns fuel in proportion to its work, before doing it;
 //! - it calls `ensure` for everything it will allocate before it
-//!   allocates any of it, and holds no new handle across an `ensure`
-//!   (which may collect);
+//!   allocates any of it, temporaries included, and holds no new handle
+//!   across an `ensure` (which may collect). What it stores in the heap
+//!   goes through the heap's gate, which charges it again and refuses
+//!   what doesn't fit, so an `ensure` that is too small is an error,
+//!   never memory past the budget;
 //! - it never calls back into the VM: a builtin that needs a call
 //!   (`apply`, `eval-in`) returns `Action::Call` and the VM makes it.
 //!
@@ -17,11 +20,11 @@ use std::collections::HashMap;
 
 use crate::compile::Mode;
 use crate::error::Error;
-use crate::heap::{HEADER, SLOT};
+use crate::heap::{CAP_BYTES, HEADER, SLOT, SYM_BYTES};
 use crate::host::{CapId, Reply, Request};
-use crate::reader::read_all;
-use crate::value::{Key, Obj, Value};
-use crate::vm::{CAP_BYTES, Fault, Machine, SYM_BYTES};
+use crate::reader::{ReadError, read_all};
+use crate::value::{Handle, Key, Obj, Value};
+use crate::vm::{Fault, Machine};
 
 pub(crate) enum Action {
     Value(Value),
@@ -152,17 +155,17 @@ fn list_items(m: &mut Machine, mut v: Value, who: &str) -> Result<Vec<Value>, Fa
 }
 
 /// A list of `items`. The caller has made room for it.
-fn make_list(m: &mut Machine, items: &[Value]) -> Value {
+fn make_list(m: &mut Machine, items: &[Value]) -> Result<Value, Fault> {
     let mut v = Value::Nil;
     for x in items.iter().rev() {
-        v = Value::Obj(m.heap.alloc(Obj::Pair(*x, v)));
+        v = Value::Obj(m.heap.pair(*x, v)?);
     }
-    v
+    Ok(v)
 }
 
 fn new_string(m: &mut Machine, s: String) -> R {
     m.ensure(HEADER + s.len())?;
-    val(Value::Obj(m.heap.alloc(Obj::Str(s.into()))))
+    val(Value::Obj(m.heap.string(s)?))
 }
 
 fn vector_of(m: &Machine, v: Value, who: &str) -> Result<usize, Fault> {
@@ -432,7 +435,7 @@ fn equal(m: &mut Machine, a: &[Value]) -> R {
 fn cons(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "cons")?;
     m.ensure(HEADER)?;
-    val(Value::Obj(m.heap.alloc(Obj::Pair(a[0], a[1]))))
+    val(Value::Obj(m.heap.pair(a[0], a[1])?))
 }
 
 fn car(m: &mut Machine, a: &[Value]) -> R {
@@ -448,7 +451,7 @@ fn cdr(m: &mut Machine, a: &[Value]) -> R {
 fn list(m: &mut Machine, a: &[Value]) -> R {
     m.burn(a.len() as u64)?;
     m.ensure(HEADER * a.len())?;
-    val(make_list(m, a))
+    val(make_list(m, a)?)
 }
 
 fn length(m: &mut Machine, a: &[Value]) -> R {
@@ -462,7 +465,7 @@ fn reverse(m: &mut Machine, a: &[Value]) -> R {
     let mut items = list_items(m, a[0], "reverse")?;
     items.reverse();
     m.ensure(HEADER * items.len())?;
-    val(make_list(m, &items))
+    val(make_list(m, &items)?)
 }
 
 fn append(m: &mut Machine, a: &[Value]) -> R {
@@ -476,7 +479,7 @@ fn append(m: &mut Machine, a: &[Value]) -> R {
     m.ensure(HEADER * items.len())?;
     let mut v = *last;
     for x in items.iter().rev() {
-        v = Value::Obj(m.heap.alloc(Obj::Pair(*x, v)));
+        v = Value::Obj(m.heap.pair(*x, v)?);
     }
     val(v)
 }
@@ -499,7 +502,7 @@ fn list_to_vector(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "list->vector")?;
     let items = list_items(m, a[0], "list->vector")?;
     m.ensure(HEADER + SLOT * items.len())?;
-    val(Value::Obj(m.heap.alloc(Obj::Vector(items))))
+    val(Value::Obj(m.heap.vector_of(&items)?))
 }
 
 fn vector_to_list(m: &mut Machine, a: &[Value]) -> R {
@@ -514,7 +517,7 @@ fn vector_to_list(m: &mut Machine, a: &[Value]) -> R {
         Some(Obj::Vector(xs)) => xs.clone(),
         _ => return Err(Fault::internal("vector")),
     };
-    val(make_list(m, &items))
+    val(make_list(m, &items)?)
 }
 
 // --- Vectors ---------------------------------------------------------------
@@ -535,15 +538,13 @@ fn make_vector(m: &mut Machine, a: &[Value]) -> R {
     m.ensure(bytes)?;
     m.burn(n as u64 / 16 + 1)?;
     let fill = a.get(1).copied().unwrap_or(Value::Int(0));
-    val(Value::Obj(
-        m.heap.alloc(Obj::Vector(vec![fill; n as usize])),
-    ))
+    val(Value::Obj(m.heap.vector(n as usize, fill)?))
 }
 
 fn vector(m: &mut Machine, a: &[Value]) -> R {
     m.burn(a.len() as u64)?;
     m.ensure(HEADER + SLOT * a.len())?;
-    val(Value::Obj(m.heap.alloc(Obj::Vector(a.to_vec()))))
+    val(Value::Obj(m.heap.vector_of(a)?))
 }
 
 fn vector_ref(m: &mut Machine, a: &[Value]) -> R {
@@ -566,9 +567,7 @@ fn vector_set(m: &mut Machine, a: &[Value]) -> R {
     let Value::Obj(h) = a[0] else {
         return Err(Fault::internal("vector"));
     };
-    if let Some(Obj::Vector(xs)) = m.heap.get_mut(h) {
-        xs[i] = a[2];
-    }
+    m.heap.set_item(h, i, a[2]);
     val(Value::Unspecified)
 }
 
@@ -581,10 +580,8 @@ fn vector_fill(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "vector-fill!")?;
     let n = vector_of(m, a[0], "vector-fill!")?;
     m.burn(n as u64 / 16 + 1)?;
-    if let Value::Obj(h) = a[0]
-        && let Some(Obj::Vector(xs)) = m.heap.get_mut(h)
-    {
-        xs.fill(a[1]);
+    if let Value::Obj(h) = a[0] {
+        m.heap.fill(h, a[1]);
     }
     val(Value::Unspecified)
 }
@@ -633,7 +630,7 @@ fn string_append(m: &mut Machine, a: &[Value]) -> R {
     m.ensure(HEADER + total)?;
     let mut s = String::with_capacity(total);
     parts.iter().for_each(|p| s.push_str(p));
-    val(Value::Obj(m.heap.alloc(Obj::Str(s.into()))))
+    val(Value::Obj(m.heap.string(s)?))
 }
 
 fn string_eq(m: &mut Machine, a: &[Value]) -> R {
@@ -671,7 +668,7 @@ fn symbol_to_string(m: &mut Machine, a: &[Value]) -> R {
             m.brief(a[0])
         ));
     };
-    let name = m.syms.name(s).to_string();
+    let name = m.heap.name(s).to_string();
     new_string(m, name)
 }
 
@@ -680,9 +677,7 @@ fn string_to_symbol(m: &mut Machine, a: &[Value]) -> R {
     let s = m.str_of(a[0], "string->symbol")?;
     m.burn(s.len() as u64 / 16 + 1)?;
     m.ensure(SYM_BYTES + s.len())?;
-    let sym = m.syms.intern(&s);
-    m.account().map_err(Fault::Fatal)?;
-    val(Value::Sym(sym))
+    val(Value::Sym(m.heap.intern(&s)?))
 }
 
 /// A string from a vector or list of Unicode code points.
@@ -705,7 +700,7 @@ fn codes_to_string(m: &mut Machine, a: &[Value]) -> R {
             None => return fail(format!("codes->string: {n} is not a character")),
         }
     }
-    val(Value::Obj(m.heap.alloc(Obj::Str(s.into()))))
+    val(Value::Obj(m.heap.string(s)?))
 }
 
 /// The written form of any value, as a string.
@@ -719,7 +714,7 @@ fn repr(m: &mut Machine, a: &[Value]) -> R {
 
 // --- Maps ------------------------------------------------------------------
 
-fn map_handle(m: &Machine, v: Value, who: &str) -> Result<crate::value::Handle, Fault> {
+fn map_handle(m: &Machine, v: Value, who: &str) -> Result<Handle, Fault> {
     if let Value::Obj(h) = v
         && let Some(Obj::Map(_)) = m.heap.get(h)
     {
@@ -731,7 +726,7 @@ fn map_handle(m: &Machine, v: Value, who: &str) -> Result<crate::value::Handle, 
 fn make_map(m: &mut Machine, a: &[Value]) -> R {
     want(a, 0, "make-map")?;
     m.ensure(HEADER)?;
-    val(Value::Obj(m.heap.alloc(Obj::Map(HashMap::new()))))
+    val(Value::Obj(m.heap.map()?))
 }
 
 fn map_ref(m: &mut Machine, a: &[Value]) -> R {
@@ -755,13 +750,8 @@ fn map_set(m: &mut Machine, a: &[Value]) -> R {
     want(a, 3, "map-set!")?;
     let h = map_handle(m, a[0], "map-set!")?;
     let k = m.key(a[1], "map-set!")?;
-    let bytes = k.bytes();
-    m.ensure(bytes)?;
-    if let Some(Obj::Map(map)) = m.heap.get_mut(h)
-        && map.insert(k, a[2]).is_none()
-    {
-        m.heap.grow(h, bytes);
-    }
+    m.ensure(k.bytes())?;
+    m.heap.map_set(h, k, a[2])?;
     val(Value::Unspecified)
 }
 
@@ -769,12 +759,7 @@ fn map_delete(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "map-delete!")?;
     let h = map_handle(m, a[0], "map-delete!")?;
     let k = m.key(a[1], "map-delete!")?;
-    let bytes = k.bytes();
-    if let Some(Obj::Map(map)) = m.heap.get_mut(h)
-        && map.remove(&k).is_some()
-    {
-        m.heap.shrink(h, bytes);
-    }
+    m.heap.map_delete(h, &k);
     val(Value::Unspecified)
 }
 
@@ -817,16 +802,18 @@ fn map_keys(m: &mut Machine, a: &[Value]) -> R {
         })
         .sum();
     m.ensure(bytes)?;
-    let values: Vec<Value> = keys
+    let values = keys
         .into_iter()
-        .map(|k| match k {
-            Key::Bool(b) => Value::Bool(b),
-            Key::Int(n) => Value::Int(n),
-            Key::Sym(s) => Value::Sym(s),
-            Key::Str(s) => Value::Obj(m.heap.alloc(Obj::Str(s))),
+        .map(|k| {
+            Ok(match k {
+                Key::Bool(b) => Value::Bool(b),
+                Key::Int(n) => Value::Int(n),
+                Key::Sym(s) => Value::Sym(s),
+                Key::Str(s) => Value::Obj(m.heap.string(s)?),
+            })
         })
-        .collect();
-    val(make_list(m, &values))
+        .collect::<Result<Vec<Value>, Fault>>()?;
+    val(make_list(m, &values)?)
 }
 
 // --- Control -----------------------------------------------------------------
@@ -875,13 +862,23 @@ fn eval_in(m: &mut Machine, a: &[Value]) -> R {
             _ => return fail("eval-in: bindings are (symbol . value) pairs".into()),
         }
     }
-    let forms = read_all(&source, &mut m.syms)
-        .map_err(|e| Fault::Error(format!("eval-in: syntax error: {e}")))?;
+    // The arguments are rooted on the VM's stack, so a collection can
+    // make room if reading runs out; then it is tried once more.
+    let forms = match read_all(&source, &mut m.heap) {
+        Err(ReadError::OutOfMemory) => {
+            m.collect();
+            read_all(&source, &mut m.heap)
+        }
+        other => other,
+    }
+    .map_err(|e| match e {
+        ReadError::Syntax(e) => Fault::Error(format!("eval-in: syntax error: {e}")),
+        ReadError::OutOfMemory => Fault::Fatal(Error::OutOfMemory),
+    })?;
     let mut no_macros = HashMap::new();
-    let proto = m.compile(&names, &forms, Mode::Isolated, &mut no_macros)?;
-    m.account().map_err(Fault::Fatal)?;
+    let code = m.compile(&names, &forms, Mode::Isolated, &mut no_macros)?;
     m.ensure(HEADER)?;
-    let f = Value::Obj(m.heap.alloc(Obj::Closure(proto, None)));
+    let f = Value::Obj(m.heap.closure(code, None)?);
     Ok(Action::Call(f, values))
 }
 
@@ -890,7 +887,8 @@ fn eval_in(m: &mut Machine, a: &[Value]) -> R {
 fn cap_id(m: &Machine, v: Value, who: &str) -> Result<CapId, Fault> {
     match v {
         Value::Cap(i) => m
-            .clist
+            .heap
+            .caps()
             .get(i as usize)
             .copied()
             .ok_or_else(|| Fault::internal("capability index")),
@@ -939,8 +937,8 @@ fn buffer_read(m: &mut Machine, a: &[Value]) -> R {
     };
     m.burn(text.len() as u64 / 16)?;
     m.ensure(3 * HEADER + text.len())?;
-    let text = Value::Obj(m.heap.alloc(Obj::Str(text.into())));
-    val(make_list(m, &[Value::Int(version as i64), text]))
+    let text = Value::Obj(m.heap.string(text)?);
+    val(make_list(m, &[Value::Int(version as i64), text])?)
 }
 
 /// `(buffer-edit cap version ((start end text) ...))`: one transaction,

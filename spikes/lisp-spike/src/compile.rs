@@ -15,7 +15,8 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 use crate::expand::{Budget, Rules};
-use crate::reader::{Datum, MAX_DEPTH, Sym, Symbols, make_list};
+use crate::heap::{Heap, OutOfMemory};
+use crate::reader::{Datum, MAX_DEPTH, Sym, make_list};
 use crate::value::Value;
 
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +119,14 @@ pub(crate) enum CErr {
     Msg(String),
     Fuel,
     Interrupted,
+    /// A symbol didn't fit in the budget.
+    Memory,
+}
+
+impl From<OutOfMemory> for CErr {
+    fn from(_: OutOfMemory) -> CErr {
+        CErr::Memory
+    }
 }
 
 fn msg(text: impl Into<String>) -> CErr {
@@ -165,7 +174,7 @@ pub(crate) struct Specials {
 }
 
 impl Specials {
-    pub(crate) fn new(syms: &mut Symbols) -> Specials {
+    pub(crate) fn new(heap: &mut Heap) -> Result<Specials, OutOfMemory> {
         use Special::*;
         let table = [
             ("quote", Quote),
@@ -187,15 +196,15 @@ impl Specials {
             ("try", Try),
         ]
         .into_iter()
-        .map(|(name, k)| (syms.intern(name), k))
-        .collect();
-        Specials {
+        .map(|(name, k)| Ok((heap.intern(name)?, k)))
+        .collect::<Result<_, OutOfMemory>>()?;
+        Ok(Specials {
             table,
-            else_: syms.intern("else"),
-            ellipsis: syms.intern("..."),
-            underscore: syms.intern("_"),
-            syntax_rules: syms.intern("syntax-rules"),
-        }
+            else_: heap.intern("else")?,
+            ellipsis: heap.intern("...")?,
+            underscore: heap.intern("_")?,
+            syntax_rules: heap.intern("syntax-rules")?,
+        })
     }
 
     fn reserved(&self, s: Sym) -> bool {
@@ -285,7 +294,7 @@ impl Emit {
 }
 
 pub(crate) struct Compiler<'m> {
-    syms: &'m mut Symbols,
+    heap: &'m mut Heap,
     slots: &'m mut Slots,
     macros: &'m mut HashMap<Sym, Rc<Rules>>,
     base: &'m [Option<Value>],
@@ -302,7 +311,7 @@ type CResult<T = ()> = Result<T, CErr>;
 impl<'m> Compiler<'m> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        syms: &'m mut Symbols,
+        heap: &'m mut Heap,
         slots: &'m mut Slots,
         macros: &'m mut HashMap<Sym, Rc<Rules>>,
         base: &'m [Option<Value>],
@@ -312,7 +321,7 @@ impl<'m> Compiler<'m> {
         stop: &'m AtomicBool,
     ) -> Self {
         Compiler {
-            syms,
+            heap,
             slots,
             macros,
             base,
@@ -447,7 +456,7 @@ impl<'m> Compiler<'m> {
                         fuel: &mut *self.fuel,
                         stop: self.stop,
                     };
-                    let out = rules.expand(d, &mut *self.syms, &mut budget)?;
+                    let out = rules.expand(d, &mut *self.heap, &mut budget)?;
                     self.expr(&out, tail, top, e)?;
                 }
                 Head::Call => self.call(items, tail, e)?,
@@ -461,7 +470,7 @@ impl<'m> Compiler<'m> {
             Datum::Nil => e.konst(Value::Nil),
             Datum::Bool(b) => e.konst(Value::Bool(*b)),
             Datum::Int(n) => e.konst(Value::Int(*n)),
-            Datum::Sym(s) => e.konst(Value::Sym(self.syms.root(*s))),
+            Datum::Sym(s) => e.konst(Value::Sym(self.heap.root(*s))),
             _ => {
                 e.quotes.push(d.clone());
                 e.op(Op::Quote(e.quotes.len() as u32 - 1));
@@ -485,7 +494,7 @@ impl<'m> Compiler<'m> {
         if self.local(*s).is_some() {
             return Head::Call;
         }
-        let g = self.syms.root(*s);
+        let g = self.heap.root(*s);
         if let Some(k) = self.sp.table.get(&g) {
             return Head::Special(*k);
         }
@@ -505,7 +514,7 @@ impl<'m> Compiler<'m> {
         // parameters (`caps`, `state`, the same in every chunk of a
         // package), or else the module's level. The locals in between
         // are the user's, and can't capture it.
-        let g = self.syms.root(s);
+        let g = self.heap.root(s);
         if g != s
             && self.mode == Mode::Module
             && let Some(i) = self
@@ -517,7 +526,7 @@ impl<'m> Compiler<'m> {
             return Ok(());
         }
         if self.sp.reserved(g) || self.macros.contains_key(&g) {
-            return Err(msg(format!("{} is syntax, not a value", self.syms.name(g))));
+            return Err(msg(format!("{} is syntax, not a value", self.heap.name(g))));
         }
         match self.mode {
             Mode::Module => e.op(Op::Global(self.slots.get_or_add(g))),
@@ -527,7 +536,7 @@ impl<'m> Compiler<'m> {
                     e.op(Op::Base(slot))
                 }
                 _ => {
-                    return Err(msg(format!("unbound variable: {}", self.syms.name(g))));
+                    return Err(msg(format!("unbound variable: {}", self.heap.name(g))));
                 }
             },
         }
@@ -576,7 +585,7 @@ impl<'m> Compiler<'m> {
                     return Err(msg(format!(
                         "can't set! {}: a module's globals are immutable once it is loaded; \
                          the host loads a new version",
-                        self.syms.name(self.syms.root(*s))
+                        self.heap.name(self.heap.root(*s))
                     )));
                 };
                 self.expr(value, false, false, e)?;
@@ -665,7 +674,7 @@ impl<'m> Compiler<'m> {
                         head[1..].to_vec(),
                         tail.as_deref().cloned().unwrap_or(Datum::Nil),
                     );
-                    let label: Rc<str> = c.syms.name(name).into();
+                    let label: Rc<str> = c.heap.name(name).into();
                     let p = c.lambda(&params, &args[1..], label)?;
                     e.closure(p);
                 }
@@ -678,11 +687,11 @@ impl<'m> Compiler<'m> {
             Ok(())
         };
         if top {
-            let g = self.syms.root(name);
+            let g = self.heap.root(name);
             if self.sp.reserved(g) {
                 return Err(msg(format!(
                     "can't define {}: it is syntax",
-                    self.syms.name(g)
+                    self.heap.name(g)
                 )));
             }
             compile_value(self, e)?;
@@ -823,12 +832,14 @@ impl<'m> Compiler<'m> {
         for init in &inits {
             self.expr(init, false, false, e)?;
         }
-        let mut scope: Vec<Sym> = (0..n).map(|_| self.syms.alias(name)).collect();
+        let mut scope: Vec<Sym> = (0..n)
+            .map(|_| self.heap.alias(name))
+            .collect::<Result<_, OutOfMemory>>()?;
         scope.push(name);
         self.scopes.push(scope);
         e.op(Op::PushEnv(n as u16, n as u16 + 1));
-        let r = (|| {
-            let label: Rc<str> = self.syms.name(name).into();
+        let r: CResult = (|| {
+            let label: Rc<str> = self.heap.name(name).into();
             let p = self.function(label, &vars, None, body, false)?;
             e.closure(p);
             e.op(Op::SetLocal(0, n as u16));
@@ -885,7 +896,7 @@ impl<'m> Compiler<'m> {
     }
 
     fn is_else(&self, d: &Datum) -> bool {
-        matches!(d, Datum::Sym(s) if self.local(*s).is_none() && self.syms.root(*s) == self.sp.else_)
+        matches!(d, Datum::Sym(s) if self.local(*s).is_none() && self.heap.root(*s) == self.sp.else_)
     }
 
     fn define_syntax(&mut self, args: &[Datum], top: bool, e: &mut Emit) -> CResult {
@@ -895,15 +906,15 @@ impl<'m> Compiler<'m> {
         let [Datum::Sym(name), Datum::List(spec, None)] = args else {
             return Err(msg("define-syntax takes a name and (syntax-rules ...)"));
         };
-        if !matches!(&spec[0], Datum::Sym(s) if self.syms.root(*s) == self.sp.syntax_rules) {
+        if !matches!(&spec[0], Datum::Sym(s) if self.heap.root(*s) == self.sp.syntax_rules) {
             return Err(msg(
                 "define-syntax takes (syntax-rules ...): macros are templates, \
                  and run no code when they expand",
             ));
         }
-        let g = self.syms.root(*name);
+        let g = self.heap.root(*name);
         if self.sp.reserved(g) {
-            return Err(msg(format!("can't redefine {}", self.syms.name(g))));
+            return Err(msg(format!("can't redefine {}", self.heap.name(g))));
         }
         let rules = Rules::parse(spec, self.sp)?;
         self.macros.insert(g, Rc::new(rules));
@@ -923,8 +934,8 @@ impl<'m> Compiler<'m> {
             && self.mode == Mode::Module
             && let Datum::Sym(s) = &items[0]
             && self.local(*s).is_none()
-            && let g = self.syms.root(*s)
-            && let Some(p) = Prim::of(self.syms.name(g))
+            && let g = self.heap.root(*s)
+            && let Some(p) = Prim::of(self.heap.name(g))
             && !self.scopes.first().is_some_and(|chunk| chunk.contains(&g))
         {
             let slot = self.slots.get_or_add(g);

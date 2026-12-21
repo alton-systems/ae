@@ -15,28 +15,20 @@
 //! the host's interrupt can't: they unwind the whole call.
 
 use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::{Action, BUILTINS};
-use crate::compile::{CErr, Compiler, Mode, Op, Proto, Slots, Specials};
+use crate::compile::{CErr, Compiler, Mode, Op, Slots, Specials};
 use crate::error::Error;
 use crate::expand::Rules;
-use crate::heap::{HEADER, Heap, SLOT};
+use crate::heap::{
+    CAP_BYTES, Code, FRAME_BYTES, Frames, HEADER, Heap, OutOfMemory, SLOT, datum_bytes,
+};
 use crate::host::{CapId, Host};
-use crate::reader::{Datum, Sym, Symbols, read_all};
+use crate::reader::{Datum, ReadError, Sym, read_all};
 use crate::value::{Handle, Key, Obj, Value};
-
-/// Charged per call frame.
-pub(crate) const FRAME_BYTES: usize = 128;
-/// Charged per entry in the capability list.
-pub(crate) const CAP_BYTES: usize = 64;
-/// Charged per compiled function, besides its code, constants and
-/// quoted data.
-pub(crate) const PROTO_BYTES: usize = 128;
-/// Charged per symbol, besides its name.
-pub(crate) const SYM_BYTES: usize = 64;
 
 /// The base library written in the language itself.
 const PRELUDE: &str = include_str!("prelude.scm");
@@ -62,7 +54,27 @@ impl From<CErr> for Fault {
             CErr::Msg(m) => Fault::Error(m),
             CErr::Fuel => Fault::Fatal(Error::OutOfFuel),
             CErr::Interrupted => Fault::Fatal(Error::Interrupted),
+            CErr::Memory => Fault::Fatal(Error::OutOfMemory),
         }
+    }
+}
+
+impl From<OutOfMemory> for Fault {
+    fn from(_: OutOfMemory) -> Fault {
+        Fault::Fatal(Error::OutOfMemory)
+    }
+}
+
+impl From<OutOfMemory> for Error {
+    fn from(_: OutOfMemory) -> Error {
+        Error::OutOfMemory
+    }
+}
+
+pub(crate) fn read_error(e: ReadError) -> Error {
+    match e {
+        ReadError::Syntax(m) => Error::Syntax(m),
+        ReadError::OutOfMemory => Error::OutOfMemory,
     }
 }
 
@@ -71,11 +83,12 @@ pub(crate) fn compile_error(e: CErr) -> Error {
         CErr::Msg(m) => Error::Compile(m),
         CErr::Fuel => Error::OutOfFuel,
         CErr::Interrupted => Error::Interrupted,
+        CErr::Memory => Error::OutOfMemory,
     }
 }
 
 struct Frame {
-    proto: Rc<Proto>,
+    proto: Code,
     pc: usize,
     env: Option<Handle>,
     base: usize,
@@ -95,7 +108,6 @@ pub(crate) type Version = (Vec<Option<Value>>, HashMap<Sym, Rc<Rules>>);
 
 pub(crate) struct Machine {
     pub(crate) heap: Heap,
-    pub(crate) syms: Symbols,
     pub(crate) sp: Specials,
     pub(crate) slots: Slots,
     /// Builtins and the prelude, by slot: the same for every module.
@@ -105,26 +117,19 @@ pub(crate) struct Machine {
     /// The version being replaced while a new one loads.
     saved: Option<Version>,
     stack: Vec<Value>,
-    frames: Vec<Frame>,
+    frames: Frames<Frame>,
     tries: Vec<TryRec>,
     argbuf: Vec<Value>,
     pub(crate) fuel: u64,
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) host: Host,
     pub(crate) name: String,
-    /// This engine's capabilities: `Value::Cap(i)` is `clist[i]`.
-    pub(crate) clist: Vec<CapId>,
     /// The package's state, kept across versions.
     pub(crate) state: Value,
     /// The package's capabilities by name, as its chunks receive them.
     pub(crate) caps: Value,
     /// Values the host holds (procedures it was handed).
     pub(crate) pinned: Vec<Value>,
-    /// Every function this engine compiled, with what it is charged.
-    /// Code lives outside the heap, as long as a closure, a frame or a
-    /// chunk holds it; a collection drops the entries of dead code.
-    code: Vec<(Weak<Proto>, usize)>,
-    code_bytes: usize,
 }
 
 impl Machine {
@@ -134,20 +139,19 @@ impl Machine {
         memory: usize,
         stop: Arc<AtomicBool>,
     ) -> Result<Machine, Error> {
-        let mut syms = Symbols::default();
-        let sp = Specials::new(&mut syms);
+        let mut heap = Heap::new(memory);
+        let sp = Specials::new(&mut heap)?;
         let mut slots = Slots::default();
         let mut base = Vec::new();
         for (i, b) in BUILTINS.iter().enumerate() {
-            let slot = slots.get_or_add(syms.intern(b.name)) as usize;
+            let slot = slots.get_or_add(heap.intern(b.name)?) as usize;
             if base.len() <= slot {
                 base.resize(slot + 1, None);
             }
             base[slot] = Some(Value::Builtin(i as u16));
         }
         let mut m = Machine {
-            heap: Heap::new(memory),
-            syms,
+            heap,
             sp,
             slots,
             base,
@@ -155,27 +159,24 @@ impl Machine {
             macros: HashMap::new(),
             saved: None,
             stack: Vec::new(),
-            frames: Vec::new(),
+            frames: Frames::new(),
             tries: Vec::new(),
             argbuf: Vec::new(),
             fuel: 10_000_000,
             stop,
             host,
             name: name.to_string(),
-            clist: Vec::new(),
             state: Value::Nil,
             caps: Value::Nil,
             pinned: Vec::new(),
-            code: Vec::new(),
-            code_bytes: 0,
         };
-        let forms = read_all(PRELUDE, &mut m.syms).map_err(Error::Syntax)?;
+        let forms = read_all(PRELUDE, &mut m.heap).map_err(read_error)?;
         let mut no_macros = HashMap::new();
-        let params = [m.syms.intern("caps"), m.syms.intern("state")];
-        let proto = m
+        let params = [m.heap.intern("caps")?, m.heap.intern("state")?];
+        let code = m
             .compile(&params, &forms, Mode::Prelude, &mut no_macros)
             .map_err(compile_error)?;
-        m.call_chunk(proto)?;
+        m.call_chunk(code)?;
         for (slot, v) in std::mem::take(&mut m.globals).into_iter().enumerate() {
             if let Some(v) = v {
                 if m.base.len() <= slot {
@@ -185,21 +186,23 @@ impl Machine {
             }
         }
         m.ensure(2 * HEADER).map_err(fatal)?;
-        m.state = Value::Obj(m.heap.alloc(Obj::Map(HashMap::new())));
-        m.caps = Value::Obj(m.heap.alloc(Obj::Map(HashMap::new())));
-        m.account()?;
+        m.state = Value::Obj(m.heap.map()?);
+        m.caps = Value::Obj(m.heap.map()?);
         Ok(m)
     }
 
+    /// Compiles `forms` as the body of a function of `params`, and has
+    /// the heap admit the code, which charges it. A collection makes
+    /// room if it must: the caller holds nothing unrooted.
     pub(crate) fn compile(
         &mut self,
         params: &[Sym],
         forms: &[Datum],
         mode: Mode,
         macros: &mut HashMap<Sym, Rc<Rules>>,
-    ) -> Result<Rc<Proto>, CErr> {
+    ) -> Result<Code, CErr> {
         let proto = Compiler::new(
-            &mut self.syms,
+            &mut self.heap,
             &mut self.slots,
             macros,
             &self.base,
@@ -209,46 +212,11 @@ impl Machine {
             &self.stop,
         )
         .chunk(params, forms)?;
-        self.register(&proto);
-        Ok(proto)
-    }
-
-    /// Charges a compiled function and the ones inside it, each for as
-    /// long as it lives.
-    fn register(&mut self, proto: &Rc<Proto>) {
-        let own = PROTO_BYTES
-            + proto.name.len()
-            + proto.code.len() * std::mem::size_of::<Op>()
-            + proto.consts.len() * SLOT
-            + proto.quotes.iter().map(datum_bytes).sum::<usize>()
-            + proto.protos.len() * SLOT;
-        self.code.push((Rc::downgrade(proto), own));
-        self.code_bytes += own;
-        for inner in &proto.protos {
-            self.register(inner);
-        }
-    }
-
-    /// What lives outside the heap's objects and is charged with them.
-    fn other_bytes(&self) -> usize {
-        self.syms.len() * SYM_BYTES
-            + self.syms.name_bytes()
-            + self.clist.len() * CAP_BYTES
-            + self.code_bytes
-    }
-
-    /// Charges the symbol table, names included, and the capability
-    /// list. Neither shrinks while the engine lives.
-    pub(crate) fn account(&mut self) -> Result<(), Error> {
-        self.heap.other = self.other_bytes();
-        if self.heap.fits(0) {
-            Ok(())
-        } else {
-            self.collect();
-            if self.heap.fits(0) {
-                Ok(())
-            } else {
-                Err(Error::OutOfMemory)
+        match self.heap.admit(proto.clone()) {
+            Ok(code) => Ok(code),
+            Err(OutOfMemory) => {
+                self.collect();
+                Ok(self.heap.admit(proto)?)
             }
         }
     }
@@ -258,17 +226,15 @@ impl Machine {
     /// what the chunk defines, or (`replace`) only what it defines. If
     /// anything fails, the version before stays.
     pub(crate) fn chunk(&mut self, source: &str, replace: bool) -> Result<Value, Error> {
-        let forms = read_all(source, &mut self.syms).map_err(Error::Syntax)?;
-        let mut macros = if replace {
-            HashMap::new()
-        } else {
-            self.macros.clone()
+        let (code, macros) = match self.load(source, replace) {
+            Err(Error::OutOfMemory) => {
+                // Symbols are interned as the chunk is read and compiled,
+                // where nothing can collect; make room and try once more.
+                self.collect();
+                self.load(source, replace)?
+            }
+            other => other?,
         };
-        let params = [self.syms.intern("caps"), self.syms.intern("state")];
-        let proto = self
-            .compile(&params, &forms, Mode::Module, &mut macros)
-            .map_err(compile_error)?;
-        self.account()?;
         let globals = if replace {
             Vec::new()
         } else {
@@ -277,7 +243,7 @@ impl Machine {
         let old_globals = std::mem::replace(&mut self.globals, globals);
         let old_macros = std::mem::replace(&mut self.macros, macros);
         self.saved = Some((old_globals, old_macros));
-        let result = self.call_chunk(proto);
+        let result = self.call_chunk(code);
         if let Some((old_globals, old_macros)) = self.saved.take()
             && result.is_err()
         {
@@ -287,16 +253,35 @@ impl Machine {
         result
     }
 
-    fn call_chunk(&mut self, proto: Rc<Proto>) -> Result<Value, Error> {
+    /// Reads and compiles a chunk, against the current macros or none.
+    fn load(
+        &mut self,
+        source: &str,
+        replace: bool,
+    ) -> Result<(Code, HashMap<Sym, Rc<Rules>>), Error> {
+        let forms = read_all(source, &mut self.heap).map_err(read_error)?;
+        let mut macros = if replace {
+            HashMap::new()
+        } else {
+            self.macros.clone()
+        };
+        let params = [self.heap.intern("caps")?, self.heap.intern("state")?];
+        let code = self
+            .compile(&params, &forms, Mode::Module, &mut macros)
+            .map_err(compile_error)?;
+        Ok((code, macros))
+    }
+
+    fn call_chunk(&mut self, code: Code) -> Result<Value, Error> {
         self.ensure(HEADER).map_err(fatal)?;
-        let f = Value::Obj(self.heap.alloc(Obj::Closure(proto, None)));
+        let f = Value::Obj(self.heap.closure(code, None)?);
         let (caps, state) = (self.caps, self.state);
         self.apply(f, &[caps, state])
     }
 
     /// The value of a global (or base) name, as the host looks it up.
     pub(crate) fn lookup(&mut self, name: &str) -> Option<Value> {
-        let slot = self.slots.get(self.syms.intern(name))? as usize;
+        let slot = self.slots.get(self.heap.symbol(name)?)? as usize;
         match self.globals.get(slot) {
             Some(Some(v)) => Some(*v),
             _ => self.base.get(slot).copied().flatten(),
@@ -337,7 +322,7 @@ impl Machine {
         roots.push(self.state);
         roots.push(self.caps);
         roots.extend(&self.pinned);
-        for f in &self.frames {
+        for f in self.frames.iter() {
             roots.extend(f.env.map(Value::Obj));
         }
         for t in &self.tries {
@@ -345,10 +330,6 @@ impl Machine {
             roots.extend(t.env.map(Value::Obj));
         }
         self.heap.collect(roots);
-        // Code no closure or frame holds any more is gone with them.
-        self.code.retain(|(proto, _)| proto.strong_count() > 0);
-        self.code_bytes = self.code.iter().map(|(_, bytes)| bytes).sum();
-        self.heap.other = self.other_bytes();
     }
 
     /// Calls `f` with `args` and runs to the end.
@@ -366,9 +347,8 @@ impl Machine {
 
     fn reset(&mut self) {
         self.stack.clear();
-        self.frames.clear();
+        self.frames.truncate(&mut self.heap, 0);
         self.tries.clear();
-        self.heap.stack = 0;
     }
 
     fn drive(&mut self, argc: usize) -> Result<Value, Error> {
@@ -398,7 +378,7 @@ impl Machine {
                     Ok(v) => self.repr(v, 200),
                 }));
             };
-            self.frames.truncate(rec.frames);
+            self.frames.truncate(&mut self.heap, rec.frames);
             self.stack.truncate(rec.stack);
             let Some(top) = self.frames.last_mut() else {
                 return Err(Error::Internal("a try without its frame".into()));
@@ -413,7 +393,7 @@ impl Machine {
                         fault = f;
                         continue;
                     }
-                    Value::Obj(self.heap.alloc(Obj::Str(m.into())))
+                    Value::Obj(self.heap.string(m)?)
                 }
             };
             self.stack.push(value);
@@ -518,9 +498,12 @@ impl Machine {
                     }
                 }
                 Op::Closure(i) => {
-                    let p = frame.proto.protos[i as usize].clone();
+                    let p = frame
+                        .proto
+                        .inner(i as usize)
+                        .ok_or_else(|| Fault::internal("no such function"))?;
                     self.ensure(HEADER)?;
-                    let h = self.heap.alloc(Obj::Closure(p, env));
+                    let h = self.heap.closure(p, env)?;
                     self.stack.push(Value::Obj(h));
                 }
                 Op::Call(n) => self.call(n as usize, false)?,
@@ -533,10 +516,8 @@ impl Machine {
                     let (n, size) = (n as usize, size as usize);
                     self.ensure(HEADER + SLOT * size)?;
                     let start = self.stack.len().saturating_sub(n);
-                    let mut slots = Vec::with_capacity(size);
-                    slots.extend(self.stack.drain(start..));
-                    slots.resize(size, Value::Unspecified);
-                    let h = self.heap.alloc(Obj::Env(slots, env));
+                    let h = self.heap.env(&self.stack[start..], size, env)?;
+                    self.stack.truncate(start);
                     if let Some(f) = self.frames.last_mut() {
                         f.env = Some(h);
                     }
@@ -588,11 +569,10 @@ impl Machine {
 
     fn ret(&mut self) {
         let v = self.pop();
-        if let Some(f) = self.frames.pop() {
+        if let Some(f) = self.frames.pop(&mut self.heap) {
             self.stack.truncate(f.base);
         }
         self.stack.push(v);
-        self.heap.stack = self.frames.len() * FRAME_BYTES;
     }
 
     /// Calls the procedure below `argc` arguments on the stack. In tail
@@ -625,16 +605,18 @@ impl Machine {
         if proto.rest {
             for i in (0..extra).rev() {
                 let car = self.stack[args + proto.nparams + i];
-                rest = Value::Obj(self.heap.alloc(Obj::Pair(car, rest)));
+                rest = Value::Obj(self.heap.pair(car, rest)?);
             }
         }
-        let mut slots = Vec::with_capacity(proto.frame_size);
-        slots.extend_from_slice(&self.stack[args..args + proto.nparams]);
-        if proto.rest {
-            slots.push(rest);
-        }
-        slots.resize(proto.frame_size, Value::Unspecified);
-        let env = Some(self.heap.alloc(Obj::Env(slots, parent)));
+        let params = &self.stack[args..args + proto.nparams];
+        let env = Some(if proto.rest {
+            let mut values = Vec::with_capacity(proto.nparams + 1);
+            values.extend_from_slice(params);
+            values.push(rest);
+            self.heap.env(&values, proto.frame_size, parent)?
+        } else {
+            self.heap.env(params, proto.frame_size, parent)?
+        });
         match self.frames.last_mut() {
             Some(top) if tail => {
                 let base = top.base;
@@ -648,15 +630,17 @@ impl Machine {
             }
             _ => {
                 self.stack.truncate(fpos);
-                self.frames.push(Frame {
-                    proto,
-                    pc: 0,
-                    env,
-                    base: fpos,
-                });
+                self.frames.push(
+                    &mut self.heap,
+                    Frame {
+                        proto,
+                        pc: 0,
+                        env,
+                        base: fpos,
+                    },
+                )?;
             }
         }
-        self.heap.stack = self.frames.len() * FRAME_BYTES;
         Ok(())
     }
 
@@ -723,15 +707,10 @@ impl Machine {
         v: Value,
     ) -> Result<(), Fault> {
         let h = self.env_at(env, depth)?;
-        match self.heap.get_mut(h) {
-            Some(Obj::Env(slots, _)) => match slots.get_mut(i as usize) {
-                Some(slot) => {
-                    *slot = v;
-                    Ok(())
-                }
-                None => Err(Fault::internal("no such local")),
-            },
-            _ => Err(Fault::internal("not an environment")),
+        if self.heap.set_item(h, i as usize, v) {
+            Ok(())
+        } else {
+            Err(Fault::internal("no such local"))
         }
     }
 
@@ -753,38 +732,41 @@ impl Machine {
         self.slots
             .names
             .get(s as usize)
-            .map_or("?", |sym| self.syms.name(*sym))
+            .map_or("?", |sym| self.heap.name(*sym))
     }
 
     /// A fresh copy of a quoted datum in the heap.
     pub(crate) fn materialize(&mut self, d: &Datum) -> Result<Value, Fault> {
         self.ensure(datum_bytes(d))?;
-        Ok(self.build(d))
+        Ok(self.build(d)?)
     }
 
-    fn build(&mut self, d: &Datum) -> Value {
-        match d {
+    fn build(&mut self, d: &Datum) -> Result<Value, OutOfMemory> {
+        Ok(match d {
             Datum::Nil => Value::Nil,
             Datum::Bool(b) => Value::Bool(*b),
             Datum::Int(n) => Value::Int(*n),
-            Datum::Sym(s) => Value::Sym(self.syms.root(*s)),
-            Datum::Str(s) => Value::Obj(self.heap.alloc(Obj::Str(s.clone()))),
+            Datum::Sym(s) => Value::Sym(self.heap.root(*s)),
+            Datum::Str(s) => Value::Obj(self.heap.string(s.clone())?),
             Datum::List(items, tail) => {
                 let mut v = match tail {
-                    Some(t) => self.build(t),
+                    Some(t) => self.build(t)?,
                     None => Value::Nil,
                 };
                 for x in items.iter().rev() {
-                    let car = self.build(x);
-                    v = Value::Obj(self.heap.alloc(Obj::Pair(car, v)));
+                    let car = self.build(x)?;
+                    v = Value::Obj(self.heap.pair(car, v)?);
                 }
                 v
             }
             Datum::Vector(items) => {
-                let values = items.iter().map(|x| self.build(x)).collect();
-                Value::Obj(self.heap.alloc(Obj::Vector(values)))
+                let values = items
+                    .iter()
+                    .map(|x| self.build(x))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Value::Obj(self.heap.vector_of(&values)?)
             }
-        }
+        })
     }
 
     /// The written form of a value, cut at `budget` characters.
@@ -818,7 +800,7 @@ impl Machine {
             Value::Bool(true) => out.push_str("#t"),
             Value::Bool(false) => out.push_str("#f"),
             Value::Int(n) => out.push_str(&n.to_string()),
-            Value::Sym(s) => out.push_str(self.syms.name(s)),
+            Value::Sym(s) => out.push_str(self.heap.name(s)),
             Value::Builtin(id) => {
                 let name = BUILTINS.get(id as usize).map_or("?", |b| b.name);
                 out.push_str(&format!("#<procedure {name}>"));
@@ -938,24 +920,17 @@ impl Machine {
     /// Adds a capability to this engine's list; returns its value.
     pub(crate) fn add_cap(&mut self, id: CapId) -> Result<Value, Error> {
         self.ensure(CAP_BYTES).map_err(fatal)?;
-        self.clist.push(id);
-        self.account()?;
-        Ok(Value::Cap(self.clist.len() as u32 - 1))
+        Ok(Value::Cap(self.heap.add_cap(id)?))
     }
 
     /// Adds a capability and names it in the map the package's chunks
     /// receive as `caps`.
     pub(crate) fn add_named_cap(&mut self, name: &str, id: CapId) -> Result<Value, Error> {
-        let key = Key::Sym(self.syms.intern(name));
+        let key = Key::Sym(self.heap.intern(name)?);
         self.ensure(key.bytes()).map_err(fatal)?;
         let cap = self.add_cap(id)?;
-        if let Value::Obj(h) = self.caps
-            && let Some(Obj::Map(m)) = self.heap.get_mut(h)
-        {
-            let bytes = key.bytes();
-            if m.insert(key, cap).is_none() {
-                self.heap.grow(h, bytes);
-            }
+        if let Value::Obj(h) = self.caps {
+            self.heap.map_set(h, key, cap)?;
         }
         Ok(cap)
     }
@@ -966,18 +941,5 @@ pub(crate) fn fatal(f: Fault) -> Error {
         Fault::Fatal(e) => e,
         Fault::Error(m) => Error::Raised(m),
         Fault::Raise(_) => Error::Raised("a value was raised".into()),
-    }
-}
-
-/// What materializing a datum is charged.
-pub(crate) fn datum_bytes(d: &Datum) -> usize {
-    match d {
-        Datum::Str(s) => HEADER + s.len(),
-        Datum::List(items, tail) => {
-            items.iter().map(|x| HEADER + datum_bytes(x)).sum::<usize>()
-                + tail.as_deref().map_or(0, datum_bytes)
-        }
-        Datum::Vector(items) => HEADER + items.iter().map(|x| SLOT + datum_bytes(x)).sum::<usize>(),
-        _ => 0,
     }
 }

@@ -3,18 +3,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::compile::Proto;
-use crate::heap::{ENTRY, HEADER, SLOT};
-use crate::reader::Sym;
-
-/// A reference to a heap object: its slot and the slot's generation,
-/// so a handle to a collected object can never reach the object that
-/// reuses its slot.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Handle {
-    pub(crate) index: u32,
-    pub(crate) generation: u32,
-}
+pub(crate) use crate::heap::Handle;
+use crate::heap::{Code, ENTRY, Sym};
 
 /// A value. Copy, 16 bytes; everything larger lives in the heap.
 ///
@@ -33,6 +23,8 @@ pub(crate) enum Value {
     Obj(Handle),
 }
 
+/// A heap object, as the VM reads it. Only the heap stores one, and
+/// only the heap changes one in place (`crate::heap`).
 pub(crate) enum Obj {
     Pair(Value, Value),
     /// Immutable text.
@@ -40,7 +32,7 @@ pub(crate) enum Obj {
     Vector(Vec<Value>),
     Map(HashMap<Key, Value>),
     /// Compiled code and the environment it was made in.
-    Closure(Rc<Proto>, Option<Handle>),
+    Closure(Code, Option<Handle>),
     /// One frame of variables and its parent: what closures capture.
     Env(Vec<Value>, Option<Handle>),
 }
@@ -60,20 +52,6 @@ impl Key {
             + match self {
                 Key::Str(s) => s.len(),
                 _ => 0,
-            }
-    }
-}
-
-impl Obj {
-    /// What the object is charged against the budget: an estimate of
-    /// its slot and payload, not the allocator's exact bytes.
-    pub(crate) fn size(&self) -> usize {
-        HEADER
-            + match self {
-                Obj::Pair(..) | Obj::Closure(..) => 0,
-                Obj::Str(s) => s.len(),
-                Obj::Vector(v) | Obj::Env(v, _) => SLOT * v.len(),
-                Obj::Map(m) => m.keys().map(Key::bytes).sum(),
             }
     }
 }

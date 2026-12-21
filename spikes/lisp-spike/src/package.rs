@@ -1,7 +1,6 @@
 //! A package as the host sees it: one engine, its limits, and the
 //! values that cross between it and the host.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
@@ -173,7 +172,7 @@ impl Package {
 
     /// The host's records for the capabilities this package holds.
     pub fn held(&self) -> Vec<CapId> {
-        self.m.clist.clone()
+        self.m.heap.caps().to_vec()
     }
 
     /// Runs a chunk of source: a new version of the package's module,
@@ -288,7 +287,7 @@ impl Package {
             .enumerate()
             .filter(|(_, v)| v.is_some())
             .filter_map(|(slot, _)| self.m.slots.names.get(slot))
-            .map(|s| self.m.syms.name(*s).to_string())
+            .map(|s| self.m.heap.name(*s).to_string())
             .collect();
         names.sort();
         names
@@ -340,8 +339,8 @@ impl Package {
             Data::Nil => Value::Nil,
             Data::Bool(b) => Value::Bool(*b),
             Data::Int(n) => Value::Int(*n),
-            Data::Sym(s) => Value::Sym(self.m.syms.intern(s)),
-            Data::Str(s) => Value::Obj(self.m.heap.alloc(Obj::Str(s.as_str().into()))),
+            Data::Sym(s) => Value::Sym(self.m.heap.intern(s)?),
+            Data::Str(s) => Value::Obj(self.m.heap.string(s.as_str())?),
             Data::List(items) => {
                 let values = items
                     .iter()
@@ -349,7 +348,7 @@ impl Package {
                     .collect::<Result<Vec<_>, _>>()?;
                 let mut v = Value::Nil;
                 for x in values.into_iter().rev() {
-                    v = Value::Obj(self.m.heap.alloc(Obj::Pair(x, v)));
+                    v = Value::Obj(self.m.heap.pair(x, v)?);
                 }
                 v
             }
@@ -358,20 +357,22 @@ impl Package {
                     .iter()
                     .map(|x| self.build(x))
                     .collect::<Result<Vec<_>, _>>()?;
-                Value::Obj(self.m.heap.alloc(Obj::Vector(values)))
+                Value::Obj(self.m.heap.vector_of(&values)?)
             }
             Data::Map(entries) => {
-                let mut map = HashMap::new();
+                // Nothing collects while data is built, so the new map
+                // needs no rooting.
+                let map = self.m.heap.map()?;
                 for (k, v) in entries {
                     let key = self.build(k)?;
                     let key = self.m.key(key, "a map from the host").map_err(fatal)?;
                     let value = self.build(v)?;
-                    map.insert(key, value);
+                    self.m.heap.map_set(map, key, value)?;
                 }
-                Value::Obj(self.m.heap.alloc(Obj::Map(map)))
+                Value::Obj(map)
             }
             Data::Cap(c) => {
-                if c.package != self.id || c.local as usize >= self.m.clist.len() {
+                if c.package != self.id || c.local as usize >= self.m.heap.caps().len() {
                     return Err(Error::Host(
                         "a capability of another package: only the host's delegate passes one"
                             .into(),
@@ -443,7 +444,7 @@ fn data_out(m: &mut Machine, package: u64, v: Value, depth: usize) -> Result<Dat
         Value::Nil => return Ok(Data::Nil),
         Value::Bool(b) => return Ok(Data::Bool(b)),
         Value::Int(n) => return Ok(Data::Int(n)),
-        Value::Sym(s) => return Ok(Data::Sym(m.syms.name(s).to_string())),
+        Value::Sym(s) => return Ok(Data::Sym(m.heap.name(s).to_string())),
         Value::Cap(local) => return Ok(Data::Cap(CapRef { package, local })),
         Value::Builtin(_) => Shape::Procedure,
         Value::Obj(h) => match m.heap.get(h) {
@@ -508,7 +509,7 @@ fn data_out(m: &mut Machine, package: u64, v: Value, depth: usize) -> Result<Dat
                     let k = match k {
                         Key::Bool(b) => Data::Bool(b),
                         Key::Int(n) => Data::Int(n),
-                        Key::Sym(s) => Data::Sym(m.syms.name(s).to_string()),
+                        Key::Sym(s) => Data::Sym(m.heap.name(s).to_string()),
                         Key::Str(s) => Data::Str(s.to_string()),
                     };
                     Ok((k, data_out(m, package, v, depth + 1)?))
@@ -532,7 +533,8 @@ pub fn delegate(from: &Package, cap: &Data, to: &mut Package) -> Result<Data, St
     }
     let id = from
         .m
-        .clist
+        .heap
+        .caps()
         .get(c.local as usize)
         .copied()
         .ok_or("not a capability the host made")?;
