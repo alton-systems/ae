@@ -46,6 +46,61 @@ pub(crate) enum Op {
     /// the handler's result.
     TryStart(u32),
     TryEnd,
+    /// `(op a b)` where `op` names a base arithmetic or comparison
+    /// procedure: the global at slot `.1`, run inline when it is still
+    /// the base's and both arguments are integers in range, and called
+    /// like any procedure otherwise (`.2`: in tail position).
+    Prim(Prim, u32, bool),
+}
+
+/// The procedures `Op::Prim` runs inline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Prim {
+    Add,
+    Sub,
+    Mul,
+    Eq,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    Quotient,
+    Remainder,
+}
+
+impl Prim {
+    fn of(name: &str) -> Option<Prim> {
+        Some(match name {
+            "+" => Prim::Add,
+            "-" => Prim::Sub,
+            "*" => Prim::Mul,
+            "=" => Prim::Eq,
+            "<" => Prim::Lt,
+            ">" => Prim::Gt,
+            "<=" => Prim::Le,
+            ">=" => Prim::Ge,
+            "quotient" => Prim::Quotient,
+            "remainder" => Prim::Remainder,
+            _ => return None,
+        })
+    }
+
+    /// The result, or `None` where the procedure itself must answer
+    /// (an overflow, a division by zero), with its own error.
+    pub(crate) fn apply(self, a: i64, b: i64) -> Option<Value> {
+        Some(match self {
+            Prim::Add => Value::Int(a.checked_add(b)?),
+            Prim::Sub => Value::Int(a.checked_sub(b)?),
+            Prim::Mul => Value::Int(a.checked_mul(b)?),
+            Prim::Eq => Value::Bool(a == b),
+            Prim::Lt => Value::Bool(a < b),
+            Prim::Gt => Value::Bool(a > b),
+            Prim::Le => Value::Bool(a <= b),
+            Prim::Ge => Value::Bool(a >= b),
+            Prim::Quotient => Value::Int(a.checked_div(b)?),
+            Prim::Remainder => Value::Int(a.checked_rem(b)?),
+        })
+    }
 }
 
 pub(crate) struct Proto {
@@ -860,6 +915,23 @@ impl<'m> Compiler<'m> {
         let argc = items.len() - 1;
         if argc > u16::MAX as usize {
             return Err(msg("too many arguments"));
+        }
+        // A free name means the module's global, or else the base's: in
+        // a module, a base operator gets the inline path, which checks
+        // at run time that the module hasn't defined the name since.
+        if argc == 2
+            && self.mode == Mode::Module
+            && let Datum::Sym(s) = &items[0]
+            && self.local(*s).is_none()
+            && let g = self.syms.root(*s)
+            && let Some(p) = Prim::of(self.syms.name(g))
+            && !self.scopes.first().is_some_and(|chunk| chunk.contains(&g))
+        {
+            let slot = self.slots.get_or_add(g);
+            self.expr(&items[1], false, false, e)?;
+            self.expr(&items[2], false, false, e)?;
+            e.op(Op::Prim(p, slot, tail));
+            return Ok(());
         }
         for item in items {
             self.expr(item, false, false, e)?;

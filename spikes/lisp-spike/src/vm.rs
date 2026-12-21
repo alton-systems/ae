@@ -519,6 +519,28 @@ impl Machine {
                 Op::TryEnd => {
                     self.tries.pop();
                 }
+                Op::Prim(p, slot, tail) => {
+                    let n = self.stack.len();
+                    if n < 2 {
+                        return Err(Fault::internal("operator without arguments"));
+                    }
+                    let shadowed = matches!(self.globals.get(slot as usize), Some(Some(_)));
+                    let fast = match (shadowed, self.stack[n - 2], self.stack[n - 1]) {
+                        (false, Value::Int(a), Value::Int(b)) => p.apply(a, b),
+                        _ => None,
+                    };
+                    if let Some(v) = fast {
+                        self.stack.truncate(n - 2);
+                        self.stack.push(v);
+                        if tail && !self.frames.is_empty() {
+                            self.ret();
+                        }
+                    } else {
+                        let f = self.global(slot)?;
+                        self.stack.insert(n - 2, f);
+                        self.call(2, tail)?;
+                    }
+                }
             }
         }
     }
