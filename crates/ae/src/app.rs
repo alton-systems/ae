@@ -21,7 +21,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
-use crate::list::{ListItem, ListKind, ListTarget, PickList};
+use crate::list::{CheckpointPicker, CheckpointPurpose, ListItem, ListKind, ListTarget, PickList};
 use crate::palette::{Palette, PaletteMode, PalettePurpose};
 use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
@@ -503,25 +503,6 @@ pub struct AnswerPart {
     pub text: String,
 }
 
-/// A lista selecionável de `* h` — mesma ideia de seleção da
-/// paleta de comandos (`↑`/`↓` dando a volta nas pontas, `Enter`
-/// confirma, `Esc` cancela), mas sobre checkpoints, não
-/// `CatalogEntry` — dados diferentes, mesmo padrão de interação.
-pub struct ReviewPicker {
-    /// Mais recente primeiro — mesma ordem que `* @` já mostra.
-    checkpoints: Vec<CheckpointManifest>,
-    pub selected: usize,
-    /// What the selected checkpoint's review would show, beside the
-    /// list. Worked out when the selection moves.
-    pub preview: Option<CheckpointPreview>,
-}
-
-impl ReviewPicker {
-    pub fn checkpoints(&self) -> &[CheckpointManifest] {
-        &self.checkpoints
-    }
-}
-
 /// What has changed since a checkpoint: the files, and the first hunk
 /// as the review would show it.
 pub struct CheckpointPreview {
@@ -740,10 +721,10 @@ pub struct App {
     /// A revisão aberta (`@ h`/`* h`), se houver uma — ver
     /// [`ReviewSession`]. `docs/decisions/0008-modo-de-revisao.md`.
     review: Option<ReviewSession>,
-    /// A lista selecionável de `* h`, enquanto não confirmada —
-    /// ver [`ReviewPicker`]. Igual a `overlay`/`prompt`/`palette`:
-    /// nenhuma tecla chega à máquina modal enquanto ativa.
-    pub review_picker: Option<ReviewPicker>,
+    /// The list of checkpoints of `* @` or `* h`, while open — see
+    /// [`CheckpointPicker`]. Like `overlay`/`prompt`/`palette`, no key
+    /// reaches the modal machine while it is.
+    pub checkpoint_picker: Option<CheckpointPicker>,
     /// `(width, height)` da área de conteúdo no último
     /// `ensure_cursor_visible` — `(0, 0)` até o primeiro desenho
     /// (nenhum teste deste módulo chama `ensure_cursor_visible`, a
@@ -842,7 +823,7 @@ impl App {
             catalog: ae_translations::Catalog::load("en", None).0,
             config_paths: None,
             review: None,
-            review_picker: None,
+            checkpoint_picker: None,
             last_viewport: (0, 0),
             last_window_area: ratatui::layout::Rect::default(),
             start_screen: None,
@@ -1872,8 +1853,8 @@ impl App {
             return;
         }
 
-        if self.review_picker.is_some() {
-            self.handle_review_picker_key(key);
+        if self.checkpoint_picker.is_some() {
+            self.handle_checkpoint_picker_key(key);
             return;
         }
 
@@ -2055,7 +2036,9 @@ impl App {
             SystemAction::HistoryDelete => self.open_prompt(PromptKind::DeleteHistoryConfirm),
             SystemAction::MessageHistory => self.show_message_history(),
             SystemAction::ReviewOpen => self.open_review(None),
-            SystemAction::ReviewOpenPicker => self.open_review_picker(),
+            SystemAction::ReviewOpenPicker => {
+                self.open_checkpoint_picker(CheckpointPurpose::Review)
+            }
             SystemAction::Sponsor => self.open_sponsor_page(),
             SystemAction::Intro => self.open_intro(),
             SystemAction::Help => self.open_help(),
@@ -5283,38 +5266,56 @@ impl App {
         }
     }
 
-    /// `* @`: lista os checkpoints do projeto, mais recente
-    /// primeiro, num `Overlay` — cada linha já identifica o autor
-    /// (`você`/`IA (agente)`/...), pra reconhecer de cara o
-    /// checkpoint automático "antes da sessão de `<agent>`" de uma
-    /// sessão de IA (ADR 0006 §6, etapa 3e), não só pelo nome.
+    /// `* @`: the project's checkpoints, newest first, to filter and
+    /// pick from, with the same preview as `* h`. `Enter` compares the
+    /// selected one with now, `Alt+Enter` restores it.
     fn checkpoint_list(&mut self) {
+        self.open_checkpoint_picker(CheckpointPurpose::Browse);
+    }
+
+    /// `* @`'s `Enter`: what has changed since `checkpoint`, as text to
+    /// read. The same comparison the review makes: the open buffers,
+    /// or the disk, against the checkpoint.
+    fn compare_checkpoint_with_now(
+        &mut self,
+        checkpoint: &CheckpointManifest,
+        all: &[CheckpointManifest],
+    ) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
-        match ae_history::list_checkpoints(&history_dir) {
-            Ok(checkpoints) if checkpoints.is_empty() => {
-                self.set_status_message(tr!(self.catalog, "checkpoint-list-empty"));
+        let mut hunks = self.gather_review_hunks(checkpoint, &history_dir);
+        self.relative_hunk_files(&mut hunks);
+        let mut lines = Vec::new();
+        let mut file: Option<&str> = None;
+        for hunk in &hunks {
+            if file != Some(hunk.file.as_str()) {
+                if file.is_some() {
+                    lines.push(String::new());
+                }
+                lines.push(format!("=== {} ===", hunk.file));
+                file = Some(&hunk.file);
             }
-            Ok(checkpoints) => {
-                let lines = checkpoints
-                    .iter()
-                    .rev()
-                    .map(|c| checkpoint_row(&self.catalog, c, &checkpoints))
-                    .collect();
-                self.overlay = Some(Overlay {
-                    title: tr!(self.catalog, "list-title-checkpoint-list"),
-                    lines,
-                    scroll: 0,
-                });
-            }
-            Err(err) => self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-list-error",
-                "error" => error_text(&self.catalog, &err)
-            )),
+            lines.push(format!(
+                "@@ -{} +{} @@",
+                hunk.before_start_line, hunk.after_start_line
+            ));
+            lines.extend(hunk.before.lines().map(|line| format!("-{line}")));
+            lines.extend(hunk.after.lines().map(|line| format!("+{line}")));
         }
+        if lines.is_empty() {
+            lines.push(tr!(self.catalog, "checkpoint-diff-now-empty"));
+        }
+        self.overlay = Some(Overlay {
+            title: tr!(
+                self.catalog,
+                "checkpoint-diff-now-title",
+                "from" => checkpoint_title(&self.catalog, checkpoint, all)
+            ),
+            lines,
+            scroll: 0,
+        });
     }
 
     /// `@ =`: diff entre os dois checkpoints mais recentes, num
@@ -5548,42 +5549,72 @@ impl App {
         self.status_message = None;
     }
 
-    /// `* h`: monta a lista selecionável de checkpoints — mesmos
-    /// dados de `* @`, com o padrão (acima) pré-selecionado.
-    fn open_review_picker(&mut self) {
+    /// `* @` and `* h`: the checkpoints, newest first, to pick from.
+    /// The review's starts on its default one (above).
+    fn open_checkpoint_picker(&mut self, purpose: CheckpointPurpose) {
         let Some(history_dir) = self.history_dir() else {
             self.set_status_message(tr!(self.catalog, "history-not-available"));
             return;
         };
-        let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap_or_default();
+        let checkpoints = match ae_history::list_checkpoints(&history_dir) {
+            Ok(checkpoints) => checkpoints,
+            Err(err) => {
+                self.set_status_message(tr!(
+                    self.catalog,
+                    "checkpoint-list-error",
+                    "error" => error_text(&self.catalog, &err)
+                ));
+                return;
+            }
+        };
         if checkpoints.is_empty() {
             self.set_status_message(tr!(self.catalog, "checkpoint-list-empty"));
             return;
         }
-        let default_id = Self::default_review_checkpoint(&checkpoints);
+        let default_id = match purpose {
+            CheckpointPurpose::Review => Self::default_review_checkpoint(&checkpoints),
+            CheckpointPurpose::Browse => None,
+        };
         let mut ordered = checkpoints;
-        ordered.reverse(); // mais recente primeiro, como `* @`.
+        ordered.reverse();
         let selected = default_id
             .and_then(|id| ordered.iter().position(|c| c.id == id))
             .unwrap_or(0);
-        self.review_picker = Some(ReviewPicker {
-            checkpoints: ordered,
-            selected,
-            preview: None,
-        });
+        let names = ordered
+            .iter()
+            .map(|checkpoint| {
+                format!(
+                    "{} {}",
+                    checkpoint_label(&self.catalog, checkpoint, &ordered),
+                    format_author(&self.catalog, &checkpoint.author)
+                )
+            })
+            .collect();
+        self.checkpoint_picker = Some(CheckpointPicker::new(purpose, ordered, names, selected));
         self.refresh_review_preview();
     }
 
-    /// Works out the preview of the checkpoint selected in `* h`, unless
-    /// it is already the one shown.
+    /// A history key is the file's full path: shown from the project.
+    fn relative_hunk_files(&self, hunks: &mut [ReviewHunk]) {
+        if let Some(root) = self.project_root() {
+            for hunk in hunks {
+                if let Ok(relative) = Path::new(&hunk.file).strip_prefix(root) {
+                    hunk.file = relative.display().to_string();
+                }
+            }
+        }
+    }
+
+    /// Works out the preview of the checkpoint selected in `* @` or
+    /// `* h`, unless it is already the one shown.
     fn refresh_review_preview(&mut self) {
         let Some(history_dir) = self.history_dir() else {
             return;
         };
-        let Some(picker) = &self.review_picker else {
+        let Some(picker) = &self.checkpoint_picker else {
             return;
         };
-        let Some(checkpoint) = picker.checkpoints.get(picker.selected) else {
+        let Some(checkpoint) = picker.selected_checkpoint() else {
             return;
         };
         if picker
@@ -5594,14 +5625,7 @@ impl App {
             return;
         }
         let mut hunks = self.gather_review_hunks(checkpoint, &history_dir);
-        // A history key is the file's full path: shown from the project.
-        if let Some(root) = self.project_root() {
-            for hunk in &mut hunks {
-                if let Ok(relative) = Path::new(&hunk.file).strip_prefix(root) {
-                    hunk.file = relative.display().to_string();
-                }
-            }
-        }
+        self.relative_hunk_files(&mut hunks);
         let mut files: Vec<(String, usize, usize)> = Vec::new();
         for hunk in &hunks {
             let added = hunk.after.lines().count();
@@ -5632,41 +5656,56 @@ impl App {
             files,
             first,
         };
-        if let Some(picker) = &mut self.review_picker {
+        if let Some(picker) = &mut self.checkpoint_picker {
             picker.preview = Some(preview);
         }
     }
 
-    fn handle_review_picker_key(&mut self, key: KeyEvent) {
-        let Some(picker) = &mut self.review_picker else {
+    /// While `* @` or `* h` is open. Typing filters; `Esc` closes.
+    fn handle_checkpoint_picker_key(&mut self, key: KeyEvent) {
+        let Some(picker) = &mut self.checkpoint_picker else {
             return;
         };
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Down => {
-                let len = picker.checkpoints.len();
-                if len > 0 {
-                    picker.selected = (picker.selected + 1) % len;
-                }
-                self.refresh_review_preview();
-            }
-            KeyCode::Up => {
-                let len = picker.checkpoints.len();
-                if len > 0 {
-                    picker.selected = (picker.selected + len - 1) % len;
-                }
-                self.refresh_review_preview();
-            }
+            KeyCode::Esc => self.checkpoint_picker = None,
+            KeyCode::Down => picker.move_selection(1),
+            KeyCode::Up => picker.move_selection(-1),
+            KeyCode::Backspace => picker.backspace(),
+            KeyCode::Char(c) if !alt && !ctrl => picker.push_char(c),
             KeyCode::Enter => {
-                let Some(picker) = self.review_picker.take() else {
+                let purpose = picker.purpose;
+                let Some(checkpoint) = picker.selected_checkpoint().cloned() else {
                     return;
                 };
-                if let Some(checkpoint) = picker.checkpoints.get(picker.selected) {
-                    let id = checkpoint.id.clone();
-                    self.open_review(Some(id));
+                let all = picker.all().to_vec();
+                match (purpose, alt) {
+                    (CheckpointPurpose::Review, false) => {
+                        self.checkpoint_picker = None;
+                        self.open_review(Some(checkpoint.id));
+                    }
+                    (CheckpointPurpose::Browse, false) => {
+                        self.checkpoint_picker = None;
+                        self.compare_checkpoint_with_now(&checkpoint, &all);
+                    }
+                    (CheckpointPurpose::Browse, true) => {
+                        let again = tr!(
+                            self.catalog,
+                            "checkpoint-restore-confirm-again",
+                            "key" => crate::ui::key_text(Key::with_alt(AeKeyCode::Enter), false)
+                        );
+                        if self.restore_found_checkpoint(checkpoint, &all, again) {
+                            self.checkpoint_picker = None;
+                        }
+                    }
+                    (CheckpointPurpose::Review, true) => {}
                 }
+                return;
             }
-            _ => self.review_picker = None,
+            _ => return,
         }
+        self.refresh_review_preview();
     }
 
     /// Monta os trechos de uma revisão: para cada arquivo que o
@@ -7229,7 +7268,27 @@ impl App {
             return;
         };
         let checkpoint = checkpoint.clone();
-        let title = checkpoint_title(&self.catalog, &checkpoint, &checkpoints);
+        let key = self.command_key_label("checkpoint-restore");
+        let again = tr!(self.catalog, "checkpoint-restore-confirm-suffix", "key" => key);
+        self.restore_found_checkpoint(checkpoint, &checkpoints, again);
+    }
+
+    /// Restores `checkpoint`, one of `checkpoints`, unless an unsaved
+    /// buffer or a file it doesn't have asks for a confirmation first:
+    /// then it says so, ending with `again`, how to confirm, and the
+    /// same checkpoint asked for once more goes ahead. Whether it
+    /// restored.
+    fn restore_found_checkpoint(
+        &mut self,
+        checkpoint: CheckpointManifest,
+        checkpoints: &[CheckpointManifest],
+        again: String,
+    ) -> bool {
+        let Some(history_dir) = self.history_dir() else {
+            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            return false;
+        };
+        let title = checkpoint_title(&self.catalog, &checkpoint, checkpoints);
 
         let unsaved: Vec<String> = self
             .buffers
@@ -7261,14 +7320,14 @@ impl App {
                     "files" => extra.join(", ")
                 ));
             }
-            let key = self.command_key_label("checkpoint-restore");
-            warning.push(tr!(self.catalog, "checkpoint-restore-confirm-suffix", "key" => key));
+            warning.push(again);
             self.set_status_message(warning.join(" "));
-            return;
+            return false;
         }
         self.restore_confirm_pending = None;
 
         self.perform_restore(&history_dir, &checkpoint, &title);
+        true
     }
 
     /// A restauração de verdade, depois de resolvida qualquer
@@ -7677,34 +7736,8 @@ fn checkpoint_title(
     )
 }
 
-/// A checkpoint's row, in `checkpoint_list` and
-/// `ui::draw_review_picker` (same data, `* @`/`* h`) — one
-/// function for both, instead of the same row format duplicated. `all`
-/// is the project's list, as in [`checkpoint_label`].
-pub(crate) fn checkpoint_row(
-    catalog: &ae_translations::Catalog,
-    checkpoint: &CheckpointManifest,
-    all: &[CheckpointManifest],
-) -> String {
-    let kind = if checkpoint.automatic {
-        tr!(catalog, "checkpoint-kind-automatic")
-    } else {
-        tr!(catalog, "checkpoint-kind-named")
-    };
-    tr!(
-        catalog,
-        "checkpoint-row",
-        "timestamp" => format_timestamp(checkpoint.created_at),
-        "name" => checkpoint_label(catalog, checkpoint, all),
-        "kind" => kind,
-        "author" => format_author(catalog, &checkpoint.author),
-        "count" => checkpoint.files.len()
-    )
-}
-
-/// Nome de exibição de um autor, pra autoria legível no terminal —
-/// `pub(crate)` pra `ui::draw_review_picker` reaproveitar, mesma
-/// formatação que `checkpoint_list` já usa.
+/// An author's name as the terminal shows it, in the checkpoint lists
+/// and the review.
 pub(crate) fn format_author(catalog: &ae_translations::Catalog, author: &Author) -> String {
     match author {
         Author::User => tr!(catalog, "author-you"),
@@ -10017,11 +10050,13 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         app.press_keys("* @");
-        let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
-        assert!(overlay.lines.iter().any(|l| l.contains("primeiro")));
+        let picker = app.checkpoint_picker.as_ref().expect("the list opens");
+        assert_eq!(picker.purpose, CheckpointPurpose::Browse);
+        let label = checkpoint_label(&app.catalog, picker.checkpoint(0).unwrap(), picker.all());
+        assert!(label.contains("primeiro"), "{label}");
 
         app.handle_key(key(KeyCode::Esc));
-        assert!(app.overlay.is_none());
+        assert!(app.checkpoint_picker.is_none());
     }
 
     #[test]
@@ -15820,7 +15855,7 @@ mod tests {
             "prompt={:?} overlay={} picker={} status={:?} buffer={} review={} state={:?}",
             app.prompt.as_ref().map(|prompt| prompt.kind),
             app.overlay.is_some(),
-            app.review_picker.is_some(),
+            app.checkpoint_picker.is_some(),
             app.status_message,
             active_name(app),
             app.review.is_some(),
@@ -15901,16 +15936,79 @@ mod tests {
     }
 
     #[test]
-    fn the_checkpoint_list_scrolls_with_k_down_and_l_up() {
+    fn the_checkpoint_list_filters_moves_and_previews() {
         let project = tempfile::tempdir().unwrap();
         let state_home = tempfile::tempdir().unwrap();
-        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
-            let mut app = app_with_history(layout, project.path(), state_home.path());
-            app.press_keys("* @ k k l <down>");
-            assert_eq!(app.overlay.as_ref().unwrap().scroll, 2, "{layout:?}");
-            app.press_keys("j");
-            assert!(app.overlay.is_none(), "any other key closes it");
-        }
+        let mut app = app_with_history(Layout::Qwerty, project.path(), state_home.path());
+        app.dispatch_system_action(SystemAction::CheckpointNew);
+        type_str(&mut app, "second");
+        app.handle_key(key(KeyCode::Enter));
+
+        app.press_keys("* @");
+        let picker = app.checkpoint_picker.as_ref().unwrap();
+        assert_eq!(picker.len(), 2);
+        assert!(picker.preview.is_some(), "the newest is previewed");
+
+        app.press_keys("<down>");
+        let picker = app.checkpoint_picker.as_ref().unwrap();
+        assert_eq!(picker.selected, 1);
+        assert_eq!(
+            picker.preview.as_ref().map(|p| &p.checkpoint),
+            picker.selected_checkpoint().map(|c| &c.id),
+            "the preview follows the selection"
+        );
+
+        type_str(&mut app, "first");
+        let picker = app.checkpoint_picker.as_ref().unwrap();
+        assert_eq!(picker.len(), 1, "typing filters");
+        let label = checkpoint_label(&app.catalog, picker.checkpoint(0).unwrap(), picker.all());
+        assert!(label.contains("first"), "{label}");
+    }
+
+    #[test]
+    fn enter_in_the_checkpoint_list_compares_it_with_now() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = app_with_history(Layout::Qwerty, project.path(), state_home.path());
+        type_text(&mut app, " world");
+
+        app.press_keys("* @ RET");
+        assert!(app.checkpoint_picker.is_none());
+        let overlay = app.overlay.as_ref().expect("the comparison opens");
+        assert!(overlay.title.contains("first"), "{}", overlay.title);
+        assert!(
+            overlay.lines.contains(&"-hello".to_string()),
+            "{:?}",
+            overlay.lines
+        );
+        assert!(
+            overlay.lines.contains(&"+hello world".to_string()),
+            "{:?}",
+            overlay.lines
+        );
+        assert_eq!(text(&app), "hello world", "comparing changes nothing");
+    }
+
+    #[test]
+    fn alt_enter_in_the_checkpoint_list_restores_it_and_undo_brings_the_edit_back() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = app_with_history(Layout::Qwerty, project.path(), state_home.path());
+        type_text(&mut app, " world");
+
+        app.press_keys("* @");
+        app.handle_key(alt_key(KeyCode::Enter));
+        let asked = app.status_message().expect("unsaved changes: asks first");
+        assert!(asked.contains("alt+enter again"), "{asked}");
+        assert!(app.checkpoint_picker.is_some(), "the list stays open");
+        assert_eq!(text(&app), "hello world");
+
+        app.handle_key(alt_key(KeyCode::Enter));
+        assert!(app.checkpoint_picker.is_none());
+        assert_eq!(text(&app), "hello");
+
+        app.press_keys("u");
+        assert_eq!(text(&app), "hello world", "restoring is in the history");
     }
 
     #[test]

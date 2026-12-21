@@ -1,11 +1,12 @@
 //! The lists ae opens over the windows (crates/zigen/SPEC.md §5.15).
 //!
 //! [`ListView`] is the one way a list is drawn: the palette, the file
-//! selector, the review's checkpoints and the text to read (`* @`) keep
+//! selector, the checkpoints (`* @`, `* h`) and the texts to read keep
 //! a state of their own and fill one in (`ui::draw_open_list`).
 //! [`PickList`] is the state of the lists that are just names to choose
 //! from: the buffers, the windows and the lists themselves. A new one
-//! is a [`ListKind`] and its items.
+//! is a [`ListKind`] and its items. [`CheckpointPicker`] is the
+//! checkpoints' (`* @`, `* h`), which have a preview.
 //!
 //! [`draw`] puts the list in a box floating over the text, which stays
 //! behind it in the `ui.backdrop` colour. Every colour is a `ui.*` scope
@@ -27,7 +28,7 @@ use ratatui::widgets::{Clear, Paragraph};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::BufferUid;
+use crate::app::{BufferUid, CheckpointPreview};
 use crate::ui::{HINT_DESTRUCTIVE_COLOR, HINT_KEY_COLOR, ui_scope_style};
 use crate::window::WindowId;
 
@@ -1095,5 +1096,118 @@ impl PickList {
         }
         scored.sort_by(|&(a, score_a), &(b, score_b)| score_b.cmp(&score_a).then(a.cmp(&b)));
         self.visible = scored.into_iter().map(|(index, _)| index).collect();
+    }
+}
+
+/// What a list of checkpoints is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckpointPurpose {
+    /// `* h`: `Enter` reviews from the checkpoint.
+    Review,
+    /// `* @`: `Enter` compares the checkpoint with now, `Alt+Enter`
+    /// restores it.
+    Browse,
+}
+
+/// A list of checkpoints, newest first, to filter and pick from, with a
+/// preview of the selected one.
+pub struct CheckpointPicker {
+    pub purpose: CheckpointPurpose,
+    checkpoints: Vec<ae_history::CheckpointManifest>,
+    /// What the filter matches, one per checkpoint: its name and author.
+    names: Vec<String>,
+    pub query: String,
+    /// Indices into `checkpoints`, in display order.
+    visible: Vec<usize>,
+    /// A position in `visible`.
+    pub selected: usize,
+    /// What has changed since the selected checkpoint, beside the list.
+    /// Worked out when the selection moves.
+    pub preview: Option<CheckpointPreview>,
+}
+
+impl CheckpointPicker {
+    /// `names[n]` is what the filter matches for `checkpoints[n]`; the
+    /// selection starts on checkpoint `selected`.
+    pub fn new(
+        purpose: CheckpointPurpose,
+        checkpoints: Vec<ae_history::CheckpointManifest>,
+        names: Vec<String>,
+        selected: usize,
+    ) -> Self {
+        CheckpointPicker {
+            purpose,
+            visible: (0..checkpoints.len()).collect(),
+            checkpoints,
+            names,
+            query: String::new(),
+            selected,
+            preview: None,
+        }
+    }
+
+    /// Every checkpoint, newest first, matching or not.
+    pub fn all(&self) -> &[ae_history::CheckpointManifest] {
+        &self.checkpoints
+    }
+
+    pub fn len(&self) -> usize {
+        self.visible.len()
+    }
+
+    /// The checkpoint shown at `position`.
+    pub fn checkpoint(&self, position: usize) -> Option<&ae_history::CheckpointManifest> {
+        self.visible.get(position).map(|&n| &self.checkpoints[n])
+    }
+
+    pub fn selected_checkpoint(&self) -> Option<&ae_history::CheckpointManifest> {
+        self.checkpoint(self.selected)
+    }
+
+    pub fn push_char(&mut self, c: char) {
+        self.query.push(c);
+        self.rerank();
+    }
+
+    pub fn backspace(&mut self) {
+        self.query.pop();
+        self.rerank();
+    }
+
+    /// Moves the selection by `delta`, wrapping at both ends.
+    pub fn move_selection(&mut self, delta: isize) {
+        let len = self.visible.len() as isize;
+        if len > 0 {
+            self.selected = (self.selected as isize + delta).rem_euclid(len) as usize;
+        }
+    }
+
+    /// Empty query: newest first. Otherwise only the matches, best
+    /// first; ties stay newest first.
+    fn rerank(&mut self) {
+        self.selected = 0;
+        if self.query.is_empty() {
+            self.visible = (0..self.checkpoints.len()).collect();
+            return;
+        }
+        let pattern = Pattern::new(
+            &self.query,
+            CaseMatching::Ignore,
+            Normalization::Smart,
+            AtomKind::Fuzzy,
+        );
+        let mut matcher = Matcher::new(Config::DEFAULT);
+        let mut buf = Vec::new();
+        let mut scored: Vec<(usize, u32)> = self
+            .names
+            .iter()
+            .enumerate()
+            .filter_map(|(n, name)| {
+                let score = pattern.score(Utf32Str::new(name, &mut buf), &mut matcher)?;
+                Some((n, score))
+            })
+            .collect();
+        scored.sort_by(|&(a, score_a), &(b, score_b)| score_b.cmp(&score_a).then(a.cmp(&b)));
+        self.visible = scored.into_iter().map(|(n, _)| n).collect();
     }
 }

@@ -344,16 +344,14 @@ checkpoint-list-error = Erro ao listar checkpoints: { $error }
 list-title-checkpoint-list = checkpoints
 checkpoint-kind-automatic = automático
 checkpoint-kind-named = nomeado
-checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
-        [0] nenhum arquivo
-        [one] 1 arquivo
-       *[other] { $count } arquivos
-    })
 
 checkpoint-diff-need-two = É preciso pelo menos dois checkpoints pra comparar.
 checkpoint-diff-empty = Nenhuma diferença.
 checkpoint-diff-error = Erro ao gerar diff: { $error }
 checkpoint-diff-title = Diff: { $from } → { $to } — qualquer tecla fecha
+checkpoint-diff-now-title = Diff: { $from } → agora — qualquer tecla fecha
+checkpoint-diff-now-empty = Nada mudou desde este checkpoint.
+checkpoint-list-no-match = Nenhum checkpoint corresponde.
 
 checkpoint-blame-empty = Nenhuma edição registrada para { $file }.
 checkpoint-blame-error = Erro ao ler histórico: { $error }
@@ -365,6 +363,7 @@ checkpoint-not-found-by-query = Nenhum checkpoint encontrado para "{ $query }".
 checkpoint-restore-confirm-unsaved = Sem salvar: { $files }.
 checkpoint-restore-confirm-untracked = Não rastreados por este checkpoint, vão pro original ou pra lixeira: { $files }.
 checkpoint-restore-confirm-suffix = { $key } de novo com o mesmo nome confirma.
+checkpoint-restore-confirm-again = { $key } de novo confirma.
 checkpoint-restore-done = Restaurado o checkpoint "{ $name }" ({ $count ->
         [0] nenhum arquivo
         [one] 1 arquivo
@@ -816,6 +815,8 @@ list-key-history = histórico
 list-key-close-buffer = fechar buffer
 list-key-scroll = rolar
 list-key-close = fechar
+list-key-compare = comparar com agora
+list-key-restore = restaurar
 ## Ao lado de um checkpoint em "* h".
 review-preview-nothing = nada mudou desde então
 review-preview-more = { $count ->

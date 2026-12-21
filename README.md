@@ -122,7 +122,7 @@ The full specification is [`crates/zigen/SPEC.md`](crates/zigen/SPEC.md).
 | Go to | prefix `g` | `g g` start of the file, `g -` a line |
 | Leader | prefix `Space` | `Space f` search (then `Tab` / `Shift+Tab` through the matches), `Space r` search and replace |
 | Ask | `?` | `? d -` explains the keys without running them, `? Space` tells what a command does, `? ?` or `F1` opens the manual |
-| Lists | prefix `*` (`Alt+*` from Insert) | `* Space` every command, `* b` open buffers (`Delete` closes one), `* #` windows, `* @` checkpoints, `* >` messages, `* *` all the lists |
+| Lists | prefix `*` (`Alt+*` from Insert) | `* Space` every command, `* b` open buffers (`Delete` closes one), `* #` windows, `* @` checkpoints (`Enter` compares with now, `Alt+Enter` restores), `* >` messages, `* *` all the lists |
 | Command line | `>` | a command typed in the echo area, e.g. `>replace /old/new/` |
 | Cursors | prefix `\|` | `\| k` / `\| l` add a cursor below / above, `\| Tab` next occurrence, `\| a` every occurrence, `\| f` select matches |
 | Split | prefix `/` | `/ ;` split right, `/ k` split below, `/ -` wrap long lines |
