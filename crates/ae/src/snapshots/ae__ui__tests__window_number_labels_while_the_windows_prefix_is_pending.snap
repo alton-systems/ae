@@ -15,10 +15,10 @@ expression: "render_to_string(&mut app, 60, 20)"
                               │                             
 [no name]                  1:1│[V] [no name]             1:1
 #  windows                                                  
+! not                                                       
 + grow this window                                          
 - shrink this window                                        
 / flip this split between side-by-side and stacked          
 = equalize window sizes                                     
-Q keep only this window                                     
 RET zoom this window (fullscreen)                           
 q close a window

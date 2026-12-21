@@ -154,9 +154,16 @@ keys = ["@"]
 [[radical]]
 name = "selections"
 keys = ["|"]
+# "!" is not (SPEC.md §3). Before an action it negates the action, does
+# the opposite: "! u" redoes. In the target position it negates the
+# target, all but this one: "# q !" closes every window but this one.
 [[radical]]
-name = "opposite"
+name = "not"
 keys = ["!"]
+[[radical]]
+name = "not-this"
+keys = ["!"]
+in = ["close", "selections"]
 [[radical]]
 name = "command-line"
 keys = [">"]

@@ -2427,7 +2427,7 @@ mod tests {
         app.attach_catalog(ae_translations::Catalog::load(language, None).0);
         app.press_keys("M-@ h");
         // Only the review window: its summary needs the whole width.
-        app.press_keys("# Q");
+        app.press_keys("# q !");
         for key in keys.chars() {
             let code = match key {
                 '\n' => KeyCode::Enter,

@@ -128,6 +128,7 @@ expression: rendered
                                    │  go to window 8                                    windows                                  # 8  │                                   
                                    │  go to window 9                                    windows                                  # 9  │                                   
                                    │  equalize window sizes                             windows                                  # =  │                                   
+                                   │  close the other windows                           windows                                # q !  │                                   
                                    │  close window 1                                    windows                                # q 1  │                                   
                                    │  close window 2                                    windows                                # q 2  │                                   
                                    │  close window 3                                    windows                                # q 3  │                                   
@@ -142,7 +143,6 @@ expression: rendered
                                    │  close the window below                            windows                                # q k  │                                   
                                    │  close the window above                            windows                                # q l  │                                   
                                    │  close this window                                 windows                                # q q  │                                   
-                                   │  keep only this window                             windows                                  # Q  │                                   
                                    │  zoom this window (fullscreen)                     windows                                # RET  │                                   
                                    │  window list                                       windows                                  * #  │                                   
                                    │  toggle visual line wrap                           windows                                  / -  │                                   

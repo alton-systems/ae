@@ -446,9 +446,12 @@ pub enum Action {
     /// The keys asked about (`explain-keys`) resolved, or can't:
     /// [`Machine::explanation`] has the answer.
     ShowExplanation,
-    /// `# Q` — keeps only the active window, closing every other
+    /// `# q !` — keeps only the active window, closing every other
     /// one (buffers stay open).
     OnlyWindow,
+    /// A key the keymap holds for a command that isn't there yet
+    /// (`Binding::Reserved`, `# ! q`): it only says so.
+    ReservedKey,
     /// `# =` — resets every split in the whole layout to an even
     /// 50/50 ratio (matches Vim's `Ctrl+w =`).
     EqualizeWindows,
@@ -715,7 +718,8 @@ impl Action {
             | Action::ClearSelection
             | Action::ReviewExit
             | Action::ReviewActionBlocked
-            | Action::ShowExplanation => return None,
+            | Action::ShowExplanation
+            | Action::ReservedKey => return None,
         })
     }
 
@@ -1419,6 +1423,7 @@ impl Machine {
                     .collect();
                 Some(described.join(" "))
             }
+            Outcome::Reserved(name) => Some(self.keymap.describe_reserved(name, catalog)),
             // Plain typing: the key's own meaning says it all.
             Outcome::Types => reading.steps.last().and_then(meaning),
             _ => None,
@@ -1935,6 +1940,7 @@ impl Machine {
                 self.pending = Some(Pending::Explain(Vec::new()));
                 Vec::new()
             }
+            Binding::Reserved(_) => vec![Action::ReservedKey],
             Binding::Repeat => self
                 .last_altering_compound
                 .map(|(verb, object)| vec![Action::VerbObject(verb, object)])
@@ -2366,7 +2372,8 @@ mod tests {
                 | Action::ClearSelection
                 | Action::ReviewExit
                 | Action::ReviewActionBlocked
-                | Action::ShowExplanation => false,
+                | Action::ShowExplanation
+                | Action::ReservedKey => false,
             }
         }
         for action in NAMED_ACTIONS {
@@ -3101,7 +3108,7 @@ mod tests {
             ("| u", Action::RemovePrimarySelection),
             ("| RET", Action::KeepMatchingSelections),
             ("# RET", Action::ZoomWindow),
-            ("# Q", Action::OnlyWindow),
+            ("# q !", Action::OnlyWindow),
             ("# =", Action::EqualizeWindows),
             ("# /", Action::ToggleSplitAxis),
             ("# q q", Action::CloseWindow),
@@ -3408,9 +3415,88 @@ mod tests {
         press(&mut machine, "# q");
         let hint = machine.pending_hint(&english_catalog()).unwrap();
         let keys: Vec<Key> = hint.entries.iter().map(|(key, ..)| *key).collect();
-        assert_eq!(keys.len(), 5, "q and the directions: {keys:?}");
+        assert_eq!(keys.len(), 6, "q, the directions and !: {keys:?}");
         assert!(!keys.contains(&Key::char('1')));
         assert_eq!(hint.label, "close a window");
+    }
+
+    #[test]
+    fn hash_q_bang_closes_the_other_windows() {
+        let mut machine = zigen();
+        press(&mut machine, "# q");
+        let hint = machine.pending_hint(&english_catalog()).unwrap();
+        assert!(
+            hint.entries
+                .iter()
+                .any(|(key, desc, _)| *key == Key::char('!') && desc == "close the other windows"),
+            "{:?}",
+            hint.entries
+        );
+        assert_eq!(
+            machine.handle_key(Key::char('!'), false),
+            vec![Action::OnlyWindow]
+        );
+    }
+
+    #[test]
+    fn hash_bang_q_is_reserved_for_reopening_a_window() {
+        let catalog = english_catalog();
+        let mut machine = zigen();
+        press(&mut machine, "# !");
+        let hint = machine.pending_hint(&catalog).unwrap();
+        assert_eq!(hint.label, "not");
+        assert_eq!(
+            hint.entries,
+            vec![(
+                Key::char('q'),
+                "reopen the last closed window (reserved)".to_string(),
+                false
+            )]
+        );
+        assert_eq!(
+            machine.handle_key(Key::char('q'), false),
+            vec![Action::ReservedKey]
+        );
+        assert!(
+            !machine
+                .command_catalog(&catalog)
+                .iter()
+                .any(|entry| entry.name == "reopen-window"),
+            "a reserved key is not a command"
+        );
+    }
+
+    #[test]
+    fn explaining_bang_tells_its_two_positions() {
+        let catalog = english_catalog();
+        let mut machine = zigen();
+        press(&mut machine, "? # ! q");
+        let explanation = machine.explanation(&catalog).unwrap();
+        let meanings: Vec<_> = explanation
+            .keys
+            .iter()
+            .map(|key| key.meaning.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            meanings,
+            [
+                "windows",
+                "not: the opposite of the action after it",
+                "close"
+            ]
+        );
+        assert_eq!(
+            explanation.does.as_deref(),
+            Some("reopen the last closed window (reserved)")
+        );
+
+        press(&mut machine, "? # q !");
+        let explanation = machine.explanation(&catalog).unwrap();
+        assert_eq!(
+            explanation.keys[2].meaning.as_deref(),
+            Some("not this one: the others")
+        );
+        assert_eq!(explanation.does.as_deref(), Some("close the other windows"));
     }
 
     // ---- Multiple selections (docs/decisions/0018-multiple-selections.md §2) ----
@@ -4445,6 +4531,10 @@ z = { verb = "delete" }
                         Outcome::Runs(vec![verb.command_name(), object.command_name()])
                     }
                     (_, [Action::ReviewActionBlocked]) => Outcome::Nothing,
+                    // The action doesn't carry the name it is held for.
+                    (_, [Action::ReservedKey]) if matches!(outcome, Outcome::Reserved(_)) => {
+                        outcome.clone()
+                    }
                     (_, [action]) => match action.command_name() {
                         Some(name) => Outcome::Runs(vec![name]),
                         None => Outcome::Types,

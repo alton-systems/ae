@@ -121,6 +121,11 @@ pub enum Binding {
     Repeat,
     /// `explain-keys`: the keys that follow are explained, not run.
     ExplainKeys,
+    /// `{ reserved = "reopen-window" }`: a key held for a command that
+    /// isn't there yet. Pressing it only says so; the name describes it
+    /// (`command-desc-<name>`) in the hint and in `? keys`, and it is
+    /// never in the palette.
+    Reserved(String),
 }
 
 /// What a key does inside the search-and-replace prompt — the two
@@ -559,6 +564,17 @@ impl Keymap {
         }
     }
 
+    /// What a reserved key (`Binding::Reserved`) will do, marked as not
+    /// there yet.
+    pub(crate) fn describe_reserved(
+        &self,
+        name: &str,
+        catalog: &ae_translations::Catalog,
+    ) -> String {
+        let does = self.describe(name, catalog);
+        ae_translations::tr!(catalog, "key-reserved-desc", "does" => does)
+    }
+
     /// As teclas válidas e suas descrições para um prefixo pendente
     /// (`g`, líder) — para a dica da barra de status.
     /// The action `key` runs inside prefix `name`, if it is a plain
@@ -641,6 +657,7 @@ impl Keymap {
             Binding::Unit(unit) => self.describe(unit.command_name(), catalog),
             Binding::Repeat => self.describe("repeat", catalog),
             Binding::ExplainKeys => self.describe("explain-keys", catalog),
+            Binding::Reserved(name) => self.describe_reserved(name, catalog),
         }
     }
 
@@ -857,6 +874,8 @@ fn collect_modal_catalog_in(
                     collect_modal_catalog_in(sub, Some(name), &keys, keymap, out);
                 }
             }
+            // Not a command yet: nothing to list.
+            Binding::Reserved(_) => {}
         }
     }
 }
@@ -1020,6 +1039,10 @@ enum RawBinding {
         action: String,
         #[serde(default)]
         destructive: bool,
+    },
+    /// `{ reserved = "reopen-window" }`: see [`Binding::Reserved`].
+    Reserved {
+        reserved: String,
     },
 }
 
@@ -1240,6 +1263,7 @@ fn resolve_bindings(
                 RawBinding::Detailed { action, .. } => {
                     Binding::Action(parse_modal_or_system_action(&action)?)
                 }
+                RawBinding::Reserved { reserved } => Binding::Reserved(reserved),
             };
             Ok((key, binding))
         })

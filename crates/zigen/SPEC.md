@@ -83,6 +83,12 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    para falar com a IA (a "tia"). `* Space`, the list of commands,
    opens the palette (§5.9, §5.15).
 
+   **`!` means not**, and negates what stands next to it. Before an
+   action it negates the action (does the opposite): `! u` = redo. In
+   the target position it negates the target (all but this one):
+   `# q !` = close every window but this one. Each idea has one way
+   in: there is no `# Q` beside `# q !`.
+
    **A doubled key means "this"**: `d d` is this line, `# q q` this
    window, `g g` the plain destination of "go". It never means "list";
    lists are the `*` radical (§5.15). `* *` and `? ?` aren't this rule:
@@ -155,7 +161,7 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 | `-` | the line | `- k`, `- Enter`, `d -`, `g -`, `/ -`, `@ -` |
 | `p` | the page, what fits on the screen | `p k`, `P k` (§5.1) |
 | `*` | a list | `* Space`, `* b`, … (§5.15) |
-| `!` | the opposite: of the key after it, or of the selections | `! u`, `! U` (§5.2); `\| !` (§5.12) |
+| `!` | not (§3): before an action, its opposite; in the target position, all but this one | `! u`, `! U` (§5.2), `# ! q` (reserved, §6); `# q !` (§5.8), `\| !` (§5.12) |
 | `#` | windows (a screen cut into panes) | §5.8 |
 | `/` | split | §5.8, `\| /` |
 | `\|` | cursors and selections | §5.12 |
@@ -250,7 +256,7 @@ reflete essa diferença: a célula "com seleção" de `d` não fala de área
 de transferência, a de `x` fala ("recorta").
 
 **Undo and redo** (`u`, and Shift takes it to the extreme, rule 3; `!`
-is the opposite of the key after it). Redo is linear: an edit made after
+is not, §3: before an action it does the opposite). Redo is linear: an edit made after
 an undo drops what was undone. `U` needs the saved text to be behind:
 with nothing edited since, or with the save itself undone, it says so
 and changes nothing. `U` and `! U` are one change in the authored
@@ -442,7 +448,8 @@ amendment):
 | `# q` + `j` `;` `k` `l` or `1`–`9` | close another window (the close prefix, below) | **q**uit, as in `Ctrl+q` |
 | `# q q` | close this window (its buffer stays open) | doubled = "this" (§3) |
 | `# 1`–`# 9` | go to the window showing that number | the number is the window's name |
-| `# Q` | keep only this window | Shift intensifies: close all the others |
+| `# q !` | close every window but this one (the close prefix, below) | `!` in the target position: not this one (§3) |
+| `# ! q` | reopen the last closed window — reserved, not implemented (§6) | `!` before the action: not close |
 | `# =` | equalize every window's size | `=` |
 | `# /` | flip the axis of the split that directly holds the active window (side by side ↔ stacked) | `/` is split |
 | `# +` / `# -` | grow / shrink the active window | more, less |
@@ -514,6 +521,7 @@ in `[prefixes.windows]`, so `Alt+# q` reaches it from Insert:
 | `j` / `;` / `k` / `l` | close the window to the left / right / below / above; with no window that way, a short message, and the prefix is gone |
 | `1`–`9` | close the window showing that number |
 | `q` | close this window |
+| `!` | close every other window: not this one (§3). Buffers stay open |
 
 While the prefix is pending, every window shows its number large in
 its centre, like tmux's `display-panes`. The numbers follow the
@@ -722,7 +730,7 @@ revisão por qualquer um desses mesmos caminhos volta pro `Visual`. As
 teclas da tabela abaixo (aceitar/rejeitar/navegar por trecho) só
 fazem algo com a janela de revisão ativa — na janela do código ao
 lado, as mesmas teclas valem como `[visual]` normalmente. Fechar essa
-janela (`Esc`, `# q q`, ou `# Q` a partir de outra janela) encerra
+janela (`Esc`, `# q q`, ou `# q !` a partir de outra janela) encerra
 a sessão.
 
 **Mecanismo: uma camada sobre o `[visual]` resolvido, não uma cópia
@@ -928,7 +936,7 @@ changes, and the echo area asks to narrow the selection first;
 `k`/`l` keep their meaning (down/up), `;`/`j` theirs (forward/back),
 `Tab` goes to the next one, `a` is "all" as in `d a`, and `u` rejects,
 as in the review: `| u` drops one selection, and Shift takes it to every
-one that matches, `| U`. `!` is the opposite: what isn't selected. The
+one that matches, `| U`. `!` is not, in the target position (§3): what isn't selected. The
 primary is the one the view follows and the terminal cursor shows; the
 others draw with
 `ui.selection.secondary` (a muted background, not an underline —
@@ -1152,7 +1160,17 @@ echo area, which grows to hold it, until the next key.
 What each key means is this key system's, not ae's:
 `crates/zigen/keymap/radicals.toml` names the meaning of each key and
 the few places where it is another one (`-` is "less" in `#`; a doubled
-key is "this"). The texts are the catalog keys `radical-<name>`. Shift
+key is "this"; `!` is "not this one" after `# q` and `|`).
+
+`!` reads in both of its positions (§3):
+
+```
+# ! q  reopen the last closed window (reserved) · # windows · ! not: the opposite of the action after it · q close
+# q !  close the other windows · # windows · q close · ! not this one: the others
+```
+
+A reserved key (§6) answers with what it is held for, marked
+reserved; pressing it only says it isn't done yet. The texts are the catalog keys `radical-<name>`. Shift
 isn't in the table unless it changes the meaning: `J` is `j`, taken to
 the extreme (rule 3). Alt and Ctrl are named by their class (§4).
 
@@ -1173,6 +1191,7 @@ answer that. In Insert `?` is text.
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço t` | falar com a IA (a "tia") |
 | `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `#` and `# q` are windows and never collide with these |
+| `# ! q` | reopen the last closed window: not close (§3). Unlike the rest of this table it is in the keymap, `{ reserved = "reopen-window" }` in `[prefixes.windows-not]`, so the hint after `# !` and `? # ! q` show it, marked reserved |
 
 ## 7. O que não está implementado, e por quê
 
