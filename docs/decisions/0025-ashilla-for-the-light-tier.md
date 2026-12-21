@@ -45,8 +45,10 @@ attacks, the same runaway code and the same 10,000-line minimap:
   was ported to it. It adds revocation, edits as transactions, and
   live reloading.
 
-All three spikes' tests run in CI (`spikes/steel-spike`,
-`spikes/luau-spike`, `spikes/lisp-spike`).
+The Steel and Luau spikes' code was removed once the decision was
+taken (2026-12-21). Every one of their tests has a counterpart in
+`spikes/lisp-spike`, whose tests run in CI; `lisp.md` maps each one.
+Their reports stay as the record.
 
 | | Steel | Luau | Ours |
 |---|---|---|---|
@@ -164,7 +166,10 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
      interrupt.
 
    Running out of any of them ends the call. Nothing in the language
-   catches it.
+   catches it. A panic in the VM is a bug, not a limit: the host
+   catches it where the package meets the host, so it ends that call
+   and not ae. ae therefore keeps `panic = "unwind"`, which CI
+   checks.
 4. **Modules are immutable once loaded.** The host makes new versions:
    - adding to the current one, or replacing it;
    - swapped in only if they load completely.
@@ -265,10 +270,12 @@ In each case, Luau is the alternative already measured.
   §6) becomes this Lisp, with proper tail calls and hygienic macros.
 - **Third-party packages wait for the scrutiny in item 8** before
   running in-process. Until then they go to the heavy tier.
-- **`spikes/lisp-spike` becomes the starting point**, moved into a
-  crate of the workspace when the integration lands.
-  `spikes/steel-spike` and `spikes/luau-spike` can go then. Their tests
-  have already been ported.
+- **`spikes/lisp-spike` becomes the starting point**, moved into the
+  workspace as the `ashilla` crate in phase 6a.
+- **`spikes/steel-spike` and `spikes/luau-spike` are gone**, with the
+  vendored Fennel. Their tests were ported first; their reports stay.
+  `Cargo.lock` lost their 76 packages, and nothing in the build
+  compiles C++ any more.
 
 ## Other ADRs amended (2026-12-21)
 

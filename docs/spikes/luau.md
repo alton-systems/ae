@@ -5,9 +5,12 @@ Luau: whether packages can take authority from each other, whether a
 runaway package can be stopped, and what it costs. Then the same
 questions for Fennel, a Lisp that compiles to Lua, running on top of
 Luau. Like the Steel spike, this is a test, not a feature: nothing in
-the `ae` binary changed. The code is in `spikes/luau-spike`, beside
-`spikes/steel-spike`. Its tests run in CI with the rest of the
-workspace, and its benchmark runs as its own CI step.
+the `ae` binary changed. The code was in `spikes/luau-spike`, beside
+`spikes/steel-spike`, with Fennel vendored in it. Both were removed on
+2026-12-21, once ADR 0025 was decided and every test had a counterpart
+in `spikes/lisp-spike` ([`lisp.md`](lisp.md) maps them). The paths
+below are in the repository's history up to that change; this report
+stays as the record.
 
 The decision this feeds is
 [ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md), decided

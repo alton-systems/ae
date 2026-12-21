@@ -11,8 +11,6 @@ members = [
     "crates/ae-mcp",
     "crates/ae-syntax",
     "crates/zigen",
-    "spikes/steel-spike",
-    "spikes/luau-spike",
     "spikes/lisp-spike",
 ]
 
