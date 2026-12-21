@@ -8,8 +8,9 @@ a feature: nothing in the `ae` binary changed. The code is in
 workspace, and its benchmark runs as its own CI step.
 
 The decision this feeds is
-[ADR 0025](../decisions/0025-steel-for-the-light-tier.md), status
-Proposed.
+[ADR 0025](../decisions/0025-light-tier-engine.md), status
+Proposed. A second spike asked the same questions of Luau
+([`luau.md`](luau.md)); the ADR compares the two.
 
 ## Setup
 
