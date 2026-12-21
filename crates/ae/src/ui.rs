@@ -486,8 +486,10 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
 
 /// The command palette (`* Space`, docs/keys.md §5.9). With an empty
 /// search, a title row opens each section
-/// (`Palette::section_title_at`). Each command shows its area dim and,
-/// on the right, its keys, or its command-line form when it has none
+/// (`Palette::section_title_at`) and the rows leave their area out, but
+/// for the recent ones; with a search, there are no titles and each
+/// row shows its area dim (`Palette::shows_area_at`). On the right,
+/// each command shows its keys, or its command-line form when it has none
 /// (`shortcut_label`); a destructive one takes the alarm colour, and a
 /// `!` for where the colour doesn't stand out.
 ///
@@ -536,7 +538,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
         if position == palette.selected {
             selected_row = rows.len();
         }
-        rows.push(PaletteRow::Entry(entry));
+        rows.push(PaletteRow::Entry(entry, palette.shows_area_at(position)));
         shown += 1;
     }
     let row = |n: usize| match &rows[n] {
@@ -547,10 +549,10 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
             area: None,
             tone: Tone::Dim,
         },
-        PaletteRow::Entry(entry) => {
+        PaletteRow::Entry(entry, shows_area) => {
             let alarm = if entry.destructive { "! " } else { "" };
             let description = with_aliases(&entry.description, &entry.aliases);
-            let area = entry.group.as_ref().map(|group| {
+            let area = entry.group.as_ref().filter(|_| *shows_area).map(|group| {
                 (
                     catalog.get(&format!("palette-group-{}", group.name)),
                     Tone::Dim,
@@ -592,10 +594,10 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
-/// a command.
+/// a command and whether it shows its area (`Palette::shows_area_at`).
 enum PaletteRow<'a> {
     Title(String),
-    Entry(&'a CatalogEntry),
+    Entry(&'a CatalogEntry, bool),
 }
 
 /// Acrescenta os apelidos (`CatalogEntry::aliases`, docs/decisions/
