@@ -595,6 +595,11 @@ a key last. Which area a command belongs to is data:
 `crates/zigen/keymap/groups.toml`. A search has no sections; the best
 match comes first, and a name typed in full before any other.
 
+The area is said once. Without a search the section's title says it,
+and the rows leave it out; the recent ones keep it, since they come
+from different areas. With a search there are no titles, and every
+row shows its area, dimmed.
+
 Com a paleta aberta: `↑`/`↓` movem a seleção na lista (dando a volta
 nas duas pontas), `Enter` executa o comando selecionado — com atalho,
 exatamente como apertar a tecla dele, incluindo abrir um prompt se o
@@ -1113,8 +1118,8 @@ of all, `9/87`) sit in the top border. Under them, where there is
 something to type, the prompt: `»` and the filter. Then the rows, and
 on the last line the list's own keys, or a question about the list in
 their place. A row is what the item is, the letters the filter matched
-in the cursor's colour; the palette adds the command's area, dimmed,
-and its keys on the right. The selected row is a shade lighter, with a
+in the cursor's colour; the palette adds its keys on the right, and
+the command's area, dimmed, where no section title says it (§5.9). The selected row is a shade lighter, with a
 `▌` in the cursor's colour at its left edge. A list whose items have
 something to show has a preview on the right: the checkpoints to
 review from (`* h`) show who made each one, the files changed since

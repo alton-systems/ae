@@ -234,6 +234,13 @@ impl Palette {
         starts.then(|| format!("palette-group-{name}"))
     }
 
+    /// Whether the row at `position` shows its area. Without a filter
+    /// the section's title already says it, except in "recent", whose
+    /// rows come from different areas; with one, there are no titles.
+    pub fn shows_area_at(&self, position: usize) -> bool {
+        !self.query.is_empty() || position < self.recent_shown
+    }
+
     fn rerank(&mut self, recent: &[String]) {
         self.recent_shown = if self.query.is_empty() {
             let is_recent = |entry: &&CatalogEntry| recent.contains(&entry.name);
@@ -408,6 +415,15 @@ mod tests {
         );
         let rest: Vec<&str> = sections[1..].iter().flat_map(|(_, n)| n.clone()).collect();
         assert!(!rest.contains(&"undo") && !rest.contains(&"save"));
+    }
+
+    #[test]
+    fn only_the_recent_rows_and_a_search_show_the_area() {
+        let mut palette = default_palette(&["undo", "save"]);
+        assert!(palette.shows_area_at(0) && palette.shows_area_at(1));
+        assert!(!palette.shows_area_at(2), "its section's title says it");
+        palette.push_char('w', &[]);
+        assert!((0..palette.visible_entries().count()).all(|n| palette.shows_area_at(n)));
     }
 
     #[test]
