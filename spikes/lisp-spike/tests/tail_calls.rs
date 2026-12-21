@@ -13,8 +13,14 @@ fn package(source: &str) -> Package {
 #[test]
 fn self_tail_calls_run_at_any_depth_in_constant_memory() {
     let mut p = package(&format!("{SELF_TAIL}{NAMED_LET}"));
+    // Ten million in release; a debug build is about 20 times slower.
+    let deepest = if cfg!(debug_assertions) {
+        1_000_000
+    } else {
+        10_000_000
+    };
     for f in ["count", "count-loop"] {
-        for n in [10_000, 1_000_000, 10_000_000] {
+        for n in [10_000, 1_000_000, deepest] {
             let args = if f == "count" {
                 vec![Data::Int(n), Data::Int(0)]
             } else {
