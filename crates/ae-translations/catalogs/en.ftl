@@ -287,11 +287,11 @@ buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
 buffer-open-error = Error opening '{ $path }': { $error }
 buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
-buffer-list-prompt = buffers
+list-title-switch-buffer = buffers
 buffer-list-empty = no buffer matches
-window-list-prompt = windows
+list-title-list-windows = windows
 window-list-empty = no window matches
-list-list-prompt = lists
+list-title-list-lists = lists
 list-list-empty = no list matches
 buffer-close-unsaved-confirm = { $name } has unsaved changes — { $close } again closes without saving.
 buffer-quit-unsaved-confirm = Unsaved changes in: { $names } — { $quit } again quits without saving, { $save } saves the current buffer
@@ -367,7 +367,7 @@ checkpoint-excluded-not-utf8 = not UTF-8
 
 checkpoint-list-empty = No checkpoints yet.
 checkpoint-list-error = Error listing checkpoints: { $error }
-checkpoint-list-title = checkpoints, newest first
+list-title-checkpoint-list = checkpoints
 checkpoint-kind-automatic = automatic
 checkpoint-kind-named = named
 checkpoint-row = { $timestamp }  { $name } ({ $kind }, { $author }, { $count ->
@@ -445,7 +445,7 @@ review-save-error = Error saving '{ $file }': { $error }
 review-reject-unsaved = Hunk rejected; file has unsaved changes.
 review-reject-saved = Hunk rejected and saved.
 review-removed-file-no-destination = Removed file — nowhere to go; reject recreates the file.
-review-picker-title = review from a checkpoint
+list-title-review-open-picker = review
 review-summary = Review — { $files ->
         [0] no files
         [one] 1 file
@@ -481,8 +481,8 @@ review-hunk-removed-file = { $file }  removed file  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
-review-footer-hint = { $goto } go there  ·  Esc exit the review
-review-footer-hint-empty = Esc exit the review
+review-footer-hint = { $goto } go there  ·  { $esc } exit the review
+review-footer-hint-empty = { $esc } exit the review
 review-action-blocked = Action not available during the review.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one
@@ -541,7 +541,8 @@ message-history-empty = No messages yet.
 # trailing space inside a Fluent message is trimmed, and the cursor
 # position after the prompt depends on its exact character count
 # (`palette_prompt`/`file_selector_prompt`).
-palette-prompt = commands
+list-title-open-command-palette = commands
+list-title-message-history = messages
 # The palette that only says what a command does (? Space).
 palette-explain-prompt = explain a command
 palette-empty = no command found
@@ -595,7 +596,7 @@ history-prune-keys-removed = { $count ->
 check-config-valid = Valid configuration.
 config-warnings-prefix = Config warning(s) — { $details }
 config-invalid-using-default = Invalid configuration, using the default — { $details }
-key-system-emergency = Emergency keys: Enter writes, Esc stops, p palette, > command line, Ctrl+S saves, Ctrl+Q quits — the key system did not load: { $details }
+key-system-emergency = Emergency keys: enter writes, esc stops, p palette, > command line, ctrl+s saves, ctrl+q quits — the key system did not load: { $details }
 catalog-warnings-prefix = Interface catalog warning(s) — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,

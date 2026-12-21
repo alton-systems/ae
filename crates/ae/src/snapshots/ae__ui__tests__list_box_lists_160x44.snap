@@ -21,12 +21,12 @@ expression: "render_to_string(&mut app, width, height)"
 17 line 17 of the text behind th╭─ lists ──────────────────────────────────────────────────────────────────────────────── 6/6 ─╮ays there                       
 18 line 18 of the text behind th│ »   type to filter                                                                           │ays there                       
 19 line 19 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
-20 line 20 of the text behind th│▌ window list                                                                            * #  │ays there                       
-21 line 21 of the text behind th│  message history                                                                        * >  │ays there                       
-22 line 22 of the text behind th│  list checkpoints                                                                       * @  │ays there                       
-23 line 23 of the text behind th│  command palette                                                                      * SPC  │ays there                       
-24 line 24 of the text behind th│  buffer list                                                                            * b  │ays there                       
-25 line 25 of the text behind th│  review — choose the checkpoint                                                         * h  │ays there                       
+20 line 20 of the text behind th│▌ windows                                                                                * #  │ays there                       
+21 line 21 of the text behind th│  messages                                                                               * >  │ays there                       
+22 line 22 of the text behind th│  checkpoints                                                                            * @  │ays there                       
+23 line 23 of the text behind th│  commands                                                                           * space  │ays there                       
+24 line 24 of the text behind th│  buffers                                                                                * b  │ays there                       
+25 line 25 of the text behind th│  review                                                                                 * h  │ays there                       
 26 line 26 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
 27 line 27 of the text behind th│ enter open   ↑↓ move   tab name                                                    esc close │ays there                       
 28 line 28 of the text behind th╰──────────────────────────────────────────────────────────────────────────────────────────────╯ays there                       

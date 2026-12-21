@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use ae_keys::{CatalogEntry, Key, PendingHint};
+use ae_keys::{CatalogEntry, Key, KeyCode, PendingHint};
 use ae_translations::tr;
 
 use crate::app::{AnswerPart, App, CheckpointPreview, PromptKind, checkpoint_label};
@@ -228,14 +228,17 @@ fn list_is_open(app: &App) -> bool {
         || app.review_picker.is_some()
 }
 
-/// The keys every list moves with, from the catalog.
-fn list_key(
-    catalog: &ae_translations::Catalog,
-    key: &'static str,
-    what: &str,
-) -> (&'static str, String) {
-    (key, catalog.get(&format!("list-key-{what}")))
+/// One key of a list's footer: the keys, named as everywhere
+/// (`ae_keys::key_label`), and what they do, from the catalog. Several
+/// keys do the same thing in two directions, so they read as one
+/// (`↑↓`).
+fn list_key(catalog: &ae_translations::Catalog, keys: &[Key], what: &str) -> (String, String) {
+    let keys: String = keys.iter().map(|key| key_text(*key, false)).collect();
+    (keys, catalog.get(&format!("list-key-{what}")))
 }
+
+/// The arrows that move through every list.
+const UP_DOWN: [Key; 2] = [Key::new(KeyCode::Up), Key::new(KeyCode::Down)];
 
 /// Draws the list that is open over the windows. They all go through
 /// [`list::draw`]: here is only what each one puts in it.
@@ -243,8 +246,8 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
     let catalog = app.catalog();
     let message = app.status_message();
     let theme = app.theme();
-    let close = list_key(catalog, "esc", "close");
-    let moves = list_key(catalog, "↑↓", "move");
+    let close = list_key(catalog, &[Key::escape()], "close");
+    let moves = list_key(catalog, &UP_DOWN, "move");
     if let Some(overlay) = &app.overlay {
         let view = ListView {
             title: overlay.title.clone(),
@@ -257,7 +260,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             message,
             count: None,
             full_len: overlay.lines.len(),
-            keys: vec![list_key(catalog, "↑↓", "scroll"), close],
+            keys: vec![list_key(catalog, &UP_DOWN, "scroll"), close],
             preview: None,
         };
         list::draw(frame, area, theme, &view);
@@ -281,7 +284,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             message,
             count: Some((paths.len(), selector.total())),
             full_len: selector.total(),
-            keys: vec![list_key(catalog, "enter", "open"), moves, close],
+            keys: vec![list_key(catalog, &[Key::enter()], "open"), moves, close],
             preview: None,
         };
         list::draw(frame, area, theme, &view);
@@ -310,7 +313,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             .zip(picker.preview.as_ref())
             .map(|(checkpoint, preview)| checkpoint_preview(app, checkpoint, preview));
         let view = ListView {
-            title: tr!(catalog, "review-picker-title"),
+            title: tr!(catalog, "list-title-review-open-picker"),
             query: None,
             placeholder: None,
             len: checkpoints.len(),
@@ -320,7 +323,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             message,
             count: Some((checkpoints.len(), checkpoints.len())),
             full_len: checkpoints.len(),
-            keys: vec![list_key(catalog, "enter", "review"), moves, close],
+            keys: vec![list_key(catalog, &[Key::enter()], "review"), moves, close],
             preview,
         };
         list::draw(frame, area, theme, &view);
@@ -428,17 +431,17 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
     let catalog = app.catalog();
     let (title, empty, enter) = match picked.kind {
         ListKind::Buffers => (
-            tr!(catalog, "buffer-list-prompt"),
+            tr!(catalog, "list-title-switch-buffer"),
             tr!(catalog, "buffer-list-empty"),
             "open",
         ),
         ListKind::Windows => (
-            tr!(catalog, "window-list-prompt"),
+            tr!(catalog, "list-title-list-windows"),
             tr!(catalog, "window-list-empty"),
             "go",
         ),
         ListKind::Lists => (
-            tr!(catalog, "list-list-prompt"),
+            tr!(catalog, "list-title-list-lists"),
             tr!(catalog, "list-list-empty"),
             "open",
         ),
@@ -459,14 +462,18 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
     // Where the line is short, the keys at its end go first: `Tab` before
     // `Delete`.
     let mut keys = vec![
-        list_key(catalog, "enter", enter),
-        list_key(catalog, "↑↓", "move"),
+        list_key(catalog, &[Key::enter()], enter),
+        list_key(catalog, &UP_DOWN, "move"),
     ];
     if picked.kind == ListKind::Buffers {
-        keys.push(list_key(catalog, "del", "close-buffer"));
+        keys.push(list_key(
+            catalog,
+            &[Key::new(KeyCode::Delete)],
+            "close-buffer",
+        ));
     }
-    keys.push(list_key(catalog, "tab", "name"));
-    keys.push(list_key(catalog, "esc", "close"));
+    keys.push(list_key(catalog, &[Key::new(KeyCode::Tab)], "name"));
+    keys.push(list_key(catalog, &[Key::escape()], "close"));
     let view = ListView {
         title,
         query: Some(&picked.query),
@@ -499,11 +506,11 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
 fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
     let catalog = app.catalog();
     let (title, enter) = match palette.purpose {
-        PalettePurpose::Run => (tr!(catalog, "palette-prompt"), "run"),
+        PalettePurpose::Run => (tr!(catalog, "list-title-open-command-palette"), "run"),
         PalettePurpose::Explain => (tr!(catalog, "palette-explain-prompt"), "explain"),
     };
     let message = app.status_message();
-    let close = list_key(catalog, "esc", "close");
+    let close = list_key(catalog, &[Key::escape()], "close");
     if let Some((command_name, argument)) = palette.argument_state() {
         let view = ListView {
             title,
@@ -517,9 +524,9 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
             count: None,
             full_len: palette.total(),
             keys: vec![
-                list_key(catalog, "enter", "run"),
-                list_key(catalog, "tab", "complete"),
-                list_key(catalog, "↑↓", "history"),
+                list_key(catalog, &[Key::enter()], "run"),
+                list_key(catalog, &[Key::new(KeyCode::Tab)], "complete"),
+                list_key(catalog, &UP_DOWN, "history"),
                 close,
             ],
             preview: None,
@@ -583,9 +590,9 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
         count: Some((shown, palette.total())),
         full_len: palette.total(),
         keys: vec![
-            list_key(catalog, "enter", enter),
-            list_key(catalog, "↑↓", "move"),
-            list_key(catalog, "tab", "name"),
+            list_key(catalog, &[Key::enter()], enter),
+            list_key(catalog, &UP_DOWN, "move"),
+            list_key(catalog, &[Key::new(KeyCode::Tab)], "name"),
             close,
         ],
         preview: None,
@@ -628,19 +635,11 @@ fn shortcut_label(entry: &CatalogEntry) -> String {
 /// A sequence of keys as the lists and the answers write it. `ctrl`
 /// says whether the first one takes Ctrl.
 pub(crate) fn keys_text(keys: &[Key], ctrl: bool) -> String {
-    keys.iter()
-        .enumerate()
-        .map(|(i, key)| key_text(*key, i == 0 && ctrl))
-        .collect::<Vec<_>>()
-        .join(" ")
+    ae_keys::keys_label(keys, ctrl)
 }
 
 pub(crate) fn key_text(key: Key, ctrl: bool) -> String {
-    if ctrl {
-        format!("Ctrl+{key}")
-    } else {
-        key.to_string()
-    }
+    ae_keys::key_label(key, ctrl)
 }
 
 /// Cor do marcador de continuação (`↪`) na régua — provisória, mesma
@@ -1597,7 +1596,7 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         }
         if let Some(key) = key {
             second.push(Span::styled(
-                key.to_string(),
+                key_text(key, false),
                 Style::default().fg(HINT_KEY_COLOR),
             ));
             second.push(Span::raw(" "));
@@ -1781,13 +1780,18 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     // With no hunk left, only the way out still applies.
     if let Some(hint) = app.modal.review_hint(app.catalog()) {
         if !app.review_has_hunks() {
-            return vec![Line::from(tr!(app.catalog(), "review-footer-hint-empty"))];
+            return vec![Line::from(tr!(
+                app.catalog(),
+                "review-footer-hint-empty",
+                "esc" => key_text(Key::escape(), false)
+            ))];
         }
         let mut lines = which_key_lines(hint, width);
         lines.push(Line::from(tr!(
             app.catalog(),
             "review-footer-hint",
-            "goto" => app.command_key_label("goto-hunk")
+            "goto" => app.command_key_label("goto-hunk"),
+            "esc" => key_text(Key::escape(), false)
         )));
         return lines;
     }
@@ -1855,13 +1859,13 @@ fn push_span(lines: &mut [Vec<Span<'static>>], span: Span<'static>) {
 /// texto plano equivalente (pra medir largura) é `{key} {description}`.
 fn entry_spans(key: Key, description: &str) -> Vec<Span<'static>> {
     vec![
-        Span::styled(key.to_string(), Style::default().fg(HINT_KEY_COLOR)),
+        Span::styled(key_text(key, false), Style::default().fg(HINT_KEY_COLOR)),
         Span::raw(format!(" {description}")),
     ]
 }
 
 fn entry_text(key: Key, description: &str) -> String {
-    format!("{key} {description}")
+    format!("{} {description}", key_text(key, false))
 }
 
 /// Uma dica de verbo/prefixo/unidade pendente (docs/keys.md regra 8),
@@ -1877,7 +1881,8 @@ fn entry_text(key: Key, description: &str) -> String {
 /// The entries come from a `HashMap`; they're sorted here, so the hint
 /// never depends on the hash's iteration order.
 fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
-    hint.entries.sort_by_key(|(key, _, _)| key.to_string());
+    hint.entries
+        .sort_by_key(|(key, _, _)| key_text(*key, false));
 
     let (destructive, normal): (Vec<_>, Vec<_>) =
         hint.entries.into_iter().partition(|(_, _, d)| *d);

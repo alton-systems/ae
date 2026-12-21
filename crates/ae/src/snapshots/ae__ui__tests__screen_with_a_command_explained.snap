@@ -6,5 +6,5 @@ expression: "render_to_string(&mut app, 70, 6)"
                                                                       
                                                                       
 [V] [no name]                                                      1:1
-history-delete: delete project history · @ z · M-@ z · >history-delete
-effect: writes to the project's history
+history-delete: delete project history · @ z · alt+@ z                
+>history-delete · effect: writes to the project's history

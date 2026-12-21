@@ -1982,7 +1982,7 @@ impl App {
     }
 
     /// The keys that run command `name`, written as the start screen
-    /// writes them (`start_screen::key_label`: "@ r", "Ctrl+s"), or the
+    /// writes them (`start_screen::key_label`: "@ r", "ctrl+s"), or the
     /// command line (">name") when the keymap binds it to no key.
     pub(crate) fn command_key_label(&self, name: &str) -> String {
         self.modal
@@ -5304,7 +5304,7 @@ impl App {
                     .map(|c| checkpoint_row(&self.catalog, c, &checkpoints))
                     .collect();
                 self.overlay = Some(Overlay {
-                    title: tr!(self.catalog, "checkpoint-list-title"),
+                    title: tr!(self.catalog, "list-title-checkpoint-list"),
                     lines,
                     scroll: 0,
                 });
@@ -7031,18 +7031,29 @@ impl App {
         self.pick_list = Some(PickList::new(ListKind::Windows, items, active.unwrap_or(0)));
     }
 
-    /// `* *`: the other lists, whatever the keymap has next to this one.
+    /// `* *`: the other lists, whatever the keymap has next to this one,
+    /// each by the title of its box (`list-title-<command>`), or by its
+    /// description when it has no box.
     fn open_list_of_lists(&mut self) {
         let items = self
             .modal
             .commands_beside("list-lists", &self.catalog)
             .into_iter()
-            .map(|entry| ListItem {
-                key: Some(crate::ui::keys_text(&entry.keys, entry.ctrl)),
-                name: entry.description,
-                target: ListTarget::Command(entry.name),
-                modified: false,
-                special: false,
+            .map(|entry| {
+                let title_key = format!("list-title-{}", entry.name);
+                let title = self.catalog.get(&title_key);
+                ListItem {
+                    key: Some(crate::ui::keys_text(&entry.keys, entry.ctrl)),
+                    // A missing key comes back as itself.
+                    name: if title == title_key {
+                        entry.description
+                    } else {
+                        title
+                    },
+                    target: ListTarget::Command(entry.name),
+                    modified: false,
+                    special: false,
+                }
             })
             .collect();
         self.pick_list = Some(PickList::new(ListKind::Lists, items, 0));
@@ -11700,7 +11711,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+r reloads"),
+                .contains("ctrl+r reloads"),
             "{:?}",
             app.status_message
         );
@@ -11730,7 +11741,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+s again"),
+                .contains("ctrl+s again"),
             "{:?}",
             app.status_message
         );
@@ -11775,7 +11786,7 @@ mod tests {
             app.status_message
                 .as_ref()
                 .unwrap()
-                .contains("Ctrl+r again"),
+                .contains("ctrl+r again"),
             "{:?}",
             app.status_message
         );
@@ -15913,17 +15924,17 @@ mod tests {
             app.status_message().expect("asks first").to_string()
         };
         let quit = message(zigen::KEYMAP, "quit");
-        assert!(quit.contains("Ctrl+q again"), "{quit}");
-        assert!(quit.contains("Ctrl+s saves"), "{quit}");
+        assert!(quit.contains("ctrl+q again"), "{quit}");
+        assert!(quit.contains("ctrl+s saves"), "{quit}");
         let reload = message(zigen::KEYMAP, "reload-buffer");
-        assert!(reload.contains("Ctrl+r again"), "{reload}");
+        assert!(reload.contains("ctrl+r again"), "{reload}");
         // No key by default: the command line runs it.
         let close = message(zigen::KEYMAP, "close-buffer");
         assert!(close.contains(">close-buffer again"), "{close}");
 
         let remapped = zigen::KEYMAP.replace("q = \"quit\"", "e = \"quit\"");
         let quit = message(&remapped, "quit");
-        assert!(quit.contains("Ctrl+e again"), "{quit}");
+        assert!(quit.contains("ctrl+e again"), "{quit}");
     }
 
     #[test]
@@ -16128,7 +16139,7 @@ mod tests {
         assert!(!app.should_quit);
         assert_eq!(
             answer_text(&app).as_deref(),
-            Some("Ctrl+q quit the editor · Ctrl+q close (Ctrl: the editor itself)")
+            Some("ctrl+q quit the editor · ctrl+q close (Ctrl: the editor itself)")
         );
         app.handle_key(ctrl_key(KeyCode::Char('q')));
         assert!(app.should_quit);
@@ -16149,7 +16160,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(
             answer_text(&app).as_deref(),
-            Some("save: save · Ctrl+RET · Ctrl+s · >save · effect: writes files")
+            Some("save: save · ctrl+enter · ctrl+s · >save · effect: writes files")
         );
         assert!(app.status_message().is_none(), "it didn't save");
     }

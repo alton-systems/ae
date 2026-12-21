@@ -951,7 +951,7 @@ mod tests {
             assert_eq!(emergency_message(&catalog, &load_key_system()), None);
             let message = emergency_message(&catalog, &broken).expect("a message");
             assert!(message.contains(palette), "{message:?}");
-            assert!(message.contains("Ctrl+S"), "{message:?}");
+            assert!(message.contains("ctrl+s"), "{message:?}");
         }
     }
 }

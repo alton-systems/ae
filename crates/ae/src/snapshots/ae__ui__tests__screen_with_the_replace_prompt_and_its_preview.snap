@@ -8,4 +8,4 @@ expression: "render_to_string(&mut app, 60, 7)"
                                                             
 [V] [no name] [+]                                        1:1
 replace  foo  →  qux                                  1 of 3
-M-r regex  ·  M-c case: smart  ·  M-w word  ·  RET all  ·  M
+alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  enter a

@@ -19,7 +19,7 @@ mod machine;
 mod radicals;
 
 pub use groups::CommandGroup;
-pub use key::{Key, KeyCode};
+pub use key::{Key, KeyCode, key_label, keys_label};
 pub use key_system::{KeySystem, KeySystemFiles};
 pub use keymap::{Binding, Keymap, KeymapError, ReplaceAction};
 pub use layout::Layout;

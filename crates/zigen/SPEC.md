@@ -134,6 +134,13 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    isolado na primeira linha, as opções em colunas nas seguintes, sem
    cortar nenhuma — e volta a uma linha só na tecla seguinte (ou Esc).
 
+   Keys read one way wherever ae shows them (the hints, the lists'
+   rows and footers, the answers of `?`, the start screen): lowercase
+   names, `space`, `enter`, `esc`, `tab`, `shift+tab`, `pgdn`, `pgup`,
+   `del`, the arrows as `←↑→↓`, and `alt+`/`ctrl+` before the key
+   (`alt+#`, `ctrl+s`). The keymap's own spelling (`SPC`, `RET`,
+   `<backtab>`) is only for the TOML files.
+
 ## 4. As classes
 
 | Classe | Como se aciona | Significado | Estados em que vale |
@@ -1108,6 +1115,9 @@ holds `list-lists` binds, so a list added or remapped in
 They are all drawn by the same view and move the same way: the arrows
 choose, going around at the ends, typing filters where there is
 something to filter, `Enter` picks and `Esc` closes.
+
+Each list is named the same in `* *` and in the title of its box, where it has one:
+commands, buffers, windows, checkpoints, messages, review.
 
 **The box.** A list floats over the text in a box of box-drawing
 characters, centred, about 60% of the screen's width (60 to 100

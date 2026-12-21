@@ -15,12 +15,12 @@ expression: "render(&mut app, 80, 26)"
 ~                            Sponsor ae development!                            
 ~                  type  >sponsor<Enter>  to support ae                         
 ~                                                                               
-~                  type  Ctrl+o           to open a file                        
-~                  type  * Space          for all commands                      
+~                  type  ctrl+o           to open a file                        
+~                  type  * space          for all commands                      
 ~                  type  >                for the command line                  
 ~                  type  / ç              to split the window                   
 ~                  type  @ h              to review AI changes                  
-~                  type  Ctrl+q           to quit                               
+~                  type  ctrl+q           to quit                               
 ~                                                                               
 ~                                                                               
 ~                                                                               

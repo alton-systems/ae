@@ -19,6 +19,6 @@ expression: rendered
                                         │                                       
 /projeto/a.txt                2:8│[Review] *review*                   1:1
   review                                                                        
-H file                    RET accept the hunk       U reject every hunk left    
-a accept every hunk left  h hunk                    u reject the hunk           
-g h go there  ·  Esc exit the review
+H file                    U reject every hunk left  a accept every hunk left    
+enter accept the hunk     h hunk                    u reject the hunk           
+g h go there  ·  esc exit the review

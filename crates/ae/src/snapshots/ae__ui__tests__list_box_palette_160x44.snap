@@ -15,24 +15,24 @@ expression: "render_to_string(&mut app, width, height)"
 11 line 11 of the text behind th│ »   type to filter                                                                           │ays there                       
 12 line 12 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
 13 line 13 of the text behind th│  recent                                                                                      │ays there                       
-14 line 14 of the text behind th│▌ split to the right                                                     windows         / ;  │ays there                       
+14 line 14 of the text behind th│▌ split to the right                                                      windows        / ;  │ays there                       
 15 line 15 of the text behind th│  movement                                                                                    │ays there                       
 16 line 16 of the text behind th│  end of line                                                                              :  │ays there                       
 17 line 17 of the text behind th│  next character                                                                           ;  │ays there                       
-18 line 18 of the text behind th│  previous match of the last search                                                <backtab>  │ays there                       
-19 line 19 of the text behind th│  a screen down                                                                   <pagedown>  │ays there                       
-20 line 20 of the text behind th│  a screen up                                                                       <pageup>  │ays there                       
-21 line 21 of the text behind th│  go to a line                                                                           g -  │ays there                       
-22 line 22 of the text behind th│  previous character                                                                       j  │ays there                       
-23 line 23 of the text behind th│  start of line                                                                            J  │ays there                       
-24 line 24 of the text behind th│  line below                                                                               k  │ays there                       
-25 line 25 of the text behind th│  end of file                                                                              K  │ays there                       
-26 line 26 of the text behind th│  line above                                                                               l  │ays there                       
-27 line 27 of the text behind th│  start of file                                                                            L  │ays there                       
-28 line 28 of the text behind th│  half a screen down                                                                     p k  │ays there                       
-29 line 29 of the text behind th│  half a screen up                                                                       p l  │ays there                       
-30 line 30 of the text behind th│  search                                                                               SPC f  │ays there                       
-31 line 31 of the text behind th│  next match of the last search                                                          TAB  │ays there                       
+18 line 18 of the text behind th│  go to a line                                                                           g -  │ays there                       
+19 line 19 of the text behind th│  previous character                                                                       j  │ays there                       
+20 line 20 of the text behind th│  start of line                                                                            J  │ays there                       
+21 line 21 of the text behind th│  line below                                                                               k  │ays there                       
+22 line 22 of the text behind th│  end of file                                                                              K  │ays there                       
+23 line 23 of the text behind th│  line above                                                                               l  │ays there                       
+24 line 24 of the text behind th│  start of file                                                                            L  │ays there                       
+25 line 25 of the text behind th│  half a screen down                                                                     p k  │ays there                       
+26 line 26 of the text behind th│  half a screen up                                                                       p l  │ays there                       
+27 line 27 of the text behind th│  a screen down                                                                         pgdn  │ays there                       
+28 line 28 of the text behind th│  a screen up                                                                           pgup  │ays there                       
+29 line 29 of the text behind th│  previous match of the last search                                                shift+tab  │ays there                       
+30 line 30 of the text behind th│  search                                                                             space f  │ays there                       
+31 line 31 of the text behind th│  next match of the last search                                                          tab  │ays there                       
 32 line 32 of the text behind th│  word                                                                                     w  │ays there                       
 33 line 33 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
 34 line 34 of the text behind th│ enter run   ↑↓ move   tab name                                                     esc close │ays there                       

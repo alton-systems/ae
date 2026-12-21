@@ -11,13 +11,13 @@ expression: "render_to_string(&mut app, width, height)"
  7 line 7 │ »   type to filter                                       │the box, w
  8 line 8 ├──────────────────────────────────────────────────────────┤the box, w
  9 line 9 │  recent                                                  │the box, w
-10 line 10│▌ split to the right                 windows         / ;  │ the box, 
+10 line 10│▌ split to the right                        windows  / ;  │ the box, 
 11 line 11│  movement                                                │ the box, 
 12 line 12│  end of line                                          :  │ the box, 
 13 line 13│  next character                                       ;  │ the box, 
-14 line 14│  previous match of the last search            <backtab>  │ the box, 
-15 line 15│  a screen down                               <pagedown>  │ the box, 
-16 line 16│  a screen up                                   <pageup>  │ the box, 
+14 line 14│  go to a line                                       g -  │ the box, 
+15 line 15│  previous character                                   j  │ the box, 
+16 line 16│  start of line                                        J  │ the box, 
 17 line 17├──────────────────────────────────────────────────────────┤ the box, 
 18 line 18│ enter run   ↑↓ move   tab name                 esc close │ the box, 
 19 line 19╰──────────────────────────────────────────────────────────╯ the box, 
