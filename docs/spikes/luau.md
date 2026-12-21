@@ -10,7 +10,7 @@ the `ae` binary changed. The code is in `spikes/luau-spike`, beside
 workspace, and its benchmark runs as its own CI step.
 
 The decision this feeds is
-[ADR 0025](../decisions/0025-light-tier-engine.md), still Proposed.
+[ADR 0025](../decisions/0025-steel-for-the-light-tier.md), still Proposed.
 
 ## Setup
 
