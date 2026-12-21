@@ -1,0 +1,54 @@
+---
+source: crates/ae/src/start_screen.rs
+expression: rendered
+---
+1                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                   ae                                                                                                  
+~                                                                                                                                                                                                       
+~                                                                                             version 0.1.0                                                                                             
+~                                                                                                by 2gab                                                                                                
+~                                                                                      ae is free software, GPL-3.0                                                                                     
+~                                                                                                                                                                                                       
+~                                                                                        Sponsor ae development!                                                                                        
+~                                                                              type  >sponsor<Enter>  to support ae                                                                                     
+~                                                                                                                                                                                                       
+~                                                                              type  ctrl+o           to open a file                                                                                    
+~                                                                              type  * space          for all commands                                                                                  
+~                                                                              type  >                for the command line                                                                              
+~                                                                              type  / ;              to split the window                                                                               
+~                                                                              type  @ h              to review AI changes                                                                              
+~                                                                              type  ctrl+q           to quit                                                                                           
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+~                                                                                                                                                                                                       
+[V] *intro*                                                                                                                                                                                          1:1
+#  windows                                                                                                                                                                                              
+! not                                               + grow this window                                  - shrink this window                                                                            
+/ flip this split between side-by-side and stacked  = equalize window sizes                             enter zoom this window (fullscreen)                                                             
+q close a window

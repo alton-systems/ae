@@ -184,7 +184,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    if app.modal.pending_window_labels() {
+    // A lone window has no other to pick by number: no label over its
+    // text (it used to clear a box in the middle of the start screen).
+    if app.modal.pending_window_labels() && app.windows.len() > 1 {
         draw_window_labels(frame, app, &drawn_windows);
     }
 
@@ -2198,7 +2200,8 @@ const LABEL_DIGITS: [[&str; 5]; 10] = [
 
 /// While a prefix that closes windows by number is pending (the close
 /// prefix, docs/keys.md §5.8), each drawn window shows its number large
-/// in its centre, on a cleared box, like tmux's display-panes. Numbers
+/// in its centre, on a cleared box, like tmux's display-panes. Only with
+/// more than one window: alone, there is nothing to pick. Numbers
 /// come from `App::window_label_order`, so they don't depend on what
 /// is drawn: zoomed, the one window still shows its own number. A
 /// window too small for the big digit gets a one-cell label.
