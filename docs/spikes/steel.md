@@ -10,7 +10,8 @@ workspace, and its benchmark runs as its own CI step.
 The decision this feeds is
 [ADR 0025](../decisions/0025-steel-for-the-light-tier.md), status
 Proposed. A second spike asked the same questions of Luau
-([`luau.md`](luau.md)); the ADR compares the two.
+([`luau.md`](luau.md)), and a third of a Lisp VM of ae's own
+([`lisp.md`](lisp.md)); the ADR compares all three.
 
 ## Setup
 
