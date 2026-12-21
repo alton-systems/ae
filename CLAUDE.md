@@ -103,9 +103,7 @@ crates/
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
-  steel-spike/   # exception: in the workspace so its tests run in CI; ae doesn't use it (docs/spikes/steel.md)
-  luau-spike/    # same exception, the same questions on Luau and Fennel (docs/spikes/luau.md, ADR 0025)
-  lisp-spike/    # same exception, the same questions on a Lisp VM of ae's own, in safe Rust: Ashilla, until phase 6a (docs/spikes/lisp.md)
+  lisp-spike/    # exception: in the workspace so its tests run in CI; ae doesn't use it yet. Ashilla, until phase 6a (docs/spikes/lisp.md, ADR 0025)
 ```
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —

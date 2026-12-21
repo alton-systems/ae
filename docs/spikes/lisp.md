@@ -7,7 +7,9 @@ stopped, and what it costs. Then the follow-up questions the Luau
 spike added: capabilities as objects, a REPL inside ae, and tail calls.
 Two more are new: edits as transactions, and live reloading. Like the
 other two, this is a test, not a feature: nothing in the `ae` binary
-changed. The code is in `spikes/lisp-spike`, beside the other two.
+changed. The code is in `spikes/lisp-spike`. The other two spikes'
+code was removed on 2026-12-21; the last section maps each of their
+tests to its counterpart here.
 Its tests run in CI with the rest of the workspace, and its benchmark
 runs as its own CI step.
 
@@ -621,3 +623,54 @@ language is meant to stay small. It would need:
 - `spikes/lisp-spike/benches/cost.rs`: question 3.
 - `spikes/lisp-spike/fuzz/`: the libFuzzer targets
   (`cargo +nightly fuzz run reader`, or `eval`).
+
+## Where the Steel and Luau spikes' tests went
+
+`spikes/steel-spike` and `spikes/luau-spike` were removed on
+2026-12-21, once ADR 0025 was decided. Every test in them has a
+counterpart here. A test marked *control* showed a weakness of that
+engine; its counterpart shows the same move failing here, or the
+feature it abused not existing. Test files are under
+`spikes/lisp-spike/tests/`.
+
+| Steel spike | Luau spike | Here |
+|---|---|---|
+| `b_reads_through_its_declared_capability` | same | `attacks.rs`: same |
+| `a_cannot_call_fs_read_by_name` | same | `attacks.rs`: same |
+| `a_cannot_reach_the_file_system_by_reflection`, control `steel_sandboxed_engine_still_spawns_processes`, `ffi_is_not_compiled_in` | `a_cannot_reach_the_file_system_by_reflection`, `macros_and_ffi_do_not_exist_in_luau` | `attacks.rs`: `a_cannot_reach_the_file_system_by_reflection`, which tries every name that reaches files, processes, environments, FFI or the engine in Scheme, Lua, Luau and Steel |
+| `a_sees_no_module_object`, `require_is_refused_by_the_host_check`, control `require_reads_files_without_the_check` | `a_has_no_module_loader`, control `mlua_default_require_reads_files` | `attacks.rs`: `a_has_no_module_loader` |
+| `a_cannot_name_b_globals` | same | `attacks.rs`: same |
+| `a_redefining_builtins_and_macros_does_not_reach_b` | `a_cannot_change_builtins_even_in_its_own_vm`, control `without_the_sandbox_a_package_can_patch_its_builtins` | `attacks.rs`: `a_cannot_change_builtins_even_in_its_own_engine`; `live.rs`: `a_module_cannot_change_itself_at_run_time` |
+| control `steel_shared_modules_carry_a_closure_into_another_engine` | `builtin_tables_are_per_vm` | `attacks.rs`: `base_libraries_are_per_engine` |
+| `a_closure_sent_to_b_is_refused_by_the_host`, control `a_closure_run_by_b_uses_b_authority` | `a_closure_sent_to_b_is_refused_by_the_host`, `a_closure_cannot_enter_b_vm_at_all` | `attacks.rs`: `a_closure_sent_to_b_is_refused_by_the_host` |
+| `a_has_no_eval` | `loadstring_runs_with_the_package_own_authority` | `attacks.rs`: `eval_in_runs_with_only_what_it_is_given` |
+| — | `a_cannot_load_bytecode`; `repl.rs`: `bytecode_never_loads_as_source`, control `binary_mode_would_load_bytecode` | `attacks.rs`: `there_is_no_bytecode_to_load` |
+| `a_macro_cannot_reach_fs_read`, `defmacro_has_no_kernel_in_the_light_engine`, control `defmacro_escapes_on_steel_engines_with_a_kernel` | `fennel.rs`: `the_compiler_runs_inside_the_sandboxed_vm`, `a_macro_has_at_most_the_package_authority` | `attacks.rs`: `macros_run_no_code_when_they_expand`; `repl.rs`: `expanding_a_macro_runs_nothing` |
+| `a_closure_from_b_is_refused_by_the_host`, control `a_global_closure_from_b_runs_against_a_globals` | `a_closure_from_b_is_refused_by_the_host`, `a_closure_from_b_cannot_enter_a_vm_at_all` | `attacks.rs`: `a_closure_from_b_is_refused_by_the_host` |
+| `plain_data_crosses` | same | `attacks.rs`: same; `properties.rs`: `data_crosses_into_a_package_and_back_unchanged` |
+| control `a_captured_closure_from_b_is_authority` | — | `attacks.rs`: `passing_authority_on_purpose_goes_through_the_host_and_is_recorded` (closure passing, as delegation) |
+| control `a_package_can_panic_the_host` | `a_package_cannot_panic_the_host` | `attacks.rs`: `a_package_cannot_panic_the_host`; `fuzz_smoke.rs` and the fuzz targets |
+| — | `capabilities.rs`: `b_reads_with_its_capability_and_with_a_narrowed_one`, `a_can_build_a_lookalike_but_it_is_not_authority`, `code_b_runs_with_a_narrowed_capability_stays_narrow`, `a_narrowed_capability_cannot_be_widened`, `the_host_delegates_a_narrowed_capability`, `the_host_can_grant_a_narrowed_capability_at_load` | `capabilities.rs`: same names |
+| — | `capabilities.rs`: `a_method_called_with_a_forged_self_is_refused` | `capabilities.rs`: `nothing_but_a_capability_works_as_one` |
+| — | `capabilities.rs`: `no_capability_is_reachable_from_any_table`, `a_cannot_reach_one_through_environments` | `capabilities.rs`: `no_procedure_reaches_into_a_closure` |
+| — | `capabilities.rs`: `a_capability_shows_nothing_through_its_metatable`, `the_string_metatable_is_no_channel` | `capabilities.rs`: `a_capability_shows_nothing` |
+| — | `capabilities.rs`: control `inside_one_vm_getfenv_climbs_to_the_caller` | `capabilities.rs`: `code_b_runs_cannot_climb_to_b_authority` |
+| — | `capabilities.rs`: `a_capability_cannot_be_passed_between_vms_directly` | `capabilities.rs`: `a_capability_cannot_be_passed_between_packages_directly` |
+| `interrupt.rs`: `an_infinite_loop_is_interrupted_and_the_engine_survives` | `an_infinite_loop_is_interrupted_and_the_vm_survives` | `interrupt.rs`: `an_infinite_loop_is_interrupted_and_the_engine_survives`, `an_infinite_loop_runs_out_of_fuel_without_a_watchdog` |
+| `deep_recursion_is_interrupted_by_time` | `deep_recursion_hits_luau_stack_limit` | `interrupt.rs`: `deep_recursion_is_bounded_by_the_memory_budget`; `tail_calls.rs`: `deep_recursion_not_in_tail_position_runs_out_of_memory` |
+| `a_call_within_budget_is_not_interrupted` | same | `interrupt.rs`: same |
+| `interrupting_one_package_leaves_the_other_running` | same | `interrupt.rs`: same |
+| `a_single_long_primitive_holds_the_interrupt_until_it_returns` | same | `interrupt.rs`: `a_long_builtin_is_charged_before_it_runs` |
+| — | `a_runaway_that_catches_the_interrupt_is_still_stopped`, control `a_one_shot_interrupt_can_be_caught_and_ignored` | `interrupt.rs`: `a_runaway_that_catches_errors_is_still_stopped`, `running_out_of_fuel_or_memory_cannot_be_caught_either`, `the_interrupt_stays_on_until_the_host_clears_it` |
+| `memory.rs`: `a_memory_budget_stops_runaways` | `unbounded_allocation_stops_at_the_vm_limit` | `memory.rs`: `unbounded_allocation_stops_at_the_budget` |
+| `a_huge_single_allocation_aborts_the_host` | `a_huge_single_allocation_is_an_error_not_an_abort` | `memory.rs`: `a_huge_single_allocation_is_an_error_not_an_abort` |
+| — | `one_vm_running_out_leaves_the_other_alone` | `memory.rs`: `one_engine_running_out_leaves_the_other_alone` |
+| — | `repl.rs`: `lines_compile_apart_and_run_in_the_package`, `a_line_has_the_package_authority_and_no_more` | `repl.rs`: `definitions_persist_and_a_redefinition_replaces`, `a_line_has_the_package_authority_and_no_more` |
+| — | `repl.rs`: `macros_run_in_a_compiler_that_holds_nothing`, `a_runaway_macro_is_interrupted_and_the_repl_goes_on`, `a_runaway_line_is_interrupted_in_the_package` | `repl.rs`: `expanding_a_macro_runs_nothing`, `a_runaway_macro_is_stopped_and_the_repl_goes_on`, `a_runaway_line_is_stopped_and_the_repl_goes_on` |
+| — | `tail_calls.rs`: control `luau_has_no_proper_tail_calls`, `fennel_tail_recursion_overflows_like_plain_luau`, `a_self_tail_call_as_a_loop_runs_at_any_depth`, `mutual_tail_calls_need_a_trampoline`, `the_overflow_is_an_error_and_the_vm_survives` | `tail_calls.rs`: `self_tail_calls_run_at_any_depth_in_constant_memory`, `mutual_tail_calls_need_no_trampoline`, `a_tail_call_runs_in_a_bounded_memory_budget`, `deep_recursion_not_in_tail_position_runs_out_of_memory` |
+| the minimap in the bench | `fennel.rs`: `the_minimap_in_fennel_matches_rust_in_the_vm_and_precompiled` | `minimap.rs`: `the_minimap_matches_rust`, and the bench |
+
+One Luau test has no counterpart, because it tested no attack:
+`fennel.rs`'s `what_breaks_is_everything_that_reads_files`, which
+listed the parts of Fennel's library that need files. No Fennel runs
+here.

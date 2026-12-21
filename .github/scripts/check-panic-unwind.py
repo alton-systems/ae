@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fails if any build of ae could be made with panic = "abort".
 
-ae catches panics at its boundaries: mlua turns a value passed to the
-wrong VM into a panic, and ADR 0025 has ae catch it rather than die
-(docs/spikes/luau.md). That only works if panics unwind. This checks
+ae catches panics where a package meets the host: a bug in the light
+tier's VM, Ashilla, should end that package's call, not ae (ADR 0025,
+decision 3). That only works if panics unwind. This checks
 every place Cargo takes the panic strategy from, in this repository:
 
 - [profile.*] in every Cargo.toml (Cargo only reads the root one, but a

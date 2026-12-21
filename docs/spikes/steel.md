@@ -3,9 +3,11 @@
 Three questions to answer before Steel becomes ae's light extension
 tier: whether packages can take authority from each other, whether a
 runaway package can be stopped, and what it costs. This was a test, not
-a feature: nothing in the `ae` binary changed. The code is in
-`spikes/steel-spike`; its tests run in CI with the rest of the
-workspace, and its benchmark runs as its own CI step.
+a feature: nothing in the `ae` binary changed. The code was in
+`spikes/steel-spike`. It was removed on 2026-12-21, once ADR 0025 was
+decided and every test had a counterpart in `spikes/lisp-spike`
+([`lisp.md`](lisp.md) maps them); it is in the repository's history
+up to that change. This report stays as the record.
 
 The decision this feeds is
 [ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md). A second
