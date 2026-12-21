@@ -96,6 +96,7 @@ crates/
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
+  steel-spike/   # exception: in the workspace so its tests run in CI; ae doesn't use it (docs/spikes/steel.md)
 ```
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —
