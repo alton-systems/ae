@@ -12,7 +12,7 @@ workspace, and its benchmark runs as its own CI step.
 The decision this feeds is
 [ADR 0025](../decisions/0025-steel-for-the-light-tier.md), still
 Proposed, and decided only after a third spike: a small Lisp VM of
-ae's own, in safe Rust.
+ae's own, in safe Rust ([`lisp.md`](lisp.md)).
 
 ## Setup
 
