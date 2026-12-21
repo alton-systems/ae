@@ -113,6 +113,7 @@ exists:
 ## Related decisions (added 2026-12-14)
 
 - docs/decisions/0020-reader.md — PDF rendering as a heavy piece: a separate helper process (§3), which also keeps MuPDF's AGPL out of the nas binary.
+- docs/decisions/0025-steel-for-the-light-tier.md (Proposed, 2026-12-21) — the Steel spike's answer: light packages in-process only when official; third-party packages in the heavy tier.
 
 ## Amendment (2026-12-16, zigen is the first piece)
 
