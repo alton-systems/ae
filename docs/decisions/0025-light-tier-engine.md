@@ -1,120 +1,140 @@
-# 0025 — Steel for the light tier, with limits
+# 0025 — The light tier's engine: Luau, not Steel
 
 - **Status:** Proposed
-- **Date:** 2026-12-21
+- **Date:** 2026-12-21. Revised 2026-12-21 with the Luau spike. The
+  first draft proposed Steel with limits, and was called "Steel for
+  the light tier, with limits".
 
 ## Context
 
 The platform of pieces ([ADR 0019](0019-platform-of-pieces.md)) has
-two tiers of packages. Light packages are written in Steel and run
-inside ae. Heavy packages run as separate processes. The provisional
-direction for Steel (16/12/2026) set three conditions:
+two tiers of packages. Light packages run inside ae, and heavy
+packages run as separate processes. The provisional direction
+(16/12/2026) set three conditions:
 
 - capabilities are the only boundary, and the runtime enforces them;
   hiding functions doesn't count;
 - nothing runs or gains authority without authorization;
 - heavy things run as separate processes.
 
-The fallback was **plan B**: if Steel can't isolate packages, third-party
-packages go to the heavy tier, where the operating system isolates
-them.
+The fallback was **plan B**: if the engine can't isolate packages,
+third-party packages go to the heavy tier, where the operating system
+isolates them.
 
-The spike in [`docs/spikes/steel.md`](../spikes/steel.md) tested this
-against `steel-core` 0.8.3. Its tests run in CI (`spikes/steel-spike`).
-The findings that decide this ADR:
+ADR 0019 assumed the light tier would be Steel. Two spikes asked the
+same three questions of two engines, with the same model (a host, one
+engine per package, A with no effects, B with `fs.read`), the same
+attacks, the same runaway code and the same 10,000-line minimap:
 
-1. **Steel doesn't isolate by itself.** Every engine Steel offers lets
-   a package that declared no effects read any file or start a process:
-   - `Engine::new_sandboxed()` still has `steel/process`;
-   - `defmacro` runs at compile time in a kernel engine that has
-     `Engine::new`, `eval` and `command`, even inside
-     `Engine::new_raw()`;
-   - `require` reads any file at compile time, and its errors leak the
-     contents.
-2. **We can build an engine that holds, but only with five rules in
-   the host:**
-   - build bottom-up from `new_raw_no_kernel` with an allowlist;
-   - never register module objects, which are shared and writable
-     across engines;
-   - refuse `require` in source;
-   - let only plain data cross between packages, because a closure that
-     crosses runs with the authority of the engine that calls it;
-   - catch panics.
+- [`docs/spikes/steel.md`](../spikes/steel.md): `steel-core` 0.8.3;
+- [`docs/spikes/luau.md`](../spikes/luau.md): Luau 0.748 through mlua
+  0.12.3, with Fennel 1.6.1 on top.
 
-   With those rules, the 22 attack tests pass. Each rule works around a
-   Steel internal that could change in any release, and a test proves
-   that every one of them is needed.
-3. **Some things can't be stopped in-process.** A single huge
-   allocation aborts ae. A memory-safety bug in about 97,000 lines of
-   VM, with 252 `unsafe` sites, is an escape.
-4. **Interrupting works for code in the VM** (about 30 µs to land, and
-   the engine stays usable). Interrupting doesn't work for a single
-   long primitive. Steel has no memory budget and no recursion limit:
-   the host has to count allocations itself, as the spike does.
-5. **Steel is cheap to start and call, and slow at computing.**
-   - One light engine: 1.4 ms and 3.1 MiB. Ten: 13 ms and 31 MiB, next
-     to ae's 6 ms and 10 MiB today.
-   - A call to Steel and back: 0.12 to 0.17 µs.
-   - The minimap of 10,000 lines: 161 ms in Steel, 1.3 ms in Rust.
-6. **Steel's standard prelude can't be offered.** It needs
-   `steel/meta`, which is an escape hatch, so light packages get a
-   smaller language with a prelude of our own.
+Both spikes' tests run in CI (`spikes/steel-spike`,
+`spikes/luau-spike`).
+
+| | Steel | Luau |
+|---|---|---|
+| **1. Isolation** | partly. Every engine Steel offers leaks: `new_sandboxed` can start processes, `defmacro` runs in a kernel with full authority, `require` reads and leaks files, builtin modules are shared and writable across engines. Holds only with five host rules, each working around a Steel internal | yes. Most attacks are stopped by construction: no file or process functions, read-only builtins in sandbox mode, one heap per VM, values that can't cross VMs. Three host rules: remove mlua's default `require`, turn on sandbox mode, copy only plain data |
+| Package panics the host | yes | none found |
+| Compile-time code | `defmacro`: more authority than the package | none in Luau; Fennel's macros run in the package's own VM, with less than the package's authority |
+| Unprotectable in-process | a VM bug (97k lines of Rust, 252 `unsafe` sites); one huge allocation aborts ae | a VM bug (63k lines of C++, plus mlua's `unsafe`); Luau is designed for, and run at scale on, untrusted code |
+| **2. Runaways** | partly. Loops interrupted (about 27 µs). No recursion limit, no memory limit: the host counts with a global allocator. A huge allocation aborts | yes. Loops interrupted (about 30 µs). Stack limit built in. Memory limit per VM built in: a huge allocation is an error |
+| One long builtin | not interruptible | not interruptible, but bounded by the memory limit |
+| **3. Cost: one engine** | 1.4 ms, 3.1 MiB | 0.14–0.25 ms, 0.45 MiB |
+| Ten packages | 12.7 ms, 30.7 MiB | 0.75–1.9 ms, 4.7 MiB |
+| Call and return | 0.12–0.17 µs | 0.07–0.37 µs |
+| Minimap of 10,000 lines (Rust: about 1.2 ms) | 161 ms (130×) | 21.6 ms (19×) |
+| Build | 69 crates, pure Rust, 30 s clean release | 6 crates and a C++17 compiler, 57 s clean release |
+| Language for package authors | a Scheme without Steel's standard library, which can't be offered safely | Luau as shipped (typed, gradual); a Lisp is still available through Fennel |
+
+Fennel on Luau:
+
+- **The compiler runs inside the sandboxed VM, and its macros are
+  safe.**
+- **What breaks is everything that reads files** (`import-macros`,
+  `include`, `dofile`).
+- **Loading the compiler into each package costs 14.5 ms and 1.6 MiB,
+  and code it compiles in the VM runs at half speed:** its `setfenv`
+  turns off Luau's fast paths.
+- **Compiled once on the host, Fennel runs at Luau's speed.**
 
 ## Decision
 
-**Adopt Steel for the light tier, with limits: only official packages
-run in-process. Third-party packages go to the heavy tier (plan B)**
-until the conditions below are met.
+**Luau is the light tier's engine. Steel is not adopted.** Fennel is
+supported as a source language, compiled to Luau at install time.
 
-1. **In-process means official.** A package runs in ae's process only
-   if it ships with ae, or comes from a source ae trusts the way it
-   trusts its own code: reviewed, and pinned by hash. For these
-   packages, capabilities are **least privilege**. They contain bugs
-   and keep each package's effects visible and enforced. They are not
-   a defence against a malicious author.
-2. **Everything else is a heavy package.** A third-party package runs
-   as a separate process and talks to ae over the protocol. It can
-   still be written in Steel: the process embeds its own Steel, with
-   its effects granted by the protocol. The OS boundary is what makes
-   it safe to install. `ae install` (ADR 0019 §3) installs third-party
-   packages into this tier.
-3. **The light engine follows the spike's five host rules**
-   (`docs/spikes/steel.md`, question 1), and ae's test suite keeps the
-   attack tests, so a Steel upgrade that breaks a rule fails CI.
-4. **Every call into a package runs under a budget:** a time watchdog
-   on Steel's interrupt flag, and a memory watchdog over a counting
-   global allocator. A package whose call panics is unloaded, and the
-   user is told.
-5. **Hot work stays in Rust.** Packages decide and compose. Anything
-   that walks a whole buffer runs as a host primitive the package
-   calls, behind an effect like any other.
-6. **Packages load lazily**, on the first command or event that needs
-   them, so their cost doesn't add up at startup.
+1. **Each light package runs in its own Luau VM**, built as the spike
+   builds it:
+   - mlua's `luau` feature;
+   - the safe standard library, without mlua's default `require`;
+   - the host functions for the package's declared effects (ADR 0019
+     §2), and nothing else;
+   - then sandbox mode, a memory limit, and an interrupt handle.
+2. **Every call into a package runs under a time budget.** A watchdog
+   arms the VM's interrupt. The memory limit is set per package, from
+   its manifest within a ceiling ae sets.
+3. **Only plain data crosses between packages**, copied by the host.
+   No functions, no metatables, no cycles. The host never loads
+   bytecode it didn't produce itself.
+4. **Third-party packages may run in-process.** Two things make that
+   reasonable now, where it wasn't with Steel:
+   - every attack in the spike either failed by construction or was
+     covered by a rule the host keeps in one place;
+   - the engine is designed to run untrusted code.
 
-**Conditions to revisit point 1** (letting third-party packages run
-in-process). All of these would have to hold:
+   `ae install` (ADR 0019 §3) shows a package's effects before
+   installing, as planned. The heavy tier stays for packages that
+   need what a VM can't safely give: long computations, native code,
+   processes, or a crash that must not take ae with it.
+5. **Fennel is compiled on the host, not in the package.** `ae install`
+   (or a build step for official packages) compiles `.fnl` to Luau in
+   a throwaway sandboxed VM, and resolves `import-macros` and `include`
+   from the package's own files. The package's VM never loads the
+   compiler.
+6. **Hot work stays in Rust.** Packages decide and compose. Anything
+   that walks a whole buffer is a host function the package calls,
+   behind an effect like any other.
+7. **The attack tests move into ae's own test suite** when the real
+   integration lands, so an mlua or Luau upgrade that weakens a rule
+   fails CI.
 
-- Steel offers a capability-safe engine upstream: no compile-time
-  kernel with authority, no file reads by `require` unless the host
-  provides them, and modules that belong to one engine.
-- Steel has a heap limit per engine, and its primitives check sizes
-  before allocating.
-- An independent review of the VM's `unsafe` code finds nothing
-  exploitable.
+**Steel is rejected** for the light tier:
+
+- its isolation depends on five workarounds around its internals;
+- one allocation can abort ae;
+- it is 7 times slower than Luau on the same code;
+- it can't offer its own standard library.
+
+The first draft's fallback ("only official packages in-process") is
+no longer needed with Luau.
+
+**Conditions that would reopen this:**
+
+- a Luau or mlua release that breaks one of the spike's rules (sandbox
+  mode, the memory limit, the interrupt, VM-bound values) without a
+  replacement;
+- a published sandbox escape in Luau that isn't fixed promptly.
 
 ## Consequences
 
-- Third-party packages pay for a process: startup, a protocol, and no
-  direct access to the buffer. That's the price of not trusting their
-  authors, and it's the same price heavy packages already pay.
-- The protocol for heavy packages becomes the main extension surface,
-  not a niche. It needs its own ADR before `ae install` exists.
-- Official packages get a small Scheme without Steel's standard
-  library. If that turns out to be too little, the fix is to grow our
-  prelude from pure parts, never to load `steel/meta`.
-- ADR 0002 and ADR 0012 said Steel is MPL-2.0. `steel-core` 0.8.3 is MIT
-  OR Apache-2.0, which is compatible with ae's licence. Nothing
-  changes.
-- `spikes/steel-spike` stays in the workspace until the real
-  integration replaces it, so its tests keep checking each Steel
-  upgrade.
+- ae's build needs a C++17 compiler on every platform, and clean
+  release builds take longer (about 27 s more than with Steel on the
+  test machine).
+- Package authors write Luau, or Fennel compiled to Luau. The "Lisp
+  embutido" of the original roadmap (ADR 0006, ADR 0007 §6) becomes
+  Fennel. Where ADR 0007, ADR 0013 and ADR 0014 say Steel, they mean
+  the light tier's engine. For example, `(` on the command line
+  evaluates a Fennel expression, compiled by the host.
+- mlua panics when a value from one VM is passed to another. ae must
+  catch unwinds at the boundary, or make that mistake impossible in its
+  own API (only `transfer` ever touches two VMs).
+- Long builtins, such as pattern matching with heavy backtracking, are
+  only bounded by the memory limit and the builtins' own complexity.
+  If one turns out to matter, its host wrapper limits the input size.
+- `spikes/steel-spike` and `spikes/luau-spike` stay in the workspace
+  until the real integration replaces them. After that, steel-spike
+  can go.
+- ADR 0002 and ADR 0012 assumed Steel was MPL-2.0. In fact both
+  candidates are permissive: Steel is MIT OR Apache-2.0, and Luau, mlua
+  and Fennel are MIT. Nothing changes for ae's licence.

@@ -97,6 +97,7 @@ crates/
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 spikes/          # protótipos descartáveis, fora do workspace principal
   steel-spike/   # exception: in the workspace so its tests run in CI; ae doesn't use it (docs/spikes/steel.md)
+  luau-spike/    # same exception, the same questions on Luau and Fennel (docs/spikes/luau.md, ADR 0025)
 ```
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —
