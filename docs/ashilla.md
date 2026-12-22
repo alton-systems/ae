@@ -493,7 +493,7 @@ buffer as in a 100-line one.
 ```toml
 name = "lines"
 version = "0.1.0"
-licence = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later"
 description = "Move the lines the cursors and selections touch, one line down or up"
 effects = ["buffer.edit"]
 commands = ["move-line-down", "move-line-up"]
@@ -510,7 +510,7 @@ edge = "A linha já está na ponta."
 |---|---|
 | `name` | lowercase letters, digits and dashes; the engine's name |
 | `version` | `major.minor.patch` |
-| `licence` | an SPDX name ae can ship: `GPL-3.0-or-later`, or one compatible with it (`LGPL-3.0-or-later`, `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `MPL-2.0`) |
+| `license` | spelled as in Cargo and SPDX; an SPDX name ae can ship: `GPL-3.0-or-later`, or one compatible with it (`LGPL-3.0-or-later`, `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `MPL-2.0`) |
 | `description` | one line about it |
 | `effects` | what its commands may do, together: `fs.read`, `buffer.edit`. Each command declares its own, within these |
 | `commands` | the commands it defines, so ae knows what to load it for before it does. Its source must define exactly these |

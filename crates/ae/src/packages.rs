@@ -3,7 +3,7 @@
 //! manifest, and loaded the first time one of its commands runs.
 //!
 //! The manifest is what ae knows about a package before loading it:
-//! its name, version and licence, the effects its commands may have,
+//! its name, version and license, the effects its commands may have,
 //! the commands it defines (so ae knows what to load it for), and its
 //! messages by language.
 
@@ -23,7 +23,7 @@ const SHIPPED: &[(&str, &str)] = &[(
 pub struct Manifest {
     pub name: String,
     pub version: String,
-    pub licence: String,
+    pub license: String,
     pub description: String,
     /// What its commands may do, together.
     pub effects: Vec<Effect>,
@@ -41,7 +41,7 @@ pub struct Manifest {
 struct RawManifest {
     name: String,
     version: String,
-    licence: String,
+    license: String,
     description: String,
     effects: Vec<String>,
     commands: Vec<String>,
@@ -50,9 +50,9 @@ struct RawManifest {
     messages: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-/// The licences an official package may have: GPL-3.0-or-later, ae's
+/// The licenses an official package may have: GPL-3.0-or-later, ae's
 /// own, or one it can be combined with (docs/decisions/0012-licenca-gpl.md).
-const LICENCES: &[&str] = &[
+const LICENSES: &[&str] = &[
     "GPL-3.0-or-later",
     "LGPL-3.0-or-later",
     "MIT",
@@ -78,11 +78,11 @@ impl Manifest {
                 raw.version
             ));
         }
-        if !LICENCES.contains(&raw.licence.as_str()) {
+        if !LICENSES.contains(&raw.license.as_str()) {
             return Err(format!(
-                "{name}: licence {:?} isn't one ae can ship ({})",
-                raw.licence,
-                LICENCES.join(", ")
+                "{name}: license {:?} isn't one ae can ship ({})",
+                raw.license,
+                LICENSES.join(", ")
             ));
         }
         let effects = raw
@@ -118,7 +118,7 @@ impl Manifest {
         Ok(Manifest {
             name,
             version: raw.version,
-            licence: raw.licence,
+            license: raw.license,
             description: raw.description,
             effects,
             commands: raw.commands,
@@ -193,7 +193,7 @@ mod tests {
         let good = r#"
 name = "p"
 version = "1.0.0"
-licence = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later"
 description = "d"
 effects = ["buffer.edit"]
 commands = ["c"]
@@ -202,11 +202,13 @@ source = "p.ashl"
         assert!(Manifest::parse(good).is_ok());
         for (from, to, said) in [
             ("1.0.0", "1.0", "major.minor.patch"),
-            ("GPL-3.0-or-later", "Proprietary", "licence"),
+            ("GPL-3.0-or-later", "Proprietary", "license"),
             ("buffer.edit", "net", "unknown effect net"),
             ("[\"c\"]", "[]", "at least one command"),
             ("p.ashl", "../p.ashl", "beside the manifest"),
             ("description", "colour", "unknown field"),
+            // Spelled as Cargo and SPDX spell it.
+            ("license", "licence", "unknown field `licence`"),
         ] {
             let err = Manifest::parse(&good.replace(from, to)).unwrap_err();
             assert!(err.contains(said), "{to}: {err}");
@@ -225,7 +227,7 @@ source = "p.ashl"
             r#"
 name = "p"
 version = "1.0.0"
-licence = "MIT"
+license = "MIT"
 description = "d"
 effects = []
 commands = ["c"]
