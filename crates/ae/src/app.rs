@@ -12977,6 +12977,57 @@ mod tests {
         assert_eq!(app.status_message(), Some("Saved."));
     }
 
+    /// The limit on file size makes the write fail the way a full disk
+    /// does. It belongs to the whole process, so this test runs itself
+    /// again in a child of its own.
+    #[test]
+    #[cfg(unix)]
+    fn a_save_that_cannot_write_everything_leaves_the_file_as_it_was() {
+        const CHILD: &str = "AE_TEST_FILE_SIZE_LIMIT";
+        if std::env::var_os(CHILD).is_none() {
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("app::tests::a_save_that_cannot_write_everything_leaves_the_file_as_it_was")
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let output = String::from_utf8_lossy(&child.stdout);
+            assert!(child.status.success(), "{child:?}");
+            assert!(output.contains("1 passed"), "{output}");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        // Over the limit, and small enough to wait in the write buffer.
+        let original = "x".repeat(4000);
+        fs::write(&path, &original).unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.open_file(path.to_str().unwrap());
+        app.handle_key(key(KeyCode::Char('K'))); // end of the buffer
+        type_text(&mut app, " edited");
+        let limit = libc::rlimit {
+            rlim_cur: 1024,
+            rlim_max: 1024,
+        };
+        // SAFETY: plain calls, in a process that only runs this test.
+        // Ignoring the signal turns it into an error from the write.
+        unsafe {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &limit), 0);
+        }
+
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert!(
+            fs::read_to_string(&path).unwrap() == original,
+            "overwritten"
+        );
+        let message = app.status_message().unwrap();
+        assert!(message.contains("Error saving"), "{message}");
+        assert!(app.document().is_modified());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "leftovers");
+    }
+
     #[test]
     fn confirming_a_reload_counts_only_for_the_buffer_that_asked() {
         let dir = tempfile::tempdir().unwrap();

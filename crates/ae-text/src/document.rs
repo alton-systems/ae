@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::fs;
-use std::io::{self, BufReader, BufWriter};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -1894,7 +1894,12 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
         tmp.as_file().set_permissions(permissions)?;
     }
 
-    rope.write_to(BufWriter::new(tmp.as_file()))?;
+    // Flushed here because dropping a `BufWriter` ignores the error, and
+    // the end of the file would be lost.
+    let mut writer = BufWriter::new(tmp.as_file());
+    rope.write_to(&mut writer)?;
+    writer.flush()?;
+    drop(writer);
     tmp.as_file().sync_all()?;
     tmp.persist(&real_path).map_err(|err| err.error)?;
 
