@@ -6238,6 +6238,9 @@ impl App {
             return;
         };
 
+        // What you last typed may still be in memory, and the review
+        // looks for authors in the journal on disk.
+        self.flush_history();
         let (hunks, text, total_hunks, accepted, rejected) =
             self.compute_review_contents(checkpoint, &history_dir);
 
@@ -6682,6 +6685,7 @@ impl App {
         let Some(checkpoint) = checkpoints.iter().find(|c| c.id == checkpoint_id) else {
             return;
         };
+        self.flush_history();
         let (hunks, text, total_hunks, accepted, rejected) =
             self.compute_review_contents(checkpoint, &history_dir);
 
@@ -11794,6 +11798,27 @@ mod tests {
         let file = crate::test_files::edited_while_read(&root, &history_dir);
         app.checkpoint_new("before");
         crate::test_files::assert_the_edit_has_its_author(&history_dir, &file);
+    }
+
+    #[test]
+    fn what_you_just_typed_names_you_in_the_review() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "line\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+        let session = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        crate::hook::create_session_checkpoint(&history_dir, &root, session).unwrap();
+
+        type_text(&mut app, "new ");
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        assert_eq!(hunks[0].authors, [Author::User]);
     }
 
     /// An agent's session starts, in the hook's process, in the middle of
