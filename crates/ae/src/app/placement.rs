@@ -36,7 +36,12 @@ impl App {
             None => (RulePlace::Here, true),
         };
         let window = match self.window_showing(index) {
-            Some(window) => window,
+            Some(window) => {
+                if focus {
+                    self.come_from_here(window);
+                }
+                window
+            }
             None => {
                 let placed = match place {
                     RulePlace::Here => None,
@@ -127,12 +132,36 @@ impl App {
         window
     }
 
-    /// A window a rule already uses, showing another buffer.
+    /// A window a rule already uses, showing another buffer. If it was
+    /// the review's, the review ends, as when anything else takes its
+    /// window.
     fn reuse_window(&mut self, window: WindowId, uid: BufferUid) -> WindowId {
+        if self
+            .review
+            .as_ref()
+            .is_some_and(|session| session.window_id == window)
+        {
+            self.end_review_session();
+        }
         if let Some(index) = self.buffer_index_by_uid(uid) {
             self.set_window_buffer(window, index);
         }
+        self.come_from_here(window);
         window
+    }
+
+    /// Closing `window`, which a rule placed, will go back to where you
+    /// are now.
+    fn come_from_here(&mut self, window: WindowId) {
+        let here = self.active_window;
+        if window != here
+            && let Some(placed) = self
+                .windows
+                .get_mut(window)
+                .and_then(|window| window.placed.as_mut())
+        {
+            placed.origin = here;
+        }
     }
 
     /// Splits the active window for the buffer. `None`, and nothing
@@ -196,6 +225,7 @@ mod tests {
     use ratatui::layout::Rect;
 
     use super::*;
+    use crate::app::AnswerPart;
     use crate::window::{Arrangement, WindowTree};
 
     const SCREEN: Rect = Rect::new(0, 0, 100, 30);
@@ -344,6 +374,95 @@ open = "right"
             let here = shown(&app, app.active_window) == "*help*";
             assert_eq!(here, !splits, "{open} {width}x{height}");
         }
+    }
+
+    /// Shows a value of `>(` too long for the echo area.
+    fn evaluate_something_long(app: &mut App) {
+        let outcome = app.evaluate_ashilla("(vector->list (make-vector 60 12))");
+        app.show_ashilla_outcome(outcome);
+    }
+
+    #[test]
+    fn messages_values_and_answers_share_one_window_at_the_bottom() {
+        let mut app = app();
+        let text = app.active_window;
+        app.set_status_message("something happened");
+
+        app.press_keys("* >");
+        let bottom = app.active_window;
+        assert_ne!(bottom, text, "you asked for the messages: you go there");
+        assert_eq!(all_shown(&app), ["[no name]", "*messages*"]);
+        assert!((share_of_first(&app.arrangement) - 0.7).abs() < 0.001);
+
+        app.set_active_window(text);
+        evaluate_something_long(&mut app);
+        assert_eq!(all_shown(&app), ["[no name]", "*ashilla*"]);
+        assert_eq!(app.active_window, text, "you go on where you were");
+
+        app.show_answer(vec![
+            AnswerPart {
+                keys: "x".to_string(),
+                text: "word ".repeat(15),
+            };
+            4
+        ]);
+        assert_eq!(all_shown(&app), ["[no name]", "*answer*"]);
+        assert_eq!(app.active_window, text);
+        assert!(app.answer().is_none(), "not in the echo area too");
+
+        assert_eq!(app.arrangement.window_ids(), [text, bottom]);
+        app.press_keys("M-k");
+        assert_eq!(app.active_window, bottom);
+        app.press_keys("M-l # q k");
+        assert_eq!(app.arrangement.window_ids(), [text]);
+    }
+
+    #[test]
+    fn a_new_value_shows_from_its_first_line() {
+        let mut app = app();
+        app.open_special_buffer("ashilla", &"old\n".repeat(50));
+        app.set_active_window(app.arrangement.window_ids()[1]);
+        let (document, cursor) = app.document_and_cursor_mut();
+        document.set_cursor(cursor, 100);
+        app.open_special_buffer("ashilla", &"new\n".repeat(50));
+        assert_eq!(app.cursor().position, 0);
+    }
+
+    #[test]
+    fn a_buffer_you_chose_in_the_bottom_window_is_never_replaced() {
+        let mut app = app();
+        let text = app.active_window;
+        app.set_status_message("something happened");
+        app.press_keys("* >");
+        let yours = app.active_window;
+        app.press_keys("* b RET");
+        assert_eq!(all_shown(&app), ["[no name]", "[no name]"]);
+
+        app.set_active_window(text);
+        evaluate_something_long(&mut app);
+        assert_eq!(shown(&app, yours), "[no name]");
+        assert_eq!(all_shown(&app), ["[no name]", "*ashilla*", "[no name]"]);
+    }
+
+    #[test]
+    fn only_an_answer_over_three_lines_leaves_the_echo_area() {
+        for (width, in_echo_area) in [(70, true), (34, true), (20, false)] {
+            let mut app = app();
+            app.set_last_window_area(Rect::new(0, 0, width, 30));
+            app.press_keys("? d w ;");
+            assert_eq!(app.answer().is_some(), in_echo_area, "{width}");
+            let windows = if in_echo_area { 1 } else { 2 };
+            assert_eq!(app.windows.len(), windows, "{width}");
+        }
+        // In its buffer, one part to a line, wrapped to the window.
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 20, 30));
+        app.press_keys("? d w ;");
+        app.press_keys("M-k");
+        assert_eq!(
+            app.document().full_text(),
+            "d w ; delete to\nthe next word\nd delete (verb)\nw word (unit)\n; right\n"
+        );
     }
 
     #[test]

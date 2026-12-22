@@ -10,3 +10,27 @@ size = 50
 [[window_rule]]
 buffer = "*scratch*"
 open = "here"
+
+# One window along the bottom for what ae says at length. These three
+# share it, and only the messages, which you asked for, take the focus.
+[[window_rule]]
+buffer = "*messages*"
+open = "below"
+size = 30
+share = "bottom"
+
+# A value or message too long for the echo area.
+[[window_rule]]
+buffer = "*ashilla*"
+open = "below"
+size = 30
+share = "bottom"
+focus = false
+
+# An answer of "?" too long for the echo area.
+[[window_rule]]
+buffer = "*answer*"
+open = "below"
+size = 30
+share = "bottom"
+focus = false

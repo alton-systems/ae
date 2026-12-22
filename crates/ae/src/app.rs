@@ -207,6 +207,13 @@ struct EvaluatedNote {
     value: String,
 }
 
+/// An answer of `?` too long for the echo area.
+pub(crate) const ANSWER: &str = "answer";
+/// The most lines of the echo area an answer takes; a longer one goes to
+/// `*answer*` (docs/decisions/0026-placement-notifications-scratchpad.md
+/// §2).
+const ANSWER_LINES: usize = 3;
+
 /// Where `>(` puts a result too long for the echo area.
 pub(crate) const ASHILLA: &str = "ashilla";
 
@@ -1214,7 +1221,20 @@ impl App {
     /// alone, unlike the old `self.active = index`, which was the
     /// only buffer pointer that existed.
     fn set_active_buffer_index(&mut self, index: usize) {
-        self.set_window_buffer(self.active_window, index);
+        self.choose_window_buffer(self.active_window, index);
+    }
+
+    /// Points `window_id` at the buffer you chose for it. If it shows
+    /// another one, the window becomes an ordinary one of yours: no rule
+    /// uses it again, and closing it is an ordinary close
+    /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
+    fn choose_window_buffer(&mut self, window_id: crate::window::WindowId, index: usize) {
+        if let Some(window) = self.windows.get_mut(window_id)
+            && window.buffer != index
+        {
+            window.placed = None;
+        }
+        self.set_window_buffer(window_id, index);
     }
 
     /// Points `window_id` at `new_buffer`, carrying each buffer's own
@@ -3475,6 +3495,36 @@ impl App {
         self.answer.as_deref()
     }
 
+    /// Shows an answer: in the echo area, until the next key, or in
+    /// `*answer*` when it would take more than [`ANSWER_LINES`] there.
+    fn show_answer(&mut self, parts: Vec<AnswerPart>) {
+        let screen = match self.last_window_area.width {
+            0 => 80,
+            width => usize::from(width),
+        };
+        if crate::ui::answer_lines(&parts, screen).len() <= ANSWER_LINES {
+            self.answer = Some(parts);
+            return;
+        }
+        // One part to a line, wrapped to the window it will open under,
+        // less the line numbers.
+        let window = self
+            .arrangement
+            .tiled_rects(self.last_window_area)
+            .into_iter()
+            .find(|(id, _)| *id == self.active_window)
+            .map_or(screen, |(_, rect)| usize::from(rect.width));
+        let width = window.saturating_sub(4).max(10);
+        let mut text = String::new();
+        for part in &parts {
+            for line in crate::ui::answer_lines(std::slice::from_ref(part), width) {
+                text.push_str(&line.to_string());
+                text.push('\n');
+            }
+        }
+        self.open_special_buffer(ANSWER, &text);
+    }
+
     /// `? <keys>`, once they resolve: what they do together, then what
     /// each one means, as the key system tells it.
     fn show_explanation(&mut self) {
@@ -3501,7 +3551,7 @@ impl App {
         {
             parts.pop();
         }
-        self.answer = Some(parts);
+        self.show_answer(parts);
     }
 
     /// `? Space`, with a command chosen: its description, every way to
@@ -3560,7 +3610,7 @@ impl App {
         parts.push(text(
             tr!(self.catalog, "explain-effect", "effect" => effect),
         ));
-        self.answer = Some(parts);
+        self.show_answer(parts);
     }
 
     /// `? ?`, `F1`, `>help`: the key system's manual, read-only.
@@ -3571,9 +3621,12 @@ impl App {
         };
         self.open_special_buffer(HELP, &manual);
         // Prose, whatever the `wrap` option says of code.
-        let index = self.active_buffer_index();
-        if self.buffers[index].special.as_deref() == Some(HELP) {
-            self.buffers[index].wrap_override.get_or_insert(true);
+        if let Some(help) = self
+            .buffers
+            .iter_mut()
+            .find(|b| b.special.as_deref() == Some(HELP))
+        {
+            help.wrap_override.get_or_insert(true);
         }
     }
 
@@ -7233,10 +7286,10 @@ impl App {
         // there: the file goes beside it.
         let target = if origin_window != review_window && self.windows.get(origin_window).is_some()
         {
-            self.set_window_buffer(origin_window, buffer_index);
+            self.choose_window_buffer(origin_window, buffer_index);
             origin_window
         } else if let Some(sibling) = self.arrangement.tree.sibling(review_window) {
-            self.set_window_buffer(sibling, buffer_index);
+            self.choose_window_buffer(sibling, buffer_index);
             sibling
         } else {
             self.split_from(
@@ -7844,7 +7897,7 @@ impl App {
     /// Opens the special buffer `name` with `text`: the one already
     /// open (its text brought up to date), or a new one. The window
     /// rules say where it goes.
-    fn open_special_buffer(&mut self, name: &str, text: &str) {
+    pub(crate) fn open_special_buffer(&mut self, name: &str, text: &str) {
         let index = match self
             .buffers
             .iter()
@@ -7856,7 +7909,11 @@ impl App {
                     let mut scratch = ae_text::Cursor::at_start();
                     document.replace_all(&mut scratch, text);
                     self.buffers[index].last_cursor = ae_text::Cursor::at_start();
+                    self.buffers[index].last_scroll = crate::wrap::ScrollAnchor::default();
                     self.clamp_windows_on_buffer(index);
+                    if self.buffers[index].kind == Some(BufferKind::Output) {
+                        self.show_from_the_top(index);
+                    }
                 }
                 index
             }
@@ -7869,6 +7926,17 @@ impl App {
             }
         };
         self.open_buffer(self.buffers[index].uid);
+    }
+
+    /// Every window on the buffer at `index` goes to its start: what it
+    /// says now has nothing to do with what was there.
+    fn show_from_the_top(&mut self, index: usize) {
+        for (_, window) in self.windows.iter_mut() {
+            if window.buffer == index {
+                window.cursors.set_single(ae_text::Cursor::at_start());
+                window.scroll = crate::wrap::ScrollAnchor::default();
+            }
+        }
     }
 
     /// The name the status line shows for the buffer in `window_id`
@@ -17419,10 +17487,9 @@ mod tests {
     fn a_long_ashilla_value_goes_to_its_buffer() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         eval_line(&mut app, "(vector->list (make-vector 60 12))");
-        assert_eq!(
-            app.buffers[app.active_buffer_index()].special.as_deref(),
-            Some(ASHILLA)
-        );
+        assert_eq!(text(&app), "", "the focus stays where it was");
+        app.set_active_window(app.arrangement.window_ids()[1]);
+        assert_eq!(app.active_buffer_special(), Some(ASHILLA));
         assert!(text(&app).starts_with("(12 12 12"));
         assert_eq!(
             app.status_message.as_deref(),
@@ -17557,6 +17624,7 @@ mod tests {
             "its text, not \"Told.\""
         );
         app.run_user_command("tell-long");
+        app.set_active_window(app.arrangement.window_ids()[1]);
         assert_eq!(text(&app), "first line\nsecond line");
         assert_eq!(app.active_buffer_special(), Some(ASHILLA));
     }

@@ -1,0 +1,23 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, 20, 20)"
+---
+ 1 line 1 of the tex
+ 2 line 2 of the tex
+ 3 line 3 of the tex
+ 4 line 4 of the tex
+ 5 line 5 of the tex
+ 6 line 6 of the tex
+ 7 line 7 of the tex
+ 8 line 8 of the tex
+ 9 line 9 of the tex
+10 line 10 of the te
+11 line 11 of the te
+12 line 12 of the te
+… [no name] [+]  1:1
+1 d w ; delete to   
+2 the next word     
+3 d delete (verb)   
+4 w word (unit)     
+5 ; right           
+*answer*         1:1

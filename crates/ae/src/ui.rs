@@ -1872,7 +1872,7 @@ fn draw_echo_area(frame: &mut Frame, area: Rect, lines: &[Line<'static>]) {
 /// row, the keys in the which-key's colour, on as many lines as it
 /// takes. A part that doesn't fit goes to the next line whole, so a key
 /// stays with its meaning; only one wider than the screen breaks.
-fn answer_lines(answer: &[AnswerPart], width: usize) -> Vec<Line<'static>> {
+pub(crate) fn answer_lines(answer: &[AnswerPart], width: usize) -> Vec<Line<'static>> {
     const BETWEEN: &str = " · ";
     let length = |text: &str| text.chars().count();
     let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
@@ -4338,6 +4338,32 @@ mod tests {
                 render_to_string(&mut app, width, 14)
             );
         }
+    }
+
+    /// ADR 0026 §2: one window along the bottom, for the messages, long
+    /// values and long answers.
+    #[test]
+    fn screen_with_the_bottom_window() {
+        let mut app = app_on_some_text();
+        render_to_string(&mut app, 60, 20);
+        app.set_status_message("Saved.");
+        app.press_keys("* >");
+        insta::assert_snapshot!(
+            "screen_with_the_messages_at_the_bottom",
+            render_to_string(&mut app, 60, 20)
+        );
+        app.press_keys("M-l");
+        app.open_special_buffer("ashilla", "first line\nsecond line");
+        insta::assert_snapshot!(
+            "screen_with_a_value_at_the_bottom",
+            render_to_string(&mut app, 60, 20)
+        );
+        render_to_string(&mut app, 20, 20);
+        app.press_keys("? d w ;");
+        insta::assert_snapshot!(
+            "screen_with_a_long_answer_at_the_bottom",
+            render_to_string(&mut app, 20, 20)
+        );
     }
 
     #[test]
