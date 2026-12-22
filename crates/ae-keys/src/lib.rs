@@ -24,6 +24,6 @@ pub use key_system::{KeySystem, KeySystemFiles};
 pub use keymap::{Binding, Keymap, KeymapError, ReplaceAction};
 pub use layout::Layout;
 pub use machine::{
-    Action, CatalogEntry, CommandTarget, ExplainedKey, Explanation, Machine, ModalState, Object,
-    PendingHint, SystemAction, Unit, Verb,
+    Action, CatalogEntry, CommandTarget, ExplainedKey, Explanation, HostCommand, Machine,
+    ModalState, Object, PendingHint, SystemAction, Unit, Verb,
 };

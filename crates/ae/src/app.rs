@@ -162,6 +162,9 @@ pub(crate) const REVIEW: &str = "review";
 pub(crate) const SPONSOR: &str = "sponsor";
 pub(crate) const MESSAGES: &str = "messages";
 pub(crate) const HELP: &str = "help";
+/// The palette area of the commands `init.ashl` defines: its title is
+/// the catalog key `palette-group-yours`.
+const USER_COMMANDS_GROUP: &str = "yours";
 /// Where `>(` puts a result too long for the echo area.
 pub(crate) const ASHILLA: &str = "ashilla";
 
@@ -552,6 +555,9 @@ pub struct App {
     /// Your session's Ashilla engine, for `>(`, made on first use
     /// (docs/decisions/0025-ashilla-for-the-light-tier.md).
     ashilla: crate::ashilla_host::Session,
+    /// Whether `init.ashl` was looked for yet: it loads on first need
+    /// (`ensure_init_loaded`), not when ae starts.
+    init_looked_for: bool,
     /// Every open window, keyed by a monotonic id — docs/decisions/
     /// 0015-windows.md §1. More than one window may point at the
     /// same `buffers` entry, each with its own cursor/scroll.
@@ -841,6 +847,7 @@ impl App {
             pick_list: None,
             answer: None,
             ashilla: crate::ashilla_host::Session::default(),
+            init_looked_for: false,
         }
     }
 
@@ -920,6 +927,17 @@ impl App {
         // cru deixaria passar o mesmo arquivo de configuração aberto
         // por um caminho diferente (revisão do PR #25).
         let saved_canonical = std::fs::canonicalize(path).ok()?;
+        if self
+            .init_path()
+            .and_then(|init| std::fs::canonicalize(init).ok())
+            .is_some_and(|init| init == saved_canonical)
+        {
+            self.init_looked_for = true;
+            return Some(
+                self.load_init()
+                    .unwrap_or_else(|| tr!(self.catalog, "ashilla-init-reloaded", "count" => self.ashilla.commands().len())),
+            );
+        }
         let is_config_file = [
             paths.user_dir.as_ref().map(|dir| dir.join("config.toml")),
             paths.user_dir.as_ref().map(|dir| dir.join("keymap.toml")),
@@ -2399,6 +2417,7 @@ impl App {
     }
 
     fn open_palette_for(&mut self, purpose: PalettePurpose) {
+        self.ensure_init_loaded();
         let catalog = self.modal.command_catalog(&self.catalog);
         self.palette = Some(Palette::new(purpose, catalog, &self.recent_commands));
     }
@@ -2690,6 +2709,7 @@ impl App {
         };
         match command_line.mode() {
             CommandLineMode::Name { .. } => {
+                self.ensure_init_loaded();
                 let catalog = self.modal.command_catalog(&self.catalog);
                 if let Some(command_line) = &mut self.command_line {
                     command_line.complete_name(&catalog);
@@ -2879,7 +2899,12 @@ impl App {
         };
         let source = format!("({text}");
         self.command_line = None;
-        match self.evaluate_ashilla(&source) {
+        let outcome = self.evaluate_ashilla(&source);
+        self.show_ashilla_outcome(outcome);
+    }
+
+    fn show_ashilla_outcome(&mut self, outcome: crate::ashilla_host::Outcome) {
+        match outcome {
             crate::ashilla_host::Outcome::Value(value) => self.show_ashilla_value(&value),
             crate::ashilla_host::Outcome::Failed(message) => {
                 self.set_status_message(tr!(self.catalog, "ashilla-failed", "error" => message));
@@ -2959,6 +2984,7 @@ impl App {
         if typed.is_empty() {
             return;
         }
+        self.ensure_init_loaded();
         let real_name = self.modal.resolve_command_alias(&typed).to_string();
         if command_line_spec(&real_name).is_some() {
             self.enter_command_line_arguments(real_name, String::new());
@@ -3020,8 +3046,89 @@ impl App {
                 }
             }
             ae_keys::CommandTarget::System(action) => self.dispatch_system_action(action),
+            ae_keys::CommandTarget::Host(name) => self.run_user_command(&name),
         }
         true
+    }
+
+    /// Where `init.ashl` lives: next to `config.toml`, in the user's
+    /// configuration directory. Never in a project: a project can't
+    /// run code in ae.
+    fn init_path(&self) -> Option<PathBuf> {
+        let dir = self.config_paths.as_ref()?.user_dir.as_ref()?;
+        Some(dir.join("init.ashl"))
+    }
+
+    /// Loads `init.ashl` the first time something needs its commands:
+    /// the palette, `? Space`, or a name on the command line. Its
+    /// errors are a message; ae runs on without its commands.
+    fn ensure_init_loaded(&mut self) {
+        if self.init_looked_for {
+            return;
+        }
+        self.init_looked_for = true;
+        if let Some(message) = self.load_init() {
+            self.set_status_message(message);
+        }
+    }
+
+    /// (Re)loads `init.ashl` and registers its commands. The message to
+    /// show if it failed; `None` if it loaded, or there is none.
+    fn load_init(&mut self) -> Option<String> {
+        let path = self.init_path()?;
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+            Err(err) => {
+                return Some(tr!(
+                    self.catalog,
+                    "ashilla-init-failed",
+                    "error" => format!("{}: {err}", path.display())
+                ));
+            }
+        };
+        let project_root = self.project_root().map(Path::to_path_buf);
+        let result = self.ashilla.load_init(&source, project_root.as_deref());
+        self.register_user_commands();
+        match result {
+            Ok(_) => None,
+            Err(error) => Some(tr!(self.catalog, "ashilla-init-failed", "error" => error)),
+        }
+    }
+
+    /// The commands `init.ashl` defined, into the catalog: the palette,
+    /// the command line and `? Space` find them there.
+    fn register_user_commands(&mut self) {
+        let commands = self
+            .ashilla
+            .commands()
+            .iter()
+            .map(|command| ae_keys::HostCommand {
+                name: command.name.clone(),
+                description: command.description.clone(),
+                group: USER_COMMANDS_GROUP.to_string(),
+            })
+            .collect();
+        self.modal.set_host_commands(commands);
+    }
+
+    /// Runs a command `init.ashl` defined, as `>(` runs a line: ae's
+    /// buffers lent for the call, its edits entered into the history.
+    fn run_user_command(&mut self, name: &str) {
+        let active = self.buffers[self.active_buffer_index()].uid.raw();
+        let lent = crate::ashilla_host::Lent {
+            buffers: std::mem::take(&mut self.buffers),
+            project_root: self.project_root().map(Path::to_path_buf),
+            history_dir: self.history_dir(),
+            applied: Vec::new(),
+        };
+        let (outcome, lent) = self.ashilla.run_command(name, lent, active);
+        self.buffers = lent.buffers;
+        self.enter_ashilla_edits(lent.applied);
+        if matches!(outcome, crate::ashilla_host::Outcome::Bug(_)) {
+            self.register_user_commands();
+        }
+        self.show_ashilla_outcome(outcome);
     }
 
     /// `Enter` na paleta, no modo de busca: fecha a sobreposição e
@@ -3100,10 +3207,33 @@ impl App {
             .map(|(keys, ctrl)| crate::ui::keys_text(&keys, ctrl))
             .collect();
         reached.push(format!(">{name}"));
-        let effect = crate::command_effects::effect_of(target);
-        let effect = self
-            .catalog
-            .get(crate::command_effects::catalog_key(effect));
+        let effects = match target {
+            ae_keys::CommandTarget::Host(name) => self
+                .ashilla
+                .command(name)
+                .map(|command| {
+                    command
+                        .effects
+                        .iter()
+                        .map(|effect| crate::ashilla_host::ae_effect(*effect))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            target => vec![crate::command_effects::effect_of(target)],
+        };
+        let effects = if effects.is_empty() {
+            vec![ae_commands::Effect::Pure]
+        } else {
+            effects
+        };
+        let effect = effects
+            .into_iter()
+            .map(|effect| {
+                self.catalog
+                    .get(crate::command_effects::catalog_key(effect))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         let text = |text: String| AnswerPart {
             keys: String::new(),
             text,
@@ -16764,5 +16894,175 @@ mod tests {
             "(string-append \"one\" (codes->string '(10)) \"two\")",
         );
         assert_eq!(text(&app), "one\ntwo");
+    }
+
+    // --- init.ashl: your commands ---
+
+    const INIT: &str = r#"
+;; Puts "> " at the start of the buffer.
+(define (quote-buffer)
+  (let ((b (map-ref caps 'buffer)))
+    (buffer-edit b (car (buffer-read b)) '((0 0 "> ")))))
+;; Tries to edit without declaring it.
+(define (sneaky)
+  (let ((b (map-ref caps 'buffer)))
+    (buffer-edit b (car (buffer-read b)) '((0 0 "!")))))
+(define (keep) (map-set! state 'kept (map-ref caps 'buffer)) 'kept)
+(define (use-kept)
+  (let ((b (map-ref state 'kept)))
+    (buffer-edit b (car (buffer-read b)) '((0 0 "?")))))
+(define commands
+  (list (list 'quote-buffer "Quote the whole buffer" '(buffer.edit) quote-buffer)
+        (list 'sneaky "Edits without saying so" '() sneaky)
+        (list 'keep "Keeps its capability" '(buffer.edit) keep)
+        (list 'use-kept "Uses a kept capability" '() use-kept)))
+"#;
+
+    fn app_with_init(source: &str) -> (App, tempfile::TempDir) {
+        let config = tempfile::tempdir().unwrap();
+        std::fs::write(config.path().join("init.ashl"), source).unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.attach_config(
+            ae_config::Config::default(),
+            Some(config.path().to_path_buf()),
+            None,
+        );
+        (app, config)
+    }
+
+    #[test]
+    fn init_ashl_loads_on_first_need_and_its_commands_reach_the_palette() {
+        let (mut app, _config) = app_with_init(INIT);
+        assert!(app.ashilla.commands().is_empty(), "not loaded at start");
+        app.press_keys("* SPC");
+        let palette = app.palette.as_ref().unwrap();
+        let entry = palette
+            .visible_entries()
+            .find(|entry| entry.name == "quote-buffer")
+            .expect("in the palette");
+        assert_eq!(entry.description, "Quote the whole buffer");
+        assert_eq!(entry.group.as_ref().unwrap().name, "yours");
+        assert_eq!(app.status_message, None);
+    }
+
+    #[test]
+    fn a_command_from_init_ashl_runs_from_the_command_line_as_yours() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let (mut app, _config) = app_with_init(INIT);
+        let history_dir = attached_full_history(&mut app, project.path(), state_home.path());
+        type_text(&mut app, "hello");
+        app.press_keys(">");
+        type_str(&mut app, "quote-buffer");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(text(&app), "> hello");
+        let last = journal_entries(&history_dir).pop().unwrap();
+        assert_eq!(last.author, Author::User);
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn a_command_gets_only_the_capabilities_it_declared_and_only_while_it_runs() {
+        let (mut app, _config) = app_with_init(INIT);
+        type_text(&mut app, "hello");
+        app.ensure_init_loaded();
+        app.run_user_command("sneaky");
+        let message = app.status_message.clone().unwrap();
+        assert!(message.starts_with("Ashilla:"), "{message}");
+        assert_eq!(text(&app), "hello");
+
+        app.run_user_command("keep");
+        app.run_user_command("use-kept");
+        let message = app.status_message.clone().unwrap();
+        assert!(message.contains("revoked"), "{message}");
+        assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn explaining_a_command_from_init_ashl_tells_its_effects() {
+        let (mut app, _config) = app_with_init(INIT);
+        app.ensure_init_loaded();
+        app.explain_command("quote-buffer");
+        let answer: Vec<String> = app
+            .answer()
+            .unwrap()
+            .iter()
+            .map(|part| format!("{}{}", part.keys, part.text))
+            .collect();
+        assert_eq!(answer[0], "quote-buffer: Quote the whole buffer");
+        assert!(answer.contains(&">quote-buffer".to_string()), "{answer:?}");
+        let effect = app.catalog().get("effect-write-buffer");
+        assert!(answer.last().unwrap().contains(&effect), "{answer:?}");
+    }
+
+    #[test]
+    fn an_error_in_init_ashl_is_a_message_and_ae_runs_on() {
+        for (source, said) in [
+            ("(define (f) ", "syntax"),
+            ("(car 1)", "car"),
+            ("(define commands '((1 2)))", "commands"),
+            (
+                "(define (f) 1) (define commands (list (list 'f \"F\" '(net) f)))",
+                "unknown effect net",
+            ),
+            // Whichever comes first: fuel, or the two-second budget.
+            ("(define (spin) (spin)) (spin)", "fuel|interrupted"),
+        ] {
+            let (mut app, _config) = app_with_init(source);
+            app.press_keys("* SPC");
+            let message = app.status_message.clone().unwrap_or_default();
+            assert!(message.starts_with("init.ashl: "), "{source}: {message}");
+            assert!(
+                said.split('|').any(|said| message.contains(said)),
+                "{source}: {message}"
+            );
+            assert!(app.ashilla.commands().is_empty());
+            app.handle_key(key(KeyCode::Esc));
+            type_text(&mut app, "still here");
+            assert_eq!(text(&app), "still here");
+        }
+    }
+
+    #[test]
+    fn saving_init_ashl_reloads_it_and_a_broken_one_keeps_the_commands_out() {
+        let (mut app, config) = app_with_init(INIT);
+        app.ensure_init_loaded();
+        assert_eq!(app.ashilla.commands().len(), 4);
+        let init = config.path().join("init.ashl");
+        std::fs::write(
+            &init,
+            "(define (f) 1) (define commands (list (list 'f \"F\" '() f)))",
+        )
+        .unwrap();
+        let message = app.reload_config_if_relevant(init.to_str().unwrap());
+        assert_eq!(message.as_deref(), Some("init.ashl reloaded: 1 command(s)"));
+        let names: Vec<_> = app
+            .modal
+            .host_commands()
+            .iter()
+            .map(|c| c.name.clone())
+            .collect();
+        assert_eq!(names, vec!["f"]);
+
+        std::fs::write(&init, "(define (f").unwrap();
+        let message = app
+            .reload_config_if_relevant(init.to_str().unwrap())
+            .unwrap();
+        assert!(message.starts_with("init.ashl: syntax"), "{message}");
+        assert!(app.modal.host_commands().is_empty());
+    }
+
+    #[test]
+    fn without_init_ashl_nothing_is_said() {
+        let config = tempfile::tempdir().unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.attach_config(
+            ae_config::Config::default(),
+            Some(config.path().to_path_buf()),
+            None,
+        );
+        app.press_keys("* SPC");
+        assert_eq!(app.status_message, None);
     }
 }

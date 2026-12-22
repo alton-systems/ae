@@ -241,6 +241,9 @@ config-error-unknown-language = { $key }: idioma desconhecido { $value } — use
 # direta (PR 4a).
 ashilla-failed = Ashilla: { $error }
 ashilla-bug = o Ashilla parou num bug da VM, e a sua sessão recomeçou: { $error }
+ashilla-init-failed = init.ashl: { $error }
+ashilla-init-reloaded = init.ashl recarregado: { $count } comando(s)
+palette-group-yours = Seus (init.ashl)
 ashilla-value-in-buffer = o valor está em *ashilla*
 command-line-shell-not-implemented = o executor de comandos com proveniência ainda não existe
 command-line-ai-not-implemented = a IA ainda não existe

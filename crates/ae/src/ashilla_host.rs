@@ -37,9 +37,13 @@ pub fn ae_effect(effect: Effect) -> AeEffect {
     }
 }
 
+/// The engine `init.ashl` runs in: your configuration. Its edits are
+/// yours too.
+pub const INIT_ENGINE: &str = "init";
+
 /// Who an engine's edits are by, in ae's history.
 pub fn author_of(engine: &str) -> Author {
-    if engine == SESSION_ENGINE {
+    if engine == SESSION_ENGINE || engine == INIT_ENGINE {
         Author::User
     } else {
         Author::Extension {
@@ -229,9 +233,123 @@ pub struct Session {
     engine: Option<ashilla::Package>,
     /// The buffer its `buffer` capability names.
     buffer: Option<u64>,
+    /// `init.ashl`'s engine, once loaded.
+    init: Option<ashilla::Package>,
+    commands: Vec<UserCommand>,
 }
 
+/// A command `init.ashl` defined.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserCommand {
+    pub name: String,
+    pub description: String,
+    /// What it may do: it gets the capabilities of these, and only for
+    /// the time it runs.
+    pub effects: Vec<Effect>,
+    run: ashilla::Data,
+}
+
+/// Fuel and time for loading `init.ashl`, and for one run of a command.
+const INIT_FUEL: u64 = 200_000_000;
+const INIT_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl Session {
+    fn host(&mut self, project_root: Option<&Path>) -> ashilla::Host {
+        self.host
+            .get_or_insert_with(|| ashilla::Host::new(file_system_root(project_root)))
+            .clone()
+    }
+
+    /// The commands `init.ashl` defined, as last loaded.
+    pub fn commands(&self) -> &[UserCommand] {
+        &self.commands
+    }
+
+    pub fn command(&self, name: &str) -> Option<&UserCommand> {
+        self.commands.iter().find(|command| command.name == name)
+    }
+
+    /// Loads `source` as `init.ashl`: a new engine, which replaces the
+    /// one before only if the whole file loads and its `commands` are
+    /// well formed. Returns how many commands it defines.
+    pub fn load_init(
+        &mut self,
+        source: &str,
+        project_root: Option<&Path>,
+    ) -> Result<usize, String> {
+        let host = self.host(project_root);
+        // The engine before must leave the host first: a name is one
+        // engine's. It comes back if the new one fails.
+        let previous = self.init.take();
+        drop(previous);
+        let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            load_init_engine(&host, source)
+        }));
+        match loaded {
+            Ok(Ok((engine, commands))) => {
+                let count = commands.len();
+                self.init = Some(engine);
+                self.commands = commands;
+                Ok(count)
+            }
+            Ok(Err(message)) => {
+                self.commands.clear();
+                Err(message)
+            }
+            Err(panic) => {
+                self.commands.clear();
+                Err(panic_message(panic.as_ref()))
+            }
+        }
+    }
+
+    /// Runs the command `name` from `init.ashl`, with the capabilities
+    /// of the effects it declared, granted for this run and revoked
+    /// after it: `buffer` for the active buffer (`buffer.edit`) and
+    /// `files` (`fs.read`).
+    pub fn run_command(&mut self, name: &str, lent: Lent, active: u64) -> (Outcome, Lent) {
+        let host = self.host(lent.project_root.as_deref());
+        let Some(command) = self.command(name).cloned() else {
+            return (Outcome::Failed(format!("no command named {name}")), lent);
+        };
+        let Some(engine) = self.init.as_mut() else {
+            return (Outcome::Failed("init.ashl isn't loaded".into()), lent);
+        };
+        let mut granted = Vec::new();
+        for effect in &command.effects {
+            let (cap_name, cap) = match effect {
+                Effect::BufferEdit => (
+                    "buffer",
+                    host.buffer_cap(BufferId::from_raw(active as usize)),
+                ),
+                Effect::FsRead => ("files", host.fs_cap()),
+            };
+            granted.push(cap);
+            if let Err(err) = engine.grant(cap_name, cap) {
+                granted.iter().for_each(|cap| host.revoke(*cap));
+                return (Outcome::Failed(err.to_string()), lent);
+            }
+        }
+        let (result, lent) = host.lend(lent, || {
+            engine.set_fuel(INIT_FUEL);
+            engine
+                .with_budget(INIT_BUDGET, |p| p.call_value(&command.run, &[]))
+                .value
+        });
+        granted.iter().for_each(|cap| host.revoke(*cap));
+        let outcome = match result {
+            Ok(Ok(value)) => Outcome::Value(value),
+            Ok(Err(ashilla::Error::Internal(message))) => Outcome::Bug(message),
+            Ok(Err(err)) => Outcome::Failed(err.to_string()),
+            Err(panic) => Outcome::Bug(panic_message(panic.as_ref())),
+        };
+        if matches!(outcome, Outcome::Bug(_)) {
+            self.init = None;
+            self.commands.clear();
+        }
+        (outcome, lent)
+    }
+
     /// Evaluates `source` in the session's engine, as a new version of
     /// its module, with `lent` doing the uses. `active` is the buffer
     /// `buffer` names in its `caps`; `files` is a read capability for
@@ -276,6 +394,96 @@ impl Session {
         }
         (outcome, lent)
     }
+}
+
+fn load_init_engine(
+    host: &ashilla::Host,
+    source: &str,
+) -> Result<(ashilla::Package, Vec<UserCommand>), String> {
+    let limits = ashilla::Limits {
+        memory: SESSION_MEMORY,
+        fuel: INIT_FUEL,
+    };
+    let mut engine = ashilla::Package::new(
+        INIT_ENGINE,
+        &[Effect::FsRead, Effect::BufferEdit],
+        host,
+        limits,
+    )
+    .map_err(|e| e.to_string())?;
+    engine
+        .with_budget(INIT_BUDGET, |p| p.run(source))
+        .value
+        .map_err(|e| e.to_string())?;
+    let commands = match engine.function("commands") {
+        Ok(data) => parse_commands(&data)?,
+        // No `commands`: a file of definitions only.
+        Err(ashilla::Error::Raised(_)) => Vec::new(),
+        Err(err) => return Err(err.to_string()),
+    };
+    Ok((engine, commands))
+}
+
+/// `commands`: a list of `(name description effects procedure)`, the
+/// name a symbol, the effects a list of `fs.read` and `buffer.edit`.
+fn parse_commands(data: &ashilla::Data) -> Result<Vec<UserCommand>, String> {
+    use ashilla::Data;
+    let Data::List(entries) = data else {
+        return Err("commands: expected a list of (name description effects procedure)".into());
+    };
+    let mut commands: Vec<UserCommand> = Vec::new();
+    for entry in entries {
+        let shape = || format!("commands: {entry} isn't (name description effects procedure)");
+        let Data::List(parts) = entry else {
+            return Err(shape());
+        };
+        let [
+            Data::Sym(name),
+            Data::Str(description),
+            effects,
+            run @ Data::Procedure(_),
+        ] = parts.as_slice()
+        else {
+            return Err(shape());
+        };
+        if !is_command_name(name) {
+            return Err(format!(
+                "commands: {name}: a command name is lowercase letters, digits and dashes"
+            ));
+        }
+        if commands.iter().any(|command| &command.name == name) {
+            return Err(format!("commands: {name} is defined twice"));
+        }
+        let effects = match effects {
+            Data::Nil => Vec::new(),
+            Data::List(effects) => effects
+                .iter()
+                .map(|effect| match effect {
+                    Data::Sym(s) if s == "fs.read" => Ok(Effect::FsRead),
+                    Data::Sym(s) if s == "buffer.edit" => Ok(Effect::BufferEdit),
+                    other => Err(format!(
+                        "commands: {name}: unknown effect {other}; the effects are fs.read and buffer.edit"
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            _ => return Err(shape()),
+        };
+        commands.push(UserCommand {
+            name: name.clone(),
+            description: description.clone(),
+            effects,
+            run: run.clone(),
+        });
+    }
+    Ok(commands)
+}
+
+fn is_command_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn new_session_engine(host: &ashilla::Host) -> Result<ashilla::Package, ashilla::Error> {
