@@ -60,6 +60,33 @@ impl From<OpenError> for io::Error {
     }
 }
 
+/// The original file's permissions couldn't be put on the file that
+/// replaces it. When the new ones would let more people in, the save is
+/// refused and this comes inside the `io::Error`; otherwise the file is
+/// saved and [`Document::permissions_not_kept`] tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PermissionsNotKept {
+    /// Unix mode bits, as `chmod` takes them.
+    pub original: u32,
+    pub new: u32,
+}
+
+impl PermissionsNotKept {
+    /// The refusal inside `err`, if that is what it carries.
+    pub fn of(err: &io::Error) -> Option<&PermissionsNotKept> {
+        err.get_ref()?.downcast_ref()
+    }
+}
+
+impl fmt::Display for PermissionsNotKept {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let PermissionsNotKept { original, new } = self;
+        write!(f, "permissions not kept: {original:o} would become {new:o}")
+    }
+}
+
+impl std::error::Error for PermissionsNotKept {}
+
 /// Posição lógica do cursor no documento: linha e coluna em caracteres,
 /// ambas 0-indexadas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -268,6 +295,8 @@ pub struct Document {
     /// chamado de propósito depois do aviso). Enquanto `true`, quem
     /// chama (`ae`) não deve salvar por cima sem perguntar.
     external_change_pending: bool,
+    /// See [`Document::permissions_not_kept`].
+    permissions_not_kept: Option<PermissionsNotKept>,
     /// Toda [`TextChange`] que passou por `apply()`/`undo()` desde a
     /// última `take_pending_changes()`, **em ordem** — uma fila, não
     /// um único valor: quem chama (`ae`) pode deixar passar
@@ -303,6 +332,7 @@ impl Document {
             disk_len: None,
             disk_snapshot: None,
             external_change_pending: false,
+            permissions_not_kept: None,
             pending_changes: Vec::new(),
             revision: 0,
         }
@@ -345,6 +375,7 @@ impl Document {
             disk_len,
             disk_snapshot,
             external_change_pending: false,
+            permissions_not_kept: None,
             pending_changes: Vec::new(),
             revision: 0,
         })
@@ -363,6 +394,13 @@ impl Document {
     /// e ainda não foi resolvida — ver o campo `external_change_pending`.
     pub fn external_change_pending(&self) -> bool {
         self.external_change_pending
+    }
+
+    /// What the last save did to the file's permissions, if it couldn't
+    /// keep them. They are never more open than they were: that save is
+    /// refused.
+    pub fn permissions_not_kept(&self) -> Option<PermissionsNotKept> {
+        self.permissions_not_kept
     }
 
     /// The file on disk right now, as its modification time and size:
@@ -385,7 +423,7 @@ impl Document {
         let Some(path) = self.path.clone() else {
             return Ok(false);
         };
-        write_atomic(&path, &self.rope)?;
+        self.permissions_not_kept = write_atomic(&path, &self.rope)?;
         self.saved_revision = self.history.current_revision();
         self.external_change_pending = false;
         if let Ok(metadata) = fs::metadata(&path) {
@@ -1871,7 +1909,9 @@ fn cursors_from_selection(selection: &Selection, len: usize) -> Cursors {
 /// o arquivo real ainda não existir, usa 0o666 como os demais editores
 /// (ex.: `File::create`) — o kernel aplica o umask do processo por
 /// cima, então o resultado típico é 0o644.
-fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
+///
+/// Returns the permissions it couldn't keep, if any ([`keep_permissions`]).
+fn write_atomic(path: &Path, rope: &Rope) -> io::Result<Option<PermissionsNotKept>> {
     let real_path = resolve_symlink_target(path)?;
     let dir = match real_path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
@@ -1893,15 +1933,13 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
         }
     }
     let tmp = builder.tempfile_in(dir)?;
-    // The umask took its bits off the permissions asked for above; they
-    // are set again on the open file, where it doesn't apply. Only if
-    // they differ: some file systems refuse any change of permissions.
     #[cfg(unix)]
-    if let Some(permissions) = original
-        && tmp.as_file().metadata()?.permissions() != permissions
-    {
-        tmp.as_file().set_permissions(permissions)?;
-    }
+    let not_kept = match original {
+        Some(original) => keep_permissions(tmp.as_file(), original, fs::File::set_permissions)?,
+        None => None,
+    };
+    #[cfg(not(unix))]
+    let not_kept = None;
 
     // Flushed here because dropping a `BufWriter` ignores the error, and
     // the end of the file would be lost.
@@ -1918,7 +1956,41 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
         let _ = dir_file.sync_all();
     }
 
-    Ok(())
+    Ok(not_kept)
+}
+
+/// Puts `original` on `file`, still empty, which was created with those
+/// permissions less the umask's bits. Here the umask doesn't apply, but
+/// a file system may refuse any change. Then the save is refused only
+/// if the file is more open than the original; if less, saving matters
+/// more, and what was lost is returned. `set` is
+/// `File::set_permissions`, or a test's refusal.
+#[cfg(unix)]
+fn keep_permissions(
+    file: &fs::File,
+    original: fs::Permissions,
+    set: impl Fn(&fs::File, fs::Permissions) -> io::Result<()>,
+) -> io::Result<Option<PermissionsNotKept>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if file.metadata()?.permissions() == original {
+        return Ok(None);
+    }
+    // Judged by the result, not by the error: some file systems ignore
+    // the change and say it worked.
+    let refused = set(file, original.clone()).err();
+    let lost = PermissionsNotKept {
+        original: original.mode() & 0o7777,
+        new: file.metadata()?.permissions().mode() & 0o7777,
+    };
+    if lost.new == lost.original {
+        return Ok(None);
+    }
+    tracing::warn!(error = ?refused, "{lost}");
+    if lost.new & !lost.original != 0 {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, lost));
+    }
+    Ok(Some(lost))
 }
 
 /// Se `path` for um symlink, segue a cadeia inteira até o arquivo real
@@ -2834,6 +2906,41 @@ mod tests {
             let saved = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(saved, mode, "{saved:o} instead of {mode:o}");
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn permissions_that_cannot_be_kept_only_refuse_a_more_open_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let refuses = |_: &fs::File, _| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        let ignores = |_: &fs::File, _| Ok(());
+        let keep = |original, new, set: &dyn Fn(&fs::File, fs::Permissions) -> io::Result<()>| {
+            let file = tempfile::tempfile().unwrap();
+            file.set_permissions(fs::Permissions::from_mode(new))
+                .unwrap();
+            keep_permissions(&file, fs::Permissions::from_mode(0o100_000 | original), set)
+        };
+
+        for set in [&refuses as &dyn Fn(&fs::File, _) -> _, &ignores] {
+            // Less open: saved, and told.
+            let lost = PermissionsNotKept {
+                original: 0o664,
+                new: 0o644,
+            };
+            assert_eq!(keep(0o664, 0o644, set).unwrap(), Some(lost));
+            // The same: nothing to tell.
+            assert_eq!(keep(0o644, 0o644, set).unwrap(), None);
+            // More open, even when it also loses something: refused.
+            for (original, new) in [(0o600, 0o644), (0o660, 0o604)] {
+                let err = keep(original, new, set).unwrap_err();
+                let refused = PermissionsNotKept { original, new };
+                assert_eq!(PermissionsNotKept::of(&err), Some(&refused));
+            }
+        }
+        let works = fs::File::set_permissions;
+        assert_eq!(keep(0o664, 0o644, &works).unwrap(), None);
+        assert_eq!(keep(0o600, 0o644, &works).unwrap(), None);
     }
 
     #[test]
