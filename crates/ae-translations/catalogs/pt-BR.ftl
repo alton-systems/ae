@@ -223,6 +223,7 @@ config-error-system-prefixes-table-leftover = [system_prefixes] não é mais lid
 config-error-resize-table-leftover = [resize] não é mais lido — o modo redimensionar acabou; "# +" e "# -" redimensionam a janela (crates/zigen/SPEC.md §5.8)
 config-error-commands-table-leftover = [commands] não é mais lido daqui — descrições de comando agora vêm de ~/.config/ae/i18n/<idioma>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = nome antigo { $old }, use { $new }
+config-error-changed-meaning = { $key } = { $name } ficou de fora: { $name } agora é outro comando; o que ele era se chama { $was }
 config-error-expected-table-at-root = esperava uma tabela na raiz
 config-error-unknown-theme-scope = escopo de tema desconhecido: { $scope } (veja docs/decisions/0010-destaque-de-sintaxe.md)
 config-error-expected-style-table = { $scope }: esperava uma tabela de estilo (fg/bg/bold/italic/underline/reverse)

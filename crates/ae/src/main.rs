@@ -400,15 +400,25 @@ fn startup_config_message(
             tr!(
                 catalog,
                 "config-warnings-prefix",
-                "details" => config_render::render_config_errors(catalog, &loaded.warnings)
+                "details" => on_one_line(catalog, &loaded.warnings)
             )
         }),
         Err(errors) => Some(tr!(
             catalog,
             "config-invalid-using-default",
-            "details" => config_render::render_config_errors(catalog, errors)
+            "details" => on_one_line(catalog, errors)
         )),
     }
+}
+
+/// The errors or warnings, for the echo area: one line, " · " between
+/// them (`ae --check-config` gives one a line).
+fn on_one_line(catalog: &ae_translations::Catalog, errors: &[ae_config::ConfigError]) -> String {
+    errors
+        .iter()
+        .map(|error| config_render::render_config_error(catalog, error))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Resolves and loads the interface catalog (docs/decisions/0016-
@@ -901,6 +911,23 @@ mod tests {
     /// fatal error and a non-fatal warning — show the translated
     /// Portuguese text, not `ConfigError`'s own English-only
     /// `Display` (docs/decisions/0016-i18n.md §2).
+    #[test]
+    fn several_config_warnings_share_one_line() {
+        let (catalog, _) = load_catalog(Some("en"), None);
+        let renamed = |old: &str, new: &str| {
+            ae_config::ConfigError::new(
+                "keymap.toml",
+                ae_config::ConfigErrorKind::RenamedAction {
+                    old: old.to_string(),
+                    new: new.to_string(),
+                },
+            )
+        };
+        let message = on_one_line(&catalog, &[renamed("a", "b"), renamed("c", "d")]);
+        assert!(!message.contains('\n'), "{message}");
+        assert_eq!(message.matches(" · ").count(), 1, "{message}");
+    }
+
     #[test]
     fn startup_config_message_with_a_pt_br_catalog_is_in_portuguese() {
         let (catalog, warnings) = load_catalog(Some("pt-BR"), None);
