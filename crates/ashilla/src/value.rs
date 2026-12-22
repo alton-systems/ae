@@ -31,10 +31,24 @@ pub(crate) enum Obj {
     Str(Rc<str>),
     Vector(Vec<Value>),
     Map(HashMap<Key, Value>),
-    /// Compiled code and the environment it was made in.
-    Closure(Code, Option<Handle>),
-    /// One frame of variables and its parent: what closures capture.
-    Env(Vec<Value>, Option<Handle>),
+    /// Compiled code and the upvalues it captured, in the order its
+    /// code names them (`Op::Upval`).
+    Closure(Code, Box<[Handle]>),
+    /// A variable a closure captured.
+    Upval(Upval),
+}
+
+/// A captured variable, as in Lua 5.0 ("The Implementation of Lua
+/// 5.0", section 5). While the function that declared it runs, the
+/// variable lives in that function's window of the value stack, and
+/// the upvalue points there (`Open`, an index into the stack). When
+/// the function returns, the value moves into the upvalue (`Closed`).
+/// Every closure that captures the variable shares the one upvalue, so
+/// `set!` is seen by all of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Upval {
+    Open(u32),
+    Closed(Value),
 }
 
 /// What a map can be keyed by: values compared by content.

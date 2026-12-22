@@ -235,6 +235,13 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    kept on the stack, fuel charged per basic block, the interrupt
    checked at back-edges and calls. That is a goal, not a condition.
 
+   **Progress (2026-12-21, phase 6a).** Variables live in a window of
+   the value stack, captured ones through Lua-style upvalues, so a call
+   allocates nothing; fuel and the interrupt are checked once per 64
+   instructions. The minimap went from 184 to 88 ms, and an interrupt
+   still lands in about a microsecond ([`lisp.md`](../spikes/lisp.md),
+   "The two costs, attacked").
+
 ### The name
 
 The language is **Ashilla**: "the Ashilla programming language".

@@ -217,8 +217,8 @@ running out of fuel or memory.**
 
 | Runaway | Steel | Luau | Ours (`tests/interrupt.rs`, `tests/memory.rs`) |
 |---|---|---|---|
-| Infinite loop | median 27 µs, max 92 µs | median 31 µs, max 253 µs | the interrupt is checked at every instruction: median 16–24 µs, max 100–160 µs (release, 20 runs, several runs of the bench) (`an_infinite_loop_is_interrupted_and_the_engine_survives`) |
-| Without a watchdog | runs forever | runs forever | **fuel**: one unit per instruction, plus each builtin's work. The call ends with "out of fuel" (`an_infinite_loop_runs_out_of_fuel_without_a_watchdog`) |
+| Infinite loop | median 27 µs, max 92 µs | median 31 µs, max 253 µs | the interrupt is checked at every instruction (once per 64 since phase 6a: see question 3): median 16–24 µs, max 100–160 µs (release, 20 runs, several runs of the bench) (`an_infinite_loop_is_interrupted_and_the_engine_survives`) |
+| Without a watchdog | runs forever | runs forever | **fuel**: one unit per instruction, plus each builtin's work (since phase 6a, charged once per 64 instructions). The call ends with "out of fuel" (`an_infinite_loop_runs_out_of_fuel_without_a_watchdog`) |
 | Deep recursion | **no limit** | stack limit, about 20,000 | **the memory budget**: every frame is charged 128 bytes. 20,125 frames fit in 4 MiB, 80,619 in 16 MiB (`deep_recursion_is_bounded_by_the_memory_budget`, `the_limit_on_deep_recursion_is_the_budget_not_a_fixed_depth`) |
 | Unbounded allocation | the host polls a global allocator | per-VM limit | per-engine budget, charged before allocating (`unbounded_allocation_stops_at_the_budget`) |
 | One huge allocation | **aborts the process** | an error | an error. A 1 TiB vector, a string doubled until it doesn't fit, and 10 million code points into one string all fail before allocating (`a_huge_single_allocation_is_an_error_not_an_abort`) |
@@ -336,6 +336,64 @@ The known next steps:
 Each is ordinary VM work. Together they might bring the minimap
 within a few times Luau, but this spike didn't measure that, and
 Luau's head start (an interpreter tuned for years) would stay.
+
+### The two costs, attacked (phase 6a)
+
+Phase 6a took on both, after reading piccolo (a Lua VM in safe Rust,
+MIT or CC0), Rhai's limits (MIT or Apache-2.0) and "The
+Implementation of Lua 5.0" (Ierusalimschy, de Figueiredo, Celes,
+2005). No code was brought in; the ideas, and where each came from:
+
+- **Checks once per batch of instructions** (from piccolo, whose
+  executor runs `VM_GRANULARITY` = 64 instructions and then charges
+  fuel for them). The loop counts down 64 instructions in a local, then
+  charges the fuel, checks the interrupt and lets the collector run.
+  The compiler only emits forward jumps, so every loop goes through a
+  call, and the batch also bounds a long function with no call. Rhai
+  shows the other way: a check, and a callback, at every operation.
+- **Variables in a window of the value stack** (Lua 5.0, section 7:
+  "a kind of register window"; piccolo does the same). A call's
+  arguments become the first slots of the callee's window where they
+  already are, and `let` takes further slots. A call allocates nothing
+  on the heap.
+- **Upvalues, open then closed, shared** (Lua 5.0, section 5). A
+  variable a closure captures is reached through an upvalue that
+  points at its stack slot while the function runs, and holds the value
+  once it returns. One upvalue per variable, found in a list of open
+  ones kept by stack slot, so closures that share a variable share its
+  changes. A variable two functions out is captured through the one in
+  between: Lua's flat closures. Upvalues are closed on return, on a
+  tail call, when `try` unwinds past them, and when a call fails.
+- **Slots are never reused within one call** (ours). Lua closes
+  upvalues at the end of a block (`OP_CLOSE`) because a loop body runs
+  again in the same frame. Here a loop is a call, so a `let` runs at
+  most once per call and needs no close of its own.
+
+Measured before and after each change, on the same machine (rustc
+1.100.1, release; minimap median of 20 runs, ±5 ms between runs):
+
+| | minimap | closure call | an instruction | interrupt, VM alone (median) |
+|---|---|---|---|---|
+| before (PR #90) | 184 ms | 108 ns | 3.4 ns | 0.5–0.7 µs |
+| working memory charged (item 2) | 187 ms | 115 ns | 3.3 ns | |
+| A. checks once per 64 instructions | 190 ms | 113 ns | 2.7 ns | |
+| B. variables on the stack, upvalues | 94 ms | 40 ns | 3.2 ns | |
+| C. the frame's code and position kept in locals | 89 ms | 38 ns | 2.6 ns | |
+| D. no reload after a builtin returns in place | 88 ms | 39 ns | 2.9 ns | 0.7 µs (90%: 1.4 µs) |
+
+"Interrupt, VM alone" is from the moment another thread arms the flag
+to the moment the call has returned; before, it was measured the same
+way against `main`. The watchdog figure in the table under question 2
+includes waking and joining the watchdog's thread, tens of
+microseconds either way. The interrupt still can't be caught: the
+check is the same, only less often.
+
+A alone barely moved the minimap, which is call-bound; B halved it.
+The minimap is now **about 76 times Rust**, half of what it was, and
+still about four times Luau. A closure call is 39 ns, a named-`let`
+step 40 ns, a builtin call 23 ns. What is left is the dispatch itself,
+one `Rc` clone per call for the frame's code, and builtins that check
+their arguments' types one by one.
 
 **A capability call:** `read-file` of a 6-byte file costs 2.9 µs from
 Lisp, against 1.2 µs for the same read from Rust with no check. That
@@ -463,6 +521,10 @@ Nanoseconds per step (release, median of 20):
 
 A step costs four to five times a Luau step. That's the closure call
 above: one heap environment per step.
+
+Since phase 6a a call no longer allocates, and a step costs 49–50 ns
+(self tail recursion, named `let`) and 38 ns (mutual): about twice a
+Luau step.
 
 ## Testing
 
