@@ -5989,6 +5989,9 @@ impl App {
         };
         self.flush_history();
 
+        // Before the files are read: an agent's edit made meanwhile is
+        // then never older than a checkpoint that doesn't have it.
+        let now = ae_history::now_unix();
         let tracked = ae_history::list_tracked(&history_dir).unwrap_or_default();
         let files: Vec<(String, Vec<u8>)> = tracked
             .iter()
@@ -6003,14 +6006,7 @@ impl App {
             return;
         }
 
-        match ae_history::create_checkpoint(
-            &history_dir,
-            name,
-            Author::User,
-            ae_history::now_unix(),
-            false,
-            &files,
-        ) {
+        match ae_history::create_checkpoint(&history_dir, name, Author::User, now, false, &files) {
             Ok(created) => {
                 self.set_status_message(checkpoint_created_message(&self.catalog, &created))
             }
@@ -11785,6 +11781,19 @@ mod tests {
             app.current_content_for(&chave_antiga),
             Some(b"conteudo so no buffer".to_vec())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_made_while_your_checkpoint_reads_keeps_its_author() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project.path(), state_home.path());
+        let root = project.path().canonicalize().unwrap();
+        let file = crate::test_files::edited_while_read(&root, &history_dir);
+        app.checkpoint_new("before");
+        crate::test_files::assert_the_edit_has_its_author(&history_dir, &file);
     }
 
     #[test]
