@@ -72,9 +72,10 @@ de qualquer valor ser aplicado:
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
+| `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
-`dim_inactive_windows` e `start_screen` não valem em
+`dim_inactive_windows`, `start_screen` e `scratch_at_start` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 

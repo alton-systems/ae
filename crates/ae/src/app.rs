@@ -2985,13 +2985,19 @@ impl App {
     /// `*scratch*`: a buffer to try Ashilla in, where `,` evaluates.
     /// Not a file; it lives as long as ae, like Emacs's.
     fn open_scratch(&mut self) {
+        let index = self.scratch_index_or_create();
+        self.switch_active_window_to(index);
+    }
+
+    /// *scratch*'s index, creating it when it isn't open: empty but for
+    /// one comment line, the cursor on the line after it.
+    fn scratch_index_or_create(&mut self) -> usize {
         if let Some(index) = self.buffers.iter().position(|b| b.special == Some(SCRATCH)) {
-            self.switch_active_window_to(index);
-            return;
+            return index;
         }
         let mut document = Document::empty();
         let mut cursor = ae_text::Cursor::at_start();
-        let intro = format!("{}\n\n", self.catalog.get("scratch-intro"));
+        let intro = format!("{}\n", self.catalog.get("scratch-intro"));
         document.replace_all(&mut cursor, &intro);
         let mut buffer = Buffer::new_special(document, SCRATCH);
         buffer.read_only = false;
@@ -2999,7 +3005,16 @@ impl App {
         end.position = buffer.document.len_chars();
         buffer.last_cursor = end;
         self.buffers.push(buffer);
-        self.switch_active_window_to(self.buffers.len() - 1);
+        self.buffers.len() - 1
+    }
+
+    /// At startup, like Emacs: *scratch* is there from the start, in
+    /// the buffer list, behind whatever ae opened on. The
+    /// `scratch_at_start` option turns it off.
+    pub fn start_with_scratch(&mut self) {
+        if self.config.scratch_at_start {
+            self.scratch_index_or_create();
+        }
     }
 
     /// Whether `,` evaluates in the active buffer: a `.ashl` file, or
@@ -17547,6 +17562,55 @@ mod tests {
     }
 
     #[test]
+    fn scratch_is_there_from_the_start_behind_intro() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.start_on_intro();
+        app.start_with_scratch();
+        assert_eq!(
+            app.active_buffer_special(),
+            Some(INTRO),
+            "intro stays the start screen"
+        );
+        assert!(app.start_screen.is_some());
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
+        app.press_keys("* b");
+        assert_eq!(list_names(&app), ["*intro*", "*scratch*"]);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.active_buffer_special(), Some(SCRATCH));
+        assert_eq!(
+            text(&app),
+            ";; scratch: Ashilla that isn't saved. Type an expression and press , ,\n"
+        );
+        // >scratch finds the same one.
+        app.dispatch_system_action(SystemAction::Scratch);
+        assert_eq!(
+            app.buffers
+                .iter()
+                .filter(|b| b.special == Some(SCRATCH))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn scratch_at_start_can_be_turned_off() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let config = ae_config::Config {
+            scratch_at_start: false,
+            ..ae_config::Config::default()
+        };
+        app.attach_config(config, None, None);
+        app.start_with_scratch();
+        assert!(app.buffers.iter().all(|b| b.special != Some(SCRATCH)));
+        app.dispatch_system_action(SystemAction::Scratch);
+        assert_eq!(
+            app.active_buffer_special(),
+            Some(SCRATCH),
+            ">scratch still opens it"
+        );
+    }
+
+    #[test]
     fn scratch_never_asks_to_be_saved() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.dispatch_system_action(SystemAction::Scratch);
@@ -17560,7 +17624,10 @@ mod tests {
     fn scratch_opens_writable_with_a_line_that_says_what_it_is() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.dispatch_system_action(SystemAction::Scratch);
-        assert!(text(&app).starts_with(";; *scratch*: Ashilla."));
+        assert_eq!(
+            text(&app),
+            ";; scratch: Ashilla that isn't saved. Type an expression and press , ,\n"
+        );
         assert_eq!(app.cursors().primary().position, app.document().len_chars());
         type_text(&mut app, "(+ 1 2)");
         assert!(text(&app).ends_with("(+ 1 2)"));

@@ -135,25 +135,29 @@ fn full_lines(
     };
 
     // ">sponsor<Enter>": the command line's own key, then the command.
-    let sponsor_row = key_of("open-command-line").map(|label| {
-        let typed = format!("{label}sponsor");
-        let enter = tr!(catalog, "start-screen-enter");
-        TypeRow {
-            key_width: typed.width() + enter.width(),
-            key: vec![Span::styled(typed, bold), Span::styled(enter, dim)],
-            description: tr!(catalog, "start-screen-sponsor"),
-        }
-    });
+    let typed_row = |command: &str, description_key: &str| {
+        key_of("open-command-line").map(|label| {
+            let typed = format!("{label}{command}");
+            let enter = tr!(catalog, "start-screen-enter");
+            TypeRow {
+                key_width: typed.width() + enter.width(),
+                key: vec![Span::styled(typed, bold), Span::styled(enter, dim)],
+                description: catalog.get(description_key),
+            }
+        })
+    };
+    let sponsor_row = typed_row("sponsor", "start-screen-sponsor");
     let command_rows: Vec<TypeRow> = [
-        ("open-file", "start-screen-open-file"),
-        ("list-commands", "start-screen-palette"),
-        ("open-command-line", "start-screen-command-line"),
-        ("split-right", "start-screen-split"),
-        ("review-open", "start-screen-review"),
-        ("quit", "start-screen-quit"),
+        row("open-file", "start-screen-open-file"),
+        row("list-commands", "start-screen-palette"),
+        row("open-command-line", "start-screen-command-line"),
+        typed_row("scratch", "start-screen-scratch"),
+        row("split-right", "start-screen-split"),
+        row("review-open", "start-screen-review"),
+        row("quit", "start-screen-quit"),
     ]
     .into_iter()
-    .filter_map(|(name, description)| row(name, description))
+    .flatten()
     .collect();
 
     // One fixed width for every "type" row, so the three columns line

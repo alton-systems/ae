@@ -17,12 +17,12 @@ expression: "render(&mut app, 80, 26)"
 ~            digite  ctrl+o           para abrir um arquivo                     
 ~            digite  * space          para todos os comandos                    
 ~            digite  >                para a linha de comando                   
+~            digite  >scratch<Enter>  para experimentar Ashilla                 
 ~            digite  / ç              para dividir a janela                     
 ~            digite  @ h              para revisar as mudanças da IA            
 ~            digite  ctrl+q           para sair                                 
 ~                                                                               
 ~                 ● 394 trechos para revisar · 12 de claude-code                
-~                                                                               
 ~                                                                               
 ~                                                                               
 ~                                                                               

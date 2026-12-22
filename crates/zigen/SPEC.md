@@ -1010,6 +1010,7 @@ in the middle — no backgrounds, boxes or headings:
    type  Ctrl+o           to open a file
    type  * Space          for all commands
    type  >                for the command line
+   type  >scratch<Enter>  to try Ashilla
    type  / ç              to split the window
    type  @ h              to review AI changes
    type  Ctrl+q           to quit
@@ -1246,7 +1247,12 @@ instead of opening when there is a selection, the way `d`, `c` and `x`
 act on one.
 
 It works in `.ashl` buffers and in `*scratch*` (`>scratch`, a
-buffer to try Ashilla in); anywhere else it says so. It runs in your
+buffer to try Ashilla in); anywhere else it says so. As in Emacs,
+`*scratch*` is there from startup, in the buffer list (`* b`) beside
+`*intro*`, which stays the start screen; it holds one comment line,
+";; scratch: Ashilla that isn't saved. Type an expression and press
+, ,", and is never saved. The `scratch_at_start` option
+(docs/config.md) turns that off; `>scratch` still opens it. It runs in your
 session's engine, the same one as the `>(` line, with its capabilities
 and limits (docs/ashilla.md). The value shows dimmed at the end of the
 line where the expression ends (`⇒ value`) until the next edit, and in
