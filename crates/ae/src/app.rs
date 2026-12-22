@@ -90,6 +90,10 @@ pub struct Buffer {
     /// What a special buffer is, for the window rules' `kind`; `None`
     /// exactly when `special` is.
     pub kind: Option<BufferKind>,
+    /// The Ashilla engine that opened it with `buffer-open`, and the
+    /// only one that may bring it up to date: a package's name. `None`
+    /// for ae's own buffers and files.
+    pub owner: Option<String>,
     /// Stays the same for the buffer's whole life, unlike its index in
     /// `App::buffers`, which shifts when an earlier buffer closes —
     /// what a window's `previous_buffer` and the buffer list point at.
@@ -228,6 +232,7 @@ impl Buffer {
             read_only: false,
             special: None,
             kind: None,
+            owner: None,
             uid: BufferUid(next_stamp()),
             last_used: next_stamp(),
             wrap_override: None,
@@ -264,6 +269,7 @@ impl Buffer {
             read_only: true,
             special: None,
             kind: None,
+            owner: None,
             uid: BufferUid(next_stamp()),
             last_used: next_stamp(),
             wrap_override: None,
@@ -3213,6 +3219,7 @@ impl App {
             project_root: self.project_root().map(Path::to_path_buf),
             history_dir: self.history_dir(),
             applied: Vec::new(),
+            shown: Vec::new(),
             selections: Some(crate::ashilla_host::Active {
                 buffer: active,
                 cursors,
@@ -3247,6 +3254,11 @@ impl App {
             window.session_group = None;
         }
         self.enter_ashilla_edits(lent.applied, journal_as);
+        for shown in lent.shown {
+            let index = self.special_buffer(&shown.name, &shown.text);
+            self.buffers[index].owner = Some(shown.owner);
+            self.open_buffer(self.buffers[index].uid);
+        }
     }
 
     /// Each edit an Ashilla call made, as any other edit: windows
@@ -7978,7 +7990,14 @@ impl App {
     /// open (its text brought up to date), or a new one. The window
     /// rules say where it goes.
     pub(crate) fn open_special_buffer(&mut self, name: &str, text: &str) {
-        let index = match self
+        let index = self.special_buffer(name, text);
+        self.open_buffer(self.buffers[index].uid);
+    }
+
+    /// The special buffer `name`, created or brought up to date with
+    /// `text`: its index.
+    fn special_buffer(&mut self, name: &str, text: &str) -> usize {
+        match self
             .buffers
             .iter()
             .position(|b| b.special.as_deref() == Some(name))
@@ -7988,7 +8007,10 @@ impl App {
                 if document.full_text() != text {
                     let mut scratch = ae_text::Cursor::at_start();
                     document.replace_all(&mut scratch, text);
-                    self.buffers[index].last_cursor = ae_text::Cursor::at_start();
+                    // A package's buffer keeps your place in it.
+                    if self.buffers[index].owner.is_none() {
+                        self.buffers[index].last_cursor = ae_text::Cursor::at_start();
+                    }
                     self.buffers[index].last_scroll = crate::wrap::ScrollAnchor::default();
                     self.clamp_windows_on_buffer(index);
                     if self.buffers[index].kind == Some(BufferKind::Output) {
@@ -8004,8 +8026,7 @@ impl App {
                 self.buffers.push(Buffer::new_special(document, name));
                 self.buffers.len() - 1
             }
-        };
-        self.open_buffer(self.buffers[index].uid);
+        }
     }
 
     /// Every window on the buffer at `index` goes to its start: what it

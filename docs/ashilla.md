@@ -150,8 +150,8 @@ command, `(name description effects procedure)`.
   the key system already has keeps its own command: yours is left out.
 - `description` is what the palette shows.
 - `effects` is what the command may do: `buffer.edit` (read and edit
-  the active buffer), `fs.read` (read files), or `'()` for nothing
-  outside itself.
+  the active buffer), `fs.read` (read files), `buffer.open` (open
+  buffers of its own), or `'()` for nothing outside itself.
 - `procedure` takes no arguments.
 
 The commands appear in the palette, under "Yours (init.ashl)", on the
@@ -159,8 +159,8 @@ The commands appear in the palette, under "Yours (init.ashl)", on the
 have no keys yet.
 
 A command holds only the capabilities of the effects it declared, and
-only while it runs: `buffer` (for `buffer.edit`) and `files` (for
-`fs.read`), in `caps`. One that didn't declare `buffer.edit` finds no
+only while it runs: `buffer` (for `buffer.edit`), `files` (for
+`fs.read`) and `buffers` (for `buffer.open`), in `caps`. One that didn't declare `buffer.edit` finds no
 `buffer`; a capability kept in `state` for later is revoked once the
 run is over. What a command edits is yours, as on the `>(` line, and
 `u` undoes it.
@@ -332,6 +332,7 @@ reach the host take one as their first argument:
 (buffer-line cap line)                   ; => (version start content-end end)
 (buffer-edit cap version changes)        ; see "Edit transactions"
 (buffer-edit cap version changes selections)
+(buffer-open cap name text)              ; shows text in *name*
 ```
 
 **Receiving.** A package declares the effects it needs, such as
@@ -369,10 +370,23 @@ That code can't see your globals, your locals, `caps` or `state`;
 only `docs`.
 
 In ae, a capability can do only what its effect allows: `fs.read` is
-ae's `read-file`, `buffer.edit` is its `write-buffer`, and a use that
+ae's `read-file`, `buffer.edit` and `buffer.open` are its
+`write-buffer`, and a use that
 needs approval goes through the same permission policy and decision
 log as an AI agent's (`ae --permissions`). Every use, allowed or
 refused, is recorded.
+
+**Opening a buffer.** `(buffer-open cap "outline" text)`, with a
+capability for `buffer.open`, shows `text` in the read-only buffer
+`*outline*`: a new one, or the one the same package opened before,
+brought up to date, with your place in it kept. The name is lowercase
+letters, digits and dashes. The capability reaches only the package's
+own buffers: a file's, one of ae's (`*review*`, `*scratch*`...) and
+another package's are refused. A package says what, never where: the
+window rules place the buffer (docs/config.md, "Window rules"), and the
+function takes no place. It opens when the call is over, even if the
+call failed later. A package has at most 8 buffers open, each with at
+most 8 MiB of text.
 
 Between packages, capabilities don't travel by themselves. Only plain
 data crosses from one package to another; a capability crosses only
@@ -518,10 +532,21 @@ edge = "A linha já está na ponta."
 | `version` | `major.minor.patch` |
 | `license` | spelled as in Cargo and SPDX; an SPDX name ae can ship: `GPL-3.0-or-later`, or one compatible with it (`LGPL-3.0-or-later`, `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `MPL-2.0`) |
 | `description` | one line about it |
-| `effects` | what its commands may do, together: `fs.read`, `buffer.edit`. Each command declares its own, within these |
+| `effects` | what its commands may do, together: `fs.read`, `buffer.edit`, `buffer.open`. Each command declares its own, within these |
 | `commands` | the commands it defines, so ae knows what to load it for before it does. Its source must define exactly these |
 | `source` | its `.ashl` file, beside the manifest |
 | `[messages.<language>]` | what it says, by language; English is required when there are any |
+
+| `[[window_rule]]` | where its buffer opens, as in `config.toml`: only for the buffer named after the package, `*<name>*`, and only with the effect `buffer.open`. Your own rules win |
+
+```toml
+# A package named "outline" suggests a column on the left.
+[[window_rule]]
+buffer = "*outline*"
+open = "side"
+edge = "left"
+columns = 30
+```
 
 Any other field is an error. ae checks every shipped manifest in its
 tests.

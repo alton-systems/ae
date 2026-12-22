@@ -20,6 +20,7 @@ struct Editor {
     refuse_edits: bool,
     edits: Vec<(String, BufferId, u64)>,
     selections: HashMap<BufferId, Selections>,
+    opened: Vec<(String, String, String)>,
 }
 
 impl Effects for Editor {
@@ -98,6 +99,15 @@ impl Effects for Editor {
         *version += 1;
         self.edits.push((by.to_string(), buffer, *version));
         Ok(*version)
+    }
+
+    fn buffer_open(&mut self, by: &str, name: &str, text: &str) -> Result<(), String> {
+        if name == "taken" {
+            return Err("taken isn't yours".into());
+        }
+        self.opened
+            .push((by.to_string(), name.to_string(), text.to_string()));
+        Ok(())
     }
 }
 
@@ -438,4 +448,104 @@ fn the_host_keeps_the_newest_events_and_no_more() {
         matches!(log.first(), Some(Event::Used { .. })),
         "the oldest are gone, whatever they were"
     );
+}
+
+const OPENER: &str = r#"
+(define (show name text) (buffer-open (map-ref caps 'buffers) name text))
+(define (read-it) (buffer-read (map-ref caps 'buffers)))
+(define (narrow-it) (narrow (map-ref caps 'buffers) "sub"))
+"#;
+
+fn opener(host: &Host, name: &str) -> Package {
+    Package::load_granted(
+        name,
+        &[Effect::BufferOpen],
+        vec![("buffers", host.open_cap())],
+        OPENER,
+        host,
+        DEFAULT_LIMITS,
+    )
+    .unwrap()
+}
+
+fn shown(name: &str, text: &str) -> [Data; 2] {
+    [Data::Str(name.into()), Data::Str(text.into())]
+}
+
+#[test]
+fn a_package_opens_a_buffer_through_the_backend_which_may_refuse() {
+    let host = Host::new(std::env::temp_dir());
+    let mut p = opener(&host, "pkg");
+    let (result, e) = host.lend(Editor::default(), || p.call("show", &shown("out", "é\n")));
+    assert_eq!(result.unwrap().unwrap(), Data::Unspecified);
+    assert_eq!(e.opened, [("pkg".into(), "out".into(), "é\n".into())]);
+    assert_eq!(e.asked, ["pkg buffer-open buffer.open"]);
+
+    let (result, e) = host.lend(Editor::default(), || p.call("show", &shown("taken", "")));
+    let err = result.unwrap().unwrap_err().to_string();
+    assert!(err.contains("taken isn't yours"), "{err}");
+    assert!(e.opened.is_empty());
+    assert!(host.log().iter().any(|ev| matches!(
+        ev,
+        Event::Used { op: "buffer-open", detail, allowed: false, .. } if detail == "taken"
+    )));
+}
+
+#[test]
+fn opening_takes_its_own_effect_and_gives_nothing_else() {
+    let host = Host::new(std::env::temp_dir());
+    // A package that didn't declare it can't be given it.
+    let denied = Package::load_granted(
+        "undeclared",
+        &[Effect::BufferEdit, Effect::FsRead],
+        vec![("buffers", host.open_cap())],
+        OPENER,
+        &host,
+        DEFAULT_LIMITS,
+    );
+    let err = denied.err().unwrap().to_string();
+    assert!(err.contains("didn't declare buffer.open"), "{err}");
+
+    // The capability to edit a buffer doesn't open one, nor does one to
+    // read files; and the one to open reads and narrows nothing.
+    let id = host.new_buffer("hello");
+    for (effect, cap) in [
+        (Effect::BufferEdit, host.buffer_cap(id)),
+        (Effect::FsRead, host.fs_cap()),
+    ] {
+        let mut p = Package::load_granted(
+            effect.name(),
+            &[effect],
+            vec![("buffers", cap)],
+            OPENER,
+            &host,
+            DEFAULT_LIMITS,
+        )
+        .unwrap();
+        let err = p.call("show", &shown("out", "")).unwrap_err().to_string();
+        assert!(err.contains("doesn't allow that"), "{err}");
+    }
+    let mut p = opener(&host, "pkg");
+    for call in ["read-it", "narrow-it"] {
+        let err = p.call(call, &[]).unwrap_err().to_string();
+        assert!(err.contains("doesn't allow that"), "{call}: {err}");
+    }
+
+    // Revoked, it never reaches the backend.
+    host.revoke(p.held()[0]);
+    let (result, e) = host.lend(Editor::default(), || p.call("show", &shown("out", "")));
+    assert!(result.unwrap().is_err());
+    assert!(e.asked.is_empty());
+}
+
+#[test]
+fn a_host_owned_buffer_opened_by_one_package_is_no_other_ones() {
+    let host = Host::new(std::env::temp_dir());
+    let (mut one, mut two) = (opener(&host, "one"), opener(&host, "two"));
+    one.call("show", &shown("out", "a")).unwrap();
+    one.call("show", &shown("out", "b")).unwrap();
+    assert_eq!(host.opened("out"), Some(("one".into(), "b".into())));
+    let err = two.call("show", &shown("out", "c")).unwrap_err();
+    assert!(err.to_string().contains("another package's"), "{err}");
+    assert_eq!(host.opened("out"), Some(("one".into(), "b".into())));
 }

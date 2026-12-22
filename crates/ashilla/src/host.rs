@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The host: what stands between packages and the program that embeds
-//! them. It owns every effect (reading files, editing buffers) and a
+//! them. It owns every effect (reading files, editing and opening buffers) and a
 //! record of every capability it made.
 //!
 //! A capability is a record here: what it allows (an effect and a
@@ -31,6 +31,8 @@ use std::rc::Rc;
 pub enum Effect {
     FsRead,
     BufferEdit,
+    /// Opening buffers of the package's own, by name, to show text in.
+    BufferOpen,
 }
 
 impl Effect {
@@ -38,6 +40,7 @@ impl Effect {
         match self {
             Effect::FsRead => "fs.read",
             Effect::BufferEdit => "buffer.edit",
+            Effect::BufferOpen => "buffer.open",
         }
     }
 }
@@ -68,7 +71,7 @@ pub struct Use<'a> {
     pub by: &'a str,
     pub effect: Effect,
     /// `read`, `buffer-read`, `buffer-selections`, `buffer-line-count`,
-    /// `buffer-line-of`, `buffer-line` or `buffer-edit`.
+    /// `buffer-line-of`, `buffer-line`, `buffer-edit` or `buffer-open`.
     pub op: &'static str,
     /// The file, after the capability's directory was applied and
     /// symbolic links resolved.
@@ -124,6 +127,12 @@ pub trait Effects: Any {
         changes: &[(usize, usize, String)],
         selections: Option<&[(usize, usize)]>,
     ) -> Result<u64, String>;
+    /// Shows `text` in the read-only buffer `name` of the package `by`:
+    /// a new one, or the one it opened before, brought up to date. The
+    /// backend refuses a name it can't use, and a buffer that isn't
+    /// `by`'s own. Where the buffer shows is the backend's to decide:
+    /// the package has no way to say it.
+    fn buffer_open(&mut self, by: &str, name: &str, text: &str) -> Result<(), String>;
 }
 
 /// A buffer's selections: `(anchor, head)` byte offsets, the primary
@@ -378,6 +387,10 @@ pub(crate) enum Request<'a> {
         changes: &'a [(usize, usize, Rc<str>)],
         selections: Option<&'a [(usize, usize)]>,
     },
+    BufferOpen {
+        name: Rc<str>,
+        text: Rc<str>,
+    },
 }
 
 pub(crate) enum Reply {
@@ -387,6 +400,7 @@ pub(crate) enum Reply {
     Selections(u64, Selections),
     Lines(u64, LineAnswer),
     Version(u64),
+    Opened,
 }
 
 #[derive(Clone)]
@@ -394,6 +408,8 @@ enum Target {
     /// Canonical, so a symlink can't lead out of it.
     Dir(PathBuf),
     Buffer(usize),
+    /// The buffers its holder opened, and no others.
+    OwnBuffers,
 }
 
 struct Record {
@@ -412,12 +428,20 @@ struct Buffer {
     selections: Selections,
 }
 
+/// A buffer a package opened by name, when no editor is lent.
+struct Opened {
+    by: String,
+    name: String,
+    text: String,
+}
+
 struct State {
     root: PathBuf,
     records: Vec<Record>,
     log: std::collections::VecDeque<Event>,
     reads: usize,
     buffers: Vec<Buffer>,
+    opened: Vec<Opened>,
     packages: HashSet<String>,
     /// The editor's backend, while one is lent.
     lent: Option<Box<dyn Effects>>,
@@ -436,6 +460,7 @@ impl Host {
             log: std::collections::VecDeque::new(),
             reads: 0,
             buffers: Vec::new(),
+            opened: Vec::new(),
             packages: HashSet::new(),
             lent: None,
         })))
@@ -506,6 +531,20 @@ impl Host {
         self.0
             .borrow_mut()
             .push(Effect::BufferEdit, Target::Buffer(buffer.0), None, None)
+    }
+
+    /// The whole of `buffer.open`: buffers of the holder's own, by name.
+    pub fn open_cap(&self) -> CapId {
+        self.0
+            .borrow_mut()
+            .push(Effect::BufferOpen, Target::OwnBuffers, None, None)
+    }
+
+    /// Who opened the host-owned buffer `name`, and its text.
+    pub fn opened(&self, name: &str) -> Option<(String, String)> {
+        let s = self.0.borrow();
+        let found = s.opened.iter().find(|o| o.name == name)?;
+        Some((found.by.clone(), found.text.clone()))
     }
 
     /// A narrower capability of the host's own, to grant at load.
@@ -639,6 +678,7 @@ impl Host {
                 "buffer-edit",
                 format!("{} change(s) against version {base}", changes.len()),
             ),
+            Request::BufferOpen { name, .. } => ("buffer-open", name.to_string()),
         };
         let result = s.perform(by, cap, request);
         s.record(Event::Used {
@@ -779,6 +819,20 @@ impl State {
                 },
                 Target::Buffer(b),
             ) => self.edit(by, b, base, changes, selections.map(<[_]>::to_vec)),
+            (Request::BufferOpen { name, text }, Target::OwnBuffers) => {
+                match self.opened.iter_mut().find(|o| *o.name == *name) {
+                    Some(opened) if opened.by != by => {
+                        return Err(format!("{name} is another package's buffer"));
+                    }
+                    Some(opened) => opened.text = text.to_string(),
+                    None => self.opened.push(Opened {
+                        by: by.to_string(),
+                        name: name.to_string(),
+                        text: text.to_string(),
+                    }),
+                }
+                Ok(Reply::Opened)
+            }
             _ => Err("this capability doesn't allow that".into()),
         }
     }
@@ -929,6 +983,17 @@ fn perform_lent(
             Ok(Reply::Version(
                 lent.buffer_edit(by, buffer, base, &changes, selections)?,
             ))
+        }
+        (Request::BufferOpen { name, text }, Target::OwnBuffers) => {
+            lent.approve(&Use {
+                by,
+                effect,
+                op: "buffer-open",
+                path: None,
+                buffer: None,
+            })?;
+            lent.buffer_open(by, &name, &text)?;
+            Ok(Reply::Opened)
         }
         _ => Err("this capability doesn't allow that".into()),
     }

@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use ae_config::{RuleTarget, WindowRule};
 use ashilla::Effect;
 use serde::Deserialize;
 
@@ -34,6 +35,9 @@ pub struct Manifest {
     /// Its messages: language, then key, then text. English is always
     /// there.
     pub messages: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where it suggests its own buffer opens, `*<name>*`; a rule of
+    /// yours wins.
+    pub window_rules: Vec<WindowRule>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,9 @@ struct RawManifest {
     source: String,
     #[serde(default)]
     messages: BTreeMap<String, BTreeMap<String, String>>,
+    /// Known here, and read by the parser config.toml's go through.
+    #[serde(default, rename = "window_rule")]
+    _window_rule: Option<toml::Value>,
 }
 
 /// The licenses an official package may have: GPL-3.0-or-later, ae's
@@ -91,7 +98,8 @@ impl Manifest {
             .map(|effect| {
                 crate::ashilla_host::effect_named(effect).ok_or_else(|| {
                     format!(
-                        "{name}: unknown effect {effect}; the effects are fs.read and buffer.edit"
+                        "{name}: unknown effect {effect}; the effects are {}",
+                        crate::ashilla_host::EFFECT_NAMES
                     )
                 })
             })
@@ -115,6 +123,7 @@ impl Manifest {
         if !raw.messages.is_empty() && !raw.messages.contains_key("en") {
             return Err(format!("{name}: messages need English, [messages.en]"));
         }
+        let window_rules = window_rules(&name, &effects, text)?;
         Ok(Manifest {
             name,
             version: raw.version,
@@ -124,6 +133,7 @@ impl Manifest {
             commands: raw.commands,
             source: raw.source,
             messages: raw.messages,
+            window_rules,
         })
     }
 
@@ -135,6 +145,32 @@ impl Manifest {
         }
         messages
     }
+}
+
+/// The manifest's `[[window_rule]]`s: the same syntax and checks as in
+/// config.toml, but only for the buffer named after the package.
+fn window_rules(name: &str, effects: &[Effect], text: &str) -> Result<Vec<WindowRule>, String> {
+    let parsed = ae_config::parse_window_rules("package.toml".as_ref(), text)
+        .and_then(|parsed| match parsed.warnings.is_empty() {
+            true => Ok(parsed.rules),
+            false => Err(parsed.warnings),
+        })
+        .map_err(|errors| {
+            let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+            format!("{name}: {}", errors.join("; "))
+        })?;
+    let own = RuleTarget::Buffer(format!("*{name}*"));
+    if parsed.iter().any(|rule| rule.target != own) {
+        return Err(format!(
+            "{name}: a package's window_rule is for buffer = \"*{name}*\" only"
+        ));
+    }
+    if !parsed.is_empty() && !effects.contains(&Effect::BufferOpen) {
+        return Err(format!(
+            "{name}: a window_rule needs the effect buffer.open"
+        ));
+    }
+    Ok(parsed)
 }
 
 /// An official package: its manifest and its source.
@@ -219,6 +255,40 @@ source = "p.ashl"
                 .unwrap_err()
                 .contains("English")
         );
+    }
+
+    #[test]
+    fn a_manifest_places_only_the_buffer_named_after_its_package() {
+        let manifest = |effects: &str, rule: &str| {
+            Manifest::parse(&format!(
+                "name = \"outline\"\nversion = \"1.0.0\"\nlicense = \"MIT\"\n\
+                 description = \"d\"\neffects = [{effects}]\ncommands = [\"c\"]\n\
+                 source = \"o.ashl\"\n\n[[window_rule]]\n{rule}\n"
+            ))
+        };
+        let open = "\"buffer.open\"";
+        let side = "open = \"side\"\nedge = \"left\"\ncolumns = 30";
+        let own = format!("buffer = \"*outline*\"\n{side}");
+        assert_eq!(manifest(open, &own).unwrap().window_rules.len(), 1);
+        for (effects, rule, said) in [
+            ("", own.clone(), "needs the effect buffer.open"),
+            (open, format!("buffer = \"*help*\"\n{side}"), "*outline*"),
+            (open, format!("kind = \"package\"\n{side}"), "*outline*"),
+            // As in config.toml, with its line and column.
+            (
+                open,
+                "buffer = \"*outline*\"\nopen = \"flaot\"".into(),
+                "package.toml:11:8",
+            ),
+            (
+                open,
+                "buffer = \"*outline*\"\nopen = \"float\"".into(),
+                "not available yet",
+            ),
+        ] {
+            let err = manifest(effects, &rule).unwrap_err();
+            assert!(err.contains(said), "{rule}: {err}");
+        }
     }
 
     #[test]
