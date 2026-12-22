@@ -15,6 +15,7 @@ dependencies = [
  "ae-text",
  "ae-translations",
  "arboard",
+ "ashilla",
  "base64",
  "ignore",
  "insta",

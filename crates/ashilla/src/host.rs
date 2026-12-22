@@ -9,7 +9,13 @@
 //! or a buffer. It checks the record against the caller and the
 //! revocations above it, and it logs the use. There is no rule for any
 //! one package, and none about the VM's internals.
+//!
+//! What a use does is the host's backend's: by default the host's own
+//! files and buffers, as in the tests; an editor lends its own
+//! [`Effects`] for a call with [`Host::lend`], and is asked to approve
+//! every use before it performs it.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -35,8 +41,81 @@ impl Effect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CapId(u32);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BufferId(usize);
+
+impl BufferId {
+    /// The editor's own name for a buffer, for a backend that keeps
+    /// its buffers itself.
+    pub fn from_raw(id: usize) -> BufferId {
+        BufferId(id)
+    }
+
+    pub fn raw(self) -> usize {
+        self.0
+    }
+}
+
+/// One use of a capability, as the backend is asked to approve it:
+/// who, under which effect, what, and on what.
+#[derive(Clone, Copy, Debug)]
+pub struct Use<'a> {
+    pub by: &'a str,
+    pub effect: Effect,
+    /// `read`, `buffer-read` or `buffer-edit`.
+    pub op: &'static str,
+    /// The file, after the capability's directory was applied and
+    /// symbolic links resolved.
+    pub path: Option<&'a Path>,
+    pub buffer: Option<BufferId>,
+}
+
+/// What uses do, when an editor lends its own (see [`Host::lend`]).
+/// The host has already checked the capability: that the caller holds
+/// it, that nothing above it was revoked, and that the request fits its
+/// effect and target. The backend decides whether the use is allowed
+/// now, and performs it. Its refusals reach the package as errors, and
+/// the host logs every use, allowed or refused.
+pub trait Effects: Any {
+    /// Asked before every use.
+    fn approve(&mut self, request: &Use) -> Result<(), String>;
+    /// The text of a file, refused if longer than `max` bytes.
+    fn read_file(&mut self, path: &Path, max: usize) -> Result<String, String>;
+    /// A buffer's version and text, refused if longer than `max` bytes.
+    fn buffer_read(&mut self, buffer: BufferId, max: usize) -> Result<(u64, String), String>;
+    /// One transaction, against version `base`: every change applies,
+    /// or none, and a stale `base` is refused. `changes` are byte
+    /// offsets into version `base`, sorted; the backend checks the rest
+    /// against that version's text with [`check_changes`]. Returns the
+    /// new version.
+    fn buffer_edit(
+        &mut self,
+        by: &str,
+        buffer: BufferId,
+        base: u64,
+        changes: &[(usize, usize, String)],
+    ) -> Result<u64, String>;
+}
+
+/// Sorts `changes` and checks them against `text`: in range, not
+/// overlapping, not cutting a character.
+pub fn check_changes(text: &str, changes: &mut [(usize, usize, String)]) -> Result<(), String> {
+    changes.sort_by_key(|c| (c.0, c.1));
+    let mut at = 0;
+    for (start, end, _) in changes.iter() {
+        let (start, end) = (*start, *end);
+        if start < at || end < start || end > text.len() {
+            return Err(format!(
+                "change {start}..{end} overlaps another or is out of range"
+            ));
+        }
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            return Err(format!("change {start}..{end} cuts a character"));
+        }
+        at = end;
+    }
+    Ok(())
+}
 
 /// What the host records.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +221,8 @@ struct State {
     reads: usize,
     buffers: Vec<Buffer>,
     packages: HashSet<String>,
+    /// The editor's backend, while one is lent.
+    lent: Option<Box<dyn Effects>>,
 }
 
 #[derive(Clone)]
@@ -158,7 +239,35 @@ impl Host {
             reads: 0,
             buffers: Vec::new(),
             packages: HashSet::new(),
+            lent: None,
         })))
+    }
+
+    /// Runs `f` with `effects` doing what uses do, and gives `effects`
+    /// back, whatever `f` did: if it panicked, the panic comes back as
+    /// the result's error, so a bug in a package's call can't take the
+    /// editor's state with it.
+    pub fn lend<E: Effects, R>(
+        &self,
+        effects: E,
+        f: impl FnOnce() -> R,
+    ) -> (std::thread::Result<R>, E) {
+        let previous = self.0.borrow_mut().lent.replace(Box::new(effects));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        let lent = std::mem::replace(&mut self.0.borrow_mut().lent, previous);
+        let any: Box<dyn Any> = match lent {
+            Some(lent) => lent,
+            None => unreachable!("the host lost a lent backend"),
+        };
+        match any.downcast::<E>() {
+            Ok(effects) => (result, *effects),
+            Err(_) => unreachable!("the host swapped a lent backend"),
+        }
+    }
+
+    /// The root of the host's file system.
+    pub fn root(&self) -> PathBuf {
+        self.0.borrow().root.clone()
     }
 
     /// The whole of `fs.read`: every file under the host's root. The
@@ -373,6 +482,11 @@ impl State {
             return Err(format!("{by} doesn't hold that capability"));
         }
         let (effect, target) = self.usable(cap)?;
+        if let Some(lent) = self.lent.as_mut()
+            && !matches!(request, Request::Narrow(_))
+        {
+            return perform_lent(lent.as_mut(), by, effect, request, target);
+        }
         match (request, target) {
             (Request::Read { path, max }, Target::Dir(root)) => {
                 let file = resolve(&root, &path)?;
@@ -403,7 +517,7 @@ impl State {
                 Ok(Reply::Cap(id))
             }
             (Request::BufferRead { max }, Target::Buffer(b)) => {
-                let buf = &self.buffers[b];
+                let buf = self.buffers.get(b).ok_or("no such buffer")?;
                 if buf.text.len() > max {
                     return Err(format!(
                         "the buffer's {} bytes don't fit in the package's memory",
@@ -428,30 +542,19 @@ impl State {
         base: u64,
         changes: &[(usize, usize, Rc<str>)],
     ) -> Result<Reply, String> {
-        let buf = &mut self.buffers[b];
+        let buf = self.buffers.get_mut(b).ok_or("no such buffer")?;
         if base != buf.version {
             return Err(format!(
                 "stale edit: it read version {base}, and the buffer is at version {}",
                 buf.version
             ));
         }
-        let mut changes: Vec<(usize, usize, String)> = changes
-            .iter()
-            .map(|(s, e, t)| (*s, *e, t.to_string()))
-            .collect();
-        changes.sort_by_key(|c| (c.0, c.1));
+        let mut changes = owned(changes);
+        check_changes(&buf.text, &mut changes)?;
         let mut text = String::with_capacity(buf.text.len());
         let mut at = 0;
         for (start, end, insert) in &changes {
             let (start, end) = (*start, *end);
-            if start < at || end < start || end > buf.text.len() {
-                return Err(format!(
-                    "change {start}..{end} overlaps another or is out of range"
-                ));
-            }
-            if !buf.text.is_char_boundary(start) || !buf.text.is_char_boundary(end) {
-                return Err(format!("change {start}..{end} cuts a character"));
-            }
             text.push_str(&buf.text[at..start]);
             text.push_str(insert);
             at = end;
@@ -466,6 +569,65 @@ impl State {
             changes,
         });
         Ok(Reply::Version(buf.version))
+    }
+}
+
+fn owned(changes: &[(usize, usize, Rc<str>)]) -> Vec<(usize, usize, String)> {
+    changes
+        .iter()
+        .map(|(s, e, t)| (*s, *e, t.to_string()))
+        .collect()
+}
+
+/// A use, performed by a lent backend. Narrowing makes a record, not an
+/// effect, so it stays the host's own.
+fn perform_lent(
+    lent: &mut dyn Effects,
+    by: &str,
+    effect: Effect,
+    request: Request,
+    target: Target,
+) -> Result<Reply, String> {
+    match (request, target) {
+        (Request::Read { path, max }, Target::Dir(root)) => {
+            let file = resolve(&root, &path)?;
+            lent.approve(&Use {
+                by,
+                effect,
+                op: "read",
+                path: Some(&file),
+                buffer: None,
+            })?;
+            Ok(Reply::Text(lent.read_file(&file, max)?))
+        }
+        (Request::BufferRead { max }, Target::Buffer(b)) => {
+            let buffer = BufferId(b);
+            lent.approve(&Use {
+                by,
+                effect,
+                op: "buffer-read",
+                path: None,
+                buffer: Some(buffer),
+            })?;
+            let (version, text) = lent.buffer_read(buffer, max)?;
+            Ok(Reply::Snapshot(version, text))
+        }
+        (Request::BufferEdit { base, changes }, Target::Buffer(b)) => {
+            let buffer = BufferId(b);
+            lent.approve(&Use {
+                by,
+                effect,
+                op: "buffer-edit",
+                path: None,
+                buffer: Some(buffer),
+            })?;
+            let mut changes = owned(changes);
+            changes.sort_by_key(|c| (c.0, c.1));
+            Ok(Reply::Version(
+                lent.buffer_edit(by, buffer, base, &changes)?,
+            ))
+        }
+        _ => Err("this capability doesn't allow that".into()),
     }
 }
 
