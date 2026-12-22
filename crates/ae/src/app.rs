@@ -165,6 +165,28 @@ pub(crate) const HELP: &str = "help";
 /// The palette area of the commands `init.ashl` defines: its title is
 /// the catalog key `palette-group-yours`.
 const USER_COMMANDS_GROUP: &str = "yours";
+/// `*scratch*`, a buffer to try Ashilla in (`scratch`).
+pub(crate) const SCRATCH: &str = "scratch";
+
+/// What `,` evaluates.
+#[derive(Debug, Clone, Copy)]
+enum EvaluateWhat {
+    Expression,
+    Buffer,
+    Selection,
+}
+
+/// A value `,` evaluated to, and where to show it.
+#[derive(Debug, Clone)]
+struct EvaluatedNote {
+    buffer: BufferUid,
+    /// The buffer's revision right after the evaluation: any edit
+    /// changes it, and the note is gone.
+    revision: u64,
+    line: usize,
+    value: String,
+}
+
 /// Where `>(` puts a result too long for the echo area.
 pub(crate) const ASHILLA: &str = "ashilla";
 
@@ -194,6 +216,13 @@ impl Buffer {
         let mut buffer = Self::new_read_only(document);
         buffer.special = Some(name);
         buffer
+    }
+
+    /// Whether closing or quitting should ask about this buffer: it
+    /// was edited, and is a file's. A read-only buffer is ae's, never
+    /// edited; `*scratch*` is for trying things, as in Emacs.
+    fn has_unsaved_changes(&self) -> bool {
+        self.document.is_modified() && !self.read_only && self.special.is_none()
     }
 
     fn new_read_only(document: Document) -> Self {
@@ -558,6 +587,10 @@ pub struct App {
     /// Whether `init.ashl` was looked for yet: it loads on first need
     /// (`ensure_init_loaded`), not when ae starts.
     init_looked_for: bool,
+    /// The value `,` last evaluated to, drawn dimmed at the end of the
+    /// line where its expression ends (`⇒ value`), until the buffer is
+    /// edited: it holds the buffer's revision when it was evaluated.
+    evaluated: Option<EvaluatedNote>,
     /// Every open window, keyed by a monotonic id — docs/decisions/
     /// 0015-windows.md §1. More than one window may point at the
     /// same `buffers` entry, each with its own cursor/scroll.
@@ -848,6 +881,7 @@ impl App {
             answer: None,
             ashilla: crate::ashilla_host::Session::default(),
             init_looked_for: false,
+            evaluated: None,
         }
     }
 
@@ -1634,6 +1668,13 @@ impl App {
     /// line never marks it modified. Whether it's drawn as a diff is
     /// `is_review_buffer_for_window`, per window, not the global modal
     /// state (docs/decisions/0015-windows.md §4).
+    /// Whether the buffer in `window_id` shows `[+]`
+    /// (`Buffer::has_unsaved_changes`).
+    pub fn buffer_unsaved_for_window(&self, window_id: crate::window::WindowId) -> bool {
+        self.buffers[self.buffer_index_for(window_id)].has_unsaved_changes()
+    }
+
+    #[cfg(test)]
     pub fn buffer_read_only_for_window(&self, window_id: crate::window::WindowId) -> bool {
         self.buffers[self.buffer_index_for(window_id)].read_only
     }
@@ -2070,6 +2111,7 @@ impl App {
                 self.open_checkpoint_picker(CheckpointPurpose::Review)
             }
             SystemAction::Sponsor => self.open_sponsor_page(),
+            SystemAction::Scratch => self.open_scratch(),
             SystemAction::Intro => self.open_intro(),
             SystemAction::Help => self.open_help(),
             SystemAction::HelpCommand => self.open_palette_for(PalettePurpose::Explain),
@@ -2198,6 +2240,9 @@ impl App {
             }
             Action::GotoHunk => self.review_goto(),
             Action::ToggleWrap => self.toggle_wrap(),
+            Action::EvaluateExpression => self.evaluate_in_buffer(EvaluateWhat::Expression),
+            Action::EvaluateBuffer => self.evaluate_in_buffer(EvaluateWhat::Buffer),
+            Action::EvaluateSelection => self.evaluate_in_buffer(EvaluateWhat::Selection),
             Action::PreviousBuffer => self.switch_to_previous_buffer(),
             Action::SwitchBuffer => self.open_buffer_list(),
             Action::System(action) => self.dispatch_system_action(action),
@@ -2901,6 +2946,108 @@ impl App {
         self.command_line = None;
         let outcome = self.evaluate_ashilla(&source);
         self.show_ashilla_outcome(outcome);
+    }
+
+    /// `*scratch*`: a buffer to try Ashilla in, where `,` evaluates.
+    /// Not a file; it lives as long as ae, like Emacs's.
+    fn open_scratch(&mut self) {
+        if let Some(index) = self.buffers.iter().position(|b| b.special == Some(SCRATCH)) {
+            self.switch_active_window_to(index);
+            return;
+        }
+        let mut document = Document::empty();
+        let mut cursor = ae_text::Cursor::at_start();
+        let intro = format!(
+            "{}
+
+",
+            self.catalog.get("scratch-intro")
+        );
+        document.replace_all(&mut cursor, &intro);
+        let mut buffer = Buffer::new_special(document, SCRATCH);
+        buffer.read_only = false;
+        let mut end = ae_text::Cursor::at_start();
+        end.position = buffer.document.len_chars();
+        buffer.last_cursor = end;
+        self.buffers.push(buffer);
+        self.switch_active_window_to(self.buffers.len() - 1);
+    }
+
+    /// Whether `,` evaluates in the active buffer: a `.ashl` file, or
+    /// `*scratch*`. Anywhere else a comma means nothing yet.
+    fn active_buffer_is_ashilla(&self) -> bool {
+        let buffer = &self.buffers[self.active_buffer_index()];
+        buffer.special == Some(SCRATCH)
+            || buffer
+                .document
+                .path()
+                .and_then(Path::extension)
+                .is_some_and(|extension| extension == "ashl")
+    }
+
+    /// `, ,`, `, a`, and `,` on a selection: evaluates part of the
+    /// buffer in your session's engine, as the `>(` line does, and
+    /// shows the value at the end of the line where it ends.
+    fn evaluate_in_buffer(&mut self, what: EvaluateWhat) {
+        if !self.active_buffer_is_ashilla() {
+            self.set_status_message(self.catalog.get("ashilla-not-here"));
+            return;
+        }
+        let document = self.document();
+        let source = document.full_text();
+        let cursor = self.cursors().primary();
+        let range = match what {
+            EvaluateWhat::Buffer => Some((0, source.len())),
+            EvaluateWhat::Selection => document
+                .selection_range(&cursor)
+                .map(|(from, to)| (document.char_to_byte(from), document.char_to_byte(to))),
+            EvaluateWhat::Expression => {
+                let at = document.char_to_byte(cursor.position);
+                ashilla::locate::expression_at(&source, at)
+            }
+        };
+        let Some((from, to)) = range.filter(|(from, to)| !source[*from..*to].trim().is_empty())
+        else {
+            self.set_status_message(self.catalog.get("ashilla-nothing-at-cursor"));
+            return;
+        };
+        let end_line = document.char_to_line(
+            source[..from + source[from..to].trim_end().len()]
+                .chars()
+                .count()
+                .saturating_sub(1),
+        );
+        let uid = self.buffers[self.active_buffer_index()].uid;
+        let outcome = self.evaluate_ashilla(&source[from..to]);
+        self.evaluated = None;
+        if let crate::ashilla_host::Outcome::Value(value) = &outcome
+            && *value != ashilla::Data::Unspecified
+            && let Some(buffer) = self.buffers.iter().find(|b| b.uid == uid)
+        {
+            self.evaluated = Some(EvaluatedNote {
+                buffer: uid,
+                revision: buffer.document.revision(),
+                line: end_line.min(buffer.document.len_lines().saturating_sub(1)),
+                value: value.to_string(),
+            });
+        }
+        self.show_ashilla_outcome(outcome);
+    }
+
+    /// What `,` evaluated, for the line `line` of the buffer in
+    /// `window_id`: the text to draw dimmed after it. Gone once the
+    /// buffer is edited.
+    pub fn evaluated_note_for(
+        &self,
+        window_id: crate::window::WindowId,
+        line: usize,
+    ) -> Option<&str> {
+        let note = self.evaluated.as_ref()?;
+        let buffer = &self.buffers[self.buffer_index_for(window_id)];
+        (note.buffer == buffer.uid
+            && note.line == line
+            && note.revision == buffer.document.revision())
+        .then_some(note.value.as_str())
     }
 
     fn show_ashilla_outcome(&mut self, outcome: crate::ashilla_host::Outcome) {
@@ -4864,10 +5011,7 @@ impl App {
     fn close_buffer_at(&mut self, removed: usize, again: String) {
         let buffer = &self.buffers[removed];
         let uid = buffer.uid;
-        if buffer.document.is_modified()
-            && !buffer.read_only
-            && self.close_confirm_pending != Some(uid)
-        {
+        if buffer.has_unsaved_changes() && self.close_confirm_pending != Some(uid) {
             self.close_confirm_pending = Some(uid);
             self.set_status_message(tr!(
                 self.catalog,
@@ -5046,7 +5190,7 @@ impl App {
             .iter()
             // A read-only buffer (review, the `sponsor` page) has no
             // file to save, so nothing to ask about.
-            .filter(|b| !b.read_only && b.document.is_modified())
+            .filter(|b| b.has_unsaved_changes())
             .map(|b| buffer_name(&b.document, &self.catalog))
             .collect();
 
@@ -7278,7 +7422,7 @@ impl App {
             target: target(buffer.uid),
             key,
             name: self.display_name(buffer),
-            modified: buffer.document.is_modified() && !buffer.read_only,
+            modified: buffer.has_unsaved_changes(),
             special: buffer.special.is_some(),
         }
     }
@@ -17064,5 +17208,148 @@ mod tests {
         );
         app.press_keys("* SPC");
         assert_eq!(app.status_message, None);
+    }
+
+    // --- `,`: evaluating in a buffer ---
+
+    fn type_lines(app: &mut App, lines: &[&str]) {
+        app.handle_key(key(KeyCode::Enter));
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                app.handle_key(key(KeyCode::Enter));
+            }
+            type_str(app, line);
+        }
+        app.handle_key(alt_key(KeyCode::Char(' ')));
+    }
+
+    fn scratch_app(lines: &[&str]) -> App {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.dispatch_system_action(SystemAction::Scratch);
+        assert_eq!(
+            app.buffers[app.active_buffer_index()].special,
+            Some(SCRATCH)
+        );
+        app.press_keys("d a d a");
+        type_lines(&mut app, lines);
+        app
+    }
+
+    #[test]
+    fn scratch_never_asks_to_be_saved() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.dispatch_system_action(SystemAction::Scratch);
+        type_text(&mut app, "(+ 1 2)");
+        assert!(!app.buffer_unsaved_for_window(app.active_window));
+        app.handle_quit_request();
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn scratch_opens_writable_with_a_line_that_says_what_it_is() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.dispatch_system_action(SystemAction::Scratch);
+        assert!(text(&app).starts_with(";; *scratch*: Ashilla."));
+        assert_eq!(app.cursors().primary().position, app.document().len_chars());
+        type_text(&mut app, "(+ 1 2)");
+        assert!(text(&app).ends_with("(+ 1 2)"));
+    }
+
+    #[test]
+    fn comma_comma_evaluates_the_expression_at_the_cursor_and_shows_it_after_its_line() {
+        let mut app = scratch_app(&["(define (sq x) (* x x))", "(+ 1 (sq 3))"]);
+        // Just after `(+ 1 (sq 3))`, before `sq` is defined.
+        app.press_keys(", ,");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Ashilla: error: unbound variable: sq")
+        );
+        app.press_keys("g g , , k :");
+        assert_eq!(app.status_message, None, "a define is quiet");
+        app.press_keys(", ,");
+        assert_eq!(app.status_message.as_deref(), Some("10"));
+        let window = app.active_window;
+        assert_eq!(app.evaluated_note_for(window, 1), Some("10"));
+        assert_eq!(app.evaluated_note_for(window, 0), None);
+
+        // On `(sq 3)`: the innermost list.
+        app.press_keys("j j j");
+        app.press_keys(", ,");
+        assert_eq!(app.status_message.as_deref(), Some("9"));
+    }
+
+    #[test]
+    fn comma_a_evaluates_the_whole_buffer_and_comma_the_selection() {
+        let mut app = scratch_app(&["(define n 4)", "(* n 10)"]);
+        app.press_keys("g g , a");
+        assert_eq!(app.status_message.as_deref(), Some("40"));
+        let window = app.active_window;
+        assert_eq!(app.evaluated_note_for(window, 1), Some("40"));
+
+        // A selection: `,` evaluates it at once, not waiting for a key.
+        app.press_keys("S");
+        assert!(app.cursors().primary().selection_anchor.is_some());
+        app.status_message = None;
+        app.press_keys(",");
+        assert_eq!(app.status_message.as_deref(), Some("40"));
+    }
+
+    #[test]
+    fn the_note_is_gone_with_the_next_edit() {
+        let mut app = scratch_app(&["(+ 1 2)"]);
+        app.press_keys(", ,");
+        let window = app.active_window;
+        assert_eq!(app.evaluated_note_for(window, 0), Some("3"));
+        type_text(&mut app, " ");
+        assert_eq!(app.evaluated_note_for(window, 0), None);
+    }
+
+    #[test]
+    fn an_error_is_a_message_and_no_note() {
+        let mut app = scratch_app(&["(car 1)"]);
+        app.press_keys(", ,");
+        let message = app.status_message.clone().unwrap();
+        assert!(message.starts_with("Ashilla:"), "{message}");
+        assert_eq!(app.evaluated_note_for(app.active_window, 0), None);
+    }
+
+    #[test]
+    fn comma_works_only_in_ashilla_buffers() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, "(+ 1 2)");
+        app.press_keys(", ,");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(", evaluates Ashilla: only in a .ashl buffer or in *scratch*")
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("try.ashl");
+        std::fs::write(&path, "(* 6 7)").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        app.press_keys(", a");
+        assert_eq!(app.status_message.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn comma_edits_the_buffer_as_yours_and_u_undoes_it() {
+        let mut app = scratch_app(&[
+            "(let ((b (map-ref caps 'buffer)))",
+            "  (buffer-edit b (car (buffer-read b)) '((0 0 \";; \"))))",
+        ]);
+        app.press_keys(", a");
+        assert!(text(&app).starts_with(";; (let"), "{}", text(&app));
+        app.handle_key(key(KeyCode::Char('u')));
+        assert!(text(&app).starts_with("(let"));
+    }
+
+    #[test]
+    fn nothing_at_the_cursor_says_so() {
+        let mut app = scratch_app(&["   "]);
+        app.press_keys(", ,");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("No expression at the cursor.")
+        );
     }
 }

@@ -131,6 +131,10 @@ in = ["go"]
 name = "this"
 keys = ["q"]
 in = ["close"]
+[[radical]]
+name = "this"
+keys = [","]
+in = ["evaluate"]
 
 # Symbols and the keys that open a class.
 [[radical]]
@@ -167,6 +171,10 @@ in = ["close", "selections"]
 [[radical]]
 name = "command-line"
 keys = [">"]
+# "," evaluates: in Lisp's quasiquote, a comma means "evaluate this".
+[[radical]]
+name = "evaluate"
+keys = [","]
 [[radical]]
 name = "ask"
 keys = ["?", "<f1>"]

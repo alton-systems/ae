@@ -7,7 +7,7 @@ expression: "render_to_string(&mut app, width, height)"
  3 line 3 of the text behind the box, wh│ 3 line 3 of the text behind the box, w
  4 line 4 of the text behind the box, wh│ 4 line 4 of the text behind the box, w
  5 line 5 of the text behind the box, wh│ 5 line 5 of the text behind the box, w
- 6 line 6 ╭─ commands ───────────────────────────────────── 122/122 ─╮the box, w
+ 6 line 6 ╭─ commands ───────────────────────────────────── 126/126 ─╮the box, w
  7 line 7 │ »   type to filter                                       │the box, w
  8 line 8 ├──────────────────────────────────────────────────────────┤the box, w
  9 line 9 │  recent                                                  │the box, w

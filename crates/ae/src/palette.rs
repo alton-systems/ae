@@ -381,7 +381,7 @@ mod tests {
                 "palette-group-system",
             ]
         );
-        // * b, alt+b, ctrl+o, ctrl+r, ctrl+s, and no key.
+        // * b, alt+b, ctrl+o, ctrl+r, ctrl+s, and no key (by name).
         assert_eq!(
             sections[4].1,
             [
@@ -391,6 +391,7 @@ mod tests {
                 "reload-buffer",
                 "save",
                 "close-buffer",
+                "scratch",
             ]
         );
         // Commands without a key come last in their group, by name.

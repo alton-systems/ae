@@ -310,6 +310,9 @@ pub struct Keymap {
     /// amendment) — a property of the prefix, wherever it is opened
     /// from. Keys in canonical qwerty, like every table.
     rearm_keys: HashMap<String, HashSet<Key>>,
+    /// What each prefix declared with `selection = "..."` runs instead
+    /// of opening, when a selection is active.
+    on_selection: HashMap<String, Binding>,
 }
 
 impl Keymap {
@@ -397,6 +400,12 @@ impl Keymap {
     }
 
     /// Whether `key`, run inside prefix `name`, re-arms it.
+    /// What the prefix `name` runs instead of opening, with a selection
+    /// active.
+    pub(crate) fn on_selection(&self, name: &str) -> Option<&Binding> {
+        self.on_selection.get(name)
+    }
+
     pub(crate) fn rearms(&self, name: &str, key: Key) -> bool {
         self.rearm_keys
             .get(name)
@@ -1025,6 +1034,11 @@ enum RawBinding {
         /// first key after the prefix still sees its whole table.
         #[serde(default)]
         rearm: Vec<String>,
+        /// `selection = "evaluate-selection"`: with a selection active,
+        /// the key runs this command instead of opening the prefix, the
+        /// way a verb acts on the selection at once.
+        #[serde(default)]
+        selection: Option<String>,
     },
     Verb {
         verb: String,
@@ -1104,12 +1118,22 @@ struct RawObjects {
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
         let mut rearm_keys: HashMap<String, HashSet<Key>> = HashMap::new();
+        let mut on_selection: HashMap<String, Binding> = HashMap::new();
         for binding in [&self.insert, &self.visual, &self.review, &self.universal]
             .into_iter()
             .chain(self.prefixes.values())
             .flat_map(HashMap::values)
         {
-            if let RawBinding::Prefix { prefix, rearm } = binding
+            if let RawBinding::Prefix {
+                prefix,
+                selection: Some(command),
+                ..
+            } = binding
+            {
+                let action = parse_modal_or_system_action(command)?;
+                on_selection.insert(prefix.clone(), Binding::Action(action));
+            }
+            if let RawBinding::Prefix { prefix, rearm, .. } = binding
                 && !rearm.is_empty()
             {
                 let keys = rearm_keys.entry(prefix.clone()).or_default();
@@ -1164,6 +1188,7 @@ impl RawKeymap {
             explain,
             destructive_keys,
             rearm_keys,
+            on_selection,
         })
     }
 }
@@ -1347,6 +1372,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "review-open" => SystemAction::ReviewOpen,
         "review-open-picker" => SystemAction::ReviewOpenPicker,
         "sponsor" => SystemAction::Sponsor,
+        "scratch" => SystemAction::Scratch,
         "intro" => SystemAction::Intro,
         "help" => SystemAction::Help,
         "help-command" => SystemAction::HelpCommand,
@@ -1420,6 +1446,9 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "review-reject" => Action::ReviewReject,
         "goto-hunk" => Action::GotoHunk,
         "toggle-wrap" => Action::ToggleWrap,
+        "evaluate-expression" => Action::EvaluateExpression,
+        "evaluate-buffer" => Action::EvaluateBuffer,
+        "evaluate-selection" => Action::EvaluateSelection,
         "previous-buffer" => Action::PreviousBuffer,
         "switch-buffer" => Action::SwitchBuffer,
         "focus-window-left" => Action::FocusWindowLeft,

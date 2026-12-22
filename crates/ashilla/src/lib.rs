@@ -33,6 +33,7 @@ mod error;
 mod expand;
 mod heap;
 mod host;
+pub mod locate;
 pub mod minimap;
 mod package;
 mod reader;

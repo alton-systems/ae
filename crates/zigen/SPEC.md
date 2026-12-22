@@ -154,6 +154,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 | Windows | prefix `#` (`Alt+#` from any state) | the window itself: zoom, close, resize (§5.8) | Visual (`Alt+#`: all) |
 | Lists | prefix `*` (`Alt+*` from any state) | open a list to pick from or read (§5.15) | Visual (`Alt+*`: all) |
 | Ask | `?` before any keys | what the keys mean, without running them (§5.16) | Visual |
+| Evaluate | prefix `,` | evaluate Ashilla in the buffer (§5.17) | Visual |
 | Time | prefix `@` (`Alt+@` from any state) | history, checkpoints and the review: the text at a point in time (§5.14) | Visual (`Alt+@`: all) |
 
 Para decidir onde uma ação nova entra: mexe no **texto**, sem
@@ -175,6 +176,7 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 | `@` | a point in time | §5.14, `* @` |
 | `>` | the command line and its area | §5.9, `* >` |
 | `?` | ask: what is this? | §5.16 |
+| `,` | evaluate (in Lisp's quasiquote, a comma means "evaluate this"); no Shift on either layout | §5.17 |
 
 The meanings are data too, `crates/zigen/keymap/radicals.toml`: what
 `? d -` answers with (§5.16). A key used in the keymap without an entry
@@ -1194,11 +1196,40 @@ for the first key after `?`. That is their price: the keys under `Space`
 can't be asked about as `? Space f`; `? Space` and the command's name
 answer that. In Insert `?` is text.
 
+### 5.17 Evaluate (prefix `,`)
+
+Approved 21/12/2026, to be reviewed after use. `,` evaluates Ashilla
+in the buffer, as `C-x C-e` does in Emacs: in Lisp's quasiquote a
+comma means "evaluate this". It needs no Shift on qwerty or ABNT2.
+
+| Keys | Evaluates |
+|---|---|
+| `, ,` | the expression at the cursor (doubled is "this", §3): the innermost list around it, or the list just before it, or the word there |
+| `, a` | the whole buffer (`a` is "all", as after a verb) |
+| `,` with a selection | the selection, at once, as a verb acts on one |
+
+The selection case is data: `"," = { prefix = "evaluate", selection =
+"evaluate-selection" }`. A prefix with `selection` runs that command
+instead of opening when there is a selection, the way `d`, `c` and `x`
+act on one.
+
+It works in `.ashl` buffers and in `*scratch*` (`>scratch`, a
+buffer to try Ashilla in); anywhere else it says so. It runs in your
+session's engine, the same one as the `>(` line, with its capabilities
+and limits (docs/ashilla.md). The value shows dimmed at the end of the
+line where the expression ends (`⇒ value`) until the next edit, and in
+the echo area; one too long for it goes to `*ashilla*`. An error is a
+message.
+
+`(` is not a radical. It opens the `>(` line (§5.9), and is kept only as
+the object "parentheses" for the reserved `i`/`o` objects (§6),
+`d i (`.
+
 ## 6. Teclas reservadas (não implementadas)
 
 | Teclas | Reservadas para |
 |---|---|
-| `i` / `o` | objetos "dentro de" e "em volta de" (como o `i"` e o `a(` do Vim) |
+| `i` / `o` | objetos "dentro de" e "em volta de" (como o `i"` e o `a(` do Vim); `(` will be the object "parentheses" there (`d i (`), never a radical (§5.17) |
 | `h k` / `h l` | em buffers comuns (fora da revisão): um futuro "próxima/anterior mudança" — `h` já significa "trecho alterado" (§5.10), contra o checkpoint mais recente, presumivelmente; não decidido, só reservado |
 | números `0`–`9` | contagem antes de um comando (ex.: `3 w ;`) |
 | `m` | prefixo livre para atalhos do próprio usuário, vazio por padrão |

@@ -216,6 +216,9 @@ pub enum SystemAction {
     /// Palette and command line only, no key: opens the read-only
     /// "How to support ae" page, which the start screen points to.
     Sponsor,
+    /// Palette and command line only, no key: opens `*scratch*`, a
+    /// buffer to try Ashilla in, where `,` evaluates.
+    Scratch,
     /// Palette and command line only, no key, like Vim's `:intro`:
     /// shows the start screen again over an empty unnamed buffer.
     Intro,
@@ -233,7 +236,7 @@ pub enum SystemAction {
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 20] = [
+    pub(crate) const ALL: [SystemAction; 21] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -249,6 +252,7 @@ impl SystemAction {
         SystemAction::ReviewOpen,
         SystemAction::ReviewOpenPicker,
         SystemAction::Sponsor,
+        SystemAction::Scratch,
         SystemAction::Intro,
         SystemAction::Help,
         SystemAction::HelpCommand,
@@ -275,6 +279,7 @@ impl SystemAction {
             SystemAction::ReviewOpen => "review-open",
             SystemAction::ReviewOpenPicker => "review-open-picker",
             SystemAction::Sponsor => "sponsor",
+            SystemAction::Scratch => "scratch",
             SystemAction::Intro => "intro",
             SystemAction::Help => "help",
             SystemAction::HelpCommand => "help-command",
@@ -396,6 +401,13 @@ pub enum Action {
     /// entre as quais se alterna, do mesmo jeito que `Alt+Espaço` já
     /// alterna Insert/Visual — docs/keys.md §4.
     ToggleWrap,
+    /// `, ,` (the `,` prefix, "evaluate", doubled: this): evaluates the
+    /// expression at the cursor in the host's language.
+    EvaluateExpression,
+    /// `, a`: evaluates the whole buffer.
+    EvaluateBuffer,
+    /// `,` with a selection: evaluates the selection.
+    EvaluateSelection,
     /// `Alt+b` (`[universal]`): the window's previous buffer — press
     /// again to go back, like Vim's `Ctrl+^`. Alternate class: the
     /// window alternates between two buffers (docs/keys.md §4).
@@ -643,6 +655,9 @@ impl Action {
             Action::ReviewPrevFile => "review-prev-file",
             Action::GotoHunk => "goto-hunk",
             Action::ToggleWrap => "toggle-wrap",
+            Action::EvaluateExpression => "evaluate-expression",
+            Action::EvaluateBuffer => "evaluate-buffer",
+            Action::EvaluateSelection => "evaluate-selection",
             Action::PreviousBuffer => "previous-buffer",
             Action::SwitchBuffer => "switch-buffer",
             Action::FocusWindowLeft => "focus-window-left",
@@ -791,6 +806,9 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::ReviewPrevFile,
     Action::GotoHunk,
     Action::ToggleWrap,
+    Action::EvaluateExpression,
+    Action::EvaluateBuffer,
+    Action::EvaluateSelection,
     Action::PreviousBuffer,
     Action::SwitchBuffer,
     Action::FocusWindowLeft,
@@ -1872,6 +1890,12 @@ impl Machine {
             if let Binding::Verb(verb) = binding {
                 return self.enter_verb(verb, has_selection);
             }
+            if let Binding::Prefix(name) = &binding
+                && has_selection
+                && let Some(instead) = self.keymap.on_selection(name).cloned()
+            {
+                return self.run_binding(instead);
+            }
             return self.run_binding(binding);
         }
 
@@ -2210,6 +2234,21 @@ mod tests {
     }
 
     #[test]
+    fn comma_evaluates_doubled_this_a_the_buffer_and_a_selection_at_once() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut machine = zigen_on(layout);
+            assert_eq!(press(&mut machine, ", ,"), vec![Action::EvaluateExpression]);
+            assert_eq!(press(&mut machine, ", a"), vec![Action::EvaluateBuffer]);
+            assert_eq!(
+                machine.handle_key(Key::char(','), true),
+                vec![Action::EvaluateSelection],
+                "{layout:?}"
+            );
+            assert!(machine.pending_hint(&english_catalog()).is_none());
+        }
+    }
+
+    #[test]
     fn host_commands_join_the_catalog_after_the_key_system_and_never_shadow_it() {
         let mut machine = zigen();
         let command = |name: &str| HostCommand {
@@ -2324,6 +2363,7 @@ mod tests {
                 | SystemAction::ReviewOpen
                 | SystemAction::ReviewOpenPicker
                 | SystemAction::Sponsor
+                | SystemAction::Scratch
                 | SystemAction::Intro
                 | SystemAction::Help
                 | SystemAction::HelpCommand
@@ -2334,7 +2374,7 @@ mod tests {
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 20);
+        assert_eq!(SystemAction::ALL.len(), 21);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -2375,6 +2415,9 @@ mod tests {
                 | Action::ReviewPrevFile
                 | Action::GotoHunk
                 | Action::ToggleWrap
+                | Action::EvaluateExpression
+                | Action::EvaluateBuffer
+                | Action::EvaluateSelection
                 | Action::PreviousBuffer
                 | Action::SwitchBuffer
                 | Action::FocusWindowLeft
@@ -2453,7 +2496,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 100);
+        assert_eq!(NAMED_ACTIONS.len(), 103);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -4433,6 +4476,14 @@ z = { verb = "delete" }
         let mut machine = zigen();
         for (keys, expected) in [
             ("d -", "delete the current line | d delete (verb) | - line"),
+            (
+                ", ,",
+                "evaluate the expression at the cursor | , evaluate (a comma, as in Lisp's quasiquote) | , this one",
+            ),
+            (
+                ", a",
+                "evaluate the whole buffer | , evaluate (a comma, as in Lisp's quasiquote) | a all",
+            ),
             (
                 "d w ;",
                 "delete to the next word | d delete (verb) | w word (unit) | ; right",
