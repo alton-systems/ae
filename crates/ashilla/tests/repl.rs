@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use ashilla::repl::eval;
 use ashilla::{Data, Effect, Error, Host, Package};
 
-fn dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ashilla-repl-{}", std::process::id()));
+fn dir(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ashilla-repl-{test}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("secret.txt"), "secret").unwrap();
     dir
@@ -18,7 +18,7 @@ fn dir() -> PathBuf {
 
 #[test]
 fn a_line_has_the_package_authority_and_no_more() {
-    let host = Host::new(dir());
+    let host = Host::new(dir("authority"));
     let mut a = Package::load("a", &[], "", &host).unwrap();
     let mut b = Package::load("b", &[Effect::FsRead], "", &host).unwrap();
     let line = r#"(read-file (map-ref caps 'fs) "secret.txt")"#;
@@ -84,7 +84,7 @@ fn a_runaway_macro_is_stopped_and_the_repl_goes_on() {
 
 #[test]
 fn expanding_a_macro_runs_nothing() {
-    let host = Host::new(dir());
+    let host = Host::new(dir("macro"));
     let mut b = Package::load("b", &[Effect::FsRead], "", &host).unwrap();
     eval(
         r#"(define-syntax peek (syntax-rules () ((_) (read-file (map-ref caps 'fs) "secret.txt"))))"#,
