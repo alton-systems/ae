@@ -1,7 +1,8 @@
 //! Ashilla: ae's own small Lisp, the language of the light tier (ADR
 //! 0025), in safe Rust and with no dependency beyond `std`. It grew
 //! from the Lisp spike (`docs/spikes/lisp.md`), which asked it the same
-//! questions as the Steel and Luau spikes.
+//! questions as the Steel and Luau spikes. `docs/ashilla.md` describes
+//! the language for people who write it.
 //!
 //! Nothing in ae uses it yet: embedding it is phase 6a's second part.
 //! It is a language specialised for ae's extensions, not a general
