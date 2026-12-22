@@ -49,13 +49,13 @@ impl fmt::Display for KeymapError {
             KeymapError::UnknownCommand(name) => {
                 write!(
                     f,
-                    "[aliases] points at a command that doesn't exist: {name:?}"
+                    "[aliases] or [former-names] points at a command that doesn't exist: {name:?}"
                 )
             }
             KeymapError::AliasShadowsCommand(name) => {
                 write!(
                     f,
-                    "[aliases] can't use {name:?}: already the name of an existing command"
+                    "[aliases] or [former-names] can't use {name:?}: already the name of an existing command"
                 )
             }
             KeymapError::PrefixLoop(name) => write!(f, "prefix {name:?} opens itself"),
@@ -296,6 +296,10 @@ pub struct Keymap {
     /// name, which the palette always shows alongside it
     /// (`Keymap::catalog`, `CatalogEntry::aliases`).
     aliases: HashMap<String, String>,
+    /// `[former-names]` (crates/zigen/SPEC.md §5.15): the names
+    /// commands had before, which the command line still runs. Hidden:
+    /// unlike an alias, the palette neither shows nor searches them.
+    former_names: HashMap<String, String>,
     system: HashMap<Key, SystemAction>,
     /// `[explain]`: what the first key after `explain-keys` runs,
     /// instead of being explained.
@@ -778,13 +782,15 @@ impl Keymap {
         found
     }
 
-    /// Resolve um apelido de `[aliases]` pro nome real — devolve
-    /// `typed` sem mudança se não for um apelido conhecido (inclusive
-    /// se já for o próprio nome real). Usado pela linha de comando
-    /// (`ae`) antes de decidir se um texto digitado entra em
-    /// modo de argumentos — nunca precisa saber se era apelido ou não.
+    /// The command `typed` names: through `[aliases]`, then
+    /// `[former-names]`, or `typed` itself (a command's own name
+    /// included). The command line (`ae`) resolves a typed name with it
+    /// before anything else, and never needs to know which it was.
     pub(crate) fn resolve_alias<'a>(&'a self, typed: &'a str) -> &'a str {
-        self.aliases.get(typed).map_or(typed, String::as_str)
+        self.aliases
+            .get(typed)
+            .or_else(|| self.former_names.get(typed))
+            .map_or(typed, String::as_str)
     }
 
     /// Os apelidos de `[aliases]` que apontam pra `name`, ordenados —
@@ -1111,6 +1117,10 @@ struct RawKeymap {
     objects: RawObjects,
     #[serde(default)]
     aliases: HashMap<String, String>,
+    /// `[former-names]`: former name → command, for names a command
+    /// had before. See [`Keymap::resolve_alias`].
+    #[serde(default, rename = "former-names")]
+    former_names: HashMap<String, String>,
     /// `[system]`: Ctrl + key, straight to a command name. (The old
     /// `[system_prefixes]` table, `Ctrl+t`, is gone: the history keys
     /// moved to `[prefixes.time]`, `@`. A leftover one is ignored here
@@ -1193,6 +1203,7 @@ impl RawKeymap {
         let system = resolve_system(self.system)?;
         let explain = resolve_system(self.explain)?;
         validate_aliases(&self.aliases)?;
+        validate_aliases(&self.former_names)?;
         Ok(Keymap {
             insert: resolve_bindings(self.insert)?,
             visual,
@@ -1210,6 +1221,7 @@ impl RawKeymap {
             objects_hunk: resolve_objects(self.objects.hunk)?,
             objects_file: resolve_objects(self.objects.file)?,
             aliases: self.aliases,
+            former_names: self.former_names,
             system,
             explain,
             destructive_keys,
@@ -1389,14 +1401,14 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "close-buffer" => SystemAction::CloseBuffer,
         "reload-buffer" => SystemAction::ReloadBuffer,
         "checkpoint-new" => SystemAction::CheckpointNew,
-        "checkpoint-list" => SystemAction::CheckpointList,
+        "list-checkpoints" => SystemAction::ListCheckpoints,
         "checkpoint-diff" => SystemAction::CheckpointDiff,
         "checkpoint-restore" => SystemAction::CheckpointRestore,
         "checkpoint-blame" => SystemAction::CheckpointBlame,
         "history-delete" => SystemAction::HistoryDelete,
-        "message-history" => SystemAction::MessageHistory,
+        "list-messages" => SystemAction::ListMessages,
         "review-open" => SystemAction::ReviewOpen,
-        "review-open-picker" => SystemAction::ReviewOpenPicker,
+        "list-hunks" => SystemAction::ListHunks,
         "sponsor" => SystemAction::Sponsor,
         "scratch" => SystemAction::Scratch,
         "intro" => SystemAction::Intro,
@@ -1466,7 +1478,7 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "start-selection" => Action::StartSelection,
         "select-all" => Action::SelectAll,
         "paste" => Action::Paste,
-        "open-command-palette" => Action::OpenCommandPalette,
+        "list-commands" => Action::ListCommands,
         "open-command-line" => Action::OpenCommandLine,
         "review-accept" => Action::ReviewAccept,
         "review-reject" => Action::ReviewReject,
@@ -1475,8 +1487,8 @@ fn parse_action(name: &str) -> Result<Action, KeymapError> {
         "evaluate-expression" => Action::EvaluateExpression,
         "evaluate-buffer" => Action::EvaluateBuffer,
         "evaluate-selection" => Action::EvaluateSelection,
-        "previous-buffer" => Action::PreviousBuffer,
         "switch-buffer" => Action::SwitchBuffer,
+        "list-buffers" => Action::ListBuffers,
         "focus-window-left" => Action::FocusWindowLeft,
         "focus-window-right" => Action::FocusWindowRight,
         "focus-window-down" => Action::FocusWindowDown,
@@ -2136,5 +2148,49 @@ z = "move-right"
         assert_eq!(save.aliases, vec!["w".to_string()]);
         let quit = catalog.iter().find(|entry| entry.name == "quit").unwrap();
         assert!(quit.aliases.is_empty());
+    }
+
+    #[test]
+    fn former_names_run_the_command_and_stay_hidden() {
+        let keymap = zigen_keymap();
+        for (former, now) in [
+            ("open-command-palette", "list-commands"),
+            ("checkpoint-list", "list-checkpoints"),
+            ("message-history", "list-messages"),
+            ("review-open-picker", "list-hunks"),
+            ("previous-buffer", "switch-buffer"),
+        ] {
+            assert_eq!(keymap.resolve_alias(former), now);
+            assert!(
+                parse_action(former).is_err(),
+                "{former} is no command any more"
+            );
+        }
+        // switch-buffer names Alt+b's command now: the list's old name
+        // is gone, not an alias.
+        assert_eq!(keymap.resolve_alias("switch-buffer"), "switch-buffer");
+        let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
+        assert!(
+            catalog.iter().all(|entry| entry.aliases.is_empty()),
+            "never shown"
+        );
+        assert!(
+            catalog
+                .iter()
+                .all(|entry| !entry.name.contains("previous-buffer"))
+        );
+    }
+
+    #[test]
+    fn a_former_name_cant_be_a_command_or_point_nowhere() {
+        let with = |line: &str| {
+            zigen::KEYMAP.replace("[former-names]\n", &format!("[former-names]\n{line}\n"))
+        };
+        let err = Keymap::from_toml_str(&with("list-buffers = \"save\"")).unwrap_err();
+        assert!(
+            matches!(err, KeymapError::AliasShadowsCommand(ref name) if name == "list-buffers")
+        );
+        let err = Keymap::from_toml_str(&with("old-save = \"fly\"")).unwrap_err();
+        assert!(matches!(err, KeymapError::UnknownCommand(ref name) if name == "fly"));
     }
 }

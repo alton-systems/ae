@@ -2077,7 +2077,7 @@ impl App {
     /// repetição da mesma tecla); os demais limpam qualquer
     /// mensagem/confirmação pendente antes de agir.
     fn dispatch_system_action(&mut self, action: SystemAction) {
-        // `switch-buffer`/`open-file`/`close-buffer` now act on the active window only
+        // `list-buffers`/`open-file`/`close-buffer` now act on the active window only
         // (docs/decisions/0015-windows.md §5, PR 2) — they only end an
         // open review session when the active window *is* the
         // review's own window (switching/closing/opening a file in
@@ -2127,16 +2127,14 @@ impl App {
         match action {
             SystemAction::OpenFile => self.open_file_selector(),
             SystemAction::CheckpointNew => self.open_prompt(PromptKind::CheckpointName),
-            SystemAction::CheckpointList => self.checkpoint_list(),
+            SystemAction::ListCheckpoints => self.checkpoint_list(),
             SystemAction::CheckpointDiff => self.checkpoint_diff(),
             SystemAction::CheckpointRestore => self.open_prompt(PromptKind::RestoreCheckpoint),
             SystemAction::CheckpointBlame => self.checkpoint_blame(),
             SystemAction::HistoryDelete => self.open_prompt(PromptKind::DeleteHistoryConfirm),
-            SystemAction::MessageHistory => self.show_message_history(),
+            SystemAction::ListMessages => self.show_message_history(),
             SystemAction::ReviewOpen => self.open_review(None),
-            SystemAction::ReviewOpenPicker => {
-                self.open_checkpoint_picker(CheckpointPurpose::Review)
-            }
+            SystemAction::ListHunks => self.open_checkpoint_picker(CheckpointPurpose::Review),
             SystemAction::Sponsor => self.open_sponsor_page(),
             SystemAction::Scratch => self.open_scratch(),
             SystemAction::Intro => self.open_intro(),
@@ -2246,7 +2244,7 @@ impl App {
             }
             Action::PromptGotoLine => self.open_prompt(PromptKind::GotoLine),
             Action::PromptReplace => self.open_replace_prompt(),
-            Action::OpenCommandPalette => self.open_command_palette(),
+            Action::ListCommands => self.open_command_palette(),
             Action::OpenCommandLine => self.open_command_line(),
             Action::StartSelection => self.move_cursors(|doc, cursor| doc.start_selection(cursor)),
             Action::SelectAll => {
@@ -2279,8 +2277,8 @@ impl App {
             Action::EvaluateExpression => self.evaluate_in_buffer(EvaluateWhat::Expression),
             Action::EvaluateBuffer => self.evaluate_in_buffer(EvaluateWhat::Buffer),
             Action::EvaluateSelection => self.evaluate_in_buffer(EvaluateWhat::Selection),
-            Action::PreviousBuffer => self.switch_to_previous_buffer(),
-            Action::SwitchBuffer => self.open_buffer_list(),
+            Action::SwitchBuffer => self.switch_to_previous_buffer(),
+            Action::ListBuffers => self.open_buffer_list(),
             Action::System(action) => self.dispatch_system_action(action),
             Action::FocusWindowLeft => self.focus_window(crate::window::Direction::Left),
             Action::FocusWindowRight => self.focus_window(crate::window::Direction::Right),
@@ -8781,7 +8779,7 @@ const UNNAMED_HISTORY_KEY: &str = "[sem nome]";
 
 /// A buffer's display name: its file's path, or the catalog's
 /// `buffer-unnamed` ("[no name]") when it has none — the status line,
-/// the switch-buffer prompt and the confirmation messages.
+/// the list-buffers prompt and the confirmation messages.
 pub fn buffer_name(document: &Document, catalog: &ae_translations::Catalog) -> String {
     document
         .path()
@@ -16433,9 +16431,9 @@ mod tests {
                 let entry = catalog.iter().find(|e| e.name == name).unwrap();
                 (entry.keys.clone(), entry.ctrl)
             };
-            assert_eq!(keys("previous-buffer"), (vec![Key::alt_char('b')], false));
+            assert_eq!(keys("switch-buffer"), (vec![Key::alt_char('b')], false));
             assert_eq!(
-                keys("switch-buffer"),
+                keys("list-buffers"),
                 (vec![Key::char('*'), Key::char('b')], false)
             );
         }
@@ -16445,13 +16443,13 @@ mod tests {
     /// each runs.
     const TIME_KEYS: [(&str, SystemAction, &str); 9] = [
         ("@ n", SystemAction::CheckpointNew, "checkpoint-new"),
-        ("* @", SystemAction::CheckpointList, "checkpoint-list"),
+        ("* @", SystemAction::ListCheckpoints, "list-checkpoints"),
         ("@ =", SystemAction::CheckpointDiff, "checkpoint-diff"),
         ("@ r", SystemAction::CheckpointRestore, "checkpoint-restore"),
         ("@ -", SystemAction::CheckpointBlame, "checkpoint-blame"),
-        ("* >", SystemAction::MessageHistory, "message-history"),
+        ("* >", SystemAction::ListMessages, "list-messages"),
         ("@ h", SystemAction::ReviewOpen, "review-open"),
-        ("* h", SystemAction::ReviewOpenPicker, "review-open-picker"),
+        ("* h", SystemAction::ListHunks, "list-hunks"),
         ("@ z", SystemAction::HistoryDelete, "history-delete"),
     ];
 
@@ -16942,14 +16940,34 @@ mod tests {
     }
 
     #[test]
+    fn former_command_names_still_run_on_the_command_line() {
+        let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt", "b.txt"]);
+        let path = |app: &App| app.document().path().map(Path::to_path_buf);
+        let start = path(&app);
+        let run = |app: &mut App, typed: &str| {
+            app.handle_key(key(KeyCode::Char('>')));
+            type_str(app, typed);
+            app.handle_key(key(KeyCode::Enter));
+        };
+        // Alt+b's command, under its new name and its former one.
+        run(&mut app, "switch-buffer");
+        let other = path(&app);
+        assert_ne!(other, start);
+        run(&mut app, "previous-buffer");
+        assert_eq!(path(&app), start, "and back");
+        run(&mut app, "open-command-palette");
+        assert!(app.palette.is_some(), "the list of commands");
+    }
+
+    #[test]
     fn the_window_list_goes_to_the_chosen_window() {
         let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt", "b.txt"]);
-        app.run_command("previous-buffer"); // a.txt, then...
+        app.run_command("switch-buffer"); // a.txt, then...
         app.run_command("split-right");
         let right = app.active_window;
         app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 80, 24));
         app.press_keys("# 1");
-        app.run_command("previous-buffer"); // ...b.txt on the left
+        app.run_command("switch-buffer"); // ...b.txt on the left
         app.press_keys("# 2");
         app.press_keys("* #");
         assert_eq!(list_names(&app), ["b.txt", "a.txt"]);
@@ -17072,7 +17090,7 @@ mod tests {
         let (mut app, _dir) = app_with_files(Layout::Qwerty, &["a.txt"]);
         type_text(&mut app, "edit ");
         app.run_command("close-buffer");
-        app.run_command("previous-buffer");
+        app.run_command("switch-buffer");
         type_text(&mut app, "other ");
         app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 2, "asked about on its own");

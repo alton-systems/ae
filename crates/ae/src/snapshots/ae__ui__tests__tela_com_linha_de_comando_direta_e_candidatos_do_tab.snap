@@ -5,10 +5,10 @@ expression: rendered
 1                                                 
                                                   
                                                   
+                                                  
 [V] [no name]                                  1:1
 checkpoint-blame                                  
 checkpoint-diff                                   
-checkpoint-list                                   
 checkpoint-new                                    
 checkpoint-restore                                
 > checkpoint-

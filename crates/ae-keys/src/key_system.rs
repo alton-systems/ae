@@ -166,7 +166,7 @@ mod tests {
         let mut machine = emergency();
         assert_eq!(
             machine.handle_key(Key::char('p'), false),
-            vec![Action::OpenCommandPalette]
+            vec![Action::ListCommands]
         );
         assert_eq!(
             machine.handle_key(Key::char('>'), false),

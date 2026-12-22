@@ -385,8 +385,8 @@ mod tests {
         assert_eq!(
             sections[4].1,
             [
+                "list-buffers",
                 "switch-buffer",
-                "previous-buffer",
                 "open-file",
                 "reload-buffer",
                 "save",

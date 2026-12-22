@@ -70,16 +70,16 @@ commands = [
 name = "buffers"
 commands = [
     "open-file", "save", "reload-buffer", "close-buffer",
-    "previous-buffer", "switch-buffer", "scratch",
+    "switch-buffer", "list-buffers", "scratch",
 ]
 
 [[group]]
 name = "history"
 commands = [
-    "checkpoint-new", "checkpoint-list", "checkpoint-diff",
+    "checkpoint-new", "list-checkpoints", "checkpoint-diff",
     "checkpoint-restore", "checkpoint-blame",
-    "message-history", "history-delete",
-    "review-open", "review-open-picker",
+    "list-messages", "history-delete",
+    "review-open", "list-hunks",
     "review-accept", "review-reject",
     "review-accept-rest", "review-reject-rest",
     "hunk", "review-next-hunk", "review-prev-hunk",
@@ -90,7 +90,7 @@ commands = [
 [[group]]
 name = "system"
 commands = [
-    "open-command-palette", "open-command-line", "list-lists",
+    "list-commands", "open-command-line", "list-lists",
     "explain-keys", "help", "help-command",
     "intro", "sponsor",
     "quit",

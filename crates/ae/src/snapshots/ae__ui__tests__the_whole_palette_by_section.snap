@@ -158,7 +158,7 @@ expression: rendered
                                    │  shrink width                                                             > resize-shrink-width  │                                   
                                    │  buffers and files                                                                               │                                   
                                    │  buffer list                                                                                * b  │                                   
-                                   │  previous buffer (this window)                                                            alt+b  │                                   
+                                   │  the previous buffer, and back (this window)                                              alt+b  │                                   
                                    │  open file                                                                               ctrl+o  │                                   
                                    │  reload the buffer from disk                                                             ctrl+r  │                                   
                                    │  save                                                                                    ctrl+s  │                                   

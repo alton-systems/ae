@@ -81,7 +81,7 @@ command-desc-replace-back = back to the fields
 command-desc-enter-insert = enter insert mode
 command-desc-enter-visual = enter visual mode
 command-desc-enter-sequential = sequential mode
-command-desc-open-command-palette = command palette
+command-desc-list-commands = command palette
 command-desc-open-command-line = command line
 command-desc-delete = delete
 command-desc-copy = copy
@@ -113,20 +113,20 @@ command-desc-whole-buffer = the whole file
 command-desc-save = save
 command-desc-quit = quit the editor
 command-desc-open-file = open file
-command-desc-switch-buffer = buffer list
-command-desc-previous-buffer = previous buffer (this window)
+command-desc-list-buffers = buffer list
+command-desc-switch-buffer = the previous buffer, and back (this window)
 command-desc-close-buffer = close the current buffer
 command-desc-reload-buffer = reload the buffer from disk
 command-desc-time = time (checkpoints and history)
 command-desc-checkpoint-new = new checkpoint
-command-desc-checkpoint-list = list checkpoints
+command-desc-list-checkpoints = list checkpoints
 command-desc-checkpoint-diff = diff between checkpoints
 command-desc-checkpoint-restore = restore checkpoint
 command-desc-checkpoint-blame = authorship (file history)
 command-desc-history-delete = delete project history
-command-desc-message-history = message history
+command-desc-list-messages = message history
 command-desc-review-open = review the most recent AI session
-command-desc-review-open-picker = review — choose the checkpoint
+command-desc-list-hunks = review — choose the checkpoint
 command-desc-sponsor = how to support ae
 command-desc-intro = show the start screen
 command-desc-review = review
@@ -219,8 +219,8 @@ keymap-error-toml = malformed keymap: { $details }
 keymap-error-invalid-key = invalid keymap key: { $key }
 keymap-error-unknown-action = unknown keymap action: { $name }
 keymap-error-unknown-object = unknown keymap object: { $name }
-keymap-error-unknown-command = [aliases] points at a command that doesn't exist: { $name }
-keymap-error-alias-shadows-command = [aliases] can't use { $name }: already the name of an existing command
+keymap-error-unknown-command = [aliases] or [former-names] points at a command that doesn't exist: { $name }
+keymap-error-alias-shadows-command = [aliases] or [former-names] can't use { $name }: already the name of an existing command
 keymap-error-prefix-loop = prefix { $name } opens itself
 
 # ae_config::ConfigErrorKind (docs/decisions/0016-i18n.md §2) — same
@@ -301,7 +301,7 @@ buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
 buffer-open-error = Error opening '{ $path }': { $error }
 buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
-list-title-switch-buffer = buffers
+list-title-list-buffers = buffers
 buffer-list-empty = no buffer matches
 list-title-list-windows = windows
 window-list-empty = no window matches
@@ -380,7 +380,7 @@ checkpoint-excluded-not-utf8 = not UTF-8
 
 checkpoint-list-empty = No checkpoints yet.
 checkpoint-list-error = Error listing checkpoints: { $error }
-list-title-checkpoint-list = checkpoints
+list-title-list-checkpoints = checkpoints
 checkpoint-kind-automatic = automatic
 checkpoint-kind-named = named
 
@@ -457,7 +457,7 @@ review-save-error = Error saving '{ $file }': { $error }
 review-reject-unsaved = Hunk rejected; file has unsaved changes.
 review-reject-saved = Hunk rejected and saved.
 review-removed-file-no-destination = Removed file — nowhere to go; reject recreates the file.
-list-title-review-open-picker = review
+list-title-list-hunks = review
 review-summary = Review — { $files ->
         [0] no files
         [one] 1 file
@@ -553,8 +553,8 @@ message-history-empty = No messages yet.
 # trailing space inside a Fluent message is trimmed, and the cursor
 # position after the prompt depends on its exact character count
 # (`palette_prompt`/`file_selector_prompt`).
-list-title-open-command-palette = commands
-list-title-message-history = messages
+list-title-list-commands = commands
+list-title-list-messages = messages
 # The palette that only says what a command does (? Space).
 palette-explain-prompt = explain a command
 palette-empty = no command found
