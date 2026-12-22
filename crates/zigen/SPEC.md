@@ -441,6 +441,7 @@ already takes Alt can remap them all (docs/config.md).
 | `Alt+/` | the split prefix (below); `Alt+/ -` toggles the wrap | the same |
 | `Alt+@` | the time prefix (§5.14) | the same |
 | `Alt+*` | the list prefix (§5.15): `Alt+* b` is the buffer list, from Insert too | the same |
+| `Alt+y` | paste: in the buffer, as `y`, from Insert too; in a text line (the `>` line, search, replace, the lists' filters), ae's own clipboard, what `c` or `x` copied (§5.9) | `y` is paste; the Alt form works anywhere |
 
 `Alt+Shift+j`/`;`/`k`/`l` ficam deliberadamente sem ação — reservadas
 pra um futuro "mover janela", como no i3 (docs/decisions/
@@ -693,6 +694,21 @@ Era `/` antes da emenda da tecla de divisão (docs/decisions/
 `>` lê como um prompt. `>` é o mesmo caractere em qwerty e ABNT2
 (Shift+`.` nos dois, nenhuma tradução envolvida) — sem a história de
 duas teclas físicas que `/` tinha (ver §5.8 agora).
+
+**Pasting into a text line.** `Alt+y` pastes ae's own clipboard (what
+`c` or `x` copied) into the open text line: the `>` line, the palette,
+search, replace and the lists' filters; the terminal's paste (bracketed
+paste) goes there too, never into the buffer behind it. A text line is
+one line: a line break pasted into it is a space, except in search and
+replace, which look for the text as it is. The text lines take their
+keys before the key machine does, so they ask it what `Alt+y` means in
+`[universal]`: a remap follows.
+
+Pasting several lines into the `>(` line (or into the empty `>` line or
+palette, when the text starts with `(`) evaluates each expression in
+order, in your session's engine; it shows the last value, and stops at
+the first error, saying which expression failed ("expression 2 of 3,
+`(car n)`: ...").
 
 The line is drawn with a space after the prompt (`> buffer`, `> (`,
 `> !`, `> ?`). It is display only: not typed, not stored in the history.

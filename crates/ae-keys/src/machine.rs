@@ -1708,6 +1708,18 @@ impl Machine {
     /// que a máquina modal esteja fazendo. A tecla ainda passa pela
     /// tradução de layout físico, como qualquer outra (docs/keys.md
     /// regra 6).
+    /// The action `key` names in `[universal]`, the keys that hold in
+    /// every state, if it names one: a text line (the palette, the
+    /// command line, search) asks it, since its keys never reach the
+    /// machine. Pure, after the layout's translation.
+    pub fn universal_action(&self, key: Key) -> Option<Action> {
+        let key = layout::to_qwerty(&self.layout_table, key);
+        match self.keymap.universal.get(&key) {
+            Some(Binding::Action(action)) => Some(*action),
+            _ => None,
+        }
+    }
+
     pub fn system_action(&self, key: Key) -> Option<SystemAction> {
         let key = layout::to_qwerty(&self.layout_table, key);
         self.keymap.system_action(&key)
@@ -2231,6 +2243,22 @@ mod tests {
 
     fn zigen_on(layout: Layout) -> Machine {
         Machine::new(&KeySystem::load(crate::key_system::ZIGEN), layout)
+    }
+
+    #[test]
+    fn alt_y_is_paste_from_any_state_and_the_palette_still_shows_y() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let machine = zigen_on(layout);
+            assert_eq!(
+                machine.universal_action(Key::alt_char('y')),
+                Some(Action::Paste),
+                "{layout:?}"
+            );
+            assert_eq!(machine.universal_action(Key::char('y')), None);
+        }
+        let catalog = zigen().command_catalog(&english_catalog());
+        let paste = catalog.iter().find(|e| e.name == "paste").unwrap();
+        assert_eq!(paste.keys, vec![Key::char('y')]);
     }
 
     #[test]
