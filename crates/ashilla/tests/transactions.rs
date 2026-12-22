@@ -1,4 +1,4 @@
-//! ae's semantics: an edit is a transaction, with an author and the
+//! An editor's semantics, as the host keeps them: an edit is a transaction, with an author and the
 //! version it read. A package edits a buffer only through a capability
 //! for it; the host applies all of an edit or none, refuses an edit
 //! made against a version that is no longer current, and records the

@@ -1,12 +1,17 @@
-//! Ashilla: ae's own small Lisp, the language of the light tier (ADR
-//! 0025), in safe Rust and with no dependency beyond `std`. It grew
-//! from the Lisp spike (`docs/spikes/lisp.md`), which asked it the same
-//! questions as the Steel and Luau spikes. `docs/ashilla.md` describes
-//! the language for people who write it.
+//! Ashilla: a small Lisp for extending an editor, made for ae's light
+//! tier (ADR 0025), in safe Rust and with no dependency beyond `std`.
+//! It grew from the Lisp spike (`docs/spikes/lisp.md`), which asked it
+//! the same questions as the Steel and Luau spikes. `docs/ashilla.md`
+//! describes the language for people who write it.
 //!
-//! Nothing in ae uses it yet: embedding it is phase 6a's second part.
-//! It is a language specialised for ae's extensions, not a general
-//! Lisp:
+//! **It never depends on ae.** Whatever belongs to the program that
+//! embeds it (its buffers, their history, its permissions) comes in
+//! through the [`Host`]: the editor lends its [`Effects`] for a call,
+//! and approves and performs each use. ae is one such program
+//! (`crates/ae/src/ashilla_host.rs`); CI fails if this crate gains a
+//! dependency on any of ae's crates.
+//!
+//! It is a language specialised for extensions, not a general Lisp:
 //!
 //! - a reader ([`reader`]), a compiler to a small bytecode with
 //!   lexical addressing ([`compile`]) and `syntax-rules` macros
