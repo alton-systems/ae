@@ -1870,11 +1870,12 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
     };
 
     let mut builder = tempfile::Builder::new();
-    match fs::metadata(&real_path) {
-        Ok(metadata) => {
-            builder.permissions(metadata.permissions());
+    let original = fs::metadata(&real_path).map(|m| m.permissions()).ok();
+    match &original {
+        Some(permissions) => {
+            builder.permissions(permissions.clone());
         }
-        Err(_) => {
+        None => {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -1883,6 +1884,15 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<()> {
         }
     }
     let tmp = builder.tempfile_in(dir)?;
+    // The umask took its bits off the permissions asked for above; they
+    // are set again on the open file, where it doesn't apply. Only if
+    // they differ: some file systems refuse any change of permissions.
+    #[cfg(unix)]
+    if let Some(permissions) = original
+        && tmp.as_file().metadata()?.permissions() != permissions
+    {
+        tmp.as_file().set_permissions(permissions)?;
+    }
 
     rope.write_to(BufWriter::new(tmp.as_file()))?;
     tmp.as_file().sync_all()?;
@@ -2786,6 +2796,30 @@ mod tests {
             mode, 0o600,
             "permissões do arquivo original devem ser preservadas"
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn saving_keeps_permissions_the_umask_would_take_away() {
+        use std::os::unix::fs::PermissionsExt;
+
+        // The umask belongs to the whole process, and tests run in
+        // parallel, so it isn't set here: 0o777 loses a bit to any
+        // umask but 0, and the others are the usual cases.
+        let dir = tempfile::tempdir().unwrap();
+        for mode in [0o777, 0o775, 0o664, 0o666, 0o444] {
+            let path = dir.path().join(format!("{mode:o}.txt"));
+            fs::write(&path, "one").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+
+            let mut doc = Document::open(&path).unwrap();
+            doc.insert_char(&mut Cursor::at_start(), 'X');
+            assert!(doc.save().unwrap());
+
+            assert_eq!(fs::read_to_string(&path).unwrap(), "Xone");
+            let saved = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(saved, mode, "{saved:o} instead of {mode:o}");
+        }
     }
 
     #[test]
