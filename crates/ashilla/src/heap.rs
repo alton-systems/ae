@@ -1,15 +1,18 @@
 //! The heap, and the one gate to the memory budget.
 //!
 //! Everything an engine keeps that grows with what its package does is
-//! charged here, before it is allocated, by one private function,
-//! [`Heap::charge`]:
+//! charged by one private function, [`Meter::charge`], before it is
+//! allocated:
 //!
 //! - objects: pairs, strings, vectors, maps, closures, environments,
 //!   and the entries a map grows by;
 //! - symbols, names included, and the aliases macro expansion makes;
 //! - compiled code, for as long as anything holds it;
 //! - call frames;
-//! - the capability list.
+//! - the capability list;
+//! - working memory: the VM's value stack, its `try` records and its
+//!   tables of globals, the compiler's output and every list of data
+//!   it reads or expands, and the temporaries builtins work with.
 //!
 //! The types make any other way fail to compile:
 //!
@@ -20,28 +23,44 @@
 //! - nothing outside reaches an object mutably. The setters here change
 //!   a slot in place, and the one that can grow an object (`map_set`)
 //!   charges the growth first;
-//! - the symbol table, the capability list and the counters are
-//!   private fields, and [`Frames`] is the only way to push a frame;
-//! - what is charged is computed here, from what is stored. A caller
-//!   can't choose the amount.
+//! - working memory is a [`Buf`] or a [`Text`]: a vector or a string
+//!   whose storage is private, which charges before it grows and gives
+//!   the charge back when it is dropped. It derefs to a slice, which
+//!   can't grow. The VM's stacks and globals, the compiler's code and a
+//!   datum's items are typed as one, so none of them can be a plain
+//!   `Vec`;
+//! - a compiled function ([`Proto`]) holds a [`Charge`] for its fixed
+//!   part, which only this module makes;
+//! - the symbol table, the capability list and the meter are private,
+//!   and [`Frames`] is the only way to push a frame;
+//! - what an object is charged is computed here, from what is stored.
+//!   A caller can't choose the amount.
 //!
-//! What this does not cover is memory a builtin uses while it works (a
-//! string being built, a list read into a `Vec`), the VM's value stack
-//! and its table of globals, and the compiler's working memory. The
-//! builtins check their temporaries with `Machine::ensure` before
-//! building them, by rule rather than by type; the rest is bounded by
-//! fuel and by what is charged.
+//! What this can't close is a builtin's own Rust code: nothing in the
+//! type system stops a function from calling `Vec::new()`. The builtins
+//! take their temporaries from here (`Heap::buf`, `Heap::text`).
+//! `tests/working_memory.rs` holds them to it by reading their source
+//! for plain vectors and strings, and `tests/real_heap_peak.rs`
+//! measures the real heap at its peak while they work.
+//!
+//! What is bounded by what it comes from, rather than charged: the
+//! table of global slots and the module's macro names (one entry per
+//! symbol, covered by [`SYM_BYTES`]); the compiler's scopes and pattern
+//! bindings (one entry per datum, and data is charged); the collector's
+//! mark stack (see [`Heap::collect`]); messages, which are cut short.
 //!
 //! Objects live in slots, reached by handles, and are collected by mark
 //! and sweep. No reference counting, so cycles are collected like
 //! anything else, and no `unsafe`: a handle is an index and a
 //! generation, checked on every access.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::mem::size_of;
 use std::ops::{Deref, DerefMut};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
-use crate::compile::{Op, Proto};
+use crate::compile::Proto;
 use crate::host::CapId;
 use crate::reader::Datum;
 use crate::value::{Key, Obj, Value};
@@ -57,10 +76,12 @@ pub(crate) const ENTRY: usize = 64;
 pub(crate) const FRAME_BYTES: usize = 128;
 /// Charged per entry in the capability list.
 pub(crate) const CAP_BYTES: usize = 64;
-/// Charged per compiled function, besides its code, constants and
-/// quoted data.
+/// Charged per compiled function, besides its name and the buffers
+/// that hold its code, constants and quoted data.
 pub(crate) const PROTO_BYTES: usize = 128;
-/// Charged per symbol, besides its name.
+/// Charged per symbol, besides its name. It covers the symbol's entries
+/// in the table of global slots and in a module's macros too: those are
+/// only ever made for a symbol, and at most one per symbol and version.
 pub(crate) const SYM_BYTES: usize = 64;
 /// The collector doesn't run before this much is allocated.
 const MIN_GC: usize = 1 << 20;
@@ -84,9 +105,11 @@ pub(crate) struct Handle {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub(crate) struct Sym(u32);
 
-/// Compiled code the heap has admitted, and charged. Only the heap
-/// makes one ([`Heap::admit`]); a closure and a frame hold this, never
-/// a bare `Proto`, so no code runs that wasn't charged.
+/// Compiled code the heap has admitted. Only the heap makes one
+/// ([`Heap::admit`]); a closure and a frame hold this, never a bare
+/// `Proto`. A `Proto` is charged as it is built: its code, constants,
+/// quoted data and inner functions are [`Buf`]s, and its fixed part is
+/// a [`Charge`], all given back when the last holder lets go.
 #[derive(Clone)]
 pub(crate) struct Code(Rc<Proto>);
 
@@ -98,21 +121,257 @@ impl Deref for Code {
 }
 
 impl Code {
-    /// The function compiled inside this one at `i`: it was charged
-    /// with this one, when this one was admitted.
+    /// The function compiled inside this one at `i`.
     pub(crate) fn inner(&self, i: usize) -> Option<Code> {
         self.0.protos.get(i).map(|p| Code(p.clone()))
     }
 }
 
 /// What a charge is for, so that each kind can be given back.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Kind {
     Objects,
     Frames,
     Symbols,
     Code,
     Caps,
+    /// Working memory: the VM's stacks and globals, the compiler's,
+    /// builtins' temporaries.
+    Work,
+}
+
+const KINDS: usize = 6;
+
+/// The budget and what is charged against it. The heap holds it, and
+/// so does every [`Buf`], [`Text`] and [`Charge`], so that dropping one
+/// gives its charge back without reaching the heap.
+struct Meter {
+    limit: Cell<usize>,
+    charged: [Cell<usize>; KINDS],
+}
+
+impl Meter {
+    fn total(&self) -> usize {
+        self.charged.iter().map(Cell::get).sum()
+    }
+
+    // --- The gate ---------------------------------------------------------
+
+    /// Charges `bytes` against the budget, or refuses without charging
+    /// anything. Every allocation that grows with what a package does
+    /// is preceded by one call to this, and nothing outside this module
+    /// can add to what is charged.
+    fn charge(&self, kind: Kind, bytes: usize) -> Result<(), OutOfMemory> {
+        let total = self.total().checked_add(bytes).ok_or(OutOfMemory)?;
+        if total > self.limit.get() {
+            return Err(OutOfMemory);
+        }
+        let c = &self.charged[kind as usize];
+        c.set(c.get() + bytes);
+        Ok(())
+    }
+
+    fn refund(&self, kind: Kind, bytes: usize) {
+        let c = &self.charged[kind as usize];
+        c.set(c.get().saturating_sub(bytes));
+    }
+}
+
+/// A fixed amount charged for as long as this lives: a compiled
+/// function's own part. Only the heap makes one.
+pub(crate) struct Charge {
+    kind: Kind,
+    bytes: usize,
+    meter: Rc<Meter>,
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.meter.refund(self.kind, self.bytes);
+    }
+}
+
+/// A vector whose storage is charged before it grows and given back
+/// when it is dropped: working memory. What is charged is its
+/// capacity, which is what the allocator holds. Only the heap makes an
+/// empty one; it derefs to a slice, and grows only through the methods
+/// here, each of which charges first.
+pub(crate) struct Buf<T> {
+    items: Vec<T>,
+    /// The capacity charged for. The `Vec` may hold a little more.
+    cap: usize,
+    meter: Rc<Meter>,
+}
+
+impl<T> Buf<T> {
+    fn bytes(n: usize) -> usize {
+        n.saturating_mul(size_of::<T>())
+    }
+
+    /// Makes room for `more` items, charging for it. Grows by doubling
+    /// when that fits, and by exactly what is asked when only that does.
+    pub(crate) fn reserve(&mut self, more: usize) -> Result<(), OutOfMemory> {
+        let need = self.items.len().checked_add(more).ok_or(OutOfMemory)?;
+        if need <= self.cap {
+            return Ok(());
+        }
+        let doubled = need.max(self.cap.saturating_mul(2)).max(4);
+        let cap = if self
+            .meter
+            .charge(Kind::Work, Self::bytes(doubled - self.cap))
+            .is_ok()
+        {
+            doubled
+        } else {
+            self.meter
+                .charge(Kind::Work, Self::bytes(need - self.cap))?;
+            need
+        };
+        self.items.reserve_exact(cap - self.items.len());
+        self.cap = cap;
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, x: T) -> Result<(), OutOfMemory> {
+        if self.items.len() == self.cap {
+            self.reserve(1)?;
+        }
+        self.items.push(x);
+        Ok(())
+    }
+
+    pub(crate) fn insert(&mut self, i: usize, x: T) -> Result<(), OutOfMemory> {
+        self.reserve(1)?;
+        self.items.insert(i, x);
+        Ok(())
+    }
+
+    pub(crate) fn pop(&mut self) -> Option<T> {
+        self.items.pop()
+    }
+
+    /// Shortens it. The storage, and its charge, stay for reuse.
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.items.truncate(len);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    /// Gives back storage past `keep` items (or past what it holds).
+    pub(crate) fn shrink(&mut self, keep: usize) {
+        let cap = keep.max(self.items.len());
+        if cap < self.cap {
+            self.items.shrink_to(cap);
+            self.meter.refund(Kind::Work, Self::bytes(self.cap - cap));
+            self.cap = cap;
+        }
+    }
+
+    /// Removes and yields every item, keeping the storage.
+    pub(crate) fn drain(&mut self) -> std::vec::Drain<'_, T> {
+        self.items.drain(..)
+    }
+}
+
+impl<T: Clone> Buf<T> {
+    pub(crate) fn extend_from_slice(&mut self, xs: &[T]) -> Result<(), OutOfMemory> {
+        self.reserve(xs.len())?;
+        self.items.extend_from_slice(xs);
+        Ok(())
+    }
+
+    pub(crate) fn resize(&mut self, len: usize, fill: T) -> Result<(), OutOfMemory> {
+        self.reserve(len.saturating_sub(self.items.len()))?;
+        self.items.resize(len, fill);
+        Ok(())
+    }
+
+    /// A copy, charged like the original.
+    pub(crate) fn try_clone(&self) -> Result<Buf<T>, OutOfMemory> {
+        let mut copy = Buf {
+            items: Vec::new(),
+            cap: 0,
+            meter: self.meter.clone(),
+        };
+        copy.extend_from_slice(&self.items)?;
+        Ok(copy)
+    }
+}
+
+impl<T> Deref for Buf<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        &self.items
+    }
+}
+
+impl<T> DerefMut for Buf<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        &mut self.items
+    }
+}
+
+impl<T> Drop for Buf<T> {
+    fn drop(&mut self) {
+        self.meter.refund(Kind::Work, Self::bytes(self.cap));
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Buf<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.items.fmt(f)
+    }
+}
+
+/// A string being built, charged like a [`Buf`]. [`Heap::string_from`]
+/// makes it a string object.
+pub(crate) struct Text {
+    s: String,
+    cap: usize,
+    meter: Rc<Meter>,
+}
+
+impl Text {
+    pub(crate) fn push_str(&mut self, x: &str) -> Result<(), OutOfMemory> {
+        let need = self.s.len().checked_add(x.len()).ok_or(OutOfMemory)?;
+        if need > self.cap {
+            let doubled = need.max(self.cap.saturating_mul(2)).max(16);
+            let cap = if self.meter.charge(Kind::Work, doubled - self.cap).is_ok() {
+                doubled
+            } else {
+                self.meter.charge(Kind::Work, need - self.cap)?;
+                need
+            };
+            self.s.reserve_exact(cap - self.s.len());
+            self.cap = cap;
+        }
+        self.s.push_str(x);
+        Ok(())
+    }
+
+    pub(crate) fn push(&mut self, c: char) -> Result<(), OutOfMemory> {
+        self.push_str(c.encode_utf8(&mut [0; 4]))
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.s
+    }
+}
+
+/// For `write!`: an error is the budget refusing the text.
+impl std::fmt::Write for Text {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.push_str(s).map_err(|_| std::fmt::Error)
+    }
+}
+
+impl Drop for Text {
+    fn drop(&mut self) {
+        self.meter.refund(Kind::Work, self.cap);
+    }
 }
 
 struct Slot {
@@ -135,14 +394,9 @@ struct Symbols {
 pub(crate) struct Heap {
     slots: Vec<Slot>,
     free: Vec<u32>,
-    limit: usize,
-    /// What is charged, by `Kind`. Only `charge` adds to it.
-    charged: [usize; 5],
+    /// The budget, and what is charged against it, by `Kind`.
+    meter: Rc<Meter>,
     symbols: Symbols,
-    /// Every function admitted, with what it is charged. Code lives
-    /// outside the slots, as long as a closure, a frame or a chunk
-    /// holds it; a collection drops the entries of dead code.
-    code: Vec<(Weak<Proto>, usize)>,
     /// `Value::Cap(i)` is `caps[i]`.
     caps: Vec<CapId>,
     next_gc: usize,
@@ -157,10 +411,11 @@ impl Heap {
         Heap {
             slots: Vec::new(),
             free: Vec::new(),
-            limit,
-            charged: [0; 5],
+            meter: Rc::new(Meter {
+                limit: Cell::new(limit),
+                charged: Default::default(),
+            }),
             symbols: Symbols::default(),
-            code: Vec::new(),
             caps: Vec::new(),
             next_gc: MIN_GC,
             allocated: false,
@@ -169,52 +424,73 @@ impl Heap {
         }
     }
 
-    // --- The gate ---------------------------------------------------------
-
-    /// Charges `bytes` against the budget, or refuses without charging
-    /// anything. Every allocation in this module is preceded by one call
-    /// to this, and nothing outside it can add to what is charged.
-    fn charge(&mut self, kind: Kind, bytes: usize) -> Result<(), OutOfMemory> {
-        let total = self.total().checked_add(bytes).ok_or(OutOfMemory)?;
-        if total > self.limit {
-            return Err(OutOfMemory);
-        }
-        self.charged[kind as usize] += bytes;
-        Ok(())
+    fn charge(&self, kind: Kind, bytes: usize) -> Result<(), OutOfMemory> {
+        self.meter.charge(kind, bytes)
     }
 
-    fn refund(&mut self, kind: Kind, bytes: usize) {
-        let c = &mut self.charged[kind as usize];
-        *c = c.saturating_sub(bytes);
+    fn refund(&self, kind: Kind, bytes: usize) {
+        self.meter.refund(kind, bytes)
     }
 
     // --- The budget ---------------------------------------------------------
 
     pub(crate) fn limit(&self) -> usize {
-        self.limit
+        self.meter.limit.get()
     }
 
     pub(crate) fn set_limit(&mut self, limit: usize) {
-        self.limit = limit;
+        self.meter.limit.set(limit);
     }
 
     pub(crate) fn total(&self) -> usize {
-        self.charged.iter().sum()
+        self.meter.total()
     }
 
     /// Whether `bytes` more would fit. A question: it charges nothing.
     pub(crate) fn fits(&self, bytes: usize) -> bool {
         self.total()
             .checked_add(bytes)
-            .is_some_and(|t| t <= self.limit)
+            .is_some_and(|t| t <= self.limit())
     }
 
     pub(crate) fn room(&self) -> usize {
-        self.limit.saturating_sub(self.total())
+        self.limit().saturating_sub(self.total())
     }
 
     pub(crate) fn objects(&self) -> usize {
         self.slots.len() - self.free.len()
+    }
+
+    // --- Working memory -----------------------------------------------------
+
+    /// An empty buffer of working memory. It charges as it grows.
+    pub(crate) fn buf<T>(&self) -> Buf<T> {
+        Buf {
+            items: Vec::new(),
+            cap: 0,
+            meter: self.meter.clone(),
+        }
+    }
+
+    /// An empty string being built. It charges as it grows.
+    pub(crate) fn text(&self) -> Text {
+        Text {
+            s: String::new(),
+            cap: 0,
+            meter: self.meter.clone(),
+        }
+    }
+
+    /// The charge for one compiled function's own part: its record and
+    /// its name.
+    pub(crate) fn function_charge(&self, name: &str) -> Result<Charge, OutOfMemory> {
+        let bytes = PROTO_BYTES.checked_add(name.len()).ok_or(OutOfMemory)?;
+        self.charge(Kind::Code, bytes)?;
+        Ok(Charge {
+            kind: Kind::Code,
+            bytes,
+            meter: self.meter.clone(),
+        })
     }
 
     // --- Objects --------------------------------------------------------------
@@ -255,14 +531,19 @@ impl Heap {
         self.object(HEADER, || Obj::Pair(car, cdr))
     }
 
-    /// A string. Given a `&str` or a `String`, the text is copied only
-    /// once it is charged; given an `Rc<str>`, it is shared.
+    /// A string. Given a `&str`, the text is copied only once it is
+    /// charged; given an `Rc<str>`, it is shared.
     pub(crate) fn string<S>(&mut self, text: S) -> Result<Handle, OutOfMemory>
     where
         S: AsRef<str> + Into<Rc<str>>,
     {
         let size = HEADER.checked_add(text.as_ref().len()).ok_or(OutOfMemory)?;
         self.object(size, || Obj::Str(text.into()))
+    }
+
+    /// A string object of the text built in `text`.
+    pub(crate) fn string_from(&mut self, text: Text) -> Result<Handle, OutOfMemory> {
+        self.string(text.as_str())
     }
 
     /// A vector of `n` copies of `fill`.
@@ -431,18 +712,15 @@ impl Heap {
 
     // --- Code -------------------------------------------------------------
 
-    /// Admits compiled code: charges it, and every function inside it,
-    /// for as long as each lives. Only admitted code can be run.
-    pub(crate) fn admit(&mut self, proto: Rc<Proto>) -> Result<Code, OutOfMemory> {
-        let mut parts = Vec::new();
-        code_parts(&proto, &mut parts);
-        let bytes = parts
-            .iter()
-            .try_fold(0usize, |sum, (_, b)| sum.checked_add(*b))
-            .ok_or(OutOfMemory)?;
-        self.charge(Kind::Code, bytes)?;
-        self.code.extend(parts);
-        Ok(Code(proto))
+    /// Admits compiled code. It was charged as it was built (see
+    /// [`Code`]), so this only marks it as code that may run.
+    pub(crate) fn admit(&self, proto: Rc<Proto>) -> Code {
+        Code(proto)
+    }
+
+    /// The shared name of a symbol, to keep without copying it.
+    pub(crate) fn name_rc(&self, s: Sym) -> Rc<str> {
+        self.symbols.names[s.0 as usize].clone()
     }
 
     // --- Capabilities ---------------------------------------------------------
@@ -461,13 +739,18 @@ impl Heap {
     // --- Collection -------------------------------------------------------------
 
     pub(crate) fn wants_gc(&self) -> bool {
-        self.allocated && (self.stress || self.charged[Kind::Objects as usize] > self.next_gc)
+        self.allocated && (self.stress || self.objects_charged() > self.next_gc)
     }
 
-    /// Marks everything reachable from `roots` and frees the rest, then
-    /// gives back the charge of code nothing holds any more. The mark
-    /// stack holds at most one handle per live object, and every object
-    /// was charged at least `HEADER` bytes for it.
+    fn objects_charged(&self) -> usize {
+        self.meter.charged[Kind::Objects as usize].get()
+    }
+
+    /// Marks everything reachable from `roots` and frees the rest. The
+    /// collector can't refuse to run, so its mark stack is not charged;
+    /// it holds at most one handle (8 bytes) per root and per reference
+    /// it follows, and each of those was charged at least 16 bytes
+    /// where it is stored (a `SLOT` in an object, a value in a `Buf`).
     pub(crate) fn collect(&mut self, roots: impl IntoIterator<Item = Value>) {
         let mut work: Vec<Handle> = roots
             .into_iter()
@@ -522,13 +805,12 @@ impl Heap {
                 self.free.push(index as u32);
             }
         }
+        // Code no closure holds any more was dropped with its closure,
+        // and gave its charge back then.
         self.refund(Kind::Objects, freed);
-        // Code no closure or frame holds any more is gone with them.
-        self.code.retain(|(proto, _)| proto.strong_count() > 0);
-        self.charged[Kind::Code as usize] = self.code.iter().map(|(_, bytes)| bytes).sum();
         self.allocated = false;
         self.collections += 1;
-        self.next_gc = (self.charged[Kind::Objects as usize] * 2).max(MIN_GC);
+        self.next_gc = (self.objects_charged() * 2).max(MIN_GC);
     }
 }
 
@@ -570,20 +852,6 @@ impl<T> Deref for Frames<T> {
 impl<T> DerefMut for Frames<T> {
     fn deref_mut(&mut self) -> &mut [T] {
         &mut self.0
-    }
-}
-
-/// Each function in `proto`'s tree, with what it is charged.
-fn code_parts(proto: &Rc<Proto>, out: &mut Vec<(Weak<Proto>, usize)>) {
-    let own = PROTO_BYTES
-        + proto.name.len()
-        + proto.code.len() * std::mem::size_of::<Op>()
-        + proto.consts.len() * SLOT
-        + proto.quotes.iter().map(datum_bytes).sum::<usize>()
-        + proto.protos.len() * SLOT;
-    out.push((Rc::downgrade(proto), own));
-    for inner in &proto.protos {
-        code_parts(inner, out);
     }
 }
 

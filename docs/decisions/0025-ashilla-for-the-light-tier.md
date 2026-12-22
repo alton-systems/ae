@@ -209,12 +209,21 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    - The real-heap check runs in CI as a test, with a stated
      tolerance.
 
+   **Progress (2026-12-21, phase 6a).** The value stack, the globals
+   table and the compiler's working memory are closed by construction
+   too, the same way: working memory is a charged buffer only the heap
+   makes, and the other ways fail to compile. Builtins' temporaries
+   can't be closed by types, since nothing in Rust denies a module the
+   allocator; they stay a rule, kept by a test that reads the builtins'
+   source and one that measures the real heap at its peak
+   ([`lisp.md`](../spikes/lisp.md), "Working memory").
+
    Still open:
-   - the audit of what stays a rule rather than a type: builtins'
-     temporaries, the value stack, the globals table, the compiler's
-     working memory;
+   - the audit of the accounting itself: closing it is not auditing it;
    - continuous fuzzing;
-   - the tests in ae's own suite (phase 6a);
+   - the tests in ae's own suite. Since phase 6a, part 1, the attack
+     tests run in ae's workspace with the `ashilla` crate; ae's tests
+     of the embedding come with part 2;
    - the outside review.
 
    Third-party packages still go to the heavy tier.

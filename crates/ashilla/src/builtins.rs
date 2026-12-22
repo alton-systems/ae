@@ -4,12 +4,16 @@
 //! Rules every builtin keeps:
 //!
 //! - it burns fuel in proportion to its work, before doing it;
-//! - it calls `ensure` for everything it will allocate before it
-//!   allocates any of it, temporaries included, and holds no new handle
-//!   across an `ensure` (which may collect). What it stores in the heap
-//!   goes through the heap's gate, which charges it again and refuses
-//!   what doesn't fit, so an `ensure` that is too small is an error,
-//!   never memory past the budget;
+//! - its temporaries are working memory from the heap: a `Buf` for a
+//!   list of anything, a `Text` for text, each charged as it grows.
+//!   No plain `Vec` or `String` sized by the package's data; the types
+//!   can't stop one being written here, so `tests/working_memory.rs`
+//!   checks this file for them;
+//! - it calls `ensure` before what it stores in the heap, which makes
+//!   room by collecting if it must, and holds no new handle across an
+//!   `ensure`. What it stores goes through the heap's gate, which
+//!   charges it and refuses what doesn't fit, so an `ensure` that is too
+//!   small is an error, never memory past the budget;
 //! - it never calls back into the VM: a builtin that needs a call
 //!   (`apply`, `eval-in`) returns `Action::Call` and the VM makes it.
 //!
@@ -17,10 +21,12 @@
 //! the host: there is nothing to climb with.
 
 use std::collections::HashMap;
+use std::fmt::Write;
+use std::rc::Rc;
 
 use crate::compile::Mode;
 use crate::error::Error;
-use crate::heap::{CAP_BYTES, HEADER, SLOT, SYM_BYTES};
+use crate::heap::{Buf, CAP_BYTES, HEADER, SLOT, SYM_BYTES, Text};
 use crate::host::{CapId, Reply, Request};
 use crate::reader::{ReadError, read_all};
 use crate::value::{Handle, Key, Obj, Value};
@@ -28,7 +34,7 @@ use crate::vm::{Fault, Machine};
 
 pub(crate) enum Action {
     Value(Value),
-    Call(Value, Vec<Value>),
+    Call(Value, Buf<Value>),
 }
 
 type R = Result<Action, Fault>;
@@ -132,25 +138,22 @@ fn pair(m: &Machine, v: Value, who: &str) -> Result<(Value, Value), Fault> {
 }
 
 /// The elements of a proper list, one fuel each.
-fn list_items(m: &mut Machine, mut v: Value, who: &str) -> Result<Vec<Value>, Fault> {
-    let mut out = Vec::new();
+fn list_items(m: &mut Machine, mut v: Value, who: &str) -> Result<Buf<Value>, Fault> {
+    let mut out = m.heap.buf();
     loop {
         match v {
             Value::Nil => return Ok(out),
             Value::Obj(h) => match m.heap.get(h) {
                 Some(Obj::Pair(a, d)) => {
-                    out.push(*a);
-                    v = *d;
+                    let (a, d) = (*a, *d);
+                    out.push(a)?;
+                    v = d;
                 }
                 _ => return fail(format!("{who}: expected a list")),
             },
             _ => return fail(format!("{who}: expected a list")),
         }
         m.burn(1)?;
-        // Temporary memory counts against the budget too.
-        if out.len() * SLOT > m.heap.room() {
-            return Err(Fault::Fatal(Error::OutOfMemory));
-        }
     }
 }
 
@@ -163,9 +166,17 @@ fn make_list(m: &mut Machine, items: &[Value]) -> Result<Value, Fault> {
     Ok(v)
 }
 
-fn new_string(m: &mut Machine, s: String) -> R {
-    m.ensure(HEADER + s.len())?;
+/// A string object of `s`, copied once it is charged (or shared, for an
+/// `Rc<str>`).
+fn new_string<S: AsRef<str> + Into<Rc<str>>>(m: &mut Machine, s: S) -> R {
+    m.ensure(HEADER + s.as_ref().len())?;
     val(Value::Obj(m.heap.string(s)?))
+}
+
+/// A string object of the text built in `text`.
+fn text_string(m: &mut Machine, text: Text) -> R {
+    m.ensure(HEADER + text.as_str().len())?;
+    val(Value::Obj(m.heap.string_from(text)?))
 }
 
 fn vector_of(m: &Machine, v: Value, who: &str) -> Result<usize, Fault> {
@@ -386,12 +397,10 @@ fn eq(_: &mut Machine, a: &[Value]) -> R {
 
 fn equal(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "equal?")?;
-    let mut work = vec![(a[0], a[1])];
+    let mut work = m.heap.buf();
+    work.push((a[0], a[1]))?;
     while let Some((x, y)) = work.pop() {
         m.burn(1)?;
-        if work.len() * 2 * SLOT > m.heap.room() {
-            return Err(Fault::Fatal(Error::OutOfMemory));
-        }
         if x == y {
             continue;
         }
@@ -400,26 +409,39 @@ fn equal(m: &mut Machine, a: &[Value]) -> R {
         };
         let same = match (m.heap.get(hx), m.heap.get(hy)) {
             (Some(Obj::Pair(a1, d1)), Some(Obj::Pair(a2, d2))) => {
-                work.push((*d1, *d2));
-                work.push((*a1, *a2));
+                work.push((*d1, *d2))?;
+                work.push((*a1, *a2))?;
                 true
             }
             (Some(Obj::Str(s1)), Some(Obj::Str(s2))) => s1 == s2,
             (Some(Obj::Vector(v1)), Some(Obj::Vector(v2))) => {
-                v1.len() == v2.len() && {
-                    work.extend(v1.iter().copied().zip(v2.iter().copied()));
+                if v1.len() != v2.len() {
+                    false
+                } else {
+                    work.reserve(v1.len())?;
+                    for pair in v1.iter().copied().zip(v2.iter().copied()) {
+                        work.push(pair)?;
+                    }
                     true
                 }
             }
             (Some(Obj::Map(m1)), Some(Obj::Map(m2))) => {
-                m1.len() == m2.len()
-                    && m1.iter().all(|(k, v1)| match m2.get(k) {
-                        Some(v2) => {
-                            work.push((*v1, *v2));
-                            true
+                if m1.len() != m2.len() {
+                    false
+                } else {
+                    work.reserve(m1.len())?;
+                    let mut all = true;
+                    for (k, v1) in m1 {
+                        match m2.get(k) {
+                            Some(v2) => work.push((*v1, *v2))?,
+                            None => {
+                                all = false;
+                                break;
+                            }
                         }
-                        None => false,
-                    })
+                    }
+                    all
+                }
             }
             _ => false,
         };
@@ -472,9 +494,10 @@ fn append(m: &mut Machine, a: &[Value]) -> R {
     let Some((last, init)) = a.split_last() else {
         return val(Value::Nil);
     };
-    let mut items = Vec::new();
+    let mut items = m.heap.buf();
     for l in init {
-        items.extend(list_items(m, *l, "append")?);
+        let more = list_items(m, *l, "append")?;
+        items.extend_from_slice(&more)?;
     }
     m.ensure(HEADER * items.len())?;
     let mut v = *last;
@@ -510,14 +533,21 @@ fn vector_to_list(m: &mut Machine, a: &[Value]) -> R {
     let n = vector_of(m, a[0], "vector->list")?;
     m.burn(n as u64)?;
     m.ensure(HEADER * n)?;
-    let Value::Obj(h) = a[0] else {
-        return Err(Fault::internal("vector"));
-    };
-    let items = match m.heap.get(h) {
-        Some(Obj::Vector(xs)) => xs.clone(),
-        _ => return Err(Fault::internal("vector")),
-    };
+    let items = vector_items(m, a[0])?;
     val(make_list(m, &items)?)
+}
+
+/// A copy of a vector's items, as working memory.
+fn vector_items(m: &Machine, v: Value) -> Result<Buf<Value>, Fault> {
+    let mut items = m.heap.buf();
+    match v {
+        Value::Obj(h) => match m.heap.get(h) {
+            Some(Obj::Vector(xs)) => items.extend_from_slice(xs)?,
+            _ => return Err(Fault::internal("vector")),
+        },
+        _ => return Err(Fault::internal("vector")),
+    }
+    Ok(items)
 }
 
 // --- Vectors ---------------------------------------------------------------
@@ -617,20 +647,22 @@ fn substring(m: &mut Machine, a: &[Value]) -> R {
         return fail(format!("substring: {start}..{end} cuts a character"));
     }
     m.burn((end - start) as u64 / 16 + 1)?;
-    new_string(m, s[start..end].to_string())
+    new_string(m, &s[start..end])
 }
 
 fn string_append(m: &mut Machine, a: &[Value]) -> R {
-    let parts = a
-        .iter()
-        .map(|v| m.str_of(*v, "string-append"))
-        .collect::<Result<Vec<_>, _>>()?;
-    let total: usize = parts.iter().map(|p| p.len()).sum();
+    let mut total = 0usize;
+    for v in a {
+        total = total.saturating_add(m.str_of(*v, "string-append")?.len());
+    }
     m.burn(total as u64 / 16 + a.len() as u64)?;
-    m.ensure(HEADER + total)?;
-    let mut s = String::with_capacity(total);
-    parts.iter().for_each(|p| s.push_str(p));
-    val(Value::Obj(m.heap.string(s)?))
+    // The text and the string object both exist for a moment.
+    m.ensure(total.saturating_mul(2).saturating_add(HEADER))?;
+    let mut text = m.heap.text();
+    for v in a {
+        text.push_str(&m.str_of(*v, "string-append")?)?;
+    }
+    text_string(m, text)
 }
 
 fn string_eq(m: &mut Machine, a: &[Value]) -> R {
@@ -650,7 +682,9 @@ fn string_lt(m: &mut Machine, a: &[Value]) -> R {
 fn number_to_string(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "number->string")?;
     let n = int(m, a[0], "number->string")?;
-    new_string(m, n.to_string())
+    let mut text = m.heap.text();
+    write!(text, "{n}").map_err(|_| Fault::Fatal(Error::OutOfMemory))?;
+    text_string(m, text)
 }
 
 fn string_to_number(m: &mut Machine, a: &[Value]) -> R {
@@ -668,7 +702,7 @@ fn symbol_to_string(m: &mut Machine, a: &[Value]) -> R {
             m.brief(a[0])
         ));
     };
-    let name = m.heap.name(s).to_string();
+    let name = m.heap.name_rc(s);
     new_string(m, name)
 }
 
@@ -683,33 +717,33 @@ fn string_to_symbol(m: &mut Machine, a: &[Value]) -> R {
 /// A string from a vector or list of Unicode code points.
 fn codes_to_string(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "codes->string")?;
-    let codes = match a[0] {
-        Value::Obj(h) => match m.heap.get(h) {
-            Some(Obj::Vector(xs)) => xs.clone(),
-            _ => list_items(m, a[0], "codes->string")?,
-        },
-        _ => list_items(m, a[0], "codes->string")?,
+    let is_vector = matches!(a[0], Value::Obj(h) if matches!(m.heap.get(h), Some(Obj::Vector(_))));
+    let codes = if is_vector {
+        vector_items(m, a[0])?
+    } else {
+        list_items(m, a[0], "codes->string")?
     };
     m.burn(codes.len() as u64 / 4 + 1)?;
-    m.ensure(HEADER + 4 * codes.len())?;
-    let mut s = String::with_capacity(codes.len());
-    for c in codes {
-        let n = int(m, c, "codes->string")?;
+    m.ensure(HEADER + 8 * codes.len())?;
+    let mut text = m.heap.text();
+    for c in codes.iter() {
+        let n = int(m, *c, "codes->string")?;
         match u32::try_from(n).ok().and_then(char::from_u32) {
-            Some(ch) => s.push(ch),
+            Some(ch) => text.push(ch)?,
             None => return fail(format!("codes->string: {n} is not a character")),
         }
     }
-    val(Value::Obj(m.heap.string(s)?))
+    text_string(m, text)
 }
 
 /// The written form of any value, as a string.
 fn repr(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "repr")?;
     let limit = (m.fuel.min(1 << 20) as usize).min(m.heap.room() / 2);
-    let text = m.repr(a[0], limit);
-    m.burn(text.len() as u64 / 16 + 1)?;
-    new_string(m, text)
+    let mut text = m.heap.text();
+    m.write_repr(a[0], &mut text, limit)?;
+    m.burn(text.as_str().len() as u64 / 16 + 1)?;
+    text_string(m, text)
 }
 
 // --- Maps ------------------------------------------------------------------
@@ -785,10 +819,13 @@ fn map_count(m: &mut Machine, a: &[Value]) -> R {
 fn map_keys(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "map-keys")?;
     let h = map_handle(m, a[0], "map-keys")?;
-    let mut keys: Vec<Key> = match m.heap.get(h) {
-        Some(Obj::Map(map)) => map.keys().cloned().collect(),
-        _ => Vec::new(),
-    };
+    let mut keys: Buf<Key> = m.heap.buf();
+    if let Some(Obj::Map(map)) = m.heap.get(h) {
+        keys.reserve(map.len())?;
+        for k in map.keys() {
+            keys.push(k.clone())?;
+        }
+    }
     keys.sort();
     m.burn(keys.len() as u64 + 1)?;
     let bytes: usize = keys
@@ -802,17 +839,16 @@ fn map_keys(m: &mut Machine, a: &[Value]) -> R {
         })
         .sum();
     m.ensure(bytes)?;
-    let values = keys
-        .into_iter()
-        .map(|k| {
-            Ok(match k {
-                Key::Bool(b) => Value::Bool(b),
-                Key::Int(n) => Value::Int(n),
-                Key::Sym(s) => Value::Sym(s),
-                Key::Str(s) => Value::Obj(m.heap.string(s)?),
-            })
-        })
-        .collect::<Result<Vec<Value>, Fault>>()?;
+    let mut values = m.heap.buf();
+    values.reserve(keys.len())?;
+    for k in keys.drain() {
+        values.push(match k {
+            Key::Bool(b) => Value::Bool(b),
+            Key::Int(n) => Value::Int(n),
+            Key::Sym(s) => Value::Sym(s),
+            Key::Str(s) => Value::Obj(m.heap.string(s)?),
+        })?;
+    }
     val(make_list(m, &values)?)
 }
 
@@ -820,22 +856,42 @@ fn map_keys(m: &mut Machine, a: &[Value]) -> R {
 
 fn apply(m: &mut Machine, a: &[Value]) -> R {
     want_at_least(a, 2, "apply")?;
-    let mut args = a[1..a.len() - 1].to_vec();
-    args.extend(list_items(m, a[a.len() - 1], "apply")?);
+    let mut args = m.heap.buf();
+    args.extend_from_slice(&a[1..a.len() - 1])?;
+    let rest = list_items(m, a[a.len() - 1], "apply")?;
+    args.extend_from_slice(&rest)?;
     Ok(Action::Call(a[0], args))
 }
 
+/// The most an error's message holds: it leaves the package as a
+/// plain string, outside the budget.
+const ERROR_TEXT: usize = 4096;
+
 fn error(m: &mut Machine, a: &[Value]) -> R {
     want_at_least(a, 1, "error")?;
-    let mut text = match m.str_of(a[0], "error") {
-        Ok(s) => s.to_string(),
-        Err(_) => m.brief(a[0]),
-    };
-    for v in &a[1..] {
-        text.push(' ');
-        text.push_str(&m.brief(*v));
+    let mut text = m.heap.text();
+    match m.str_of(a[0], "error") {
+        Ok(s) => text.push_str(&s[..floor_char(&s, ERROR_TEXT)])?,
+        Err(_) => text.push_str(&m.brief(a[0]))?,
     }
-    Err(Fault::Error(text))
+    for v in &a[1..] {
+        if text.as_str().len() >= ERROR_TEXT {
+            text.push_str(" ...")?;
+            break;
+        }
+        text.push(' ')?;
+        text.push_str(&m.brief(*v))?;
+    }
+    Err(Fault::Error(text.as_str().into()))
+}
+
+/// The largest character boundary of `s` at most `max`.
+fn floor_char(s: &str, max: usize) -> usize {
+    let mut i = max.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 fn raise(_: &mut Machine, a: &[Value]) -> R {
@@ -851,13 +907,13 @@ fn eval_in(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "eval-in")?;
     let source = m.str_of(a[1], "eval-in")?;
     m.burn(source.len() as u64 / 16 + 1)?;
-    let mut names = Vec::new();
-    let mut values = Vec::new();
-    for binding in list_items(m, a[0], "eval-in")? {
-        match pair(m, binding, "eval-in")? {
+    let mut names = m.heap.buf();
+    let mut values = m.heap.buf();
+    for binding in list_items(m, a[0], "eval-in")?.iter() {
+        match pair(m, *binding, "eval-in")? {
             (Value::Sym(s), v) => {
-                names.push(s);
-                values.push(v);
+                names.push(s)?;
+                values.push(v)?;
             }
             _ => return fail("eval-in: bindings are (symbol . value) pairs".into()),
         }
@@ -906,7 +962,7 @@ fn invoke(m: &mut Machine, cap: CapId, request: Request, who: &str) -> Result<Re
 fn read_file(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "read-file")?;
     let cap = cap_id(m, a[0], "read-file")?;
-    let path = m.str_of(a[1], "read-file")?.to_string();
+    let path = m.str_of(a[1], "read-file")?;
     // The host refuses a file that can't fit, so nothing larger than
     // the package's budget is ever read into memory.
     let max = m.heap.room().saturating_sub(HEADER);
@@ -920,7 +976,7 @@ fn read_file(m: &mut Machine, a: &[Value]) -> R {
 fn narrow(m: &mut Machine, a: &[Value]) -> R {
     want(a, 2, "narrow")?;
     let cap = cap_id(m, a[0], "narrow")?;
-    let dir = m.str_of(a[1], "narrow")?.to_string();
+    let dir = m.str_of(a[1], "narrow")?;
     m.ensure(CAP_BYTES)?;
     let Reply::Cap(id) = invoke(m, cap, Request::Narrow(dir), "narrow")? else {
         return Err(Fault::internal("narrow reply"));
@@ -932,7 +988,11 @@ fn narrow(m: &mut Machine, a: &[Value]) -> R {
 fn buffer_read(m: &mut Machine, a: &[Value]) -> R {
     want(a, 1, "buffer-read")?;
     let cap = cap_id(m, a[0], "buffer-read")?;
-    let Reply::Snapshot(version, text) = invoke(m, cap, Request::BufferRead, "buffer-read")? else {
+    // As for files: the host refuses a buffer that can't fit.
+    let max = m.heap.room().saturating_sub(3 * HEADER);
+    let Reply::Snapshot(version, text) =
+        invoke(m, cap, Request::BufferRead { max }, "buffer-read")?
+    else {
         return Err(Fault::internal("buffer-read reply"));
     };
     m.burn(text.len() as u64 / 16)?;
@@ -947,9 +1007,9 @@ fn buffer_edit(m: &mut Machine, a: &[Value]) -> R {
     want(a, 3, "buffer-edit")?;
     let cap = cap_id(m, a[0], "buffer-edit")?;
     let base = int(m, a[1], "buffer-edit")?;
-    let mut changes = Vec::new();
-    for change in list_items(m, a[2], "buffer-edit")? {
-        let parts = list_items(m, change, "buffer-edit")?;
+    let mut changes = m.heap.buf();
+    for change in list_items(m, a[2], "buffer-edit")?.iter() {
+        let parts = list_items(m, *change, "buffer-edit")?;
         let [start, end, text] = parts[..] else {
             return fail("buffer-edit: each change is (start end text)".into());
         };
@@ -959,11 +1019,11 @@ fn buffer_edit(m: &mut Machine, a: &[Value]) -> R {
         }
         let text = m.str_of(text, "buffer-edit")?;
         m.burn(text.len() as u64 / 16 + 1)?;
-        changes.push((start as usize, end as usize, text.to_string()));
+        changes.push((start as usize, end as usize, text))?;
     }
     let request = Request::BufferEdit {
         base: base.max(0) as u64,
-        changes,
+        changes: &changes,
     };
     let Reply::Version(version) = invoke(m, cap, request, "buffer-edit")? else {
         return Err(Fault::internal("buffer-edit reply"));

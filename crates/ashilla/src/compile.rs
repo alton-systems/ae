@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 use crate::expand::{Budget, Rules};
-use crate::heap::{Heap, OutOfMemory};
+use crate::heap::{Buf, Charge, Heap, OutOfMemory};
 use crate::reader::{Datum, MAX_DEPTH, Sym, make_list};
 use crate::value::Value;
 
@@ -104,15 +104,19 @@ impl Prim {
     }
 }
 
+/// A compiled function. Every part of it is charged while it lives:
+/// the buffers as they were filled, its own record and name by
+/// `charge`, which only the heap makes.
 pub(crate) struct Proto {
     pub(crate) name: Rc<str>,
     pub(crate) nparams: usize,
     pub(crate) rest: bool,
     pub(crate) frame_size: usize,
-    pub(crate) code: Vec<Op>,
-    pub(crate) consts: Vec<Value>,
-    pub(crate) quotes: Vec<Datum>,
-    pub(crate) protos: Vec<Rc<Proto>>,
+    pub(crate) code: Buf<Op>,
+    pub(crate) consts: Buf<Value>,
+    pub(crate) quotes: Buf<Datum>,
+    pub(crate) protos: Buf<Rc<Proto>>,
+    _charge: Charge,
 }
 
 pub(crate) enum CErr {
@@ -248,22 +252,31 @@ enum Head {
     Call,
 }
 
-#[derive(Default)]
+/// What one function compiles to, so far: charged as it grows.
 struct Emit {
-    code: Vec<Op>,
-    consts: Vec<Value>,
-    quotes: Vec<Datum>,
-    protos: Vec<Rc<Proto>>,
+    code: Buf<Op>,
+    consts: Buf<Value>,
+    quotes: Buf<Datum>,
+    protos: Buf<Rc<Proto>>,
 }
 
 impl Emit {
-    fn op(&mut self, op: Op) {
-        self.code.push(op);
+    fn new(heap: &Heap) -> Emit {
+        Emit {
+            code: heap.buf(),
+            consts: heap.buf(),
+            quotes: heap.buf(),
+            protos: heap.buf(),
+        }
     }
 
-    fn konst(&mut self, v: Value) {
-        self.consts.push(v);
-        self.code.push(Op::Const(self.consts.len() as u32 - 1));
+    fn op(&mut self, op: Op) -> CResult {
+        Ok(self.code.push(op)?)
+    }
+
+    fn konst(&mut self, v: Value) -> CResult {
+        self.consts.push(v)?;
+        self.op(Op::Const(self.consts.len() as u32 - 1))
     }
 
     fn here(&self) -> u32 {
@@ -271,9 +284,9 @@ impl Emit {
     }
 
     /// Emits a jump to be patched; returns where it is.
-    fn jump(&mut self, op: Op) -> usize {
-        self.code.push(op);
-        self.code.len() - 1
+    fn jump(&mut self, op: Op) -> CResult<usize> {
+        self.op(op)?;
+        Ok(self.code.len() - 1)
     }
 
     fn patch(&mut self, at: usize, target: u32) {
@@ -287,9 +300,9 @@ impl Emit {
         };
     }
 
-    fn closure(&mut self, p: Rc<Proto>) {
-        self.protos.push(p);
-        self.code.push(Op::Closure(self.protos.len() as u32 - 1));
+    fn closure(&mut self, p: Rc<Proto>) -> CResult {
+        self.protos.push(p)?;
+        self.op(Op::Closure(self.protos.len() as u32 - 1))
     }
 }
 
@@ -364,7 +377,9 @@ impl<'m> Compiler<'m> {
         if vars.len() > u16::MAX as usize {
             return Err(msg("too many variables in one function"));
         }
+        let charge = self.heap.function_charge(&name)?;
         Ok(Rc::new(Proto {
+            _charge: charge,
             name,
             nparams: params.len(),
             rest: rest.is_some(),
@@ -383,9 +398,9 @@ impl<'m> Compiler<'m> {
                 scope.extend(defines);
             }
         }
-        let mut e = Emit::default();
+        let mut e = Emit::new(self.heap);
         self.body(body, true, top, &mut e)?;
-        e.op(Op::Return);
+        e.op(Op::Return)?;
         Ok(e)
     }
 
@@ -417,14 +432,14 @@ impl<'m> Compiler<'m> {
 
     fn body(&mut self, forms: &[Datum], tail: bool, top: bool, e: &mut Emit) -> CResult {
         if forms.is_empty() {
-            e.konst(Value::Unspecified);
+            e.konst(Value::Unspecified)?;
             return Ok(());
         }
         for (i, form) in forms.iter().enumerate() {
             let last = i + 1 == forms.len();
             self.expr(form, tail && last, top, e)?;
             if !last {
-                e.op(Op::Pop);
+                e.op(Op::Pop)?;
             }
         }
         Ok(())
@@ -443,9 +458,9 @@ impl<'m> Compiler<'m> {
 
     fn expr_inner(&mut self, d: &Datum, tail: bool, top: bool, e: &mut Emit) -> CResult {
         match d {
-            Datum::Int(n) => e.konst(Value::Int(*n)),
-            Datum::Bool(b) => e.konst(Value::Bool(*b)),
-            Datum::Str(_) | Datum::Vector(_) => self.quote(d, e),
+            Datum::Int(n) => e.konst(Value::Int(*n))?,
+            Datum::Bool(b) => e.konst(Value::Bool(*b))?,
+            Datum::Str(_) | Datum::Vector(_) => self.quote(d, e)?,
             Datum::Nil => return Err(msg("() is not an expression; write '()")),
             Datum::Sym(s) => self.variable(*s, e)?,
             Datum::List(_, Some(_)) => return Err(msg("a dotted list is not an expression")),
@@ -465,15 +480,15 @@ impl<'m> Compiler<'m> {
         Ok(())
     }
 
-    fn quote(&mut self, d: &Datum, e: &mut Emit) {
+    fn quote(&mut self, d: &Datum, e: &mut Emit) -> CResult {
         match d {
             Datum::Nil => e.konst(Value::Nil),
             Datum::Bool(b) => e.konst(Value::Bool(*b)),
             Datum::Int(n) => e.konst(Value::Int(*n)),
             Datum::Sym(s) => e.konst(Value::Sym(self.heap.root(*s))),
             _ => {
-                e.quotes.push(d.clone());
-                e.op(Op::Quote(e.quotes.len() as u32 - 1));
+                e.quotes.push(d.clone())?;
+                e.op(Op::Quote(e.quotes.len() as u32 - 1))
             }
         }
     }
@@ -506,7 +521,7 @@ impl<'m> Compiler<'m> {
 
     fn variable(&mut self, s: Sym, e: &mut Emit) -> CResult {
         if let Some((d, i)) = self.local(s) {
-            e.op(Op::Local(d, i));
+            e.op(Op::Local(d, i))?;
             return Ok(());
         }
         // An alias not bound by its own expansion means what its
@@ -522,18 +537,18 @@ impl<'m> Compiler<'m> {
                 .first()
                 .and_then(|chunk| chunk.iter().position(|v| *v == g))
         {
-            e.op(Op::Local((self.scopes.len() - 1) as u16, i as u16));
+            e.op(Op::Local((self.scopes.len() - 1) as u16, i as u16))?;
             return Ok(());
         }
         if self.sp.reserved(g) || self.macros.contains_key(&g) {
             return Err(msg(format!("{} is syntax, not a value", self.heap.name(g))));
         }
         match self.mode {
-            Mode::Module => e.op(Op::Global(self.slots.get_or_add(g))),
-            Mode::Prelude => e.op(Op::Base(self.slots.get_or_add(g))),
+            Mode::Module => e.op(Op::Global(self.slots.get_or_add(g)))?,
+            Mode::Prelude => e.op(Op::Base(self.slots.get_or_add(g)))?,
             Mode::Isolated => match self.slots.get(g) {
                 Some(slot) if matches!(self.base.get(slot as usize), Some(Some(_))) => {
-                    e.op(Op::Base(slot))
+                    e.op(Op::Base(slot))?
                 }
                 _ => {
                     return Err(msg(format!("unbound variable: {}", self.heap.name(g))));
@@ -557,7 +572,7 @@ impl<'m> Compiler<'m> {
                 if args.len() != 1 {
                     return Err(msg("quote takes one datum"));
                 }
-                self.quote(&args[0], e);
+                self.quote(&args[0], e)?;
             }
             Special::If => {
                 if !(2..=3).contains(&args.len()) {
@@ -566,13 +581,13 @@ impl<'m> Compiler<'m> {
                     ));
                 }
                 self.expr(&args[0], false, false, e)?;
-                let jf = e.jump(Op::JumpIfFalse(0));
+                let jf = e.jump(Op::JumpIfFalse(0))?;
                 self.expr(&args[1], tail, false, e)?;
-                let j = e.jump(Op::Jump(0));
+                let j = e.jump(Op::Jump(0))?;
                 e.patch(jf, e.here());
                 match args.get(2) {
                     Some(alt) => self.expr(alt, tail, false, e)?,
-                    None => e.konst(Value::Unspecified),
+                    None => e.konst(Value::Unspecified)?,
                 }
                 e.patch(j, e.here());
             }
@@ -589,15 +604,15 @@ impl<'m> Compiler<'m> {
                     )));
                 };
                 self.expr(value, false, false, e)?;
-                e.op(Op::SetLocal(d, i));
-                e.konst(Value::Unspecified);
+                e.op(Op::SetLocal(d, i))?;
+                e.konst(Value::Unspecified)?;
             }
             Special::Lambda => {
                 let Some(params) = args.first() else {
                     return Err(msg("lambda takes parameters and a body"));
                 };
                 let p = self.lambda(params, &args[1..], "lambda".into())?;
-                e.closure(p);
+                e.closure(p)?;
             }
             Special::Let => self.let_(args, tail, e)?,
             Special::LetStar => {
@@ -612,7 +627,7 @@ impl<'m> Compiler<'m> {
             Special::Cond => self.cond(args, tail, e)?,
             Special::And | Special::Or => {
                 if args.is_empty() {
-                    e.konst(Value::Bool(k == Special::And));
+                    e.konst(Value::Bool(k == Special::And))?;
                     return Ok(());
                 }
                 let mut ends = Vec::new();
@@ -624,7 +639,7 @@ impl<'m> Compiler<'m> {
                             Op::JumpIfFalseElsePop(0)
                         } else {
                             Op::JumpIfTrueElsePop(0)
-                        }));
+                        })?);
                     }
                 }
                 let end = e.here();
@@ -635,16 +650,16 @@ impl<'m> Compiler<'m> {
                     return Err(msg("when and unless take a test and a body"));
                 };
                 self.expr(test, false, false, e)?;
-                let jf = e.jump(Op::JumpIfFalse(0));
+                let jf = e.jump(Op::JumpIfFalse(0))?;
                 if k == Special::When {
                     self.body(&args[1..], tail, false, e)?;
                 } else {
-                    e.konst(Value::Unspecified);
+                    e.konst(Value::Unspecified)?;
                 }
-                let j = e.jump(Op::Jump(0));
+                let j = e.jump(Op::Jump(0))?;
                 e.patch(jf, e.here());
                 if k == Special::When {
-                    e.konst(Value::Unspecified);
+                    e.konst(Value::Unspecified)?;
                 } else {
                     self.body(&args[1..], tail, false, e)?;
                 }
@@ -656,9 +671,9 @@ impl<'m> Compiler<'m> {
                     return Err(msg("try takes an expression and a handler"));
                 };
                 self.expr(handler, false, false, e)?;
-                let start = e.jump(Op::TryStart(0));
+                let start = e.jump(Op::TryStart(0))?;
                 self.expr(body, false, false, e)?;
-                e.op(Op::TryEnd);
+                e.op(Op::TryEnd)?;
                 e.patch(start, e.here());
             }
         }
@@ -670,16 +685,15 @@ impl<'m> Compiler<'m> {
         let compile_value = |c: &mut Self, e: &mut Emit| -> CResult {
             match &args[0] {
                 Datum::List(head, tail) => {
-                    let params = make_list(
-                        head[1..].to_vec(),
-                        tail.as_deref().cloned().unwrap_or(Datum::Nil),
-                    );
-                    let label: Rc<str> = c.heap.name(name).into();
+                    let mut items = c.heap.buf();
+                    items.extend_from_slice(&head[1..])?;
+                    let params = make_list(items, tail.as_deref().cloned().unwrap_or(Datum::Nil))?;
+                    let label = c.heap.name_rc(c.heap.root(name));
                     let p = c.lambda(&params, &args[1..], label)?;
-                    e.closure(p);
+                    e.closure(p)?;
                 }
                 _ => match args {
-                    [_] => e.konst(Value::Unspecified),
+                    [_] => e.konst(Value::Unspecified)?,
                     [_, value] => c.expr(value, false, false, e)?,
                     _ => return Err(msg("define takes a name and one value")),
                 },
@@ -695,7 +709,7 @@ impl<'m> Compiler<'m> {
                 )));
             }
             compile_value(self, e)?;
-            e.op(Op::DefGlobal(self.slots.get_or_add(g)));
+            e.op(Op::DefGlobal(self.slots.get_or_add(g)))?;
         } else {
             let Some(i) = self
                 .scopes
@@ -705,8 +719,8 @@ impl<'m> Compiler<'m> {
                 return Err(msg("define is only allowed at the start of a body"));
             };
             compile_value(self, e)?;
-            e.op(Op::SetLocal(0, i as u16));
-            e.konst(Value::Unspecified);
+            e.op(Op::SetLocal(0, i as u16))?;
+            e.konst(Value::Unspecified)?;
         }
         Ok(())
     }
@@ -748,13 +762,13 @@ impl<'m> Compiler<'m> {
             if size > u16::MAX as usize {
                 return Err(msg("too many variables in one frame"));
             }
-            e.op(Op::PushEnv(n as u16, size as u16));
+            e.op(Op::PushEnv(n as u16, size as u16))?;
             self.body(body, tail, false, e)
         })();
         self.scopes.pop();
         r?;
         if !tail {
-            e.op(Op::PopEnv);
+            e.op(Op::PopEnv)?;
         }
         Ok(())
     }
@@ -777,7 +791,7 @@ impl<'m> Compiler<'m> {
             return Err(msg("let* with too many bindings"));
         }
         self.expr(&inits[0], false, false, e)?;
-        e.op(Op::PushEnv(1, 1));
+        e.op(Op::PushEnv(1, 1))?;
         self.scopes.push(vec![names[0]]);
         self.depth += 1;
         let r = self.let_star(&names[1..], &inits[1..], body, tail, e);
@@ -785,7 +799,7 @@ impl<'m> Compiler<'m> {
         self.scopes.pop();
         r?;
         if !tail {
-            e.op(Op::PopEnv);
+            e.op(Op::PopEnv)?;
         }
         Ok(())
     }
@@ -801,17 +815,17 @@ impl<'m> Compiler<'m> {
             let defines = self.scan_defines(body)?;
             let scope = self.scopes.last_mut().ok_or_else(|| msg("no scope"))?;
             scope.extend(defines);
-            e.op(Op::PushEnv(0, scope.len() as u16));
+            e.op(Op::PushEnv(0, scope.len() as u16))?;
             for (i, init) in inits.iter().enumerate() {
                 self.expr(init, false, false, e)?;
-                e.op(Op::SetLocal(0, i as u16));
+                e.op(Op::SetLocal(0, i as u16))?;
             }
             self.body(body, tail, false, e)
         })();
         self.scopes.pop();
         r?;
         if !tail {
-            e.op(Op::PopEnv);
+            e.op(Op::PopEnv)?;
         }
         Ok(())
     }
@@ -837,27 +851,27 @@ impl<'m> Compiler<'m> {
             .collect::<Result<_, OutOfMemory>>()?;
         scope.push(name);
         self.scopes.push(scope);
-        e.op(Op::PushEnv(n as u16, n as u16 + 1));
+        e.op(Op::PushEnv(n as u16, n as u16 + 1))?;
         let r: CResult = (|| {
-            let label: Rc<str> = self.heap.name(name).into();
+            let label = self.heap.name_rc(self.heap.root(name));
             let p = self.function(label, &vars, None, body, false)?;
-            e.closure(p);
-            e.op(Op::SetLocal(0, n as u16));
-            e.op(Op::Local(0, n as u16));
+            e.closure(p)?;
+            e.op(Op::SetLocal(0, n as u16))?;
+            e.op(Op::Local(0, n as u16))?;
             for i in 0..n {
-                e.op(Op::Local(0, i as u16));
+                e.op(Op::Local(0, i as u16))?;
             }
             e.op(if tail {
                 Op::TailCall(n as u16)
             } else {
                 Op::Call(n as u16)
-            });
+            })?;
             Ok(())
         })();
         self.scopes.pop();
         r?;
         if !tail {
-            e.op(Op::PopEnv);
+            e.op(Op::PopEnv)?;
         }
         Ok(())
     }
@@ -879,16 +893,16 @@ impl<'m> Compiler<'m> {
             }
             self.expr(&parts[0], false, false, e)?;
             if parts.len() == 1 {
-                ends.push(e.jump(Op::JumpIfTrueElsePop(0)));
+                ends.push(e.jump(Op::JumpIfTrueElsePop(0))?);
                 continue;
             }
-            let jf = e.jump(Op::JumpIfFalse(0));
+            let jf = e.jump(Op::JumpIfFalse(0))?;
             self.body(&parts[1..], tail, false, e)?;
-            ends.push(e.jump(Op::Jump(0)));
+            ends.push(e.jump(Op::Jump(0))?);
             e.patch(jf, e.here());
         }
         if !has_else {
-            e.konst(Value::Unspecified);
+            e.konst(Value::Unspecified)?;
         }
         let end = e.here();
         ends.into_iter().for_each(|j| e.patch(j, end));
@@ -916,9 +930,9 @@ impl<'m> Compiler<'m> {
         if self.sp.reserved(g) {
             return Err(msg(format!("can't redefine {}", self.heap.name(g))));
         }
-        let rules = Rules::parse(spec, self.sp)?;
+        let rules = Rules::parse(spec, self.sp, self.heap)?;
         self.macros.insert(g, Rc::new(rules));
-        e.konst(Value::Unspecified);
+        e.konst(Value::Unspecified)?;
         Ok(())
     }
 
@@ -941,7 +955,7 @@ impl<'m> Compiler<'m> {
             let slot = self.slots.get_or_add(g);
             self.expr(&items[1], false, false, e)?;
             self.expr(&items[2], false, false, e)?;
-            e.op(Op::Prim(p, slot, tail));
+            e.op(Op::Prim(p, slot, tail))?;
             return Ok(());
         }
         for item in items {
@@ -951,7 +965,7 @@ impl<'m> Compiler<'m> {
             Op::TailCall(argc as u16)
         } else {
             Op::Call(argc as u16)
-        });
+        })?;
         Ok(())
     }
 }

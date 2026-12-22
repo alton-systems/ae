@@ -20,14 +20,16 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::compile::{CErr, Specials};
-use crate::heap::Heap;
+use crate::heap::{Buf, Heap};
 use crate::reader::{Datum, MAX_DEPTH, Sym, make_list};
 
+/// A macro: its literals and its rules, kept as data, so charged like
+/// any other data for as long as the macro is defined.
 pub(crate) struct Rules {
-    literals: Vec<Sym>,
+    literals: Buf<Sym>,
     ellipsis: Sym,
     underscore: Sym,
-    clauses: Vec<(Datum, Datum)>,
+    clauses: Buf<(Datum, Datum)>,
 }
 
 /// The fuel and the interrupt flag compilation runs under: the same as
@@ -62,25 +64,27 @@ fn msg(text: impl Into<String>) -> CErr {
 impl Rules {
     /// `spec` is the whole `(syntax-rules (literal ...) (pattern
     /// template) ...)` form.
-    pub(crate) fn parse(spec: &[Datum], sp: &Specials) -> Result<Rules, CErr> {
-        let literals = match spec.get(1) {
-            Some(Datum::Nil) => Vec::new(),
-            Some(Datum::List(xs, None)) => xs
-                .iter()
-                .map(|x| match x {
-                    Datum::Sym(s) => Ok(*s),
-                    _ => Err(msg("syntax-rules: literals are symbols")),
-                })
-                .collect::<Result<_, _>>()?,
+    pub(crate) fn parse(spec: &[Datum], sp: &Specials, heap: &Heap) -> Result<Rules, CErr> {
+        let mut literals = heap.buf();
+        match spec.get(1) {
+            Some(Datum::Nil) => {}
+            Some(Datum::List(xs, None)) => {
+                for x in xs.iter() {
+                    match x {
+                        Datum::Sym(s) => literals.push(*s)?,
+                        _ => return Err(msg("syntax-rules: literals are symbols")),
+                    }
+                }
+            }
             _ => return Err(msg("syntax-rules: expected a list of literals")),
         };
-        let mut clauses = Vec::new();
+        let mut clauses = heap.buf();
         for clause in spec.iter().skip(2) {
             match clause {
                 Datum::List(parts, None)
                     if parts.len() == 2 && matches!(parts[0], Datum::List(..)) =>
                 {
-                    clauses.push((parts[0].clone(), parts[1].clone()));
+                    clauses.push((parts[0].clone(), parts[1].clone()))?;
                 }
                 _ => {
                     return Err(msg(
@@ -106,7 +110,7 @@ impl Rules {
         let Datum::List(items, tail) = form else {
             return Err(msg("a macro use is a list"));
         };
-        for (pattern, template) in &self.clauses {
+        for (pattern, template) in self.clauses.iter() {
             let Datum::List(ps, pt) = pattern else {
                 continue;
             };
@@ -196,7 +200,9 @@ impl Rules {
                     None => Ok(rest.is_empty() && ft.is_none()),
                     Some(tail_pattern) => {
                         let tail = ft.cloned().unwrap_or(Datum::Nil);
-                        let rest = make_list(rest.to_vec(), tail);
+                        let mut items = heap.buf();
+                        items.extend_from_slice(rest)?;
+                        let rest = make_list(items, tail)?;
                         self.matches(tail_pattern, &rest, b, heap, budget)
                     }
                 }
@@ -304,7 +310,7 @@ impl Rules {
                     Some(t) => self.instantiate(t, b, renames, heap, budget, depth + 1)?,
                     None => Datum::Nil,
                 };
-                make_list(out, tail)
+                make_list(out, tail)?
             }
             Datum::Vector(items) => Datum::Vector(
                 self.instantiate_seq(items, b, renames, heap, budget, depth)?
@@ -322,8 +328,8 @@ impl Rules {
         heap: &mut Heap,
         budget: &mut Budget,
         depth: usize,
-    ) -> Result<Vec<Datum>, CErr> {
-        let mut out = Vec::new();
+    ) -> Result<Buf<Datum>, CErr> {
+        let mut out = heap.buf();
         let mut i = 0;
         while i < items.len() {
             let item = &items[i];
@@ -331,7 +337,8 @@ impl Rules {
                 .get(i + 1)
                 .is_some_and(|n| matches!(n, Datum::Sym(s) if *s == self.ellipsis));
             if !repeated {
-                out.push(self.instantiate(item, b, renames, heap, budget, depth + 1)?);
+                let d = self.instantiate(item, b, renames, heap, budget, depth + 1)?;
+                out.push(d)?;
                 i += 1;
                 continue;
             }
@@ -360,7 +367,8 @@ impl Rules {
                 for (v, xs) in &seqs {
                     bj.insert(*v, xs[j].clone());
                 }
-                out.push(self.instantiate(item, &bj, renames, heap, budget, depth + 1)?);
+                let d = self.instantiate(item, &bj, renames, heap, budget, depth + 1)?;
+                out.push(d)?;
             }
             i += 2;
         }

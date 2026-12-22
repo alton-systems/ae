@@ -606,17 +606,19 @@ language is meant to stay small. It would need:
   host memory, and in ae it would be rotated or persisted like the
   history.
 - **Procedures handed to the host stay pinned until the engine is
-  dropped.**
-- **Macros are not charged.** They only come from source the host
-  loads.
-- **Compiling a large source needs temporary memory a few times its
-  size**, before the result is charged.
+  dropped.** Since phase 6a they are at least charged, so a host that
+  keeps asking for them fills the package's budget, not ae's memory.
+- ~~Macros are not charged.~~ They are since phase 6a: a macro's rules
+  are data, and data is charged while it lives.
+- ~~Compiling a large source needs temporary memory a few times its
+  size, before the result is charged.~~ Since phase 6a the compiler's
+  working memory is charged as it grows.
 
 ## Files
 
 - `crates/ashilla/src/`:
   - `reader.rs`, `expand.rs`, `compile.rs`: the language;
-  - `vm.rs`, `heap.rs`, `value.rs`, `builtins.rs`, `prelude.scm`: the
+  - `vm.rs`, `heap.rs`, `value.rs`, `builtins.rs`, `prelude.ashl`: the
     engine;
   - `host.rs`: capabilities, buffers, the record;
   - `package.rs`: packages, budgets, the interrupt and the watchdog,
@@ -686,17 +688,78 @@ is charged, plus 256 KiB** for the engine and the measurement. It
 measures 1.00 to 1.64 times. With the first hole put back (names
 charged a flat 64 bytes), the test fails at 1,023 times.
 
-**What this does not cover**, and stays a rule rather than a type:
-
-- the memory a builtin uses while it works, such as a string being
-  built or a list read into a `Vec`, which `ensure` checks before it is
-  built;
-- the VM's value stack and its table of globals;
-- the compiler's working memory, bounded by fuel.
+**What this did not cover** at first, and stayed a rule rather than a
+type: the memory builtins use while they work, the VM's value stack,
+its table of globals, and the compiler's working memory. Phase 6a
+closed three of the four by construction, and the fourth as far as
+Rust allows (below).
 
 The gate also catches an `ensure` that is too small: the allocation is
 then refused as out of memory instead of going past the budget. The
 minimap's time didn't change (181 ms).
+
+### Working memory (phase 6a)
+
+A test written first, `tests/real_heap_peak.rs`, measures the real
+heap at its peak while one call runs, under a 4 MiB budget. Against
+the code before this change, two rows went far past it:
+
+- a recursion holding 2,000 values on the stack at each level peaked
+  at **1,247 MiB**: the stack wasn't charged, only the frames;
+- code a macro doubles 22 times (its template adds no symbol, so no
+  alias is charged) peaked at **128 MiB** in the compiler before
+  anything was admitted.
+
+The fix is the same method as before, one more type:
+
+- **The gate moved into a meter** the heap shares. `Meter::charge` is
+  still one private function; the counters live in the meter, so that
+  what holds a charge can give it back when it is dropped.
+- **`Buf<T>` and `Text`** are a vector and a string whose storage is
+  private to the heap module. They charge their capacity before they
+  grow, and refund it when dropped. Only the heap makes an empty one;
+  each derefs to a slice, which can't grow.
+- **What is typed as one:**
+  - the VM's value stack, its `try` records, the buffer of a builtin's
+    arguments, the globals, the base library's table, and the
+    procedures pinned for the host;
+  - everything the compiler emits: a function's code, constants,
+    quoted data and inner functions. A `Proto` is built from those
+    buffers and a `Charge` for its own record and name, which only the
+    heap makes. Admitting code no longer charges anything: it was
+    charged as it was built, and gives it back when the last closure
+    holding it is collected;
+  - every list or vector of data the reader, the expander or the
+    compiler makes, so a macro's rules too: a datum's items are a
+    shared `Buf`, and can't be made from a plain `Vec`;
+  - builtins' temporaries.
+- **What is bounded by what it comes from**, rather than charged:
+  the table of global slots and the module's macro names (one entry per
+  symbol, covered by the symbol's charge); the compiler's scopes and
+  pattern bindings (one entry per datum, which is charged); the
+  collector's mark stack (a handle per reference it follows, each
+  reference charged where it is stored); messages, cut short.
+- **`buffer-read` asks the host for at most what fits**, as `read-file`
+  already did; before, a buffer was copied whole and then refused.
+
+`tests/gate.rs` gained probes for each: growing a `Buf` or a `Text`
+behind the gate, making one outside the heap, making the globals a
+plain `Vec`, building a datum list from a plain `Vec`, and building a
+`Proto` from plain vectors or without its `Charge`. Each is refused
+with its error code; a control probe through the gate compiles.
+
+**Builtins can't be closed by construction.** A builtin is Rust code,
+and nothing in Rust's types stops a function from calling
+`Vec::new()`: allocation isn't something a module can be denied. (A
+`no_std` crate of builtins without `alloc` would do it; that is a
+change of crate structure, not made here.) So it stays a rule, kept by
+two tests: `tests/working_memory.rs` reads `builtins.rs` and refuses
+plain vectors, strings and collections, and `tests/real_heap_peak.rs`
+measures them. With the change, every row stays within the budget:
+the two above now stop at 3.9 and 4.0 MiB, out of memory. Three rows
+that used to finish (`string-append` of 3 MiB, `map-keys` of 20,000
+strings, `eval-in` of a 120 KB source) now run out of memory: they had
+peaked at 5 to 7 MiB, past the 4 MiB budget.
 
 ## Where the Steel and Luau spikes' tests went
 

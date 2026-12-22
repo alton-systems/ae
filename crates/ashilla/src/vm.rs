@@ -8,7 +8,10 @@
 //!   the interrupt flag, which nothing in the language can clear;
 //! - every value the program can still reach is in the machine (the
 //!   value stack, the frames, the globals), so the collector can run
-//!   at any instruction boundary.
+//!   at any instruction boundary;
+//! - the value stack, the `try` records and the globals are working
+//!   memory (`heap::Buf`): each push past what is charged charges
+//!   first, so they are bounded by the budget like the heap.
 //!
 //! Errors the package raises (`error`, `raise`, a builtin's type
 //! error) can be caught with `try`. Running out of fuel or memory and
@@ -24,7 +27,7 @@ use crate::compile::{CErr, Compiler, Mode, Op, Slots, Specials};
 use crate::error::Error;
 use crate::expand::Rules;
 use crate::heap::{
-    CAP_BYTES, Code, FRAME_BYTES, Frames, HEADER, Heap, OutOfMemory, SLOT, datum_bytes,
+    Buf, CAP_BYTES, Code, FRAME_BYTES, Frames, HEADER, Heap, OutOfMemory, SLOT, Text, datum_bytes,
 };
 use crate::host::{CapId, Host};
 use crate::reader::{Datum, ReadError, Sym, read_all};
@@ -104,22 +107,22 @@ struct TryRec {
 
 /// A module's code: its globals and macros. Replaced whole by the host,
 /// never changed in place by the package.
-pub(crate) type Version = (Vec<Option<Value>>, HashMap<Sym, Rc<Rules>>);
+pub(crate) type Version = (Buf<Option<Value>>, HashMap<Sym, Rc<Rules>>);
 
 pub(crate) struct Machine {
     pub(crate) heap: Heap,
     pub(crate) sp: Specials,
     pub(crate) slots: Slots,
     /// Builtins and the prelude, by slot: the same for every module.
-    pub(crate) base: Vec<Option<Value>>,
-    pub(crate) globals: Vec<Option<Value>>,
+    pub(crate) base: Buf<Option<Value>>,
+    pub(crate) globals: Buf<Option<Value>>,
     pub(crate) macros: HashMap<Sym, Rc<Rules>>,
     /// The version being replaced while a new one loads.
     saved: Option<Version>,
-    stack: Vec<Value>,
+    stack: Buf<Value>,
     frames: Frames<Frame>,
-    tries: Vec<TryRec>,
-    argbuf: Vec<Value>,
+    tries: Buf<TryRec>,
+    argbuf: Buf<Value>,
     pub(crate) fuel: u64,
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) host: Host,
@@ -129,7 +132,7 @@ pub(crate) struct Machine {
     /// The package's capabilities by name, as its chunks receive them.
     pub(crate) caps: Value,
     /// Values the host holds (procedures it was handed).
-    pub(crate) pinned: Vec<Value>,
+    pub(crate) pinned: Buf<Value>,
 }
 
 impl Machine {
@@ -142,33 +145,33 @@ impl Machine {
         let mut heap = Heap::new(memory);
         let sp = Specials::new(&mut heap)?;
         let mut slots = Slots::default();
-        let mut base = Vec::new();
+        let mut base = heap.buf();
         for (i, b) in BUILTINS.iter().enumerate() {
             let slot = slots.get_or_add(heap.intern(b.name)?) as usize;
             if base.len() <= slot {
-                base.resize(slot + 1, None);
+                base.resize(slot + 1, None)?;
             }
             base[slot] = Some(Value::Builtin(i as u16));
         }
         let mut m = Machine {
+            globals: heap.buf(),
+            stack: heap.buf(),
+            tries: heap.buf(),
+            argbuf: heap.buf(),
+            pinned: heap.buf(),
             heap,
             sp,
             slots,
             base,
-            globals: Vec::new(),
             macros: HashMap::new(),
             saved: None,
-            stack: Vec::new(),
             frames: Frames::new(),
-            tries: Vec::new(),
-            argbuf: Vec::new(),
             fuel: 10_000_000,
             stop,
             host,
             name: name.to_string(),
             state: Value::Nil,
             caps: Value::Nil,
-            pinned: Vec::new(),
         };
         let forms = read_all(PRELUDE, &mut m.heap).map_err(read_error)?;
         let mut no_macros = HashMap::new();
@@ -177,10 +180,11 @@ impl Machine {
             .compile(&params, &forms, Mode::Prelude, &mut no_macros)
             .map_err(compile_error)?;
         m.call_chunk(code)?;
-        for (slot, v) in std::mem::take(&mut m.globals).into_iter().enumerate() {
+        let mut prelude = std::mem::replace(&mut m.globals, m.heap.buf());
+        for (slot, v) in prelude.drain().enumerate() {
             if let Some(v) = v {
                 if m.base.len() <= slot {
-                    m.base.resize(slot + 1, None);
+                    m.base.resize(slot + 1, None)?;
                 }
                 m.base[slot] = Some(v);
             }
@@ -191,9 +195,10 @@ impl Machine {
         Ok(m)
     }
 
-    /// Compiles `forms` as the body of a function of `params`, and has
-    /// the heap admit the code, which charges it. A collection makes
-    /// room if it must: the caller holds nothing unrooted.
+    /// Compiles `forms` as the body of a function of `params`, charged
+    /// as it is built, and has the heap admit the code. If it runs out
+    /// of memory, a collection makes room and it is compiled once more:
+    /// the caller holds nothing unrooted.
     pub(crate) fn compile(
         &mut self,
         params: &[Sym],
@@ -201,7 +206,24 @@ impl Machine {
         mode: Mode,
         macros: &mut HashMap<Sym, Rc<Rules>>,
     ) -> Result<Code, CErr> {
-        let proto = Compiler::new(
+        let proto = match self.compile_once(params, forms, mode, macros) {
+            Err(CErr::Memory) => {
+                self.collect();
+                self.compile_once(params, forms, mode, macros)?
+            }
+            other => other?,
+        };
+        Ok(self.heap.admit(proto))
+    }
+
+    fn compile_once(
+        &mut self,
+        params: &[Sym],
+        forms: &[Datum],
+        mode: Mode,
+        macros: &mut HashMap<Sym, Rc<Rules>>,
+    ) -> Result<Rc<crate::compile::Proto>, CErr> {
+        Compiler::new(
             &mut self.heap,
             &mut self.slots,
             macros,
@@ -211,14 +233,7 @@ impl Machine {
             &mut self.fuel,
             &self.stop,
         )
-        .chunk(params, forms)?;
-        match self.heap.admit(proto.clone()) {
-            Ok(code) => Ok(code),
-            Err(OutOfMemory) => {
-                self.collect();
-                Ok(self.heap.admit(proto)?)
-            }
-        }
+        .chunk(params, forms)
     }
 
     /// Reads, compiles and runs a chunk of the package's source as a
@@ -236,9 +251,15 @@ impl Machine {
             other => other?,
         };
         let globals = if replace {
-            Vec::new()
+            self.heap.buf()
         } else {
-            self.globals.clone()
+            match self.globals.try_clone() {
+                Ok(g) => g,
+                Err(OutOfMemory) => {
+                    self.collect();
+                    self.globals.try_clone()?
+                }
+            }
         };
         let old_globals = std::mem::replace(&mut self.globals, globals);
         let old_macros = std::mem::replace(&mut self.macros, macros);
@@ -273,6 +294,8 @@ impl Machine {
     }
 
     fn call_chunk(&mut self, code: Code) -> Result<Value, Error> {
+        // `chunk` takes the code by value: dropping it below releases
+        // what only the call held.
         self.ensure(HEADER).map_err(fatal)?;
         let f = Value::Obj(self.heap.closure(code, None)?);
         let (caps, state) = (self.caps, self.state);
@@ -311,24 +334,24 @@ impl Machine {
     }
 
     pub(crate) fn collect(&mut self) {
-        let mut roots: Vec<Value> = Vec::new();
-        roots.extend(&self.stack);
-        roots.extend(&self.argbuf);
-        roots.extend(self.globals.iter().flatten());
-        roots.extend(self.base.iter().flatten());
-        if let Some((globals, _)) = &self.saved {
-            roots.extend(globals.iter().flatten());
-        }
-        roots.push(self.state);
-        roots.push(self.caps);
-        roots.extend(&self.pinned);
-        for f in self.frames.iter() {
-            roots.extend(f.env.map(Value::Obj));
-        }
-        for t in &self.tries {
-            roots.push(t.handler);
-            roots.extend(t.env.map(Value::Obj));
-        }
+        let saved = self.saved.as_ref().map(|(g, _)| &g[..]).unwrap_or(&[]);
+        let roots = self
+            .stack
+            .iter()
+            .chain(self.argbuf.iter())
+            .chain(self.pinned.iter())
+            .copied()
+            .chain(self.globals.iter().flatten().copied())
+            .chain(self.base.iter().flatten().copied())
+            .chain(saved.iter().flatten().copied())
+            .chain([self.state, self.caps])
+            .chain(self.frames.iter().filter_map(|f| f.env.map(Value::Obj)))
+            .chain(
+                self.tries
+                    .iter()
+                    .flat_map(|t| [Some(t.handler), t.env.map(Value::Obj)])
+                    .flatten(),
+            );
         self.heap.collect(roots);
     }
 
@@ -338,17 +361,21 @@ impl Machine {
             return Err(Error::Interrupted);
         }
         self.reset();
-        self.stack.push(f);
-        self.stack.extend_from_slice(args);
+        self.stack.push(f)?;
+        self.stack.extend_from_slice(args)?;
         let result = self.drive(args.len());
         self.reset();
         result
     }
 
+    /// Empties the stacks between calls, and gives back what a deep
+    /// call left them holding.
     fn reset(&mut self) {
         self.stack.clear();
+        self.stack.shrink(1024);
         self.frames.truncate(&mut self.heap, 0);
         self.tries.clear();
+        self.tries.shrink(64);
     }
 
     fn drive(&mut self, argc: usize) -> Result<Value, Error> {
@@ -385,7 +412,7 @@ impl Machine {
             };
             top.pc = rec.resume;
             top.env = rec.env;
-            self.stack.push(rec.handler);
+            self.stack.push(rec.handler)?;
             let value = match raised {
                 Ok(v) => v,
                 Err(m) => {
@@ -396,7 +423,7 @@ impl Machine {
                     Value::Obj(self.heap.string(m)?)
                 }
             };
-            self.stack.push(value);
+            self.stack.push(value)?;
             match self.call(1, false) {
                 Ok(()) => return Ok(()),
                 Err(f) => fault = f,
@@ -437,16 +464,16 @@ impl Machine {
             match op {
                 Op::Const(i) => {
                     let v = frame.proto.consts[i as usize];
-                    self.stack.push(v);
+                    self.stack.push(v)?;
                 }
                 Op::Quote(i) => {
                     let d = frame.proto.quotes[i as usize].clone();
                     let v = self.materialize(&d)?;
-                    self.stack.push(v);
+                    self.stack.push(v)?;
                 }
                 Op::Local(d, i) => {
                     let v = self.local(env, d, i)?;
-                    self.stack.push(v);
+                    self.stack.push(v)?;
                 }
                 Op::SetLocal(d, i) => {
                     let v = self.pop();
@@ -454,7 +481,7 @@ impl Machine {
                 }
                 Op::Global(s) => {
                     let v = self.global(s)?;
-                    self.stack.push(v);
+                    self.stack.push(v)?;
                 }
                 Op::Base(s) => {
                     let v = match self.base.get(s as usize) {
@@ -466,16 +493,16 @@ impl Machine {
                             )));
                         }
                     };
-                    self.stack.push(v);
+                    self.stack.push(v)?;
                 }
                 Op::DefGlobal(s) => {
                     let v = self.pop();
                     let s = s as usize;
                     if self.globals.len() <= s {
-                        self.globals.resize(s + 1, None);
+                        self.globals.resize(s + 1, None)?;
                     }
                     self.globals[s] = Some(v);
-                    self.stack.push(Value::Unspecified);
+                    self.stack.push(Value::Unspecified)?;
                 }
                 Op::Jump(t) => self.jump(t),
                 Op::JumpIfFalse(t) => {
@@ -504,11 +531,11 @@ impl Machine {
                         .ok_or_else(|| Fault::internal("no such function"))?;
                     self.ensure(HEADER)?;
                     let h = self.heap.closure(p, env)?;
-                    self.stack.push(Value::Obj(h));
+                    self.stack.push(Value::Obj(h))?;
                 }
                 Op::Call(n) => self.call(n as usize, false)?,
                 Op::TailCall(n) => self.call(n as usize, true)?,
-                Op::Return => self.ret(),
+                Op::Return => self.ret()?,
                 Op::Pop => {
                     self.stack.pop();
                 }
@@ -536,7 +563,7 @@ impl Machine {
                         env,
                         handler,
                         resume: resume as usize,
-                    });
+                    })?;
                 }
                 Op::TryEnd => {
                     self.tries.pop();
@@ -553,13 +580,13 @@ impl Machine {
                     };
                     if let Some(v) = fast {
                         self.stack.truncate(n - 2);
-                        self.stack.push(v);
+                        self.stack.push(v)?;
                         if tail && !self.frames.is_empty() {
-                            self.ret();
+                            self.ret()?;
                         }
                     } else {
                         let f = self.global(slot)?;
-                        self.stack.insert(n - 2, f);
+                        self.stack.insert(n - 2, f)?;
                         self.call(2, tail)?;
                     }
                 }
@@ -567,12 +594,12 @@ impl Machine {
         }
     }
 
-    fn ret(&mut self) {
+    fn ret(&mut self) -> Result<(), Fault> {
         let v = self.pop();
         if let Some(f) = self.frames.pop(&mut self.heap) {
             self.stack.truncate(f.base);
         }
-        self.stack.push(v);
+        Ok(self.stack.push(v)?)
     }
 
     /// Calls the procedure below `argc` arguments on the stack. In tail
@@ -649,27 +676,28 @@ impl Machine {
             return Err(Fault::internal("unknown builtin"));
         };
         // The arguments stay on the stack (rooted) until it returns.
-        let mut args = std::mem::take(&mut self.argbuf);
+        let mut args = std::mem::replace(&mut self.argbuf, self.heap.buf());
         args.clear();
-        args.extend_from_slice(&self.stack[fpos + 1..]);
-        let result = (b.f)(self, &args);
+        let result = match args.extend_from_slice(&self.stack[fpos + 1..]) {
+            Ok(()) => (b.f)(self, &args),
+            Err(e) => Err(e.into()),
+        };
         args.clear();
         self.argbuf = args;
         match result? {
             Action::Value(v) => {
                 self.stack.truncate(fpos);
-                self.stack.push(v);
+                self.stack.push(v)?;
                 if tail && !self.frames.is_empty() {
-                    self.ret();
+                    self.ret()?;
                 }
                 Ok(())
             }
             Action::Call(g, gargs) => {
                 self.stack.truncate(fpos);
-                self.stack.push(g);
-                let n = gargs.len();
-                self.stack.extend(gargs);
-                self.call(n, tail)
+                self.stack.push(g)?;
+                self.stack.extend_from_slice(&gargs)?;
+                self.call(gargs.len(), tail)
             }
         }
     }
@@ -769,7 +797,8 @@ impl Machine {
         })
     }
 
-    /// The written form of a value, cut at `budget` characters.
+    /// The written form of a value, cut at `budget` characters: for
+    /// messages, so short.
     pub(crate) fn repr(&self, v: Value, budget: usize) -> String {
         let mut out = String::new();
         let mut left = budget;
@@ -780,11 +809,29 @@ impl Machine {
         out
     }
 
+    /// The written form of a value into working memory, cut at
+    /// `budget` characters.
+    pub(crate) fn write_repr(&self, v: Value, out: &mut Text, budget: usize) -> Result<(), Fault> {
+        let mut left = budget;
+        let mut sink = Charged {
+            text: out,
+            full: false,
+        };
+        self.write(v, &mut sink, 0, &mut left);
+        if sink.full {
+            return Err(Fault::Fatal(Error::OutOfMemory));
+        }
+        if left == 0 {
+            out.push_str("...")?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn brief(&self, v: Value) -> String {
         self.repr(v, 60)
     }
 
-    fn write(&self, v: Value, out: &mut String, depth: usize, left: &mut usize) {
+    fn write<W: Sink>(&self, v: Value, out: &mut W, depth: usize, left: &mut usize) {
         if *left == 0 {
             return;
         }
@@ -803,7 +850,9 @@ impl Machine {
             Value::Sym(s) => out.push_str(self.heap.name(s)),
             Value::Builtin(id) => {
                 let name = BUILTINS.get(id as usize).map_or("?", |b| b.name);
-                out.push_str(&format!("#<procedure {name}>"));
+                out.push_str("#<procedure ");
+                out.push_str(name);
+                out.push('>');
             }
             Value::Cap(_) => out.push_str("#<capability>"),
             Value::Obj(h) => match self.heap.get(h) {
@@ -874,7 +923,11 @@ impl Machine {
                     out.push(')');
                 }
                 Some(Obj::Map(m)) => out.push_str(&format!("#<map of {}>", m.len())),
-                Some(Obj::Closure(p, _)) => out.push_str(&format!("#<procedure {}>", p.name)),
+                Some(Obj::Closure(p, _)) => {
+                    out.push_str("#<procedure ");
+                    out.push_str(&p.name);
+                    out.push('>');
+                }
                 Some(Obj::Env(..)) => out.push_str("#<environment>"),
             },
         }
@@ -933,6 +986,48 @@ impl Machine {
             self.heap.map_set(h, key, cap)?;
         }
         Ok(cap)
+    }
+}
+
+/// Where `Machine::write` writes: a plain string for messages, or
+/// charged text for `repr`.
+trait Sink {
+    fn push_str(&mut self, s: &str);
+    fn push(&mut self, c: char);
+    fn len(&self) -> usize;
+}
+
+impl Sink for String {
+    fn push_str(&mut self, s: &str) {
+        String::push_str(self, s)
+    }
+    fn push(&mut self, c: char) {
+        String::push(self, c)
+    }
+    fn len(&self) -> usize {
+        String::len(self)
+    }
+}
+
+/// Charged text that stops taking more once the budget refuses it.
+struct Charged<'a> {
+    text: &'a mut Text,
+    full: bool,
+}
+
+impl Sink for Charged<'_> {
+    fn push_str(&mut self, s: &str) {
+        if !self.full && self.text.push_str(s).is_err() {
+            self.full = true;
+        }
+    }
+    fn push(&mut self, c: char) {
+        if !self.full && self.text.push(c).is_err() {
+            self.full = true;
+        }
+    }
+    fn len(&self) -> usize {
+        self.text.as_str().len()
     }
 }
 
