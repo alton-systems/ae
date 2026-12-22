@@ -79,6 +79,29 @@ de qualquer valor ser aplicado:
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
+### Proposed options (not implemented)
+
+Proposed in
+[ADR 0026](decisions/0026-placement-notifications-scratchpad.md) and
+awaiting approval. Today each of these is an unknown key, which is an
+error. None would be allowed in `.ae/config.toml`.
+
+| Option | Type | Default | What it would do |
+|---|---|---|---|
+| `[[window_rule]]` | array of tables | the built-in rules | Where a buffer that ae or a package opens goes: `here`, `right`, `left`, `below`, `above`, `side`, `float` or `scratchpad`. The first match wins, yours before the built-in ones |
+| `notification_seconds` | integer, 1 to 60 | `5` | How long an info notification stays |
+| `notification_allow` | list of strings | `[]` | Sources that get through do-not-disturb |
+| `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | Whether notifications go to the desktop while the terminal is out of focus (Kitty) |
+| `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | The scratchpad's size, in percent of the windows' area |
+
+```toml
+# Proposed syntax: the review under the code, instead of beside it.
+[[window_rule]]
+buffer = "*review*"
+open = "below"
+size = 40
+```
+
 ### Projeto é restrito
 
 `.ae/config.toml`, na raiz do projeto, é pra combinar convenções de
