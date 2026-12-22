@@ -159,6 +159,22 @@ only while it runs: `buffer` (for `buffer.edit`) and `files` (for
 run is over. What a command edits is yours, as on the `>(` line, and
 `u` undoes it.
 
+A command speaks only on purpose: the string it returns is its
+message, shown in the echo area (or in `*ashilla*` when it has several
+lines or doesn't fit). Any other value it returns shows nothing: a
+number, a list, or the version `buffer-edit` returns, so a command that
+ends with its edit is quiet. An error still says what went wrong.
+
+```scheme
+(define (count-lines)
+  (let* ((text (car (cdr (buffer-read (map-ref caps 'buffer)))))
+         (n (let loop ((i 0) (n 1))
+              (cond ((= i (string-length text)) n)
+                    ((= (string-ref text i) 10) (loop (+ i 1) (+ n 1)))
+                    (else (loop (+ i 1) n))))))
+    (string-append (number->string n) " lines")))
+```
+
 `init.ashl` runs in an engine of its own, not your session's, with two
 seconds and 200 million units of fuel for loading and for each run. An
 error while loading it (a syntax error, an error nothing caught,
@@ -505,8 +521,9 @@ package's: the keys, the palette and `? Space` are the key system's, as
 before. A command holds the capabilities of the effects it declared
 only while it runs, like `init.ashl`'s. A command of an official
 package that runs from your keys acts for you: its edits are yours,
-journaled under the command's name, and `u` undoes them. The string a
-command returns is its message; any other value shows nothing.
+journaled under the command's name, and `u` undoes them. As with
+`init.ashl`, the string a command returns is its message, and any other
+value shows nothing.
 Running out of time (two seconds), fuel or memory (64 MiB) ends the run
 with a message; a bug in the VM drops the package, and its next use
 loads it again.

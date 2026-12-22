@@ -3209,13 +3209,7 @@ impl App {
             edit.author = Author::User;
         }
         self.take_back_from_ashilla(lent, Some((name, was_multi)));
-        match outcome {
-            crate::ashilla_host::Outcome::Value(ashilla::Data::Str(message)) => {
-                self.set_status_message(message);
-            }
-            crate::ashilla_host::Outcome::Value(_) => {}
-            outcome => self.show_ashilla_outcome(outcome),
-        }
+        self.show_command_outcome(outcome);
     }
 
     fn show_ashilla_value(&mut self, value: &ashilla::Data) {
@@ -3388,7 +3382,38 @@ impl App {
         if matches!(outcome, crate::ashilla_host::Outcome::Bug(_)) {
             self.register_user_commands();
         }
-        self.show_ashilla_outcome(outcome);
+        self.show_command_outcome(outcome);
+    }
+
+    /// What a command from `init.ashl` or a package says when it ends:
+    /// a string it returns is its message, on purpose; any other value
+    /// (a number, a list, the version `buffer-edit` returns) says
+    /// nothing. An error says what went wrong, as on the `>(` line.
+    fn show_command_outcome(&mut self, outcome: crate::ashilla_host::Outcome) {
+        match outcome {
+            crate::ashilla_host::Outcome::Value(ashilla::Data::Str(message)) => {
+                self.show_command_message(message);
+            }
+            crate::ashilla_host::Outcome::Value(_) => {}
+            outcome => self.show_ashilla_outcome(outcome),
+        }
+    }
+
+    /// A command's message, in the echo area, or in `*ashilla*` when it
+    /// has several lines or doesn't fit.
+    fn show_command_message(&mut self, message: String) {
+        let width = match self.last_window_area.width {
+            0 => 80,
+            w => w as usize,
+        };
+        if !message.contains('\n')
+            && unicode_width::UnicodeWidthStr::width(message.as_str()) <= width
+        {
+            self.set_status_message(message);
+            return;
+        }
+        self.open_special_buffer(ASHILLA, &message);
+        self.set_status_message(tr!(self.catalog, "ashilla-value-in-buffer"));
     }
 
     /// `Enter` na paleta, no modo de busca: fecha a sobreposição e
@@ -17332,6 +17357,48 @@ mod tests {
         let message = app.status_message.clone().unwrap();
         assert!(message.contains("revoked"), "{message}");
         assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn a_command_says_only_the_string_it_returns() {
+        let source = r#"
+(define (b) (map-ref caps 'buffer))
+(define (shout)
+  (let ((r (buffer-read (b))))
+    (buffer-edit (b) (car r) (list (list 0 0 "!! ")))))
+(define (count) 42)
+(define (listed) '(1 2))
+(define (tell) "Told.")
+(define (tell-long) "first line\nsecond line")
+(define commands
+  (list (list 'shout "Shout" '(buffer.edit) shout)
+        (list 'count "Count" '() count)
+        (list 'listed "List" '() listed)
+        (list 'tell "Tell" '() tell)
+        (list 'tell-long "Tell more" '() tell-long)))
+"#;
+        let (mut app, _config) = app_with_init(source);
+        type_text(&mut app, "hi");
+        app.ensure_init_loaded();
+        for quiet in ["shout", "count", "listed"] {
+            app.status_message = None;
+            app.run_user_command(quiet);
+            assert_eq!(app.status_message, None, "{quiet}");
+        }
+        assert_eq!(
+            text(&app),
+            "!! hi",
+            "the version buffer-edit returned stays quiet"
+        );
+        app.run_user_command("tell");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Told."),
+            "its text, not \"Told.\""
+        );
+        app.run_user_command("tell-long");
+        assert_eq!(text(&app), "first line\nsecond line");
+        assert_eq!(app.active_buffer_special(), Some(ASHILLA));
     }
 
     #[test]
