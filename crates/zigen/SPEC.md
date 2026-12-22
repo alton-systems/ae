@@ -1285,10 +1285,10 @@ the object "parentheses" for the reserved `i`/`o` objects (§6),
 | `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `#` and `# q` are windows and never collide with these |
 | `# ! q` | reopen the last closed window: not close (§3). Unlike the rest of this table it is in the keymap, `{ reserved = "reopen-window" }` in `[prefixes.windows-not]`, so the hint after `# !` and `? # ! q` show it, marked reserved |
 
-**Proposed, not in the keymap** (docs/decisions/0026-placement-notifications-scratchpad.md,
-awaiting approval). Pressing these does nothing yet:
+**Accepted, not in the keymap yet** (docs/decisions/0026-placement-notifications-scratchpad.md).
+Pressing these does nothing yet:
 
-| Keys | Proposed for |
+| Keys | What they will do |
 |---|---|
 | `# s` | show or hide the scratchpad; with several buffers there, the next one each time |
 | `# S` | send the active window's buffer to the scratchpad |
