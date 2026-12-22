@@ -12,10 +12,56 @@ This page is for people writing Ashilla. The implementation is
 `crates/ashilla`; the reasons behind the design are in
 [the spike's report](spikes/lisp.md).
 
-ae doesn't run Ashilla yet. Embedding it, with the `>(` line,
-`init.ashl` and the first official package, is the next step. Until
-then, the crate's own test host stands in for ae, and what this page
-says about effects describes that host.
+You can try it in ae right away: type `>` for the command line, then
+an expression starting with `(` (see "The `>(` line" below).
+`init.ashl` and packages come next.
+
+## The `>(` line
+
+`>` opens ae's command line. When its first character is `(`, the line
+is an Ashilla expression, and `Enter` evaluates it:
+
+```
+> (+ 1 2)
+3
+```
+
+It runs in an engine of your own session, made the first time you use
+it and kept until you quit ae, so a definition stays for the next
+line:
+
+```
+> (define (shout s) (string-append s "!"))
+> (shout "hi")
+"hi!"
+```
+
+The value goes to the echo area. One too wide for it, or a string with
+several lines, goes to the read-only `*ashilla*` buffer instead.
+`(` as the first character of the empty palette (`* Space`) opens the
+same line.
+
+Your session's engine holds two capabilities, in `caps`:
+
+- `buffer`: reading and editing the buffer that was active when you
+  pressed `Enter`;
+- `files`: reading files. Inside the project, reads just happen; one
+  outside it asks ae's approval flow, and no policy allows it yet, so it
+  is refused and the refusal is recorded (`ae --permissions`).
+
+```
+> (car (buffer-read (map-ref caps 'buffer)))
+12
+```
+
+What you edit from here is yours: it appears in the history as your
+edit, named `ashilla`, and `u` undoes it.
+
+A line has a second and 50 million units of fuel, and the engine has
+32 MiB. Running out of any of them, or an error nothing caught, ends
+that line with a message, and your definitions stay. If the VM itself
+hits a bug, the message says so and your session starts over; ae
+keeps running either way.
 
 ## A first look
 
@@ -192,6 +238,12 @@ you list:
 That code can't see your globals, your locals, `caps` or `state`;
 only `docs`.
 
+In ae, a capability can do only what its effect allows: `fs.read` is
+ae's `read-file`, `buffer.edit` is its `write-buffer`, and a use that
+needs approval goes through the same permission policy and decision
+log as an AI agent's (`ae --permissions`). Every use, allowed or
+refused, is recorded.
+
 Between packages, capabilities don't travel by themselves. Only plain
 data crosses from one package to another; a capability crosses only
 when the host passes it on, and only to a package that declared its
@@ -260,7 +312,8 @@ with an author, against the version it read.
 - **The author is who holds the capability.** The host records the
   edit as made by the package that holds the capability it went
   through, not by anything the package says. A package that was handed
-  a capability by another edits as itself.
+  a capability by another edits as itself. In ae's history, a package's
+  edits are by the package, and the `>(` line's are yours.
 
 One `buffer-edit` is one entry in the buffer's history, however many
-changes it carries.
+changes it carries, and in ae one undo step.

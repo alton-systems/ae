@@ -81,7 +81,10 @@ uma ADR própria decida o contrário.
   tier until the ADR's decision 8 is met. The VM is the `ashilla`
   crate (`crates/ashilla`), std only and `#![forbid(unsafe_code)]`;
   `docs/ashilla.md` describes the language for people who write it.
-  ae doesn't embed it yet: that is phase 6a's second part.
+  ae embeds it through `crates/ae/src/ashilla_host.rs`, the one place
+  Ashilla meets ae's buffers, files and permissions; the `>(` line
+  evaluates in your session's engine. `init.ashl` and the first
+  official package are the rest of phase 6a's second part.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
@@ -102,7 +105,7 @@ crates/
   ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
   zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, radicals, SPEC.md
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
-  ashilla/         # Ashilla, the light tier's Lisp VM (ADR 0025), a piece; std only. ae doesn't embed it yet (phase 6a, part 2)
+  ashilla/         # Ashilla, the light tier's Lisp VM (ADR 0025), a piece; std only. ae's host for it is crates/ae/src/ashilla_host.rs
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 ```
 
