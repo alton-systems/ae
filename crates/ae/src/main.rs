@@ -19,6 +19,8 @@ mod rename;
 mod replace;
 mod sponsor;
 mod start_screen;
+#[cfg(all(test, unix))]
+mod test_files;
 mod told;
 mod ui;
 mod window;
