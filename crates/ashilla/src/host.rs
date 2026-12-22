@@ -62,7 +62,8 @@ impl BufferId {
 pub struct Use<'a> {
     pub by: &'a str,
     pub effect: Effect,
-    /// `read`, `buffer-read` or `buffer-edit`.
+    /// `read`, `buffer-read`, `buffer-selections`, `buffer-line-count`,
+    /// `buffer-line-of`, `buffer-line` or `buffer-edit`.
     pub op: &'static str,
     /// The file, after the capability's directory was applied and
     /// symbolic links resolved.
@@ -81,8 +82,24 @@ pub trait Effects: Any {
     fn approve(&mut self, request: &Use) -> Result<(), String>;
     /// The text of a file, refused if longer than `max` bytes.
     fn read_file(&mut self, path: &Path, max: usize) -> Result<String, String>;
-    /// A buffer's version and text, refused if longer than `max` bytes.
-    fn buffer_read(&mut self, buffer: BufferId, max: usize) -> Result<(u64, String), String>;
+    /// A buffer's version and text, or the text of the byte `range` of
+    /// it (checked with [`check_range`]), refused if longer than `max`
+    /// bytes.
+    fn buffer_read(
+        &mut self,
+        buffer: BufferId,
+        range: Option<(usize, usize)>,
+        max: usize,
+    ) -> Result<(u64, String), String>;
+    /// A buffer's version and what it says about its lines, as
+    /// [`answer_lines`] answers it for a text. A read on the buffer
+    /// capability, like [`Effects::buffer_read`], meant to be answered
+    /// from the editor's own index of lines.
+    fn buffer_lines(
+        &mut self,
+        buffer: BufferId,
+        query: LineQuery,
+    ) -> Result<(u64, LineAnswer), String>;
     /// A buffer's version and its selections, as `(anchor, head)` byte
     /// offsets into that version, the primary first. A read on the
     /// buffer capability, like [`Effects::buffer_read`].
@@ -92,8 +109,8 @@ pub trait Effects: Any {
     /// offsets into version `base`, sorted; the backend checks the rest
     /// against that version's text with [`check_changes`]. `selections`,
     /// when given, are where the selections land, as byte offsets into
-    /// the new version, checked with [`check_selections`]. Returns the
-    /// new version.
+    /// the new version, checked with [`check_selections_after`]. Returns
+    /// the new version.
     fn buffer_edit(
         &mut self,
         by: &str,
@@ -108,18 +125,154 @@ pub trait Effects: Any {
 /// first. A cursor with nothing selected has its anchor at its head.
 pub type Selections = Vec<(usize, usize)>;
 
+/// What the host's checks need of a buffer's text, so that a backend
+/// can answer them from its own structure without making a `String` of
+/// the whole buffer.
+pub trait Text {
+    /// Its length in bytes.
+    fn byte_len(&self) -> usize;
+    /// Whether byte `at` (at most the length) starts a character, or
+    /// is the end.
+    fn char_boundary(&self, at: usize) -> bool;
+}
+
+impl Text for str {
+    fn byte_len(&self) -> usize {
+        self.len()
+    }
+    fn char_boundary(&self, at: usize) -> bool {
+        self.is_char_boundary(at)
+    }
+}
+
+/// A question about a buffer's lines. A line ends after a `"\n"`
+/// (with the `"\r"` before it, if there is one, as its break); the last
+/// line has no break, and is empty when the text ends in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineQuery {
+    /// How many lines: one more than the line breaks.
+    Count,
+    /// The line byte `at` is in (at most the length).
+    Of(usize),
+    /// Where a line starts, where its content ends, and where it ends
+    /// after its break.
+    Bounds(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineAnswer {
+    Count(usize),
+    Line(usize),
+    Bounds {
+        start: usize,
+        content_end: usize,
+        end: usize,
+    },
+}
+
+/// Answers `query` about `text`, by scanning it: for a backend that
+/// keeps no index of lines.
+pub fn answer_lines(text: &str, query: LineQuery) -> Result<LineAnswer, String> {
+    let bytes = text.as_bytes();
+    let breaks = |upto: usize| bytes[..upto].iter().filter(|b| **b == b'\n').count();
+    match query {
+        LineQuery::Count => Ok(LineAnswer::Count(breaks(bytes.len()) + 1)),
+        LineQuery::Of(at) if at > bytes.len() => Err(format!("offset {at} is out of range")),
+        LineQuery::Of(at) => Ok(LineAnswer::Line(breaks(at))),
+        LineQuery::Bounds(line) => {
+            let start = match line {
+                0 => 0,
+                _ => match bytes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| **b == b'\n')
+                    .nth(line - 1)
+                {
+                    Some((i, _)) => i + 1,
+                    None => return Err(format!("line {line} is out of range")),
+                },
+            };
+            let end = bytes[start..]
+                .iter()
+                .position(|b| *b == b'\n')
+                .map_or(bytes.len(), |i| start + i + 1);
+            Ok(LineAnswer::Bounds {
+                start,
+                content_end: (end - line_break_before(bytes, end)).max(start),
+                end,
+            })
+        }
+    }
+}
+
+/// How long the line break that ends at `end` is: 2 for `"\r\n"`, 1
+/// for `"\n"`, 0 for none.
+pub fn line_break_before(bytes: &[u8], end: usize) -> usize {
+    match end {
+        0 => 0,
+        _ if bytes[end - 1] != b'\n' => 0,
+        1 => 1,
+        _ if bytes[end - 2] == b'\r' => 2,
+        _ => 1,
+    }
+}
+
+/// Checks a byte range of `text`: in order, in range, not cutting a
+/// character.
+pub fn check_range<T: Text + ?Sized>(text: &T, start: usize, end: usize) -> Result<(), String> {
+    if end < start || end > text.byte_len() {
+        return Err(format!("range {start}..{end} is out of range"));
+    }
+    if !text.char_boundary(start) || !text.char_boundary(end) {
+        return Err(format!("range {start}..{end} cuts a character"));
+    }
+    Ok(())
+}
+
 /// Checks selections against the text they are offsets into: at least
 /// one, each in range and on a character boundary.
 pub fn check_selections(text: &str, selections: &[(usize, usize)]) -> Result<(), String> {
+    check_selections_after(text, &[], selections)
+}
+
+/// Checks selections against the text `changes` (sorted and checked
+/// with [`check_changes`]) make of `text`, without making it: at least
+/// one, each in range and on a character boundary.
+pub fn check_selections_after<T: Text + ?Sized>(
+    text: &T,
+    changes: &[(usize, usize, String)],
+    selections: &[(usize, usize)],
+) -> Result<(), String> {
     if selections.is_empty() {
         return Err("a buffer has at least one selection".into());
     }
+    let grown = changes
+        .iter()
+        .map(|(s, e, t)| t.len() as isize - (e - s) as isize)
+        .sum::<isize>();
+    let len = (text.byte_len() as isize + grown) as usize;
+    // Whether byte `at` of the new text starts a character: inside an
+    // inserted text, by that text; elsewhere, by the old one.
+    let boundary = |at: usize| {
+        let mut delta = 0isize;
+        for (start, end, insert) in changes {
+            let new_start = (*start as isize + delta) as usize;
+            if at < new_start {
+                break;
+            }
+            if at <= new_start + insert.len() {
+                return insert.is_char_boundary(at - new_start);
+            }
+            delta += insert.len() as isize - (end - start) as isize;
+        }
+        text.char_boundary((at as isize - delta) as usize)
+    };
     for (anchor, head) in selections {
         for at in [*anchor, *head] {
-            if at > text.len() {
+            if at > len {
                 return Err(format!("selection offset {at} is out of range"));
             }
-            if !text.is_char_boundary(at) {
+            if !boundary(at) {
                 return Err(format!("selection offset {at} cuts a character"));
             }
         }
@@ -129,17 +282,20 @@ pub fn check_selections(text: &str, selections: &[(usize, usize)]) -> Result<(),
 
 /// Sorts `changes` and checks them against `text`: in range, not
 /// overlapping, not cutting a character.
-pub fn check_changes(text: &str, changes: &mut [(usize, usize, String)]) -> Result<(), String> {
+pub fn check_changes<T: Text + ?Sized>(
+    text: &T,
+    changes: &mut [(usize, usize, String)],
+) -> Result<(), String> {
     changes.sort_by_key(|c| (c.0, c.1));
     let mut at = 0;
     for (start, end, _) in changes.iter() {
         let (start, end) = (*start, *end);
-        if start < at || end < start || end > text.len() {
+        if start < at || end < start || end > text.byte_len() {
             return Err(format!(
                 "change {start}..{end} overlaps another or is out of range"
             ));
         }
-        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        if !text.char_boundary(start) || !text.char_boundary(end) {
             return Err(format!("change {start}..{end} cuts a character"));
         }
         at = end;
@@ -205,11 +361,13 @@ pub(crate) enum Request<'a> {
         max: usize,
     },
     Narrow(Rc<str>),
-    /// The text is refused if longer than `max`.
+    /// The text, or that of `range`, is refused if longer than `max`.
     BufferRead {
+        range: Option<(usize, usize)>,
         max: usize,
     },
     BufferSelections,
+    BufferLines(LineQuery),
     BufferEdit {
         base: u64,
         changes: &'a [(usize, usize, Rc<str>)],
@@ -222,6 +380,7 @@ pub(crate) enum Reply {
     Cap(CapId),
     Snapshot(u64, String),
     Selections(u64, Selections),
+    Lines(u64, LineAnswer),
     Version(u64),
 }
 
@@ -251,7 +410,7 @@ struct Buffer {
 struct State {
     root: PathBuf,
     records: Vec<Record>,
-    log: Vec<Event>,
+    log: std::collections::VecDeque<Event>,
     reads: usize,
     buffers: Vec<Buffer>,
     packages: HashSet<String>,
@@ -269,7 +428,7 @@ impl Host {
         Host(Rc::new(RefCell::new(State {
             root: root.canonicalize().unwrap_or(root),
             records: Vec::new(),
-            log: Vec::new(),
+            log: std::collections::VecDeque::new(),
             reads: 0,
             buffers: Vec::new(),
             packages: HashSet::new(),
@@ -368,7 +527,7 @@ impl Host {
         let mut s = self.0.borrow_mut();
         if let Some(r) = s.records.get_mut(cap.0 as usize) {
             r.revoked = true;
-            s.log.push(Event::Revoked { cap });
+            s.record(Event::Revoked { cap });
         }
     }
 
@@ -381,8 +540,10 @@ impl Host {
         self.0.borrow().reads
     }
 
+    /// What the host recorded, oldest first: the last [`LOG_LIMIT`]
+    /// events.
     pub fn log(&self) -> Vec<Event> {
-        self.0.borrow().log.clone()
+        self.0.borrow().log.iter().cloned().collect()
     }
 
     /// A buffer's version and text.
@@ -417,7 +578,7 @@ impl Host {
             return Err(format!("{to} didn't declare {}", effect.name()));
         }
         let id = s.push(effect, target, Some(cap), Some(to.to_string()));
-        s.log.push(Event::Granted {
+        s.record(Event::Granted {
             to: to.to_string(),
             from: cap,
             cap: id,
@@ -447,7 +608,7 @@ impl Host {
             return Err(format!("{to} didn't declare {}", effect.name()));
         }
         let id = s.push(effect, target, Some(cap), Some(to.to_string()));
-        s.log.push(Event::Delegated {
+        s.record(Event::Delegated {
             from: from.to_string(),
             to: to.to_string(),
             sent: cap,
@@ -462,15 +623,20 @@ impl Host {
         let (op, detail) = match &request {
             Request::Read { path, .. } => ("read", path.to_string()),
             Request::Narrow(dir) => ("narrow", dir.to_string()),
-            Request::BufferRead { .. } => ("buffer-read", String::new()),
+            Request::BufferRead { range: None, .. } => ("buffer-read", String::new()),
+            Request::BufferRead {
+                range: Some((start, end)),
+                ..
+            } => ("buffer-read", format!("{start}..{end}")),
             Request::BufferSelections => ("buffer-selections", String::new()),
+            Request::BufferLines(query) => lines_op(*query),
             Request::BufferEdit { base, changes, .. } => (
                 "buffer-edit",
                 format!("{} change(s) against version {base}", changes.len()),
             ),
         };
         let result = s.perform(by, cap, request);
-        s.log.push(Event::Used {
+        s.record(Event::Used {
             by: by.to_string(),
             cap,
             op,
@@ -481,7 +647,18 @@ impl Host {
     }
 }
 
+/// How many events the host keeps: the newest, so that an editor
+/// running packages all day doesn't grow its log without end.
+pub const LOG_LIMIT: usize = 10_000;
+
 impl State {
+    fn record(&mut self, event: Event) {
+        if self.log.len() == LOG_LIMIT {
+            self.log.pop_front();
+        }
+        self.log.push_back(event);
+    }
+
     fn push(
         &mut self,
         effect: Effect,
@@ -558,7 +735,7 @@ impl State {
                     return Err(format!("not a directory: {dir}"));
                 }
                 let id = self.push(effect, Target::Dir(path), Some(cap), Some(by.to_string()));
-                self.log.push(Event::Narrowed {
+                self.record(Event::Narrowed {
                     by: by.to_string(),
                     from: cap,
                     cap: id,
@@ -566,19 +743,28 @@ impl State {
                 });
                 Ok(Reply::Cap(id))
             }
-            (Request::BufferRead { max }, Target::Buffer(b)) => {
+            (Request::BufferRead { range, max }, Target::Buffer(b)) => {
                 let buf = self.buffers.get(b).ok_or("no such buffer")?;
-                if buf.text.len() > max {
+                let (start, end) = range.unwrap_or((0, buf.text.len()));
+                check_range(buf.text.as_str(), start, end)?;
+                if end - start > max {
                     return Err(format!(
                         "the buffer's {} bytes don't fit in the package's memory",
-                        buf.text.len()
+                        end - start
                     ));
                 }
-                Ok(Reply::Snapshot(buf.version, buf.text.clone()))
+                Ok(Reply::Snapshot(
+                    buf.version,
+                    buf.text[start..end].to_string(),
+                ))
             }
             (Request::BufferSelections, Target::Buffer(b)) => {
                 let buf = self.buffers.get(b).ok_or("no such buffer")?;
                 Ok(Reply::Selections(buf.version, buf.selections.clone()))
+            }
+            (Request::BufferLines(query), Target::Buffer(b)) => {
+                let buf = self.buffers.get(b).ok_or("no such buffer")?;
+                Ok(Reply::Lines(buf.version, answer_lines(&buf.text, query)?))
             }
             (
                 Request::BufferEdit {
@@ -610,7 +796,7 @@ impl State {
             ));
         }
         let mut changes = owned(changes);
-        check_changes(&buf.text, &mut changes)?;
+        check_changes(buf.text.as_str(), &mut changes)?;
         let mut text = String::with_capacity(buf.text.len());
         let mut at = 0;
         for (start, end, insert) in &changes {
@@ -644,6 +830,15 @@ impl State {
     }
 }
 
+/// The name a line read is logged and approved under, and its detail.
+fn lines_op(query: LineQuery) -> (&'static str, String) {
+    match query {
+        LineQuery::Count => ("buffer-line-count", String::new()),
+        LineQuery::Of(at) => ("buffer-line-of", at.to_string()),
+        LineQuery::Bounds(line) => ("buffer-line", line.to_string()),
+    }
+}
+
 fn owned(changes: &[(usize, usize, Rc<str>)]) -> Vec<(usize, usize, String)> {
     changes
         .iter()
@@ -672,7 +867,7 @@ fn perform_lent(
             })?;
             Ok(Reply::Text(lent.read_file(&file, max)?))
         }
-        (Request::BufferRead { max }, Target::Buffer(b)) => {
+        (Request::BufferRead { range, max }, Target::Buffer(b)) => {
             let buffer = BufferId(b);
             lent.approve(&Use {
                 by,
@@ -681,8 +876,20 @@ fn perform_lent(
                 path: None,
                 buffer: Some(buffer),
             })?;
-            let (version, text) = lent.buffer_read(buffer, max)?;
+            let (version, text) = lent.buffer_read(buffer, range, max)?;
             Ok(Reply::Snapshot(version, text))
+        }
+        (Request::BufferLines(query), Target::Buffer(b)) => {
+            let buffer = BufferId(b);
+            lent.approve(&Use {
+                by,
+                effect,
+                op: lines_op(query).0,
+                path: None,
+                buffer: Some(buffer),
+            })?;
+            let (version, answer) = lent.buffer_lines(buffer, query)?;
+            Ok(Reply::Lines(version, answer))
         }
         (Request::BufferSelections, Target::Buffer(b)) => {
             let buffer = BufferId(b);

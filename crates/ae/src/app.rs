@@ -17905,4 +17905,42 @@ mod tests {
             "refused before it loads"
         );
     }
+
+    /// Times move-line-down and move-line-up, alternating, in the
+    /// middle of a 100-line and a 200,000-line file. Run with
+    /// `cargo test --release -p ae --bin ae bench_move_lines -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_move_lines() {
+        for (lines, runs) in [(100usize, 4000usize), (200_000, 400)] {
+            let text: String = (0..lines)
+                .map(|i| format!("line {i:06} with some text on it\n"))
+                .collect();
+            let mut doc = Document::empty();
+            doc.replace_all(&mut ae_text::Cursor::at_start(), &text);
+            let mut app = App::with_layout(doc, Layout::Qwerty);
+            let middle = (lines / 2) * 32 + 3;
+            *app.document_and_cursors_mut().1 = ae_text::Cursors::from_ranges(
+                vec![ae_text::Cursor {
+                    position: middle,
+                    selection_anchor: None,
+                }],
+                0,
+            );
+            let first = std::time::Instant::now();
+            app.apply_action(Action::MoveLineDown);
+            let first = first.elapsed();
+            let start = std::time::Instant::now();
+            for i in 0..runs {
+                app.apply_action(if i % 2 == 0 {
+                    Action::MoveLineUp
+                } else {
+                    Action::MoveLineDown
+                });
+            }
+            let each = start.elapsed() / runs as u32;
+            assert_eq!(app.document().len_lines(), lines + 1);
+            eprintln!("BENCH {lines} lines: first {first:?}, then {each:?} each");
+        }
+    }
 }

@@ -535,6 +535,49 @@ impl Document {
         self.rope.char_to_byte(idx)
     }
 
+    /// The character byte `byte` is in (or starts), for a byte offset
+    /// at most the length.
+    pub fn byte_to_char(&self, byte: usize) -> usize {
+        self.rope.byte_to_char(byte)
+    }
+
+    /// Whether byte `byte` (at most the length) starts a character, or
+    /// is the end.
+    pub fn is_char_boundary(&self, byte: usize) -> bool {
+        byte <= self.rope.len_bytes()
+            && self.rope.char_to_byte(self.rope.byte_to_char(byte)) == byte
+    }
+
+    /// The line (from 0) byte `byte` is in, for a byte offset at most
+    /// the length.
+    pub fn byte_to_line(&self, byte: usize) -> usize {
+        self.rope.byte_to_line(byte)
+    }
+
+    /// Line `line`'s bytes: where it starts, where its content ends
+    /// (before its "\n" or "\r\n"), and where it ends, after its break.
+    /// `line` is below `len_lines`.
+    pub fn line_bytes(&self, line: usize) -> (usize, usize, usize) {
+        let start = self.rope.line_to_byte(line);
+        let end = self.rope.line_to_byte(line + 1);
+        let mut content_end = end;
+        if content_end > start && self.rope.byte(content_end - 1) == b'\n' {
+            content_end -= 1;
+            if content_end > start && self.rope.byte(content_end - 1) == b'\r' {
+                content_end -= 1;
+            }
+        }
+        (start, content_end, end)
+    }
+
+    /// The text between bytes `from` and `to`, which are character
+    /// boundaries.
+    pub fn text_in_bytes(&self, from: usize, to: usize) -> String {
+        self.rope
+            .slice(self.rope.byte_to_char(from)..self.rope.byte_to_char(to))
+            .to_string()
+    }
+
     /// A linha (0-indexada) que contém o caractere `idx`.
     pub fn char_to_line(&self, idx: usize) -> usize {
         self.rope.char_to_line(idx)

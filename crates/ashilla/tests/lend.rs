@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ashilla::{
-    BufferId, DEFAULT_LIMITS, Data, Effect, Effects, Event, Host, Package, Selections, Use,
-    check_changes, check_selections,
+    BufferId, DEFAULT_LIMITS, Data, Effect, Effects, Event, Host, LOG_LIMIT, LineAnswer, LineQuery,
+    Package, Selections, Use, answer_lines, check_changes, check_range, check_selections,
+    check_selections_after,
 };
 
 #[derive(Default)]
@@ -40,8 +41,25 @@ impl Effects for Editor {
         ))
     }
 
-    fn buffer_read(&mut self, buffer: BufferId, _max: usize) -> Result<(u64, String), String> {
-        self.buffers.get(&buffer).cloned().ok_or("gone".into())
+    fn buffer_read(
+        &mut self,
+        buffer: BufferId,
+        range: Option<(usize, usize)>,
+        _max: usize,
+    ) -> Result<(u64, String), String> {
+        let (version, text) = self.buffers.get(&buffer).ok_or("gone")?;
+        let (start, end) = range.unwrap_or((0, text.len()));
+        check_range(text.as_str(), start, end)?;
+        Ok((*version, text[start..end].to_string()))
+    }
+
+    fn buffer_lines(
+        &mut self,
+        buffer: BufferId,
+        query: LineQuery,
+    ) -> Result<(u64, LineAnswer), String> {
+        let (version, text) = self.buffers.get(&buffer).ok_or("gone")?;
+        Ok((*version, answer_lines(text, query)?))
     }
 
     fn buffer_selections(&mut self, buffer: BufferId) -> Result<(u64, Selections), String> {
@@ -63,13 +81,15 @@ impl Effects for Editor {
             return Err("stale edit".into());
         }
         let mut changes = changes.to_vec();
-        check_changes(text, &mut changes)?;
+        check_changes(text.as_str(), &mut changes)?;
+        if let Some(selections) = selections {
+            check_selections_after(text.as_str(), &changes, selections)?;
+        }
         let mut new_text = text.clone();
         for (start, end, insert) in changes.iter().rev() {
             new_text.replace_range(*start..*end, insert);
         }
         if let Some(selections) = selections {
-            check_selections(&new_text, selections)?;
             self.selections.insert(buffer, selections.to_vec());
         }
         *text = new_text;
@@ -91,6 +111,9 @@ const EDITOR: &str = r#"
          (head (car (cdr (car (car (cdr (buffer-selections (buf)))))))))
     (buffer-edit (buf) (car s) (list (list 0 0 ">"))
                  (list (list (+ head 1) (+ (string-length (car (cdr s))) 1))))))
+(define (lines-of at line)
+  (list (buffer-line-count (buf)) (buffer-line-of (buf) at) (buffer-line (buf) line)))
+(define (read-part start end) (buffer-read (buf) start end))
 (define (select-badly)
   (let ((s (buffer-read (buf))))
     (buffer-edit (buf) (car s) '() '((0 99)))))
@@ -235,4 +258,182 @@ fn a_host_owned_buffer_keeps_its_selections() {
     assert_eq!(host.selections(id), vec![(4, 6)]);
     assert!(p.call("select-badly", &[]).is_err());
     assert_eq!(host.selections(id), vec![(4, 6)]);
+}
+
+#[test]
+fn lines_are_answered_as_reads_on_the_buffer_capability() {
+    let (host, mut p, id) = setup();
+    let mut e = editor(id);
+    e.buffers.insert(id, (3, "ab\r\ncé\n".to_string()));
+    let (result, e) = host.lend(e, || p.call("lines-of", &[Data::Int(5), Data::Int(1)]));
+    let list = |items: &[i64]| Data::List(items.iter().map(|n| Data::Int(*n)).collect());
+    assert_eq!(
+        result.unwrap().unwrap(),
+        Data::List(vec![list(&[3, 3]), list(&[3, 1]), list(&[3, 4, 7, 8])])
+    );
+    assert_eq!(
+        e.asked,
+        [
+            "pkg buffer-line-count buffer.edit",
+            "pkg buffer-line-of buffer.edit",
+            "pkg buffer-line buffer.edit"
+        ]
+    );
+    let (result, _) = host.lend(e, || p.call("read-part", &[Data::Int(4), Data::Int(7)]));
+    assert_eq!(
+        result.unwrap().unwrap(),
+        Data::List(vec![Data::Int(3), Data::Str("cé".into())])
+    );
+    let mut e = editor(id);
+    e.buffers.insert(id, (3, "ab\r\ncé\n".to_string()));
+    let (cut, e) = host.lend(e, || p.call("read-part", &[Data::Int(4), Data::Int(6)]));
+    assert!(
+        cut.unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("cuts a character")
+    );
+    let (past, e) = host.lend(e, || p.call("lines-of", &[Data::Int(99), Data::Int(0)]));
+    assert!(
+        past.unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("out of range")
+    );
+    let (past, _) = host.lend(e, || p.call("lines-of", &[Data::Int(0), Data::Int(3)]));
+    assert!(
+        past.unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("line 3 is out of range")
+    );
+}
+
+#[test]
+fn a_host_owned_buffer_answers_lines_too() {
+    let host = Host::new(std::env::temp_dir());
+    let id = host.new_buffer("one\ntwo");
+    let mut p = Package::load_granted(
+        "pkg",
+        &[Effect::BufferEdit],
+        vec![("buffer", host.buffer_cap(id))],
+        EDITOR,
+        &host,
+        DEFAULT_LIMITS,
+    )
+    .unwrap();
+    let list = |items: &[i64]| Data::List(items.iter().map(|n| Data::Int(*n)).collect());
+    assert_eq!(
+        p.call("lines-of", &[Data::Int(4), Data::Int(1)]).unwrap(),
+        Data::List(vec![list(&[0, 2]), list(&[0, 1]), list(&[0, 4, 7, 7])])
+    );
+    assert_eq!(
+        p.call("read-part", &[Data::Int(1), Data::Int(5)]).unwrap(),
+        Data::List(vec![Data::Int(0), Data::Str("ne\nt".into())])
+    );
+}
+
+#[test]
+fn lines_end_at_a_line_feed_with_the_carriage_return_before_it() {
+    let bounds = |text: &str, line| match answer_lines(text, LineQuery::Bounds(line)) {
+        Ok(LineAnswer::Bounds {
+            start,
+            content_end,
+            end,
+        }) => (start, content_end, end),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(answer_lines("", LineQuery::Count), Ok(LineAnswer::Count(1)));
+    assert_eq!(bounds("", 0), (0, 0, 0));
+    assert_eq!(
+        answer_lines("a\n", LineQuery::Count),
+        Ok(LineAnswer::Count(2))
+    );
+    assert_eq!(
+        bounds("a\n", 1),
+        (2, 2, 2),
+        "the empty line after a final break"
+    );
+    assert_eq!(
+        answer_lines("a\rb", LineQuery::Count),
+        Ok(LineAnswer::Count(1)),
+        "a lone CR"
+    );
+    assert_eq!(bounds("a\r\nb", 0), (0, 1, 3));
+    assert_eq!(bounds("\n\n", 1), (1, 1, 2));
+    assert_eq!(
+        answer_lines("a\nb", LineQuery::Of(1)),
+        Ok(LineAnswer::Line(0))
+    );
+    assert_eq!(
+        answer_lines("a\nb", LineQuery::Of(2)),
+        Ok(LineAnswer::Line(1))
+    );
+    assert_eq!(
+        answer_lines("a\nb", LineQuery::Of(3)),
+        Ok(LineAnswer::Line(1))
+    );
+    assert!(answer_lines("a\nb", LineQuery::Of(4)).is_err());
+    assert!(answer_lines("a\nb", LineQuery::Bounds(2)).is_err());
+}
+
+#[test]
+fn selections_are_checked_against_the_new_text_without_making_it() {
+    let texts = ["", "héllo", "a\r\nçb", "日本語"];
+    let inserts = ["", "x", "é", "日本"];
+    for text in texts {
+        for insert in inserts {
+            for start in (0..=text.len()).filter(|i| text.is_char_boundary(*i)) {
+                for end in (start..=text.len()).filter(|i| text.is_char_boundary(*i)) {
+                    let mut changes = vec![(start, end, insert.to_string())];
+                    check_changes(text, &mut changes).unwrap();
+                    let mut new_text = text.to_string();
+                    new_text.replace_range(start..end, insert);
+                    for at in 0..new_text.len() + 2 {
+                        let selections = [(0, at)];
+                        assert_eq!(
+                            check_selections_after(text, &changes, &selections).is_ok(),
+                            check_selections(&new_text, &selections).is_ok(),
+                            "{text:?} {start}..{end} {insert:?} at {at}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_host_keeps_the_newest_events_and_no_more() {
+    let host = Host::new(std::env::temp_dir());
+    let id = host.new_buffer("one\ntwo");
+    let mut p = Package::load_granted(
+        "pkg",
+        &[Effect::BufferEdit],
+        vec![("buffer", host.buffer_cap(id))],
+        EDITOR,
+        &host,
+        DEFAULT_LIMITS,
+    )
+    .unwrap();
+    for _ in 0..LOG_LIMIT / 3 + 10 {
+        p.call("lines-of", &[Data::Int(0), Data::Int(0)]).unwrap();
+    }
+    p.call("read-part", &[Data::Int(0), Data::Int(3)]).unwrap();
+    let log = host.log();
+    assert_eq!(log.len(), LOG_LIMIT);
+    assert!(
+        matches!(
+            log.last(),
+            Some(Event::Used {
+                op: "buffer-read",
+                ..
+            })
+        ),
+        "the newest is kept"
+    );
+    assert!(
+        matches!(log.first(), Some(Event::Used { .. })),
+        "the oldest are gone, whatever they were"
+    );
 }

@@ -1,8 +1,8 @@
 //! A package as the host sees it: one engine, its limits, and the
 //! values that cross between it and the host.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -142,6 +142,9 @@ pub struct Package {
     limits: Limits,
     m: Machine,
     version: u64,
+    /// Started on the first budgeted call, and kept: one thread for
+    /// the engine's life, not one per call.
+    watchdog: Option<Watchdog>,
 }
 
 impl Drop for Package {
@@ -170,6 +173,7 @@ impl Package {
             limits,
             m,
             version: 0,
+            watchdog: None,
         })
     }
 
@@ -359,11 +363,13 @@ impl Package {
         f: impl FnOnce(&mut Self) -> R,
     ) -> Budgeted<R> {
         let interrupt = self.interrupt_handle();
-        let watchdog = Watchdog::arm(interrupt.clone(), budget);
+        self.watchdog
+            .get_or_insert_with(|| Watchdog::new(interrupt.clone()))
+            .start(budget);
         let started = Instant::now();
         let value = f(self);
         let elapsed = started.elapsed();
-        let fired_at = watchdog.disarm();
+        let fired_at = self.watchdog.as_ref().and_then(Watchdog::stop);
         interrupt.disarm();
         Budgeted {
             value,
@@ -670,29 +676,96 @@ pub struct Budgeted<R> {
     pub interrupt_latency: Option<Duration>,
 }
 
-/// A thread that arms a package's interrupt after a deadline, unless
-/// disarmed first.
+/// A thread that arms a package's interrupt when a call runs past its
+/// deadline. It waits for the next deadline between calls, so starting
+/// and stopping one costs a lock, not a thread; it ends when dropped.
 pub struct Watchdog {
-    cancel: std::sync::mpsc::Sender<()>,
-    handle: thread::JoinHandle<Option<Instant>>,
+    clock: Arc<(Mutex<Clock>, Condvar)>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct Clock {
+    deadline: Option<Instant>,
+    fired: Option<Instant>,
+    closed: bool,
+    /// Until when the thread sleeps: `None` while it waits to be woken.
+    sleeping_until: Option<Instant>,
+}
+
+fn lock(clock: &Mutex<Clock>) -> MutexGuard<'_, Clock> {
+    clock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Watchdog {
-    pub fn arm(interrupt: Interrupt, budget: Duration) -> Self {
-        let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
-        let handle = thread::spawn(move || match cancelled.recv_timeout(budget) {
-            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                let at = Instant::now();
-                interrupt.arm();
-                Some(at)
-            }
-        });
-        Watchdog { cancel, handle }
+    pub fn new(interrupt: Interrupt) -> Self {
+        let clock = Arc::new((Mutex::new(Clock::default()), Condvar::new()));
+        let shared = clock.clone();
+        let handle = thread::Builder::new()
+            .name("ashilla-watchdog".into())
+            .spawn(move || {
+                let (clock, wake) = &*shared;
+                let mut c = lock(clock);
+                while !c.closed {
+                    c.sleeping_until = c.deadline;
+                    c = match c.deadline {
+                        None => wake.wait(c).unwrap_or_else(|p| p.into_inner()),
+                        Some(deadline) => {
+                            let now = Instant::now();
+                            if now >= deadline {
+                                // Under the lock: once `stop` returns,
+                                // this call's deadline can't fire.
+                                interrupt.arm();
+                                c.fired = Some(now);
+                                c.deadline = None;
+                                c
+                            } else {
+                                wake.wait_timeout(c, deadline - now)
+                                    .map(|(c, _)| c)
+                                    .unwrap_or_else(|p| p.into_inner().0)
+                            }
+                        }
+                    };
+                }
+            })
+            .expect("the system made no thread for the watchdog");
+        Watchdog {
+            clock,
+            handle: Some(handle),
+        }
     }
 
-    pub fn disarm(self) -> Option<Instant> {
-        let _ = self.cancel.send(());
-        self.handle.join().unwrap_or(None)
+    /// Arms the interrupt `budget` from now, unless stopped first.
+    pub fn start(&self, budget: Duration) {
+        let (clock, wake) = &*self.clock;
+        let mut c = lock(clock);
+        c.deadline = Instant::now().checked_add(budget);
+        c.fired = None;
+        // A thread asleep until an earlier time wakes then and sleeps
+        // again until this deadline: calls in a row don't wake it.
+        if c.sleeping_until
+            .is_none_or(|until| Some(until) > c.deadline)
+        {
+            wake.notify_one();
+        }
+    }
+
+    /// Stops the clock; when it fired, if it did.
+    pub fn stop(&self) -> Option<Instant> {
+        let mut c = lock(&self.clock.0);
+        c.deadline = None;
+        c.fired.take()
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        lock(&self.clock.0).closed = true;
+        self.clock.1.notify_one();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
     }
 }

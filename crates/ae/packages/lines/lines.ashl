@@ -6,49 +6,23 @@
 ;;; last line may end in none.
 ;;;
 ;;; Everything here is in bytes: Ashilla's strings are indexed by byte,
-;;; and so are buffer-read, buffer-selections and buffer-edit.
+;;; and so are ae's buffer reads, buffer-selections and buffer-edit.
 
-;; Where each line starts: a vector, one entry per line.
-(define (line-starts text)
-  (let ((n (string-length text)))
-    (let count ((i 0) (lines 1))
-      (if (< i n)
-          (count (+ i 1) (if (= (string-ref text i) 10) (+ lines 1) lines))
-          (let ((starts (make-vector lines 0)))
-            (let fill ((i 0) (line 1))
-              (when (< i n)
-                (if (= (string-ref text i) 10)
-                    (begin (vector-set! starts line (+ i 1)) (fill (+ i 1) (+ line 1)))
-                    (fill (+ i 1) line))))
-            starts)))))
+;; What ae answers about the buffer's lines, from its own index, so a
+;; move reads only the lines it moves, however long the buffer is.
 
-;; The line `at` is in: the last whose start isn't past it.
-(define (line-of starts at)
-  (let search ((lo 0) (hi (- (vector-length starts) 1)))
-    (if (>= lo hi)
-        lo
-        (let ((mid (quotient (+ lo hi 1) 2)))
-          (if (<= (vector-ref starts mid) at)
-              (search mid hi)
-              (search lo (- mid 1)))))))
+;; Line `n`: (start content-end end), where its content ends before its
+;; break, and it ends after it.
+(define (line b n) (cdr (buffer-line b n)))
+(define (line-start b n) (car (line b n)))
+(define (content-end b n) (car (cdr (line b n))))
+(define (line-end b n) (car (cdr (cdr (line b n)))))
 
-;; The bytes of lines `first` to `last`, with the break after the last.
-(define (region text starts first last)
-  (list (vector-ref starts first)
-        (if (< (+ last 1) (vector-length starts))
-            (vector-ref starts (+ last 1))
-            (string-length text))))
+;; The line byte `at` is in.
+(define (line-of b at) (car (cdr (buffer-line-of b at))))
 
-;; How long the line break ending at `end` is: "\r\n", "\n", or none.
-(define (break-before text end)
-  (cond ((or (= end 0) (not (= (string-ref text (- end 1)) 10))) 0)
-        ((and (>= end 2) (= (string-ref text (- end 2)) 13)) 2)
-        (else 1)))
-
-;; Where line `line`'s content ends, before its break.
-(define (content-end text starts line)
-  (let ((end (car (cdr (region text starts line line)))))
-    (- end (break-before text end))))
+;; The text between bytes `from` and `to`.
+(define (text b from to) (car (cdr (buffer-read b from to))))
 
 ;; A selection as (from to), whichever way it points.
 (define (bounds selection)
@@ -67,14 +41,14 @@
 ;; The lines the selections touch, as (first last) runs, in order, with
 ;; neighbouring and shared lines in one run. A selection that stops
 ;; right at the start of a line doesn't touch it.
-(define (touched starts selections)
+(define (touched b selections)
   (let loop ((rest (in-order selections)) (runs '()))
     (if (null? rest)
         (reverse runs)
-        (let* ((b (bounds (car rest)))
-               (first (line-of starts (car b)))
-               (last (line-of starts (car (cdr b))))
-               (last (if (and (> last first) (= (vector-ref starts last) (car (cdr b))))
+        (let* ((s (bounds (car rest)))
+               (first (line-of b (car s)))
+               (last (line-of b (car (cdr s))))
+               (last (if (and (> last first) (= (line-start b last) (car (cdr s))))
                          (- last 1)
                          last)))
           (if (and (pair? runs) (<= first (+ (car (cdr (car runs))) 1)))
@@ -87,54 +61,51 @@
 ;; the message to show when nothing could move.
 (define (move-lines down)
   (let* ((b (map-ref caps 'buffer))
-         (read (buffer-read b))
+         (read (buffer-selections b))
          (version (car read))
-         (text (car (cdr read)))
-         (selections (car (cdr (buffer-selections b))))
-         (starts (line-starts text))
-         (total (vector-length starts))
+         (selections (car (cdr read)))
+         (total (car (cdr (buffer-line-count b))))
+         (length (line-end b (- total 1)))
          ;; The empty "line" after a final line break isn't one to
          ;; move, nor to move past.
-         (last (if (and (> total 1)
-                        (= (vector-ref starts (- total 1)) (string-length text)))
+         (last (if (and (> total 1) (= (line-start b (- total 1)) length))
                    (- total 2)
                    (- total 1))))
-    (let loop ((runs (touched starts selections)) (edits '()) (moved '()))
+    (let loop ((runs (touched b selections)) (edits '()) (moved '()))
       (if (pair? runs)
           (let* ((first (car (car runs)))
                  (end (car (cdr (car runs))))
                  (end (if (<= first last) (min end last) end))
-                 (r (region text starts first end))
-                 (first-byte (car r))
-                 (after-end (car (cdr r)))
-                 (end-content (content-end text starts end))
-                 (end-break (substring text end-content after-end)))
+                 (first-byte (line-start b first))
+                 (after-end (line-end b end))
+                 (end-content (content-end b end))
+                 (end-break (text b end-content after-end)))
             (cond
               ((and down (< end last))
-               (let* ((next (region text starts (+ end 1) (+ end 1)))
+               (let* ((next (line b (+ end 1)))
                       (from (car next))
-                      (to (car (cdr next)))
+                      (to (car (cdr (cdr next))))
                       ;; The last line has no break of its own: it takes
                       ;; the block's, and the block ends the text
                       ;; without one.
-                      (bare (= (content-end text starts (+ end 1)) to))
+                      (bare (= (car (cdr next)) to))
                       (lifted (if bare
-                                  (string-append (substring text from to) end-break)
-                                  (substring text from to)))
+                                  (string-append (text b from to) end-break)
+                                  (text b from to)))
                       (cut (if bare (list end-content to) (list from to))))
                  (loop (cdr runs)
                        (cons (list (car cut) (car (cdr cut)) "")
                              (cons (list first-byte first-byte lifted) edits))
                        (cons (list first end (string-length lifted)) moved))))
               ((and (not down) (> first 0) (<= first last))
-               (let* ((above (region text starts (- first 1) (- first 1)))
+               (let* ((above (line b (- first 1)))
                       (from (car above))
-                      (to (car (cdr above)))
-                      (above-end (content-end text starts (- first 1)))
+                      (to (car (cdr (cdr above))))
+                      (above-end (car (cdr above)))
                       (lowered (if (= (string-length end-break) 0)
-                                   (string-append (substring text above-end to)
-                                                  (substring text from above-end))
-                                   (substring text from to))))
+                                   (string-append (text b above-end to)
+                                                  (text b from above-end))
+                                   (text b from to))))
                  (loop (cdr runs)
                        (cons (list after-end after-end lowered)
                              (cons (list from to "") edits))
@@ -144,8 +115,7 @@
               (map-ref messages 'edge)
               (begin
                 (buffer-edit b version (reverse edits)
-                             (landed starts selections moved down
-                                     (length-after (string-length text) edits)))
+                             (landed b selections moved down (length-after length edits)))
                 (if #f #f)))))))
 
 ;; How long the text is once `edits` are made.
@@ -160,10 +130,10 @@
 
 ;; Where each selection lands: with the lines its start is in, by as
 ;; many bytes as moved past them, and no further than the end.
-(define (landed starts selections moved down end)
+(define (landed b selections moved down end)
   (let ((shift-of
          (lambda (selection)
-           (let ((line (line-of starts (car (bounds selection)))))
+           (let ((line (line-of b (car (bounds selection)))))
              (let find ((rest moved))
                (cond ((null? rest) 0)
                      ((and (<= (car (car rest)) line) (<= line (car (cdr (car rest)))))

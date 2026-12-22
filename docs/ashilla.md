@@ -319,7 +319,11 @@ reach the host take one as their first argument:
 (read-file cap "notes/todo.txt")         ; a file under cap's directory
 (narrow cap "notes")                     ; a new capability, narrower
 (buffer-read cap)                        ; => (version text)
+(buffer-read cap start end)              ; => (version text), of those bytes
 (buffer-selections cap)                  ; => (version ((anchor head) ...))
+(buffer-line-count cap)                  ; => (version count)
+(buffer-line-of cap at)                  ; => (version line)
+(buffer-line cap line)                   ; => (version start content-end end)
 (buffer-edit cap version changes)        ; see "Edit transactions"
 (buffer-edit cap version changes selections)
 ```
@@ -367,8 +371,8 @@ refused, is recorded.
 Between packages, capabilities don't travel by themselves. Only plain
 data crosses from one package to another; a capability crosses only
 when the host passes it on, and only to a package that declared its
-effect. The host records every grant, narrowing, hand-over and use,
-and when it revokes a capability, everything narrowed or passed on
+effect. The host records every grant, narrowing, hand-over and use
+(and keeps the newest 10,000 of them), and when it revokes a capability, everything narrowed or passed on
 from it stops working too.
 
 ## Limits
@@ -409,7 +413,20 @@ with an author, against the version it read.
     (buffer-edit (buf) version (list (list 0 0 text)))))
 ```
 
-- `buffer-read` returns `(version text)`.
+- `buffer-read` returns `(version text)`. Given a byte range,
+  `(buffer-read cap start end)`, it returns that part of the text only;
+  a range out of the text, or cutting a character, is an error.
+- **Lines.** A line ends after a `"\n"`, and the `"\r"` before it, if
+  there is one, is part of its break; the last line has none, and is
+  empty when the text ends in a break. `(buffer-line-count cap)`
+  returns `(version count)`. `(buffer-line-of cap at)` returns
+  `(version line)`, the line (from 0) byte `at` is in. `(buffer-line
+  cap line)` returns `(version start content-end end)`: where the line
+  starts, where its content ends before its break, and where it ends
+  after it. In ae they come from the buffer's own index of lines, so
+  they cost the same in a long buffer as in a short one: a command that
+  works on a few lines reads those, not the whole text. They are reads,
+  like `buffer-read`.
 - `buffer-selections` returns `(version selections)`: the buffer's
   selections in that version, each `(anchor head)` in bytes, the
   primary first and the rest in the order they come in the text. A
@@ -467,7 +484,9 @@ the buffer's text all act where the cursors are, and moving lines is
 the smallest of them that changes text and nothing else (no state,
 no prompt, no mode). It needed the package to see the cursors and to
 say where they land, which is why `buffer-selections` and the fourth
-argument of `buffer-edit` exist.
+argument of `buffer-edit` exist; and to read only the lines it moves,
+which is why the line reads do. A move costs the same in a 200,000-line
+buffer as in a 100-line one.
 
 ### The manifest
 

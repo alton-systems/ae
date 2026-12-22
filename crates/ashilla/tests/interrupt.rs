@@ -187,3 +187,23 @@ fn the_interrupt_stays_on_until_the_host_clears_it() {
     interrupt.disarm();
     assert_eq!(p.call("answer", &[]).unwrap(), Data::Int(42));
 }
+
+#[test]
+fn one_watchdog_serves_call_after_call() {
+    let mut p = package(RUNAWAY);
+    // Calls in a row with a long budget, then one with a short budget:
+    // the watchdog, asleep until a later deadline, wakes for it.
+    for _ in 0..3 {
+        let r = p.with_budget(Duration::from_secs(60), |p| p.call("answer", &[]));
+        assert_eq!(r.value.unwrap(), Data::Int(42));
+    }
+    let r = p.with_budget(Duration::from_millis(20), |p| p.call("spin", &[]));
+    assert_eq!(r.value, Err(Error::Interrupted));
+    // A deadline a finished call left behind never fires on the next.
+    let r = p.with_budget(Duration::from_millis(5), |p| p.call("answer", &[]));
+    assert_eq!(r.value.unwrap(), Data::Int(42));
+    std::thread::sleep(Duration::from_millis(30));
+    let r = p.with_budget(Duration::from_secs(60), |p| p.call("answer", &[]));
+    assert!(r.interrupt_latency.is_none());
+    assert_eq!(r.value.unwrap(), Data::Int(42));
+}
