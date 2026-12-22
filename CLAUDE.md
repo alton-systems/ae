@@ -88,7 +88,10 @@ uma ADR própria decida o contrário.
   need) runs in an engine of its own. Official packages ship in
   `crates/ae/packages/<name>/` (Ashilla source and a `package.toml`
   manifest) and load on first use; the first is `lines`
-  (`move-line-down`/`move-line-up`).
+  (`move-line-down`/`move-line-up`). **`crates/ashilla` never depends
+  on ae** (no `ae` or `ae-*` crate, at any depth): the editor's
+  buffers, history and permissions come in through the host. CI checks
+  it (`.github/scripts/check-ashilla-independence.py`).
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of

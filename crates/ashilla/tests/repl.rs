@@ -1,4 +1,4 @@
-//! A REPL inside ae (`src/repl.rs`): a line is source, compiled by the
+//! A REPL a host offers (`src/repl.rs`): a line is source, compiled by the
 //! package's own compiler, run in its engine under the line's budgets,
 //! as a new version of its module.
 

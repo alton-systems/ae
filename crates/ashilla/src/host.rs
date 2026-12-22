@@ -1,5 +1,6 @@
-//! The host: ae's core in miniature. It owns every effect (reading
-//! files, editing buffers) and a record of every capability it made.
+//! The host: what stands between packages and the program that embeds
+//! them. It owns every effect (reading files, editing buffers) and a
+//! record of every capability it made.
 //!
 //! A capability is a record here: what it allows (an effect and a
 //! target: a directory, a buffer), who holds it (one package), and
@@ -11,9 +12,11 @@
 //! one package, and none about the VM's internals.
 //!
 //! What a use does is the host's backend's: by default the host's own
-//! files and buffers, as in the tests; an editor lends its own
-//! [`Effects`] for a call with [`Host::lend`], and is asked to approve
-//! every use before it performs it.
+//! files and in-memory buffers, for tests and for a program with no
+//! buffers of its own; an editor lends its own [`Effects`] for a call
+//! with [`Host::lend`], and is asked to approve every use before it
+//! performs it. The editor's buffers, history and permissions stay the
+//! editor's: nothing here knows which editor it is.
 
 use std::any::Any;
 use std::cell::RefCell;

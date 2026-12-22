@@ -1,5 +1,5 @@
 # libFuzzer targets for ashilla's reader and evaluator. Not part of
-# ae's workspace: they need nightly Rust and libFuzzer. Run with
+# the workspace: they need nightly Rust and libFuzzer. Run with
 # `cargo +nightly fuzz run reader` (or `eval`) from this directory;
 # tests/fuzz_smoke.rs runs the same entry points on stable, in CI.
 [package]

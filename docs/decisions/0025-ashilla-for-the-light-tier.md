@@ -430,3 +430,26 @@ lock, instead of a thread spawned for every call: that thread was most
 of what a short command cost. And the host keeps the newest 10,000
 events of its log, not all of them; ae doesn't read the log, and a long
 session of commands made it grow without end.
+
+## Amendment (2026-12-22): Ashilla never depends on ae
+
+The `ashilla` crate depends on nothing of ae, and never will: not on
+`ae`, nor on any `ae-*` crate, in its dependencies, dev-dependencies or
+build-dependencies, nor in its fuzz crate. Everything that belongs to
+the editor (its buffers and their history, who wrote what, its
+permission policy and decision log) comes in through the host: the
+editor lends its `Effects` for a call, and approves and performs each
+use. ae's side of that is `crates/ae/src/ashilla_host.rs`.
+
+The host's own in-memory files and buffers stay in the crate. They are
+what a program with no buffers of its own, and the crate's tests, use
+when nothing is lent, and they know nothing of ae.
+
+When this was checked, nothing in the crate depended on ae, and no code
+assumed it. A few comments described the crate as ae's ("the host: ae's
+core in miniature"), and now describe it as any host's.
+
+CI enforces the rule: `.github/scripts/check-ashilla-independence.py`
+walks every dependency Cargo resolves for `ashilla`, however indirect,
+and the fuzz crate's own, and fails on any package named `ae` or
+`ae-*`. It runs in the `ashilla-independence` job.

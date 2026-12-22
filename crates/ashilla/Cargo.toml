@@ -6,8 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-# Ashilla, ae's light-tier language (ADR 0025). No dependencies: the
-# VM is std only. Property tests use a small
+# Ashilla, the light tier's language (ADR 0025). No dependencies: the
+# VM is std only, and it never depends on ae (CI checks it, with
+# .github/scripts/check-ashilla-independence.py). Property tests use a small
 # generator of their own (tests/properties.rs); the libFuzzer targets
 # live in fuzz/, a separate crate outside the workspace.
 [dependencies]

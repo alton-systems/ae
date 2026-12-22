@@ -1,6 +1,7 @@
-//! A REPL inside ae, the same path as `luau-spike/src/repl.rs`, shorter:
-//! a line is source, read and compiled by the package's own compiler
-//! and run in the package's engine, under the line's budgets.
+//! A REPL for a host to offer, the same path as
+//! `luau-spike/src/repl.rs`, shorter: a line is source, read and
+//! compiled by the package's own compiler and run in the package's
+//! engine, under the line's budgets.
 //!
 //! The Luau spike needed a separate VM with no capability to compile
 //! Fennel, because Fennel's macros are Lua code that runs at compile
