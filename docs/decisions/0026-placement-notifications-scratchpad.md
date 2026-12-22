@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed (2026-12-22). Nothing here is implemented. It is written to be
-implemented in three parts, one PR each: §2 (where things open), §3
+Accepted (2026-12-22). Nothing here is implemented yet. It is written
+to be implemented in three parts, one PR each: §2 (where things open), §3
 (notifications), §4 (the scratchpad).
 
 ## Context
@@ -324,16 +324,25 @@ was unread when you opened it:
 • 14:30  biji         alarm  Call the dentist
 ```
 
-#### The AI finished, or waits for you
+#### The AI finished, stopped, or waits for you
 
 `ae hook` hears SessionStart, PreToolUse and PostToolUse, so ae sees
-each edit and never the end of a turn. Two events are added, in **an
+each edit and never the end of a turn. Four events are added, in **an
 amendment to ADR 0009** written with part 3:
 
 - **`Stop`** (`ae hook stop`): the turn ended. ae notifies only if the
   turn made edits: "claude-code · 4 files changed, 6 hunks · @ h",
   info, blue. The files are the ones that turn edited; the hunks are
   those in them still to review, so the number is what `@ h` shows.
+- **`StopFailure`** (`ae hook stop-failure`): the turn ended on an API
+  error. "claude-code stopped: rate limit", alarm, with or without
+  edits. The error kind is the event's `error` field, through the
+  catalogs; a kind ae doesn't know is shown as it came. The next event
+  of the same session withdraws it.
+- **`Interrupt`** (`ae hook interrupt`): the turn was interrupted. It
+  ends the turn and notifies nothing, since you are there. Its edits
+  are not counted in the next turn's notification; they are still in
+  the review.
 - **`Notification`** (`ae hook notification`), matching
   `permission_prompt`, `idle_prompt`, `elicitation_dialog`,
   `elicitation_url_dialog` and `agent_needs_input`: "claude-code is
@@ -341,34 +350,53 @@ amendment to ADR 0009** written with part 3:
   in the agent's own terminal. The next event of the same session
   withdraws it.
 
-The hook appends `{ts, agent, session, event}` to `agent_events.jsonl`
-in the project's history directory, never the notification's message or
-the agent's text. ae checks the file by `stat` on the idle tick, as it
+The hook appends `{ts, agent, session, event}`, and the error kind for
+`StopFailure`, to `agent_events.jsonl` in the project's history
+directory. It never keeps the notification's message, the error's
+details or the agent's text. ae checks the file by `stat` on the idle tick, as it
 does the journal, and reads only what came after it started.
 `session-start` drops events older than a day.
 
-What Claude Code's documentation says about these events:
+`ae hooks install`, `uninstall` and `status` cover all seven events:
+SessionStart, PreToolUse, PostToolUse, Stop, StopFailure, Interrupt and
+Notification. Installing over the older three adds the missing four.
 
-- `Stop` doesn't run when you interrupt the turn, or after an API
-  error. Those edits are counted in the next turn's notification.
-- `permission_prompt` comes after about 6 seconds without typing in
-  the agent, and `idle_prompt` about 60 seconds after it finished. The
-  alarm is late by that much, on purpose.
+What Claude Code's
+[hooks reference](https://code.claude.com/docs/en/hooks) says about
+these events (read on 2026-12-22):
+
+- **A turn ends with one of three events.** `Stop` doesn't run after an
+  interrupt or an API error; `Interrupt` and `StopFailure` do ("Stop",
+  "StopFailure", "Interrupt"). Edits of a turn that ended in
+  `StopFailure` are counted in the next turn's notification.
+- **`Interrupt` needs Claude Code 2.1.335 or later**, and doesn't run
+  while Claude Code is exiting, or when `Ctrl+Enter` sends queued
+  messages ("Interrupt"). Without it, an interrupted turn's edits are
+  counted in the next turn's notification.
+- **The waiting alarm is late by design.** `permission_prompt` "fires
+  once you haven't typed for about six seconds", and `idle_prompt`
+  "about 60 seconds after Claude finishes responding", only if you
+  haven't typed since ("Notification", the note under the table of
+  matchers).
 
 **If the new events aren't installed** but the older ones are:
 
-- ae notifies after **30 seconds with no new edit** by that session. A
+- Without `Stop`, ae notifies after **30 seconds with no new edit** by that session. A
   long pause between edits then gives two notifications.
-- ae says so once per project, through `told.json`: "ae can tell when
-  claude-code finishes or waits for you: run ae hooks install". It
-  finds out by reading the same settings `ae hooks status` reads.
+- If any of the four is missing, ae says so once per project, through
+  `told.json`: "ae can tell when claude-code finishes, stops or waits
+  for you: run ae hooks install". It finds out by reading the same settings `ae hooks status` reads.
 
 #### Do not disturb
 
-- **`dnd`** toggles it, from the palette or `>dnd`. **`>dnd 30m`**
-  turns it on for that long (`90s`, `2h`, `1h30m`), and again sets a
-  new end. It lasts for the session and isn't saved. The argument is a
-  new `ArgKind::Duration`, optional: `>dnd` alone runs at once.
+- **`do-not-disturb`** toggles it, from the palette or on `>`. It has
+  a built-in alias, **`dnd`**: the first entry of `[aliases]` in
+  zigen's `default.toml`, empty until now. The palette shows both, as
+  it does with any alias.
+- **`>dnd 30m`** turns it on for that long (`90s`, `2h`, `1h30m`), and
+  again sets a new end. It lasts for the session and isn't saved. The
+  argument is a new `ArgKind::Duration`, optional: `>dnd` alone runs at
+  once.
 - While it is on, nothing pops up, in ae or on the desktop. Everything
   goes to `* >`, unread.
 - **The active window's status line shows `◐`**, with the number of
@@ -549,7 +577,8 @@ lists, then notifications.
 
 Checked against `default.toml`: in `[prefixes.windows]`, `s` and `S`
 are free; in `[prefixes.windows-not]` only `q` is taken; in
-`[prefixes.opposite]`, only `u` and `U`. All of these are proposals:
+`[prefixes.opposite]`, only `u` and `U`. The alternatives are
+kept for the record:
 
 | Keys | Command | Why | Alternative |
 |---|---|---|---|
@@ -557,7 +586,7 @@ are free; in `[prefixes.windows-not]` only `q` is taken; in
 | `# S` | `scratchpad-send` | Shift takes `s` further: not a look at the scratchpad, but into it. i3 also adds Shift to the same key | `# s` as a prefix, with `# s s` for "this one" (doubled is "this"). It costs the frequent key a third press |
 | `# ! S` | `scratchpad-return` | `!` before an action is its opposite: not send | `# ! s`, shorter, but the opposite of a toggle is itself |
 | `! >` | `dismiss-notifications` | `>` is the area of messages, as in `* >`; not messages: put them away | `# q >`: close, messages. It also works from Insert (`Alt+# q >`), with one more key |
-| none | `dnd` | rare; palette and `>dnd` | — |
+| none | `do-not-disturb`, alias `dnd` | rare; palette, `>do-not-disturb` and `>dnd` | — |
 
 - **`s` already means "select"** (and "save" with Ctrl).
   `radicals.toml` gets two entries limited to `windows` and
@@ -567,7 +596,8 @@ are free; in `[prefixes.windows-not]` only `q` is taken; in
   stay reserved.
 - **Every command is in the palette and on `>`.** The old `[commands]`
   table is gone (ADR 0016 §2), so each command gets a
-  `command-desc-<name>` in both catalogs, an entry in `groups.toml`
+  `command-desc-<name>` in both catalogs (`command-desc-do-not-disturb`;
+  an alias has none), an entry in `groups.toml`
   (windows for the scratchpad, system for the rest) and a declared
   effect, `pure`.
 
@@ -706,7 +736,7 @@ pub enum FloatKind {
 
 - `notices.rs`, with a given "now": expiry, stacking, "+N more",
   replacing in place, each way of being seen, withdrawal, the pause out
-  of focus, `dnd` with a duration, held alarms, `notification_allow`.
+  of focus, `do-not-disturb` with a duration, held alarms, `notification_allow`.
 - Every row of the audit: what it becomes, and that `Ctrl+s` still
   answers in the echo area.
 - A notification changes no key: the same keys give the same result
@@ -714,10 +744,17 @@ pub enum FloatKind {
 - Snapshots: each kind, three and more, the cursor under the stack, a
   small terminal, over a list, `◐ 2`.
 - Desktop: the exact bytes, plain and inside tmux; nothing while
-  focused, under `dnd`, or outside Kitty.
-- Hooks: `stop` with and without edits, `notification` by type,
-  install, uninstall and status with five events, and the 30-second
-  fallback.
+  focused, under do-not-disturb, or outside Kitty.
+- `>dnd`, `>dnd 30m` and `>do-not-disturb 30m` do the same thing, and
+  your `[aliases]` keep the built-in one.
+- Hooks: `stop` with and without edits; `stop-failure` with a known
+  and an unknown error kind, and withdrawn by the session's next event
+  but not by another session's; `interrupt` notifies nothing, and the
+  next `stop` counts only its own turn's edits; after `stop-failure`,
+  the next `stop` counts both turns'; `notification` by type.
+- Install, uninstall and status with seven events, and install over
+  the older three. The 30-second fallback, and the message told once.
+- `agent_events.jsonl` never holds a message or an error's details.
 - The loop: periodic checks keep their interval while a border drains.
 - By hand, in Kitty and tmux on i3: another workspace, another tmux
   window with `on` and with `all`, a real Claude Code turn.
@@ -759,7 +796,7 @@ Kitty, and reopening a closed window (`# ! q`, still reserved).
   by itself.
 - `* >` becomes a record of what happened, not only of what the echo
   area said.
-- ae depends on two more events of Claude Code. Without them it works,
+- ae depends on four more events of Claude Code. Without them it works,
   and guesses when a turn ended.
 - "On screen", "in the layout" and "open" are now three different
   things for a window, and code has to say which one it means.
