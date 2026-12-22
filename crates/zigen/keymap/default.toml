@@ -118,6 +118,11 @@ W = { unit = "paragraph" }
 # "split" prefix below — ">" reads as a prompt)
 ">" = "open-command-line"
 
+# "," evaluates (SPEC.md §5.17): in Lisp's quasiquote a comma means
+# "evaluate this". No Shift on either layout. With a selection it
+# evaluates the selection at once, the way a verb acts on one.
+"," = { prefix = "evaluate", selection = "evaluate-selection" }
+
 # Prefixos
 g = { prefix = "go" }
 # "-" is the line: "- k" and "- l" move it, and stay armed ("- k k k").
@@ -154,6 +159,12 @@ SPC = { prefix = "leader" }
 # keys stay in it, and any other key (d, Enter, a, ...) disarms it and
 # runs as usual: "| k k d w ;" deletes a word at every cursor.
 "|" = { prefix = "selections", rearm = ["k", "l", "TAB", "j", ";"] }
+
+# "," doubled is "this": the expression at the cursor. "a" is the whole
+# buffer, as after a verb.
+[prefixes.evaluate]
+"," = "evaluate-expression"
+a = "evaluate-buffer"
 
 [prefixes.go]
 g = "move-buffer-start"

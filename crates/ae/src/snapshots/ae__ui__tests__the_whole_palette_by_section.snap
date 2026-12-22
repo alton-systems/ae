@@ -52,9 +52,7 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                                                                                                                                                          
-                                                                                                                                                                          
-                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 122/122 ─╮                                   
+                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 126/126 ─╮                                   
                                    │ »   type to filter                                                                               │                                   
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │  movement                                                                                        │                                   
@@ -165,6 +163,7 @@ expression: rendered
                                    │  reload the buffer from disk                                                             ctrl+r  │                                   
                                    │  save                                                                                    ctrl+s  │                                   
                                    │  close the current buffer                                                        > close-buffer  │                                   
+                                   │  a buffer to try Ashilla in                                                           > scratch  │                                   
                                    │  history and review                                                                              │                                   
                                    │  message history                                                                            * >  │                                   
                                    │  list checkpoints                                                                           * @  │                                   
@@ -179,18 +178,19 @@ expression: rendered
                                    │  system                                                                                          │                                   
                                    │  the lists                                                                                  * *  │                                   
                                    │  command palette                                                                        * space  │                                   
+                                   │  evaluate the expression at the cursor                                                      , ,  │                                   
+                                   │  evaluate the whole buffer                                                                  , a  │                                   
                                    │  command line                                                                                 >  │                                   
                                    │  explain keys                                                                                 ?  │                                   
                                    │  explain a command                                                                      ? space  │                                   
                                    │  quit the editor                                                                         ctrl+q  │                                   
                                    │  the manual of the keys                                                                      f1  │                                   
+                                   │  evaluate the selection                                                    > evaluate-selection  │                                   
                                    │  show the start screen                                                                  > intro  │                                   
                                    │  how to support ae                                                                    > sponsor  │                                   
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │ enter run   ↑↓ move   tab name                                                         esc close │                                   
                                    ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                                   
-                                                                                                                                                                          
-                                                                                                                                                                          
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           

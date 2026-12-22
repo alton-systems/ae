@@ -67,6 +67,7 @@ fn of_system(action: SystemAction) -> Effect {
         SystemAction::Quit
         | SystemAction::MessageHistory
         | SystemAction::Sponsor
+        | SystemAction::Scratch
         | SystemAction::Intro
         | SystemAction::Help
         | SystemAction::HelpCommand
@@ -77,6 +78,11 @@ fn of_system(action: SystemAction) -> Effect {
 
 fn of_action(action: Action) -> Effect {
     match action {
+        // Your session's Ashilla engine: it edits buffers, and reads
+        // files (outside the project only with approval).
+        Action::EvaluateExpression | Action::EvaluateBuffer | Action::EvaluateSelection => {
+            Effect::WriteBuffer
+        }
         Action::System(action) => of_system(action),
         Action::VerbObject(verb, _) => of_verb(verb),
         Action::ReviewAccept | Action::ReviewAcceptRest => Effect::WriteHistory,
