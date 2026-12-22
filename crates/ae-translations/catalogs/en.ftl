@@ -238,7 +238,7 @@ config-error-system-prefixes-table-leftover = [system_prefixes] is no longer rea
 config-error-resize-table-leftover = [resize] is no longer read — the resize mode is gone; "# +" and "# -" resize a window (crates/zigen/SPEC.md §5.8)
 config-error-commands-table-leftover = [commands] is no longer read from here — command descriptions now come from ~/.config/ae/i18n/<lang>.ftl (docs/decisions/0016-i18n.md)
 config-error-renamed-action = old name { $old }, use { $new }
-config-error-changed-meaning = { $key } = { $name } left out: { $name } now names another command; what it named is { $was }
+config-error-switch-buffer-now = switch-buffer now switches to the previous buffer; the list is list-buffers
 config-error-expected-table-at-root = expected a table at the root
 config-error-unknown-theme-scope = unknown theme scope: { $scope } (see docs/decisions/0010-destaque-de-sintaxe.md)
 config-error-expected-style-table = { $scope }: expected a style table (fg/bg/bold/italic/underline/reverse)

@@ -1144,11 +1144,10 @@ the new meaning wins.
 
 In a user's `keymap.toml` (docs/config.md) a former name keeps working
 too: ae reads it as the command's name now, and says so once in the
-echo area, naming the new one. A name that now means another command
-is in `[changed-meaning]`, name → what it named before: only
-`switch-buffer`, which was `list-buffers`. A user's binding to it can't
-say which command it meant, so ae leaves that binding out, with a
-message naming both; the rest of the user's keymap applies.
+echo area, naming the new one. A user's binding to `switch-buffer`
+takes its new meaning, `Alt+b`'s command, and ae says so once, the
+first time: "switch-buffer now switches to the previous buffer; the
+list is list-buffers".
 
 `* *` isn't a table of its own: it shows whatever else the prefix that
 holds `list-lists` binds, so a list added or remapped in

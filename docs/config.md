@@ -323,22 +323,24 @@ every list is `list-` and what it lists (`list-buffers` for `* b`,
 doesn't show them.
 
 In your `keymap.toml` a former name keeps working too: ae binds the
-command's new name, and says so once in the echo area when it starts,
-naming the new one:
+command's new name, and says so in the echo area each time it starts,
+once for each name, naming the new one:
 
 ```
 Config warning(s) — ~/.config/ae/keymap.toml: old name previous-buffer, use switch-buffer
 ```
 
-`switch-buffer` is the exception. It was the buffer list, and is now
-`Alt+b`'s command, so a binding to it can't say which one it meant:
-ae leaves that binding out, with a message, and applies the rest of
-your keymap. Bind the list with `list-buffers`. For now there is no
-way to bind `Alt+b`'s command from `keymap.toml` under that name.
+`switch-buffer` was the buffer list, and is now `Alt+b`'s command:
+switch to the previous buffer, and back. A binding to it in your
+`keymap.toml` takes the new meaning, and ae says so once, the first
+time it starts with it; bind the list with `list-buffers`.
 
 ```
-Config warning(s) — ~/.config/ae/keymap.toml: [visual] z = switch-buffer left out: switch-buffer now names another command; what it named is list-buffers
+Config warning(s) — ~/.config/ae/keymap.toml: switch-buffer now switches to the previous buffer; the list is list-buffers
 ```
+
+ae remembers it told you in `told.json`, in its state directory
+(`~/.local/state/ae/`); `ae --check-config` tells it every time.
 
 ### Exemplo
 
