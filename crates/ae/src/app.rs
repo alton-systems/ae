@@ -143,7 +143,6 @@ pub struct Buffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BufferUid(u64);
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl BufferUid {
     pub(crate) fn raw(self) -> u64 {
         self.0
@@ -163,6 +162,8 @@ pub(crate) const REVIEW: &str = "review";
 pub(crate) const SPONSOR: &str = "sponsor";
 pub(crate) const MESSAGES: &str = "messages";
 pub(crate) const HELP: &str = "help";
+/// Where `>(` puts a result too long for the echo area.
+pub(crate) const ASHILLA: &str = "ashilla";
 
 impl Buffer {
     fn new(document: Document) -> Self {
@@ -550,7 +551,6 @@ pub struct App {
     pub buffers: Vec<Buffer>,
     /// Your session's Ashilla engine, for `>(`, made on first use
     /// (docs/decisions/0025-ashilla-for-the-light-tier.md).
-    #[cfg_attr(not(test), allow(dead_code))]
     ashilla: crate::ashilla_host::Session,
     /// Every open window, keyed by a monotonic id — docs/decisions/
     /// 0015-windows.md §1. More than one window may point at the
@@ -2450,11 +2450,11 @@ impl App {
                 }
                 self.update_command_line_search();
             }
-            // "(" fica reservado pra avaliar expressões quando o
-            // Ashilla existir (docs/decisions/0013-linha-de-comando.md
-            // §7) — só no **primeiro** caractere da linha, com a
-            // paleta ainda vazia (onde uma expressão Ashilla
-            // começaria): por ora, só avisa, sem entrar na busca. No
+            // "(" as the **first** character, with the palette still
+            // empty, starts an Ashilla line (docs/decisions/
+            // 0013-linha-de-comando.md §7): the palette closes and the
+            // direct command line opens with `(` typed, where `Enter`
+            // evaluates it. No
             // meio do nome ou de um argumento já em andamento, "("
             // é um caractere normal — cai no braço geral abaixo (ex.:
             // buscar "fn foo(" ou nomear um checkpoint "antes (v2)"
@@ -2468,7 +2468,10 @@ impl App {
                     })
                     && !in_arguments =>
             {
-                self.set_status_message(tr!(self.catalog, "command-line-ashilla-not-implemented"));
+                self.palette = None;
+                let mut command_line = CommandLine::new();
+                command_line.push_char('(');
+                self.command_line = Some(command_line);
             }
             KeyCode::Char(c)
                 if !key
@@ -2504,6 +2507,14 @@ impl App {
             KeyCode::Down if in_arguments => self.recall_command_line_history(-1),
             KeyCode::Tab => self.handle_command_line_tab(),
             KeyCode::Enter if in_arguments => self.execute_command_line_arguments(),
+            KeyCode::Enter
+                if matches!(
+                    self.command_line.as_ref().map(CommandLine::mode),
+                    Some(CommandLineMode::Ashilla(_))
+                ) =>
+            {
+                self.execute_command_line_ashilla()
+            }
             KeyCode::Enter => self.execute_command_line_name(),
             KeyCode::Backspace => {
                 self.command_line_history_cursor = None;
@@ -2528,20 +2539,17 @@ impl App {
         self.sync_command_line_replace_preview();
     }
 
-    /// Digita um caractere na linha de comando direta e, se ele
-    /// acabou de decidir um dos três sinais (`CommandLine::push_char`
-    /// — `(`/`!`/`?` como primeiro caractere), mostra o aviso fixo
-    /// desta etapa uma vez só (a próxima tecla não mostra de novo,
-    /// porque o texto interno já não está mais vazio).
+    /// Types a character on the direct command line and, when it has
+    /// just chosen shell (`!`) or AI (`?`) as the first character
+    /// (`CommandLine::push_char`), shows their fixed notice once: the
+    /// next key doesn't, since the text after the sign is no longer
+    /// empty. `(` needs no notice: `Enter` evaluates the line.
     fn push_command_line_char(&mut self, c: char) {
         let Some(command_line) = &mut self.command_line else {
             return;
         };
         command_line.push_char(c);
         let key = match command_line.mode() {
-            CommandLineMode::Ashilla(text) if text.is_empty() => {
-                Some("command-line-ashilla-not-implemented")
-            }
             CommandLineMode::Shell(text) if text.is_empty() => {
                 Some("command-line-shell-not-implemented")
             }
@@ -2859,9 +2867,30 @@ impl App {
     /// `ArgSpec` despacha direto, igual a selecionar esse nome na
     /// paleta sem argumento (`execute_catalog_command`); um nome que
     /// não bate com nada mostra erro, sem fechar.
-    /// `>(` evaluates its line here (the next step); until then only
-    /// the tests call it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// `>(` and `Enter`: evaluates the line in your session's Ashilla
+    /// engine (`crate::ashilla_host::Session`). The value goes to the
+    /// echo area, or to `*ashilla*` when it doesn't fit there; a
+    /// failure is a message, and never stops ae.
+    fn execute_command_line_ashilla(&mut self) {
+        let Some(CommandLineMode::Ashilla(text)) =
+            self.command_line.as_ref().map(CommandLine::mode)
+        else {
+            return;
+        };
+        let source = format!("({text}");
+        self.command_line = None;
+        match self.evaluate_ashilla(&source) {
+            crate::ashilla_host::Outcome::Value(value) => self.show_ashilla_value(&value),
+            crate::ashilla_host::Outcome::Failed(message) => {
+                self.set_status_message(tr!(self.catalog, "ashilla-failed", "error" => message));
+            }
+            crate::ashilla_host::Outcome::Bug(message) => {
+                tracing::error!(error = %message, "a bug in the Ashilla VM");
+                self.set_status_message(tr!(self.catalog, "ashilla-bug", "error" => message));
+            }
+        }
+    }
+
     /// Runs `source` in the session engine, with ae's buffers lent to
     /// Ashilla's host for the call, and enters what it edited into the
     /// history.
@@ -2881,7 +2910,6 @@ impl App {
 
     /// Each edit an Ashilla call made, as any other edit: windows
     /// follow it, undo knows its author, the journal records it.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn enter_ashilla_edits(&mut self, applied: Vec<crate::ashilla_host::Applied>) {
         for edit in applied {
             let Some(index) = self.buffers.iter().position(|b| b.uid.raw() == edit.buffer) else {
@@ -2896,6 +2924,28 @@ impl App {
             let file = history_key(&self.buffers[index].document);
             self.journal_group_by(edit.author, file, "ashilla", edit.changes);
         }
+    }
+
+    fn show_ashilla_value(&mut self, value: &ashilla::Data) {
+        if *value == ashilla::Data::Unspecified {
+            return;
+        }
+        let written = value.to_string();
+        let width = match self.last_window_area.width {
+            0 => 80,
+            w => w as usize,
+        };
+        let multi_line = matches!(value, ashilla::Data::Str(s) if s.contains('\n'));
+        if !multi_line && unicode_width::UnicodeWidthStr::width(written.as_str()) <= width {
+            self.set_status_message(written);
+            return;
+        }
+        let text = match value {
+            ashilla::Data::Str(s) => s.clone(),
+            _ => written,
+        };
+        self.open_special_buffer(ASHILLA, &text);
+        self.set_status_message(tr!(self.catalog, "ashilla-value-in-buffer"));
     }
 
     fn execute_command_line_name(&mut self) {
@@ -8748,16 +8798,19 @@ mod tests {
     /// ainda vazia (docs/decisions/0013-linha-de-comando.md §6) — nem
     /// no meio de um nome já digitado, nem dentro de um argumento.
     #[test]
-    fn parenteses_no_primeiro_caractere_da_paleta_vazia_avisa_sem_entrar_na_busca() {
+    fn an_opening_parenthesis_in_the_empty_palette_starts_an_ashilla_line() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.press_keys("* SPC");
         app.handle_key(key(KeyCode::Char('(')));
 
-        assert_eq!(app.palette.as_ref().unwrap().query, "");
+        assert!(app.palette.is_none());
         assert_eq!(
-            app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Ashilla")
+            app.command_line.as_ref().map(CommandLine::mode),
+            Some(&CommandLineMode::Ashilla(String::new()))
         );
+        type_str(&mut app, "+ 1 2)");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.status_message.as_deref(), Some("3"));
     }
 
     #[test]
@@ -8768,10 +8821,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('(')));
 
         assert_eq!(app.palette.as_ref().unwrap().query, "go(");
-        assert_ne!(
-            app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Ashilla")
-        );
+        assert!(app.command_line.is_none());
     }
 
     #[test]
@@ -8785,10 +8835,7 @@ mod tests {
             app.palette.as_ref().and_then(Palette::argument_state),
             Some(("checkpoint-new", "antes (v2)"))
         );
-        assert_ne!(
-            app.status_message.as_deref(),
-            Some("evaluating expressions is coming with Ashilla")
-        );
+        assert!(app.command_line.is_none());
     }
 
     #[test]
@@ -16655,5 +16702,67 @@ mod tests {
             "(let ((b (map-ref state 'b))) (buffer-edit b (car (buffer-read b)) '((0 0 \">\"))))";
         evaluate(&mut app, kept).unwrap();
         assert!(app.buffers[0].document.full_text().starts_with(">first"));
+    }
+
+    // --- `>(`: the line ---
+
+    fn eval_line(app: &mut App, line: &str) {
+        app.press_keys(">");
+        type_str(app, line);
+        app.handle_key(key(KeyCode::Enter));
+    }
+
+    #[test]
+    fn an_ashilla_line_shows_its_value_in_the_echo_area() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        eval_line(&mut app, "(+ 1 2)");
+        assert_eq!(app.status_message.as_deref(), Some("3"));
+        assert!(app.command_line.is_none());
+        eval_line(&mut app, "(list \"a\" 'b #t)");
+        assert_eq!(app.status_message.as_deref(), Some("(\"a\" b #t)"));
+        // A definition shows nothing, and stays for the next line.
+        eval_line(&mut app, "(define (twice x) (* 2 x))");
+        assert_eq!(app.status_message.as_deref(), None);
+        eval_line(&mut app, "(twice 21)");
+        assert_eq!(app.status_message.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn a_runaway_ashilla_line_is_stopped_and_the_session_kept() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        eval_line(&mut app, "(define n 5)");
+        eval_line(&mut app, "(define (spin) (spin))");
+        eval_line(&mut app, "(spin)");
+        let message = app.status_message.clone().unwrap();
+        assert!(
+            message.contains("out of fuel") || message.contains("interrupted"),
+            "{message}"
+        );
+        eval_line(&mut app, "(car 1)");
+        let message = app.status_message.clone().unwrap();
+        assert!(message.starts_with("Ashilla: error: car"), "{message}");
+        eval_line(&mut app, "(+ n 1)");
+        assert_eq!(app.status_message.as_deref(), Some("6"));
+    }
+
+    #[test]
+    fn a_long_ashilla_value_goes_to_its_buffer() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        eval_line(&mut app, "(vector->list (make-vector 60 12))");
+        assert_eq!(
+            app.buffers[app.active_buffer_index()].special,
+            Some(ASHILLA)
+        );
+        assert!(text(&app).starts_with("(12 12 12"));
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("the value is in *ashilla*")
+        );
+        // A string with lines is shown as its text.
+        eval_line(
+            &mut app,
+            "(string-append \"one\" (codes->string '(10)) \"two\")",
+        );
+        assert_eq!(text(&app), "one\ntwo");
     }
 }
