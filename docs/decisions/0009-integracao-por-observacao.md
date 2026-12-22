@@ -471,3 +471,27 @@ notice (a `git pull`), the agent's next edit journals the whole file as
 external first, as it already did for files an agent had saved, and a
 hunk where the agent changes part of a line reads as mixed with an
 external change (docs/decisions/0008-modo-de-revisao.md, known limit).
+
+## Amendment (2026-12-22, the last save's text)
+
+This removes the cost the previous amendment accepted. The last save's
+record kept only a hash, so the hook knew that a file had changed
+outside ae but not where, and journaled all of it as external.
+
+- **The text is kept**, in `objects/` under the hash the record already
+  has, by everyone who records a save. Often it is already there, from
+  a checkpoint. A file a checkpoint would leave out (too large, not
+  UTF-8) keeps only the hash.
+- **The hook journals each place that changed on its own**, as
+  external. One range from the first change to the last would take in
+  what is between them, and a `git pull` often changes a file in
+  several places. Without the text (an older record, or a file left
+  out) it is the whole file, as before.
+- **Finding the places has 100 ms** of the hook's 500: past that the
+  places come out bigger, never wrong. Comparing a 2 MiB file with
+  every line changed took over a minute without a limit.
+- **Pruning keeps the text of each file's latest save**, and only that
+  one: an older save's goes, unless a checkpoint has it.
+
+An outside change on the very line the agent then edits still reads as
+mixed: both did touch it.
