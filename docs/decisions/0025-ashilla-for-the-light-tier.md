@@ -369,7 +369,7 @@ Each got a dated amendment; their text is otherwise unchanged.
   "Related decisions" line, which describes this ADR's first draft, is
   put in context.
 
-## Amendment (2026-12-21): `buffer-selections`, a read on the buffer capability
+## Amendment (2026-12-21): reads on the buffer capability
 
 The first official package, `lines` (`move-line-down` and
 `move-line-up`, which were ae's own Rust), acts where the cursors are,
@@ -400,3 +400,33 @@ in the text it can read and edit.
 
 `docs/ashilla.md` ("Edit transactions", "Packages") describes both, and
 the manifest of an official package.
+
+### Added 2026-12-22: line reads, and a range of the text
+
+`lines` read the whole buffer on every key: in a 200,000-line file a
+move took 1.4 s. These reads let it read only the lines it moves; ae
+answers them from the rope's own index of lines.
+
+- **`(buffer-line-count cap)`** returns `(version count)`.
+- **`(buffer-line-of cap at)`** returns `(version line)`: the line, from
+  0, byte `at` is in.
+- **`(buffer-line cap line)`** returns `(version start content-end
+  end)`: where the line starts, where its content ends before its
+  break (`"\n"` or `"\r\n"`), and where it ends after it.
+- **`(buffer-read cap start end)`**: `buffer-read` may take a byte range,
+  and returns only that part of the text.
+
+Like `buffer-selections`, **they are reads on the buffer capability the
+package already holds, not a new effect, and grant no authority beyond
+it**: each is checked, approved and logged as `buffer-read` is (as
+`buffer-line-count`, `buffer-line-of`, `buffer-line` and `buffer-read`),
+and each tells the package only about text `buffer-read` already let
+it read whole. A backend without an index answers them by scanning the
+text (`ashilla::answer_lines`), with the same answers.
+
+Two changes in the host came with them. The watchdog that enforces a
+call's time budget is one thread per engine, armed and stopped under a
+lock, instead of a thread spawned for every call: that thread was most
+of what a short command cost. And the host keeps the newest 10,000
+events of its log, not all of them; ae doesn't read the log, and a long
+session of commands made it grow without end.

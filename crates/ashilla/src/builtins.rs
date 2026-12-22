@@ -27,7 +27,7 @@ use std::rc::Rc;
 use crate::compile::Mode;
 use crate::error::Error;
 use crate::heap::{Buf, CAP_BYTES, HEADER, SLOT, SYM_BYTES, Text};
-use crate::host::{CapId, Reply, Request};
+use crate::host::{CapId, LineAnswer, LineQuery, Reply, Request};
 use crate::reader::{ReadError, read_all};
 use crate::value::{Handle, Key, Obj, Value};
 use crate::vm::{Fault, Machine};
@@ -76,6 +76,8 @@ builtins! {
     "apply" => apply, "error" => error, "raise" => raise, "eval-in" => eval_in,
     "read-file" => read_file, "narrow" => narrow, "buffer-read" => buffer_read,
     "buffer-selections" => buffer_selections, "buffer-edit" => buffer_edit,
+    "buffer-line-count" => buffer_line_count, "buffer-line-of" => buffer_line_of,
+    "buffer-line" => buffer_line,
 }
 
 fn val(v: Value) -> R {
@@ -984,14 +986,24 @@ fn narrow(m: &mut Machine, a: &[Value]) -> R {
     val(m.add_cap(id).map_err(Fault::Fatal)?)
 }
 
-/// `(buffer-read cap)`: `(version text)`.
+/// `(buffer-read cap [start end])`: `(version text)`, the whole text
+/// or that of bytes `start` to `end`.
 fn buffer_read(m: &mut Machine, a: &[Value]) -> R {
-    want(a, 1, "buffer-read")?;
+    if a.len() != 3 {
+        want(a, 1, "buffer-read")?;
+    }
     let cap = cap_id(m, a[0], "buffer-read")?;
+    let range = match a {
+        [_, start, end] => Some((
+            offset(m, *start, "buffer-read")?,
+            offset(m, *end, "buffer-read")?,
+        )),
+        _ => None,
+    };
     // As for files: the host refuses a buffer that can't fit.
     let max = m.heap.room().saturating_sub(3 * HEADER);
     let Reply::Snapshot(version, text) =
-        invoke(m, cap, Request::BufferRead { max }, "buffer-read")?
+        invoke(m, cap, Request::BufferRead { range, max }, "buffer-read")?
     else {
         return Err(Fault::internal("buffer-read reply"));
     };
@@ -1019,6 +1031,56 @@ fn buffer_selections(m: &mut Machine, a: &[Value]) -> R {
         pairs = Value::Obj(m.heap.pair(pair, pairs)?);
     }
     val(make_list(m, &[Value::Int(version as i64), pairs])?)
+}
+
+/// A byte offset or a line number: an integer, not negative.
+fn offset(m: &mut Machine, v: Value, who: &str) -> Result<usize, Fault> {
+    let n = int(m, v, who)?;
+    if n < 0 {
+        return fail(format!("{who}: negative offset"));
+    }
+    Ok(n as usize)
+}
+
+/// Asks the host about the buffer's lines: `(version . numbers)`.
+fn line_read(m: &mut Machine, cap: Value, query: LineQuery, who: &'static str) -> R {
+    let cap = cap_id(m, cap, who)?;
+    let Reply::Lines(version, answer) = invoke(m, cap, Request::BufferLines(query), who)? else {
+        return Err(Fault::internal("line read reply"));
+    };
+    m.burn(1)?;
+    let version = Value::Int(version as i64);
+    let n = |x: usize| Value::Int(x as i64);
+    let list = match answer {
+        LineAnswer::Count(count) => make_list(m, &[version, n(count)])?,
+        LineAnswer::Line(line) => make_list(m, &[version, n(line)])?,
+        LineAnswer::Bounds {
+            start,
+            content_end,
+            end,
+        } => make_list(m, &[version, n(start), n(content_end), n(end)])?,
+    };
+    val(list)
+}
+
+/// `(buffer-line-count cap)`: `(version count)`.
+fn buffer_line_count(m: &mut Machine, a: &[Value]) -> R {
+    want(a, 1, "buffer-line-count")?;
+    line_read(m, a[0], LineQuery::Count, "buffer-line-count")
+}
+
+/// `(buffer-line-of cap at)`: `(version line)`, the line byte `at` is in.
+fn buffer_line_of(m: &mut Machine, a: &[Value]) -> R {
+    want(a, 2, "buffer-line-of")?;
+    let at = offset(m, a[1], "buffer-line-of")?;
+    line_read(m, a[0], LineQuery::Of(at), "buffer-line-of")
+}
+
+/// `(buffer-line cap line)`: `(version start content-end end)`.
+fn buffer_line(m: &mut Machine, a: &[Value]) -> R {
+    want(a, 2, "buffer-line")?;
+    let line = offset(m, a[1], "buffer-line")?;
+    line_read(m, a[0], LineQuery::Bounds(line), "buffer-line")
 }
 
 /// `(buffer-edit cap version ((start end text) ...) [((anchor head) ...)])`:

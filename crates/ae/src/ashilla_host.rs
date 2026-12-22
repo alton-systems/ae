@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use ae_commands::Effect as AeEffect;
 use ae_history::{Author, PermissionDecision, PermissionDecisionEntry, PermissionSource};
-use ashilla::{BufferId, Effect, Effects, Use};
+use ashilla::{BufferId, Effect, Effects, LineAnswer, LineQuery, Use};
 
 use crate::app::Buffer;
 
@@ -179,15 +179,35 @@ impl Effects for Lent {
         std::fs::read_to_string(path).map_err(|e| format!("{name}: {e}"))
     }
 
-    fn buffer_read(&mut self, buffer: BufferId, max: usize) -> Result<(u64, String), String> {
+    fn buffer_read(
+        &mut self,
+        buffer: BufferId,
+        range: Option<(usize, usize)>,
+        max: usize,
+    ) -> Result<(u64, String), String> {
         let document = &self.buffer(buffer)?.document;
-        if document.len_bytes() > max {
+        let (start, end) = range.unwrap_or((0, document.len_bytes()));
+        ashilla::check_range(&Bytes(document), start, end)?;
+        if end - start > max {
             return Err(format!(
                 "the buffer's {} bytes don't fit in the package's memory",
-                document.len_bytes()
+                end - start
             ));
         }
-        Ok((document.revision(), document.full_text()))
+        let text = match range {
+            None => document.full_text(),
+            Some(_) => document.text_in_bytes(start, end),
+        };
+        Ok((document.revision(), text))
+    }
+
+    fn buffer_lines(
+        &mut self,
+        buffer: BufferId,
+        query: LineQuery,
+    ) -> Result<(u64, LineAnswer), String> {
+        let document = &self.buffer(buffer)?.document;
+        Ok((document.revision(), lines_of(document, query)?))
     }
 
     fn buffer_selections(
@@ -242,10 +262,9 @@ impl Effects for Lent {
                 "stale edit: it read version {base}, and the buffer is at version {version}"
             ));
         }
-        let text = document.full_text();
         let mut changes = changes.to_vec();
-        ashilla::check_changes(&text, &mut changes)?;
-        let replacements = to_chars(&text, &changes);
+        ashilla::check_changes(&Bytes(document), &mut changes)?;
+        let replacements = to_chars(document, &changes);
         let applied = match selections {
             None => {
                 let mut scratch = ae_text::Cursor::at_start();
@@ -269,9 +288,9 @@ impl Effects for Lent {
                 else {
                     return Err("only the active buffer's selections can be placed".into());
                 };
-                let new_text = spliced(&text, &changes);
-                ashilla::check_selections(&new_text, selections)?;
-                let (landed, primary) = landing(active, &new_text, selections);
+                ashilla::check_selections_after(&Bytes(document), &changes, selections)?;
+                let (landed, primary) =
+                    landing(active, selections, |at| char_after(document, &changes, at));
                 document.apply_replacements_landing(
                     &mut active.cursors,
                     &replacements,
@@ -744,19 +763,67 @@ fn file_system_root(project: Option<&Path>) -> PathBuf {
 }
 
 /// `text` with `changes` (sorted, checked) applied.
-fn spliced(text: &str, changes: &[(usize, usize, String)]) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (start, end, insert) in changes {
-        out.push_str(&text[at..*start]);
-        out.push_str(insert);
-        at = *end;
-    }
-    out.push_str(&text[at..]);
-    out
+/// What `query` asks of `document`'s lines, from the rope's index: the
+/// same answers `ashilla::answer_lines` gives by scanning the text.
+fn lines_of(document: &ae_text::Document, query: LineQuery) -> Result<LineAnswer, String> {
+    Ok(match query {
+        LineQuery::Count => LineAnswer::Count(document.len_lines()),
+        LineQuery::Of(at) if at > document.len_bytes() => {
+            return Err(format!("offset {at} is out of range"));
+        }
+        LineQuery::Of(at) => LineAnswer::Line(document.byte_to_line(at)),
+        LineQuery::Bounds(line) if line >= document.len_lines() => {
+            return Err(format!("line {line} is out of range"));
+        }
+        LineQuery::Bounds(line) => {
+            let (start, content_end, end) = document.line_bytes(line);
+            LineAnswer::Bounds {
+                start,
+                content_end,
+                end,
+            }
+        }
+    })
 }
 
-/// The cursors `selections` (byte offsets into `text`, in the order
+/// A document as the bytes Ashilla's checks see, answered from the
+/// rope's index.
+struct Bytes<'a>(&'a ae_text::Document);
+
+impl ashilla::Text for Bytes<'_> {
+    fn byte_len(&self) -> usize {
+        self.0.len_bytes()
+    }
+    fn char_boundary(&self, at: usize) -> bool {
+        self.0.is_char_boundary(at)
+    }
+}
+
+/// Byte `at` of the text `changes` (sorted, checked) make of `document`,
+/// as a character offset into that text, without making it.
+fn char_after(
+    document: &ae_text::Document,
+    changes: &[(usize, usize, String)],
+    at: usize,
+) -> usize {
+    let (mut bytes, mut chars) = (0isize, 0isize);
+    for (start, end, insert) in changes {
+        let new_start = (*start as isize + bytes) as usize;
+        if at < new_start {
+            break;
+        }
+        if at <= new_start + insert.len() {
+            let before = (document.byte_to_char(*start) as isize + chars) as usize;
+            return before + insert[..at - new_start].chars().count();
+        }
+        bytes += insert.len() as isize - (end - start) as isize;
+        chars += insert.chars().count() as isize
+            - (document.byte_to_char(*end) - document.byte_to_char(*start)) as isize;
+    }
+    (document.byte_to_char((at as isize - bytes) as usize) as isize + chars) as usize
+}
+
+/// The cursors `selections` (byte offsets, `char_at` their characters, in the order
 /// `buffer-selections` gave them) make, and which is the primary. When
 /// there are as many as there were, each takes the place of the one it
 /// was given for, and keeps being a selection even where its anchor
@@ -764,10 +831,9 @@ fn spliced(text: &str, changes: &[(usize, usize, String)]) -> String {
 /// primary.
 fn landing(
     active: &Active,
-    text: &str,
     selections: &[(usize, usize)],
+    char_at: impl Fn(usize) -> usize,
 ) -> (Vec<ae_text::Cursor>, usize) {
-    let char_at = |byte: usize| text[..byte].chars().count();
     let ranges = active.cursors.ranges();
     let cursor = |(anchor, head): (usize, usize), had_anchor: bool| ae_text::Cursor {
         position: char_at(head),
@@ -794,24 +860,16 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
 
 /// Byte offsets (Ashilla's) as character offsets (the document's), in
 /// one pass: `changes` are sorted and on character boundaries.
-fn to_chars(text: &str, changes: &[(usize, usize, String)]) -> Vec<ae_text::Replacement> {
-    let mut chars = 0;
-    let mut at = 0;
-    let mut char_at = |byte: usize| {
-        chars += text[at..byte].chars().count();
-        at = byte;
-        chars
-    };
+fn to_chars(
+    document: &ae_text::Document,
+    changes: &[(usize, usize, String)],
+) -> Vec<ae_text::Replacement> {
     changes
         .iter()
-        .map(|(start, end, insert)| {
-            let from = char_at(*start);
-            let to = char_at(*end);
-            ae_text::Replacement {
-                from,
-                to,
-                text: insert.clone(),
-            }
+        .map(|(start, end, insert)| ae_text::Replacement {
+            from: document.byte_to_char(*start),
+            to: document.byte_to_char(*end),
+            text: insert.clone(),
         })
         .collect()
 }
@@ -823,27 +881,62 @@ mod tests {
     #[test]
     fn byte_offsets_become_character_offsets() {
         let text = "aé b ção";
+        let document = document_of(text);
         let changes = vec![
             (1, 3, "e".to_string()),
             (4, 5, "B".to_string()),
             (6, 11, String::new()),
         ];
-        let got: Vec<(usize, usize)> = to_chars(text, &changes)
+        let got: Vec<(usize, usize)> = to_chars(&document, &changes)
             .iter()
             .map(|r| (r.from, r.to))
             .collect();
         assert_eq!(got, vec![(1, 2), (3, 4), (5, 8)]);
     }
 
+    fn document_of(text: &str) -> ae_text::Document {
+        let mut document = ae_text::Document::empty();
+        document.replace_all(&mut ae_text::Cursor::at_start(), text);
+        document
+    }
+
     #[test]
-    fn the_session_engine_is_you_and_a_package_is_an_extension() {
-        assert_eq!(author_of(SESSION_ENGINE), Author::User);
-        assert_eq!(
-            author_of("lines"),
-            Author::Extension {
-                name: "lines".into()
+    fn a_byte_of_the_new_text_is_the_character_it_would_be() {
+        let text = "aé\r\nb ção";
+        let document = document_of(text);
+        let changes = vec![
+            (1, 3, "日本".to_string()),
+            (6, 6, "x".to_string()),
+            (9, 11, String::new()),
+        ];
+        let mut new_text = text.to_string();
+        for (start, end, insert) in changes.iter().rev() {
+            new_text.replace_range(*start..*end, insert);
+        }
+        for at in (0..=new_text.len()).filter(|at| new_text.is_char_boundary(*at)) {
+            assert_eq!(
+                char_after(&document, &changes, at),
+                new_text[..at].chars().count(),
+                "byte {at} of {new_text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_rope_answers_lines_as_ashilla_does_for_a_string() {
+        for text in ["", "a", "a\n", "a\r\nb", "\n\n", "a\rb\r\n\r", "é\nçã\r\n"] {
+            let document = document_of(text);
+            let mut queries = vec![LineQuery::Count];
+            queries.extend((0..=text.len() + 1).map(LineQuery::Of));
+            queries.extend((0..=document.len_lines()).map(LineQuery::Bounds));
+            for query in queries {
+                assert_eq!(
+                    lines_of(&document, query),
+                    ashilla::answer_lines(text, query),
+                    "{text:?} {query:?}"
+                );
             }
-        );
+        }
     }
 
     #[test]

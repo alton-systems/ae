@@ -44,8 +44,9 @@ mod vm;
 
 pub use error::Error;
 pub use host::{
-    BufferId, CapId, Edit, Effect, Effects, Event, Host, Selections, Use, check_changes,
-    check_selections,
+    BufferId, CapId, Edit, Effect, Effects, Event, Host, LOG_LIMIT, LineAnswer, LineQuery,
+    Selections, Text, Use, answer_lines, check_changes, check_range, check_selections,
+    check_selections_after, line_break_before,
 };
 pub use package::{
     Budgeted, CapRef, DEFAULT_LIMITS, Data, Interrupt, Limits, Opaque, Package, Watchdog, delegate,
