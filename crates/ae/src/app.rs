@@ -11551,6 +11551,55 @@ mod tests {
         );
     }
 
+    /// You save in ae and close it; a `git pull` changes the file in two
+    /// places; an agent changes part of a line between them.
+    #[test]
+    fn a_pull_with_ae_closed_leaves_the_agents_edit_its_own() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "first\none two\nsame\nlast\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        attached_full_history(&mut app, &root, state_home.path());
+        type_text(&mut app, "your ");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        drop(app);
+
+        fs::write(&path, "pulled\nyour first\none two\nsame\nLAST\n").unwrap();
+        let start = serde_json::json!({ "session_id": "s1", "cwd": root }).to_string();
+        crate::hook::dispatch("session-start", &start, state_home.path()).unwrap();
+        hook_edit(
+            &path,
+            state_home.path(),
+            "t1",
+            "pulled\nyour first\none TWO\nsame\nLAST\n",
+        );
+
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].after, "one TWO\n");
+        let agent = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        assert_eq!(hunks[0].authors, [agent]);
+
+        let external: Vec<_> = journal_entries(&history_dir)
+            .into_iter()
+            .filter(|e| e.author == Author::External)
+            .map(|e| (e.from, e.removed, e.inserted))
+            .collect();
+        let change = |from, removed: &str, inserted: &str| (from, removed.into(), inserted.into());
+        assert_eq!(
+            external,
+            [change(0, "", "pulled\n"), change(31, "last", "LAST")]
+        );
+    }
+
     /// A change from outside that ae journaled is what the disk has, for
     /// the hook too; changing the file back to your save is another one.
     #[test]

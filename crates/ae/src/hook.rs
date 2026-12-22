@@ -33,6 +33,10 @@ const WATCHED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// `ae hook`) no mesmo projeto.
 const LOCK_BUDGET: Duration = Duration::from_millis(500);
 
+/// How long finding what changed outside may take of that: past the
+/// budget, the agent's own edit would go unrecorded.
+const DIFF_LIMIT: Duration = Duration::from_millis(100);
+
 /// Quanto tempo um registro em `hook_pending/` pode ficar sem o
 /// `PostToolUse` correspondente antes de ser considerado órfão e
 /// apagado em `SessionStart` (revisão do PR "observacao 1") — uma
@@ -309,13 +313,7 @@ fn pre_tool_use(input: &str, state_home: &Path) -> Result<(), String> {
 /// (o checkpoint de sessão, na primeira vez; o `post-tool-use`
 /// anterior, depois), registra essa diferença no journal, antes de
 /// qualquer coisa — como `Author::External`, desconhecida (ADR 0009
-/// §5, caso geral). Sem conteúdo anterior guardado (só o hash),
-/// o lado "antes" do diff é tratado como vazio — mesma convenção que
-/// `ae_text::Document::check_external_change` já usa quando não
-/// tem um `disk_snapshot` prévio: uma aproximação conservadora para
-/// um caso já degradado (o ae só tem o hash do estado anterior, não
-/// o texto), mas que nunca atribui a mudança ao agente nem inventa um
-/// conteúdo que não se sabe se existiu.
+/// §5, caso geral). See [`record_external_change`].
 fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> Result<(), String> {
     let Some(last) = ae_history::get_last_save(history_dir, file).map_err(|e| e.to_string())?
     else {
@@ -325,14 +323,7 @@ fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> 
         return Ok(()); // sem divergência — é o que já se esperava.
     }
 
-    record_diff(
-        history_dir,
-        Author::External,
-        "external-change",
-        file,
-        "",
-        current_text,
-    )
+    record_external_change(history_dir, file, Some(&last), current_text)
 }
 
 /// `PostToolUse`, mesmo matcher: procura o registro pendente do
@@ -449,14 +440,49 @@ fn record_unpaired_edit(history_dir: &Path, file: &str, current_text: &str) -> R
         return Ok(());
     }
 
-    record_diff(
-        history_dir,
-        Author::External,
-        "external-change",
-        file,
-        "",
-        current_text,
-    )
+    record_external_change(history_dir, file, last.as_ref(), current_text)
+}
+
+/// Journals what changed in `file` since its last save as external: each
+/// place that changed on its own, so that what the agent edits between
+/// two of them stays its own. Without the text of that save (none known,
+/// or one that is only a hash), the whole file, as if it were new.
+fn record_external_change(
+    history_dir: &Path,
+    file: &str,
+    last: Option<&ae_history::LastSave>,
+    current_text: &str,
+) -> Result<(), String> {
+    let before = last
+        .and_then(|last| ae_history::read_object(history_dir, &last.hash).ok())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default();
+
+    let mut journal = ae_history::Journal::open(history_dir).map_err(|e| e.to_string())?;
+    let now = ae_history::now_unix();
+    let mut lines = current_text.split_inclusive('\n');
+    let (mut line, mut start) = (1, 0);
+    for hunk in ae_history::text_hunks_within(&before, current_text, DIFF_LIMIT) {
+        // Where the hunk starts, with the ones before it already applied.
+        let skipped = lines.by_ref().take(hunk.new_start_line - line);
+        start += skipped.map(|line| line.chars().count()).sum::<usize>();
+        line = hunk.new_start_line;
+
+        let (from, to, removed, inserted) = trim_common_range(&hunk.old_text, &hunk.new_text);
+        journal
+            .record(
+                now,
+                Author::External,
+                "external-change",
+                file,
+                start + from,
+                start + to,
+                removed,
+                inserted,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    journal.flush(now).map_err(|e| e.to_string())
 }
 
 /// Grava uma entrada de journal pra `file` com só o trecho que de fato
@@ -464,9 +490,7 @@ fn record_unpaired_edit(history_dir: &Path, file: &str, current_text: &str) -> R
 /// do PR "observacao 1"): sem isto, toda edição confirmada do hook
 /// gravava o arquivo inteiro duas vezes (antes e depois), mesmo quando
 /// só uma palavra mudou. `trim_common_range` faz o corte; usado tanto
-/// aqui (`before_text` real, do `pre-tool-use`) quanto nos dois casos
-/// sem "antes" conhecido (`before_text` vazio, onde o corte não tem
-/// efeito — já é só o texto inteiro inserido).
+/// aqui quanto em [`record_external_change`].
 fn record_diff(
     history_dir: &Path,
     author: Author,
