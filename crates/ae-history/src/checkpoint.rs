@@ -10,6 +10,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -325,7 +326,7 @@ fn nothing_changed_since(
 }
 
 /// Why `content` stays out of `objects/`, if it does.
-fn excluded_reason(content: &[u8]) -> Option<ExcludedReason> {
+pub(crate) fn excluded_reason(content: &[u8]) -> Option<ExcludedReason> {
     if content.len() > MAX_FILE_SIZE {
         Some(ExcludedReason::TooLarge)
     } else if std::str::from_utf8(content).is_err() {
@@ -685,10 +686,24 @@ pub struct TextHunk {
 /// cabeçalho, não precisa do contexto que um diff unificado de
 /// terminal usaria).
 pub fn text_hunks(old: &str, new: &str) -> Vec<TextHunk> {
+    hunks_of(old, new, &similar::TextDiff::from_lines(old, new))
+}
+
+/// [`text_hunks`] for who can't wait: once `limit` has passed, what is
+/// left to compare comes as bigger hunks. They still turn `old` into
+/// `new`. A long file with every line changed takes over a minute
+/// otherwise.
+pub fn text_hunks_within(old: &str, new: &str, limit: Duration) -> Vec<TextHunk> {
+    let diff = similar::TextDiff::configure()
+        .timeout(limit)
+        .diff_lines(old, new);
+    hunks_of(old, new, &diff)
+}
+
+fn hunks_of<'a>(old: &str, new: &str, diff: &similar::TextDiff<'a, 'a, 'a, str>) -> Vec<TextHunk> {
     let old_lines = lines_with_endings(old);
     let new_lines = lines_with_endings(new);
-    similar::TextDiff::from_lines(old, new)
-        .grouped_ops(0)
+    diff.grouped_ops(0)
         .into_iter()
         .filter(|group| !group.is_empty())
         .map(|group| {
@@ -783,7 +798,7 @@ pub fn prune_with_limits(
     }
 
     // 3. Objetos órfãos: nada referenciado por nenhum manifesto
-    //    sobrevivente.
+    //    sobrevivente. A file's last save counts as a reference too.
     let removed_objects = garbage_collect_objects(history_dir, &manifests)?;
 
     // 4. Journal e journal de permissões: só entradas mais novas que
@@ -823,9 +838,12 @@ fn garbage_collect_objects(
     history_dir: &Path,
     surviving: &[CheckpointManifest],
 ) -> io::Result<usize> {
+    // One record per file, so only its latest save.
+    let last_saves = crate::last_save::list(history_dir)?;
     let referenced: HashSet<&str> = surviving
         .iter()
         .flat_map(|m| m.files.iter().filter_map(|f| f.content_hash.as_deref()))
+        .chain(last_saves.iter().map(|save| save.hash.as_str()))
         .collect();
 
     let objects = objects_dir(history_dir);
@@ -1320,6 +1338,37 @@ mod tests {
             1,
             "só o objeto do checkpoint sobrevivente deveria restar"
         );
+    }
+
+    #[test]
+    fn hunks_cut_short_by_the_limit_still_make_the_new_text() {
+        let numbers = |step: usize| (0..500).map(move |i| i * step % 501);
+        let text = |step| numbers(step).map(|n| format!("{n}\n")).collect::<String>();
+        let (old, new) = (text(7), text(11));
+        let hunks = text_hunks_within(&old, &new, Duration::ZERO);
+        assert!(hunks.len() < text_hunks(&old, &new).len());
+
+        let mut lines = lines_with_endings(&old);
+        for hunk in hunks.iter().rev() {
+            let start = hunk.old_start_line - 1;
+            let end = start + lines_with_endings(&hunk.old_text).len();
+            assert_eq!(lines[start..end].concat(), hunk.old_text);
+            lines.splice(start..end, [hunk.new_text.as_str()]);
+        }
+        assert_eq!(lines.concat(), new);
+    }
+
+    #[test]
+    fn pruning_keeps_the_text_of_each_files_latest_save_only() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, text) in [("a.txt", "a1"), ("b.txt", "b1"), ("a.txt", "a2")] {
+            crate::last_save::record_last_save(dir.path(), file, text.as_bytes(), Author::User)
+                .unwrap();
+        }
+        prune(dir.path()).unwrap();
+
+        let kept = |text: &str| read_object(dir.path(), &hash_bytes(text.as_bytes())).is_ok();
+        assert_eq!([kept("a1"), kept("a2"), kept("b1")], [false, true, true]);
     }
 
     #[test]

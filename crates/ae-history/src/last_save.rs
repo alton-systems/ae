@@ -20,12 +20,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::author::Author;
-use crate::checkpoint::hash_content;
+use crate::checkpoint::{excluded_reason, hash_content, store_object};
 
 /// O que se sabia sobre a última gravação de um arquivo — o hash do
 /// conteúdo gravado e quem gravou.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LastSave {
+    /// The content itself is in `objects/` under this hash
+    /// ([`crate::read_object`]), except when a checkpoint would leave it
+    /// out too (too large, not UTF-8) and in records from before it was
+    /// kept.
     pub hash: String,
     pub author: Author,
     /// A chave (`file`) que esta gravação registrou — `None` num
@@ -67,8 +71,13 @@ pub fn record_last_save(
 ) -> io::Result<()> {
     let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
     fs::create_dir_all(last_saves_dir(history_dir))?;
+    let hash = if excluded_reason(content).is_none() {
+        store_object(history_dir, content)?
+    } else {
+        hash_content(content)
+    };
     let entry = LastSave {
-        hash: hash_content(content),
+        hash,
         author,
         path: Some(file.to_string()),
     };
@@ -153,6 +162,23 @@ mod tests {
         let last = get_last_save(dir.path(), "a.txt").unwrap().unwrap();
         assert_eq!(last.hash, hash_content(b"conteudo"));
         assert_eq!(last.author, author);
+    }
+
+    #[test]
+    fn the_text_is_kept_unless_a_checkpoint_would_leave_it_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = |content: &[u8]| {
+            record_last_save(dir.path(), "a.txt", content, Author::User).unwrap();
+            let last = get_last_save(dir.path(), "a.txt").unwrap().unwrap();
+            assert_eq!(last.hash, hash_content(content));
+            crate::read_object(dir.path(), &last.hash).ok()
+        };
+        assert_eq!(kept(b"text").as_deref(), Some(b"text".as_slice()));
+        assert_eq!(kept(&[0xff, 0xfe]), None);
+        assert_eq!(
+            kept(&vec![b'a'; crate::checkpoint::MAX_FILE_SIZE + 1]),
+            None
+        );
     }
 
     #[test]
