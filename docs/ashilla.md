@@ -13,8 +13,9 @@ This page is for people writing Ashilla. The implementation is
 [the spike's report](spikes/lisp.md).
 
 You can try it in ae right away: type `>` for the command line, then
-an expression starting with `(` (see "The `>(` line" below).
-`init.ashl` and packages come next.
+an expression starting with `(` (see "The `>(` line" below), or open
+`*scratch*` with `>scratch` and evaluate with `,` (see "Evaluating in
+a buffer"). Your own commands go in `init.ashl`. Packages come next.
 
 ## The `>(` line
 
@@ -62,6 +63,106 @@ A line has a second and 50 million units of fuel, and the engine has
 that line with a message, and your definitions stay. If the VM itself
 hits a bug, the message says so and your session starts over; ae
 keeps running either way.
+
+## Evaluating in a buffer
+
+In a `.ashl` buffer, or in `*scratch*` (`>scratch`, a buffer to try
+Ashilla in, which lives as long as ae does), `,` evaluates, as
+`C-x C-e` does in Emacs. In Lisp's quasiquote, a comma means "evaluate
+this".
+
+| Keys | Evaluates |
+|---|---|
+| `, ,` | the expression at the cursor: the innermost list around it, the list just before it, or the word there |
+| `, a` | the whole buffer |
+| `,` with a selection | the selection |
+
+It runs in the same engine as the `>(` line, with the same
+capabilities and limits, so a definition evaluated in a buffer is there
+for the line too. The value shows dimmed at the end of the line where
+the expression ends, until you next edit the buffer:
+
+```
+(define (sq x) (* x x))
+(sq 12)  ⇒ 144
+```
+
+The value also goes to the echo area, or to `*ashilla*` when it is too
+long. An error is a message. In any other buffer, `,` only says where it
+works.
+
+## Pasting into a text line
+
+`Alt+y` pastes ae's own clipboard (what `c` or `x` copied) into the
+open text line: the `>` line, the palette, search, replace and the
+lists' filters. The terminal's paste goes there too.
+
+Pasting several lines into the `>(` line evaluates each expression in
+order. It shows the last value, and stops at the first error, saying
+which expression failed:
+
+```
+> (define n 1)
+  (car n)
+  (define n 2)
+Ashilla, expression 2 of 3, (car n): error: car: expected a pair, got 1
+```
+
+The same goes for the empty `>` line or the empty palette, when what
+you paste starts with `(`.
+
+## init.ashl
+
+`init.ashl` is your own configuration in Ashilla. It lives next to
+`config.toml`, in `$XDG_CONFIG_HOME/ae/init.ashl` (docs/config.md),
+never in a project: a project can't run code in ae. ae doesn't read it
+when it starts. It loads the first time something needs it: the palette
+(`* Space`), `? Space`, or a name on the `>` line.
+
+Its commands are data: a global `commands`, a list with one entry per
+command, `(name description effects procedure)`.
+
+```scheme
+;; Puts "> " at the start of every line of the active buffer.
+(define (quote-lines)
+  (let* ((b (map-ref caps 'buffer))
+         (read (buffer-read b))
+         (text (car (cdr read))))
+    (buffer-edit b (car read)
+      (let loop ((i 0) (edits (list (list 0 0 "> "))))
+        (cond ((= i (string-length text)) edits)
+              ((= (string-ref text i) 10)
+               (loop (+ i 1) (cons (list (+ i 1) (+ i 1) "> ") edits)))
+              (else (loop (+ i 1) edits)))))))
+
+(define commands
+  (list (list 'quote-lines "Quote every line of the buffer" '(buffer.edit) quote-lines)))
+```
+
+- `name` is a symbol of lowercase letters, digits and dashes. A name
+  the key system already has keeps its own command: yours is left out.
+- `description` is what the palette shows.
+- `effects` is what the command may do: `buffer.edit` (read and edit
+  the active buffer), `fs.read` (read files), or `'()` for nothing
+  outside itself.
+- `procedure` takes no arguments.
+
+The commands appear in the palette, under "Yours (init.ashl)", on the
+`>` line, and in `? Space`, which tells their declared effects. They
+have no keys yet.
+
+A command holds only the capabilities of the effects it declared, and
+only while it runs: `buffer` (for `buffer.edit`) and `files` (for
+`fs.read`), in `caps`. One that didn't declare `buffer.edit` finds no
+`buffer`; a capability kept in `state` for later is revoked once the
+run is over. What a command edits is yours, as on the `>(` line, and
+`u` undoes it.
+
+`init.ashl` runs in an engine of its own, not your session's, with two
+seconds and 200 million units of fuel for loading and for each run. An
+error while loading it (a syntax error, an error nothing caught,
+running out, a malformed `commands`) is a message, and ae runs on
+without your commands. Saving `init.ashl` from ae loads it again.
 
 ## A first look
 

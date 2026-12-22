@@ -83,8 +83,10 @@ uma ADR própria decida o contrário.
   `docs/ashilla.md` describes the language for people who write it.
   ae embeds it through `crates/ae/src/ashilla_host.rs`, the one place
   Ashilla meets ae's buffers, files and permissions; the `>(` line
-  evaluates in your session's engine. `init.ashl` and the first
-  official package are the rest of phase 6a's second part.
+  and `,` (in `.ashl` buffers and `*scratch*`) evaluate in your
+  session's engine, and `init.ashl` (your commands, loaded on first
+  need) runs in an engine of its own. The first official package is
+  the rest of phase 6a's second part.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
