@@ -667,12 +667,10 @@ apelido), e a lista mostra os dois juntos ("salvar  ·  w"), nunca o
 apelido no lugar do nome real — que é sempre o que a paleta grava no
 histórico e o que de fato executa.
 
-O prefixo `"("` fica reservado pra avaliar expressões, quando o Ashilla
-existir (docs/decisions/0007-configuracao-em-camadas.md §6) — só como
-**primeiro caractere, com a paleta ainda vazia** (onde uma expressão
-Ashilla começaria); por enquanto, digitá-lo nesse ponto só mostra
-"avaliar expressões chega com o Ashilla" na echo area, sem entrar na
-busca. No meio de um nome já digitado, ou dentro de um argumento, é
+`"("` as the **first character, with the palette still empty**, starts
+an Ashilla expression (docs/ashilla.md): the palette closes and the
+direct command line below opens with `(` already typed, where `Enter`
+evaluates it. No meio de um nome já digitado, ou dentro de um argumento, é
 um caractere comum — buscar `"fn foo("` ou nomear um checkpoint
 `"antes (v2)"` funcionam normalmente.
 
@@ -703,12 +701,12 @@ quatro sinais:
 | Sinal | Entra em | O que falta pra existir |
 |---|---|---|
 | (nome de comando) | busca/despacho por nome — igual à paleta, sem lista: `Tab` completa por prefixo contra o catálogo (nome e apelido); um candidato só completa direto, mais de um mostra a lista curta acima da linha (estilo Helix) | — |
-| `(` | avaliar uma expressão | o Ashilla embutido (docs/decisions/0007-configuracao-em-camadas.md §6) |
+| `(` | evaluate an Ashilla expression in your session (docs/ashilla.md, "The `>(` line"): `Enter` evaluates it, and the value goes to the echo area, or to `*ashilla*` when it doesn't fit | — |
 | `!` | um comando externo, com proveniência | o executor de comandos com proveniência (docs/decisions/0006-ia-trabalha-pelo-nas.md §5) |
 | `?` | "a tia" | ainda não existe (citada em §6/§7). Only here, as `>?`: in Visual `?` asks what keys mean (§5.16) |
 
-Os três últimos só mostram o aviso fixo da etapa, uma vez, ao entrar
-no submodo — nenhuma tecla seguinte repete o aviso. Em qualquer outra
+`!` and `?` only show their fixed notice, once, on entering the
+submode; no key after it repeats it. Em qualquer outra
 posição (nome já começado, ou já dentro de um dos quatro submodos),
 os três símbolos são caracteres comuns — mesma regra do `"("` da
 paleta, generalizada pros três.

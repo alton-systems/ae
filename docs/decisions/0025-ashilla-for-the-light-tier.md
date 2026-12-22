@@ -222,8 +222,11 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    - the audit of the accounting itself: closing it is not auditing it;
    - continuous fuzzing;
    - the tests in ae's own suite. Since phase 6a, part 1, the attack
-     tests run in ae's workspace with the `ashilla` crate; ae's tests
-     of the embedding come with part 2;
+     tests run in ae's workspace with the `ashilla` crate. Since part
+     2, ae's own tests cover the embedding: edits journaled with their
+     author and undoable, stale and read-only edits refused, a read
+     outside the project refused through the approval flow, a runaway
+     line stopped;
    - the outside review.
 
    Third-party packages still go to the heavy tier.
@@ -241,6 +244,17 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    instructions. The minimap went from 184 to 88 ms, and an interrupt
    still lands in about a microsecond ([`lisp.md`](../spikes/lisp.md),
    "The two costs, attacked").
+
+**Progress (2026-12-21, phase 6a, part 2).** ae embeds Ashilla.
+Ashilla's host keeps the records and the log, and ae lends it a backend
+for each call (`Host::lend`, the `Effects` trait): ae approves each use
+by its own permissions by effect (`fs.read` is `read-file`,
+`buffer.edit` is `write-buffer`), performs it on its own buffers, and
+journals each edit with its author (`crates/ae/src/ashilla_host.rs`).
+The `>(` line evaluates in an engine of the user's session, whose edits
+are the user's; the notice that the amendments below put in ADRs 0013
+and 0014 (`command-line-ashilla-not-implemented`) is gone, and `(` at
+the start of the empty palette opens that line.
 
 ### The name
 
