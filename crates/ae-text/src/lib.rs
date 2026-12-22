@@ -12,6 +12,8 @@ mod replace;
 mod selection_commands;
 
 pub use cursors::Cursors;
-pub use document::{Cursor, Document, OpenError, Position, RegionObject, TextChange};
+pub use document::{
+    Cursor, Document, OpenError, PermissionsNotKept, Position, RegionObject, TextChange,
+};
 pub use replace::{CaseMode, CompiledQuery, ReplaceError, ReplaceQuery, Replacement, Replacements};
 pub use selection_commands::{MAX_SELECTIONS, SelectionRefusal};

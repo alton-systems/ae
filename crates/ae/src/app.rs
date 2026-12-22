@@ -5649,9 +5649,13 @@ impl App {
 
         let file = buffer_name(self.document(), &self.catalog);
         let message = match self.save_buffer(self.active_buffer_index()) {
-            Ok(true) => self
-                .reload_config_if_relevant(&file)
-                .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok")),
+            Ok(true) => {
+                let saved = self
+                    .reload_config_if_relevant(&file)
+                    .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok"));
+                let not_kept = self.document().permissions_not_kept();
+                saved_message(&self.catalog, saved, not_kept)
+            }
             Ok(false) => tr!(self.catalog, "buffer-save-no-name"),
             Err(err) => {
                 tr!(self.catalog, "buffer-save-error", "error" => error_text(&self.catalog, &err))
@@ -8512,10 +8516,40 @@ fn open_error_text(catalog: &ae_translations::Catalog, path: &str, err: &OpenErr
     }
 }
 
+/// `saved`, and a second sentence if the save couldn't keep the file's
+/// permissions.
+fn saved_message(
+    catalog: &ae_translations::Catalog,
+    saved: String,
+    not_kept: Option<ae_text::PermissionsNotKept>,
+) -> String {
+    let Some(ae_text::PermissionsNotKept { original, new }) = not_kept else {
+        return saved;
+    };
+    let warning = tr!(
+        catalog,
+        "buffer-save-permissions-not-kept",
+        "original" => format!("{original:o}"),
+        "new" => format!("{new:o}")
+    );
+    format!("{saved} {warning}")
+}
+
 /// An io error as a person reads it: one of the history's own
-/// ([`ae_history::HistoryError`]) through the catalog, anything else
-/// as the OS worded it (docs/decisions/0016-i18n.md §2).
+/// ([`ae_history::HistoryError`]) or a save refused for the file's
+/// permissions through the catalog, anything else as the OS worded it
+/// (docs/decisions/0016-i18n.md §2).
 pub(crate) fn error_text(catalog: &ae_translations::Catalog, err: &io::Error) -> String {
+    if let Some(ae_text::PermissionsNotKept { original, new }) =
+        ae_text::PermissionsNotKept::of(err)
+    {
+        return tr!(
+            catalog,
+            "buffer-save-permissions-refused",
+            "original" => format!("{original:o}"),
+            "new" => format!("{new:o}")
+        );
+    }
     match ae_history::HistoryError::of(err) {
         Some(error) => history_error_text(catalog, error),
         None => err.to_string(),
@@ -13091,6 +13125,28 @@ mod tests {
         assert!(asked(&app, "ctrl+s"), "{:?}", app.status_message());
         let on_disk = fs::read_to_string(&path).unwrap();
         assert_eq!(on_disk, "changed outside again");
+    }
+
+    #[test]
+    fn a_save_that_cannot_keep_the_permissions_says_so() {
+        let catalog = ae_translations::Catalog::load("en", None).0;
+        let lost = ae_text::PermissionsNotKept {
+            original: 0o664,
+            new: 0o644,
+        };
+        let saved = "Saved.".to_string();
+        assert_eq!(saved_message(&catalog, saved.clone(), None), "Saved.");
+        let message = saved_message(&catalog, saved, Some(lost));
+        assert!(message.starts_with("Saved. "), "{message}");
+        assert!(message.contains("664") && message.contains("644"));
+
+        let refused = ae_text::PermissionsNotKept {
+            original: 0o600,
+            new: 0o644,
+        };
+        let message = error_text(&catalog, &io::Error::other(refused));
+        assert!(message.contains("600") && message.contains("644"));
+        assert!(message.contains("more open"), "{message}");
     }
 
     /// The limit on file size makes the write fail the way a full disk
