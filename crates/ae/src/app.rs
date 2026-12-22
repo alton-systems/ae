@@ -734,10 +734,12 @@ pub struct App {
     /// atual — a mesma tecla de novo confirma a sobrescrita
     /// (docs/decisions/0005 §1: "nunca salva por cima de uma mudança
     /// externa sem perguntar"). Mesma ideia de `close_confirm_pending`.
-    external_overwrite_confirm_pending: bool,
+    /// The buffer that asked: another one asks on its own.
+    external_overwrite_confirm_pending: Option<BufferUid>,
     /// `Ctrl+r` encontrou alterações locais não salvas no buffer atual
     /// — a mesma tecla de novo confirma descartá-las e recarregar.
-    reload_confirm_pending: bool,
+    /// The buffer that asked: another one asks on its own.
+    reload_confirm_pending: Option<BufferUid>,
     /// Uma visualização somente-leitura ativa (diff, lista de
     /// checkpoints, autoria) — ver [`Overlay`].
     pub overlay: Option<Overlay>,
@@ -899,8 +901,8 @@ impl App {
             history: Arc::new(Mutex::new(None)),
             project: None,
             restore_confirm_pending: None,
-            external_overwrite_confirm_pending: false,
-            reload_confirm_pending: false,
+            external_overwrite_confirm_pending: None,
+            reload_confirm_pending: None,
             overlay: None,
             palette: None,
             command_line: None,
@@ -5606,8 +5608,11 @@ impl App {
         }
 
         self.check_external_change_active();
-        if self.document().external_change_pending() && !self.external_overwrite_confirm_pending {
-            self.external_overwrite_confirm_pending = true;
+        let uid = self.buffers[self.active_buffer_index()].uid;
+        if self.document().external_change_pending()
+            && self.external_overwrite_confirm_pending != Some(uid)
+        {
+            self.external_overwrite_confirm_pending = Some(uid);
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-save-overwrite-confirm",
@@ -5617,7 +5622,7 @@ impl App {
             ));
             return;
         }
-        self.external_overwrite_confirm_pending = false;
+        self.external_overwrite_confirm_pending = None;
 
         let file = buffer_name(self.document(), &self.catalog);
         let message = match self.save_buffer(self.active_buffer_index()) {
@@ -5674,8 +5679,9 @@ impl App {
             return;
         }
 
-        if self.document().is_modified() && !self.reload_confirm_pending {
-            self.reload_confirm_pending = true;
+        let uid = self.buffers[self.active_buffer_index()].uid;
+        if self.document().is_modified() && self.reload_confirm_pending != Some(uid) {
+            self.reload_confirm_pending = Some(uid);
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-reload-confirm",
@@ -5684,8 +5690,8 @@ impl App {
             ));
             return;
         }
-        self.reload_confirm_pending = false;
-        self.external_overwrite_confirm_pending = false;
+        self.reload_confirm_pending = None;
+        self.external_overwrite_confirm_pending = None;
 
         let file = history_key(self.document());
         let buffer = self.active_buffer_index();
@@ -12915,6 +12921,56 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('r'))); // confirma
         assert_eq!(text(&app), "original");
         assert!(!app.document().is_modified());
+    }
+
+    /// Two files open, each with an unsaved edit; the second is active.
+    fn app_with_two_edited_files(dir: &Path) -> (App, PathBuf, PathBuf) {
+        let (a_path, b_path) = (dir.join("a.txt"), dir.join("b.txt"));
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        for path in [&a_path, &b_path] {
+            fs::write(path, "original").unwrap();
+            app.open_file(path.to_str().unwrap());
+            app.handle_key(key(KeyCode::Char('K'))); // end of the buffer
+            type_text(&mut app, " edited");
+        }
+        (app, a_path, b_path)
+    }
+
+    #[test]
+    fn confirming_an_overwrite_counts_only_for_the_buffer_that_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, a_path, b_path) = app_with_two_edited_files(dir.path());
+        fs::write(&a_path, "a changed outside").unwrap();
+        fs::write(&b_path, "b changed outside").unwrap();
+
+        app.handle_key(ctrl_key(KeyCode::Char('s'))); // b asks
+        app.handle_key(alt_key(KeyCode::Char('b'))); // to a
+        app.handle_key(ctrl_key(KeyCode::Char('s'))); // a asks on its own
+        assert_eq!(fs::read_to_string(&a_path).unwrap(), "a changed outside");
+        let message = app.status_message().unwrap();
+        assert!(message.contains("a.txt"), "{message}");
+        assert!(message.contains("ctrl+s again"), "{message}");
+
+        app.handle_key(ctrl_key(KeyCode::Char('s'))); // a confirms
+        assert_eq!(fs::read_to_string(&a_path).unwrap(), "original edited");
+        assert_eq!(fs::read_to_string(&b_path).unwrap(), "b changed outside");
+    }
+
+    #[test]
+    fn confirming_a_reload_counts_only_for_the_buffer_that_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, _) = app_with_two_edited_files(dir.path());
+
+        app.handle_key(ctrl_key(KeyCode::Char('r'))); // b asks
+        app.handle_key(alt_key(KeyCode::Char('b'))); // to a
+        app.handle_key(ctrl_key(KeyCode::Char('r'))); // a asks on its own
+        assert_eq!(text(&app), "original edited");
+        let message = app.status_message().unwrap();
+        assert!(message.contains("a.txt"), "{message}");
+        assert!(message.contains("ctrl+r again"), "{message}");
+
+        app.handle_key(ctrl_key(KeyCode::Char('r'))); // a confirms
+        assert_eq!(text(&app), "original");
     }
 
     #[test]
