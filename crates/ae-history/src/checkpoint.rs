@@ -171,7 +171,7 @@ pub(crate) fn store_object(history_dir: &Path, content: &[u8]) -> io::Result<Str
     Ok(hash)
 }
 
-fn checkpoints_dir(history_dir: &Path) -> PathBuf {
+pub(crate) fn checkpoints_dir(history_dir: &Path) -> PathBuf {
     history_dir.join("checkpoints")
 }
 

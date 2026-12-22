@@ -11796,6 +11796,46 @@ mod tests {
         crate::test_files::assert_the_edit_has_its_author(&history_dir, &file);
     }
 
+    /// An agent's session starts, in the hook's process, in the middle of
+    /// your typing: no pause, but the second changes just before it.
+    #[test]
+    fn typing_across_a_hooks_session_start_keeps_its_author_on_both_sides() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "line\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+
+        type_text(&mut app, "before ");
+        let typed = ae_history::now_unix();
+        while ae_history::now_unix() <= typed {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let session = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        crate::hook::create_session_checkpoint(&history_dir, &root, session).unwrap();
+        type_text(&mut app, "after ");
+        app.flush_history();
+
+        let entries = journal_entries(&history_dir);
+        let typed: Vec<_> = entries
+            .iter()
+            .map(|e| (e.inserted.as_str(), &e.author))
+            .collect();
+        let you = &Author::User;
+        assert_eq!(typed, [("before ", you), ("after ", you)]);
+
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].after, "before after line\n");
+        assert_eq!(hunks[0].authors, [Author::User]);
+    }
+
     #[test]
     fn autoria_mista_quando_usuario_edita_por_cima_da_ia() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");

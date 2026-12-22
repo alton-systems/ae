@@ -136,6 +136,11 @@ pub fn now_unix() -> u64 {
         .as_secs()
 }
 
+fn checkpoints_changed(history_dir: &Path) -> Option<SystemTime> {
+    let dir = crate::checkpoint::checkpoints_dir(history_dir);
+    std::fs::metadata(dir).and_then(|m| m.modified()).ok()
+}
+
 /// O journal de um projeto: uma entrada "em aberto" (esperando se
 /// uma próxima transação é contígua a ela) e uma fila de entradas já
 /// fechadas, esperando ser escritas em lote. Não guarda nenhum
@@ -153,6 +158,9 @@ pub struct Journal {
     open_group: Vec<JournalEntry>,
     queue: Vec<JournalEntry>,
     last_flush_at: u64,
+    /// When the project last gained (or lost) a checkpoint, as far as
+    /// this journal knows: `checkpoints/`'s modification time.
+    checkpoints_changed: Option<SystemTime>,
 }
 
 impl Journal {
@@ -170,6 +178,7 @@ impl Journal {
             open_group: Vec::new(),
             queue: Vec::new(),
             last_flush_at: 0,
+            checkpoints_changed: checkpoints_changed(history_dir),
         })
     }
 
@@ -197,6 +206,7 @@ impl Journal {
         let removed = removed.into();
         let inserted = inserted.into();
 
+        self.close_at_new_checkpoint();
         if let Some(open) = &mut self.open {
             let same_origin = open.author == author && open.command == command && open.file == file;
             let within_window = now.saturating_sub(open.ts_end) < GROUPING_WINDOW_SECONDS;
@@ -327,6 +337,7 @@ impl Journal {
         let command = command.into();
         let file = file.into();
 
+        self.close_at_new_checkpoint();
         if self.extend_open_group(now, &author, &command, &file, group, &changes) {
             return self.maybe_flush(now);
         }
@@ -414,6 +425,21 @@ impl Journal {
             entry.ts_end = now;
         }
         true
+    }
+
+    /// Closes the open entries if there is a new checkpoint, by this
+    /// process or another (an agent's hook): an entry that spans one is
+    /// partly older than it, and the review tells by an entry's time
+    /// which side it is on. Looked at on every edit, not on the event
+    /// loop's idle tick: that one comes after a longer pause than
+    /// `GROUPING_WINDOW_SECONDS`, when nothing is left to split. It
+    /// costs one `stat`.
+    fn close_at_new_checkpoint(&mut self) {
+        let changed = checkpoints_changed(&self.history_dir);
+        if changed != self.checkpoints_changed {
+            self.checkpoints_changed = changed;
+            self.close_open();
+        }
     }
 
     fn close_open(&mut self) {
@@ -1023,6 +1049,48 @@ mod tests {
         journal
             .record_in_group(now, Author::User, command, "file.txt", group, changes)
             .unwrap();
+    }
+
+    fn checkpoint(history_dir: &Path, now: u64) {
+        crate::checkpoint::create(history_dir, "c", Author::User, now, false, &[]).unwrap();
+    }
+
+    #[test]
+    fn typing_starts_a_new_entry_at_each_new_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let mut type_char = |now, at, text: &str| {
+            journal
+                .record(now, Author::User, "insert", "f", at, at, "", text)
+                .unwrap();
+        };
+        type_char(100, 0, "a");
+        checkpoint(dir.path(), 100);
+        type_char(100, 1, "b");
+        type_char(101, 2, "c");
+        checkpoint(dir.path(), 101);
+        type_char(101, 3, "d");
+        journal.flush(101).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        let typed: Vec<&str> = entries.iter().map(|e| e.inserted.as_str()).collect();
+        assert_eq!(typed, ["a", "bc", "d"]);
+    }
+
+    #[test]
+    fn typing_at_two_cursors_starts_new_entries_at_a_new_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let first = [grouped(1, 1, "", "a"), grouped(6, 6, "", "a")];
+        session(&mut journal, 100, "insert", "g1", &first);
+        checkpoint(dir.path(), 100);
+        let second = [grouped(2, 2, "", "b"), grouped(8, 8, "", "b")];
+        session(&mut journal, 100, "insert", "g1", &second);
+        journal.flush(101).unwrap();
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        let typed: Vec<&str> = entries.iter().map(|e| e.inserted.as_str()).collect();
+        assert_eq!(typed, ["a", "a", "b", "b"]);
     }
 
     #[test]
