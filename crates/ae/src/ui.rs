@@ -66,15 +66,15 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     // While zoomed (docs/decisions/0015-windows.md, i3 amendment),
     // the active window alone fills `windows_area` and no separator
-    // is drawn — `app.layout` itself is never touched, so unzooming
+    // is drawn — `app.arrangement` itself is never touched, so unzooming
     // just goes back to drawing it normally.
     let leaves = match app.zoomed {
         Some(zoomed) => vec![(zoomed, windows_area)],
         None => {
-            for separator in app.layout.separator_rects(windows_area) {
+            for separator in app.arrangement.separator_rects(windows_area) {
                 draw_window_separator(frame, separator);
             }
-            app.layout.leaf_rects(windows_area)
+            app.arrangement.tiled_rects(windows_area)
         }
     };
     let drawn_windows = leaves.clone();
@@ -186,7 +186,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     // A lone window has no other to pick by number: no label over its
     // text (it used to clear a box in the middle of the start screen).
-    if app.modal.pending_window_labels() && app.windows.len() > 1 {
+    if app.modal.pending_window_labels() && app.arrangement.window_ids().len() > 1 {
         draw_window_labels(frame, app, &drawn_windows);
     }
 

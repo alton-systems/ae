@@ -51,6 +51,29 @@ pub struct Window {
     /// `Alt+b` goes back to (docs/keys.md §5.8). Each window keeps
     /// its own.
     pub previous_buffer: Option<crate::app::BufferUid>,
+    /// How a rule used this window
+    /// (docs/decisions/0026-placement-notifications-scratchpad.md §2);
+    /// `None` once you choose its buffer.
+    pub placed: Option<Placed>,
+}
+
+/// How a rule used a window: what finds it again, and what closing it
+/// gives back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placed {
+    /// The rule's `share`, to find the window again.
+    pub share: Option<String>,
+    /// Where focus goes when it closes.
+    pub origin: WindowId,
+    pub how: Placement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// Closing removes the window.
+    Created,
+    /// Closing gives this buffer back.
+    Reused(crate::app::BufferUid),
 }
 
 impl Window {
@@ -62,6 +85,7 @@ impl Window {
             scroll: crate::wrap::ScrollAnchor::default(),
             scroll_left: 0,
             previous_buffer: None,
+            placed: None,
         }
     }
 }
@@ -131,8 +155,8 @@ impl WindowTree {
     }
 
     /// Replaces the leaf `target` with a `Split` of `target` and a
-    /// new leaf `new_window`, at an even 50/50 ratio. `new_window`
-    /// becomes `first` (left/above) if `new_window_first` is set,
+    /// new leaf `new_window`, which takes `share` (0.0..=1.0) of the
+    /// area. `new_window` becomes `first` (left/above) if `new_window_first` is set,
     /// `second` (right/below) otherwise — `split-left`/`split-above`
     /// vs. `split-right`/`split-below` (docs/decisions/0015-windows.md,
     /// amendment 2026-12-12). Does nothing if `target` isn't a leaf of
@@ -144,6 +168,7 @@ impl WindowTree {
         axis: Axis,
         new_window: WindowId,
         new_window_first: bool,
+        share: f32,
     ) {
         match self {
             WindowTree::Leaf(id) if *id == target => {
@@ -154,15 +179,15 @@ impl WindowTree {
                 };
                 *self = WindowTree::Split {
                     axis,
-                    ratio: 0.5,
+                    ratio: if new_window_first { share } else { 1.0 - share },
                     first: Box::new(first),
                     second: Box::new(second),
                 };
             }
             WindowTree::Leaf(_) => {}
             WindowTree::Split { first, second, .. } => {
-                first.split(target, axis, new_window, new_window_first);
-                second.split(target, axis, new_window, new_window_first);
+                first.split(target, axis, new_window, new_window_first, share);
+                second.split(target, axis, new_window, new_window_first, share);
             }
         }
     }
@@ -397,30 +422,6 @@ impl WindowTree {
         separators
     }
 
-    /// The window geometrically adjacent to `from` in `direction`,
-    /// within `area` — `App::focus_window` (`Alt+j`/`;`/`k`/`l`,
-    /// docs/keys.md §5.8). Candidates must overlap `from`'s `Rect` on
-    /// the perpendicular axis (so a window only reachable diagonally
-    /// doesn't count); among those, the closest one wins. `None` if
-    /// `from` isn't the tree's only window-less edge in that
-    /// direction (there's nothing that way, or `from` isn't in the
-    /// tree at all).
-    pub fn focus_in_direction(
-        &self,
-        area: Rect,
-        from: WindowId,
-        direction: Direction,
-    ) -> Option<WindowId> {
-        let leaves = self.leaf_rects(area);
-        let from_rect = leaves.iter().find(|(id, _)| *id == from)?.1;
-        leaves
-            .iter()
-            .filter(|(id, _)| *id != from)
-            .filter(|(_, rect)| is_adjacent(from_rect, *rect, direction))
-            .min_by_key(|(_, rect)| distance(from_rect, *rect, direction))
-            .map(|(id, _)| *id)
-    }
-
     fn collect_rects(
         &self,
         area: Rect,
@@ -467,6 +468,67 @@ impl WindowTree {
                 }
             },
         }
+    }
+}
+
+/// Where every window is
+/// (docs/decisions/0026-placement-notifications-scratchpad.md, "Data
+/// model").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arrangement {
+    /// The splits. Never empty.
+    pub tree: WindowTree,
+}
+
+impl Arrangement {
+    /// Only `window`, taking the whole area.
+    pub fn only(window: WindowId) -> Self {
+        Arrangement {
+            tree: WindowTree::leaf(window),
+        }
+    }
+
+    /// Every window in the layout, as `tiled_rects` lists them.
+    pub fn window_ids(&self) -> Vec<WindowId> {
+        self.tree.window_ids()
+    }
+
+    /// Takes `window` out. `false`, and nothing done, for the tree's
+    /// last window.
+    pub fn remove(&mut self, window: WindowId) -> bool {
+        self.tree.remove(window)
+    }
+
+    /// Every window in the layout, with its place within `area`.
+    pub fn tiled_rects(&self, area: Rect) -> Vec<(WindowId, Rect)> {
+        self.tree.leaf_rects(area)
+    }
+
+    /// The strips between side-by-side windows.
+    pub fn separator_rects(&self, area: Rect) -> Vec<Rect> {
+        self.tree.separator_rects(area)
+    }
+
+    /// The window geometrically adjacent to `from` in `direction`,
+    /// within `area` — `App::focus_window` (`Alt+j`/`;`/`k`/`l`,
+    /// docs/keys.md §5.8). Candidates must overlap `from`'s `Rect` on
+    /// the perpendicular axis (so a window only reachable diagonally
+    /// doesn't count); among those, the closest one wins. `None` if
+    /// there's nothing that way, or `from` isn't in the layout at all.
+    pub fn focus_in_direction(
+        &self,
+        area: Rect,
+        from: WindowId,
+        direction: Direction,
+    ) -> Option<WindowId> {
+        let windows = self.tiled_rects(area);
+        let from_rect = windows.iter().find(|(id, _)| *id == from)?.1;
+        windows
+            .iter()
+            .filter(|(id, _)| *id != from)
+            .filter(|(_, rect)| is_adjacent(from_rect, *rect, direction))
+            .min_by_key(|(_, rect)| distance(from_rect, *rect, direction))
+            .map(|(id, _)| *id)
     }
 }
 
@@ -545,6 +607,9 @@ impl Windows {
         self.map.remove(&id);
     }
 
+    /// Every window there is. Not "in the layout": the
+    /// `Arrangement` answers that.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.map.len()
     }
@@ -565,7 +630,7 @@ mod tests {
     #[test]
     fn split_turns_a_leaf_into_a_two_way_split_at_an_even_ratio() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         assert_eq!(ids(&tree), vec![0, 1]);
         match tree {
             WindowTree::Split { ratio, axis, .. } => {
@@ -583,7 +648,7 @@ mod tests {
         // split target becomes `second` — the reverse of
         // split-right/split-below.
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), true);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), true, 0.5);
         assert_eq!(ids(&tree), vec![1, 0]);
         match tree {
             WindowTree::Split { first, second, .. } => {
@@ -597,7 +662,7 @@ mod tests {
     #[test]
     fn remove_collapses_the_split_into_the_sibling() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Vertical, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Vertical, WindowId(1), false, 0.5);
         assert!(tree.remove(WindowId(0)));
         assert_eq!(ids(&tree), vec![1]);
     }
@@ -612,8 +677,8 @@ mod tests {
     #[test]
     fn equalize_resets_every_ratio_in_the_whole_tree() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
-        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false, 0.5);
         tree.resize(WindowId(2), true);
         tree.resize(WindowId(2), true);
         tree.equalize();
@@ -637,7 +702,7 @@ mod tests {
         // must still move the ratio in window 1's favor (ratio is
         // "share of `first`", so growing `second` *decreases* it).
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         tree.resize(WindowId(1), true);
         let WindowTree::Split { ratio, .. } = tree else {
             panic!("expected a split")
@@ -648,7 +713,7 @@ mod tests {
         );
 
         let mut tree2 = WindowTree::leaf(WindowId(0));
-        tree2.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree2.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         tree2.resize(WindowId(0), true);
         let WindowTree::Split { ratio: ratio2, .. } = tree2 else {
             panic!("expected a split")
@@ -662,7 +727,7 @@ mod tests {
     #[test]
     fn sibling_of_a_direct_leaf_child_is_the_other_side() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         assert_eq!(tree.sibling(WindowId(0)), Some(WindowId(1)));
         assert_eq!(tree.sibling(WindowId(1)), Some(WindowId(0)));
     }
@@ -673,8 +738,8 @@ mod tests {
         // with two leaves (1 and 2) — 0's sibling should be a leaf
         // from that subtree (the first one), not an ambiguous "both".
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
-        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false, 0.5);
         assert_eq!(tree.sibling(WindowId(0)), Some(WindowId(1)));
         // 1 and 2's nearest enclosing split is each other, not 0.
         assert_eq!(tree.sibling(WindowId(1)), Some(WindowId(2)));
@@ -690,7 +755,7 @@ mod tests {
     #[test]
     fn resize_never_crosses_the_min_max_bounds() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         for _ in 0..100 {
             tree.resize(WindowId(1), true);
         }
@@ -707,8 +772,8 @@ mod tests {
         // outer Horizontal split (that Vertical split / 1), is the
         // one that should actually move.
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
-        tree.split(WindowId(0), Axis::Vertical, WindowId(2), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        tree.split(WindowId(0), Axis::Vertical, WindowId(2), false, 0.5);
         // tree is now: Horizontal { first: Vertical { first: 0, second: 2 }, second: 1 }
         assert!(tree.resize_on_axis(WindowId(0), Axis::Horizontal, true));
         let WindowTree::Split {
@@ -739,15 +804,15 @@ mod tests {
     #[test]
     fn resize_on_axis_fails_when_no_split_of_that_axis_encloses_the_target() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
         assert!(!tree.resize_on_axis(WindowId(0), Axis::Vertical, true));
     }
 
     #[test]
     fn toggle_split_axis_flips_only_the_nearest_enclosing_split() {
         let mut tree = WindowTree::leaf(WindowId(0));
-        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false);
-        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false);
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false, 0.5);
 
         assert!(tree.toggle_split_axis(WindowId(2)));
         let WindowTree::Split { axis, second, .. } = &tree else {
