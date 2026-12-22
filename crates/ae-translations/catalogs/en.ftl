@@ -324,7 +324,6 @@ buffer-external-change-reload-failed = { $file } changed on disk, but couldn't b
 buffer-undo-none = Nothing to undo.
 buffer-undo-to-saved-none = Nothing to undo back to the last save.
 buffer-redo-none = Nothing to redo.
-buffer-move-line-edge = The line is already at the edge.
 search-none-yet = Nothing searched yet.
 search-no-match = No match for "{ $query }".
 buffer-confirm-delete-whole = Delete the whole file? Repeat to confirm.

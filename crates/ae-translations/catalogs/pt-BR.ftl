@@ -300,7 +300,6 @@ buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi po
 buffer-undo-none = Nada para desfazer.
 buffer-undo-to-saved-none = Nada para desfazer até o último salvamento.
 buffer-redo-none = Nada para refazer.
-buffer-move-line-edge = A linha já está na ponta.
 search-none-yet = Nenhuma busca feita ainda.
 search-no-match = Nenhuma ocorrência de "{ $query }".
 buffer-confirm-delete-whole = Apagar o arquivo inteiro? Repita para confirmar.

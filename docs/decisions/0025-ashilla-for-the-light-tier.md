@@ -263,8 +263,13 @@ generic `CommandTarget::Host` in ae-keys, and hold only the
 capabilities of the effects they declare, granted for one run. `,`
 evaluates in `.ashl` buffers and `*scratch*`, in the session's engine;
 `Alt+y` and the terminal's paste reach every text line, and several
-expressions pasted into `>(` evaluate in order. The first official
-package, with its `package.toml`, is still to come.
+expressions pasted into `>(` evaluate in order.
+
+**Progress (2026-12-21, phase 6a, part 3).** The first official
+package, `lines`, ships inside ae with its `package.toml` and loads on
+first use: `move-line-down` and `move-line-up` left ae's Rust for
+Ashilla, with the same keys, behaviour and tests (see the amendment
+below on `buffer-selections`).
 
 ### The name
 
@@ -363,3 +368,35 @@ Each got a dated amendment; their text is otherwise unchanged.
   Ashilla; §2 is made concrete by capabilities as values; the
   "Related decisions" line, which describes this ADR's first draft, is
   put in context.
+
+## Amendment (2026-12-21): `buffer-selections`, a read on the buffer capability
+
+The first official package, `lines` (`move-line-down` and
+`move-line-up`, which were ae's own Rust), acts where the cursors are,
+so a package needs to see them and to say where they land.
+
+- **`(buffer-selections cap)`** returns `(version selections)`: the
+  buffer's selections in that version, each `(anchor head)` as byte
+  offsets, the primary first and the rest in text order. A cursor with
+  nothing selected has its anchor at its head. In ae they are the
+  active window's, for its buffer; any other buffer gives the one place
+  its cursor was left.
+- **`buffer-edit` may take a fourth argument**: where the selections
+  land, in the same shape, as offsets into the new version. It is
+  part of the same transaction: checked with it (in range, on a
+  character boundary), and refused with it. ae records the cursors as
+  they were in the undo step, so undo brings them back.
+
+**It is a read on the buffer capability the package already holds, not
+a new effect, and it grants no authority beyond it.** The host checks
+it exactly as it checks `buffer-read`: the holder, the record's chain
+(so a revoked capability can't read selections), the approval of the
+capability's own effect, and a logged use (`buffer-selections`).
+Placing selections is possible only inside an edit that the capability
+already allowed, and only for the active window's buffer. Selections
+say nothing about another buffer, a file, or the user that the buffer
+capability didn't already let the package read: where the cursors are
+in the text it can read and edit.
+
+`docs/ashilla.md` ("Edit transactions", "Packages") describes both, and
+the manifest of an official package.

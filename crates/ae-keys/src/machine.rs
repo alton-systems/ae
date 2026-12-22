@@ -618,7 +618,7 @@ impl Action {
     /// as ações que podem aparecer como alvo nomeado de uma tecla
     /// (prefixo ou binding direto). `None` para ações que só a máquina
     /// produz internamente (nunca aparecem como string no TOML).
-    pub(crate) fn command_name(&self) -> Option<&'static str> {
+    pub fn command_name(&self) -> Option<&'static str> {
         Some(match self {
             Action::MoveLeft => "move-left",
             Action::MoveRight => "move-right",

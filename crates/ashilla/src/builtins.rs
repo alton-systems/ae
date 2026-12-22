@@ -75,7 +75,7 @@ builtins! {
     "map-count" => map_count,
     "apply" => apply, "error" => error, "raise" => raise, "eval-in" => eval_in,
     "read-file" => read_file, "narrow" => narrow, "buffer-read" => buffer_read,
-    "buffer-edit" => buffer_edit,
+    "buffer-selections" => buffer_selections, "buffer-edit" => buffer_edit,
 }
 
 fn val(v: Value) -> R {
@@ -1001,10 +1001,34 @@ fn buffer_read(m: &mut Machine, a: &[Value]) -> R {
     val(make_list(m, &[Value::Int(version as i64), text])?)
 }
 
-/// `(buffer-edit cap version ((start end text) ...))`: one transaction,
-/// against the version it read. Byte offsets into that version.
+/// `(buffer-selections cap)`: `(version ((anchor head) ...))`, the
+/// buffer's selections as byte offsets into that version, the primary
+/// first. A read on the buffer capability.
+fn buffer_selections(m: &mut Machine, a: &[Value]) -> R {
+    want(a, 1, "buffer-selections")?;
+    let cap = cap_id(m, a[0], "buffer-selections")?;
+    let Reply::Selections(version, selections) =
+        invoke(m, cap, Request::BufferSelections, "buffer-selections")?
+    else {
+        return Err(Fault::internal("buffer-selections reply"));
+    };
+    m.burn(selections.len() as u64 + 1)?;
+    let mut pairs = Value::Nil;
+    for (anchor, head) in selections.into_iter().rev() {
+        let pair = make_list(m, &[Value::Int(anchor as i64), Value::Int(head as i64)])?;
+        pairs = Value::Obj(m.heap.pair(pair, pairs)?);
+    }
+    val(make_list(m, &[Value::Int(version as i64), pairs])?)
+}
+
+/// `(buffer-edit cap version ((start end text) ...) [((anchor head) ...)])`:
+/// one transaction, against the version it read. Byte offsets into that
+/// version; the selections, if given, are where they land, as offsets
+/// into the new one.
 fn buffer_edit(m: &mut Machine, a: &[Value]) -> R {
-    want(a, 3, "buffer-edit")?;
+    if a.len() != 4 {
+        want(a, 3, "buffer-edit")?;
+    }
     let cap = cap_id(m, a[0], "buffer-edit")?;
     let base = int(m, a[1], "buffer-edit")?;
     let mut changes = m.heap.buf();
@@ -1021,9 +1045,25 @@ fn buffer_edit(m: &mut Machine, a: &[Value]) -> R {
         m.burn(text.len() as u64 / 16 + 1)?;
         changes.push((start as usize, end as usize, text))?;
     }
+    let mut selections = m.heap.buf();
+    if let Some(list) = a.get(3) {
+        for pair in list_items(m, *list, "buffer-edit")?.iter() {
+            let parts = list_items(m, *pair, "buffer-edit")?;
+            let [anchor, head] = parts[..] else {
+                return fail("buffer-edit: each selection is (anchor head)".into());
+            };
+            let (anchor, head) = (int(m, anchor, "buffer-edit")?, int(m, head, "buffer-edit")?);
+            if anchor < 0 || head < 0 {
+                return fail("buffer-edit: negative offset".into());
+            }
+            m.burn(1)?;
+            selections.push((anchor as usize, head as usize))?;
+        }
+    }
     let request = Request::BufferEdit {
         base: base.max(0) as u64,
         changes: &changes,
+        selections: (a.len() == 4).then_some(&selections[..]),
     };
     let Reply::Version(version) = invoke(m, cap, request, "buffer-edit")? else {
         return Err(Fault::internal("buffer-edit reply"));

@@ -23,6 +23,7 @@ pub struct Catalog {
     bundle: FluentBundle<FluentResource>,
     /// `None` when `bundle` already *is* the English one.
     fallback: Option<FluentBundle<FluentResource>>,
+    language: String,
 }
 
 /// A problem with a user's `~/.config/ae/i18n/<language>.ftl`
@@ -78,7 +79,20 @@ impl Catalog {
             warnings.extend(fallback_warnings);
             Some(fallback_bundle)
         };
-        (Catalog { bundle, fallback }, warnings)
+        let language = language.to_string();
+        (
+            Catalog {
+                bundle,
+                fallback,
+                language,
+            },
+            warnings,
+        )
+    }
+
+    /// The language this catalog speaks, as `load` took it.
+    pub fn language(&self) -> &str {
+        &self.language
     }
 
     /// Looks up `key` with no arguments.

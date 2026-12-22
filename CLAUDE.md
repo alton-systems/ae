@@ -85,8 +85,10 @@ uma ADR própria decida o contrário.
   Ashilla meets ae's buffers, files and permissions; the `>(` line
   and `,` (in `.ashl` buffers and `*scratch*`) evaluate in your
   session's engine, and `init.ashl` (your commands, loaded on first
-  need) runs in an engine of its own. The first official package is
-  the rest of phase 6a's second part.
+  need) runs in an engine of its own. Official packages ship in
+  `crates/ae/packages/<name>/` (Ashilla source and a `package.toml`
+  manifest) and load on first use; the first is `lines`
+  (`move-line-down`/`move-line-up`).
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of

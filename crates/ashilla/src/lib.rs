@@ -43,7 +43,10 @@ mod value;
 mod vm;
 
 pub use error::Error;
-pub use host::{BufferId, CapId, Edit, Effect, Effects, Event, Host, Use, check_changes};
+pub use host::{
+    BufferId, CapId, Edit, Effect, Effects, Event, Host, Selections, Use, check_changes,
+    check_selections,
+};
 pub use package::{
     Budgeted, CapRef, DEFAULT_LIMITS, Data, Interrupt, Limits, Opaque, Package, Watchdog, delegate,
     transfer,

@@ -83,10 +83,16 @@ pub trait Effects: Any {
     fn read_file(&mut self, path: &Path, max: usize) -> Result<String, String>;
     /// A buffer's version and text, refused if longer than `max` bytes.
     fn buffer_read(&mut self, buffer: BufferId, max: usize) -> Result<(u64, String), String>;
+    /// A buffer's version and its selections, as `(anchor, head)` byte
+    /// offsets into that version, the primary first. A read on the
+    /// buffer capability, like [`Effects::buffer_read`].
+    fn buffer_selections(&mut self, buffer: BufferId) -> Result<(u64, Selections), String>;
     /// One transaction, against version `base`: every change applies,
     /// or none, and a stale `base` is refused. `changes` are byte
     /// offsets into version `base`, sorted; the backend checks the rest
-    /// against that version's text with [`check_changes`]. Returns the
+    /// against that version's text with [`check_changes`]. `selections`,
+    /// when given, are where the selections land, as byte offsets into
+    /// the new version, checked with [`check_selections`]. Returns the
     /// new version.
     fn buffer_edit(
         &mut self,
@@ -94,7 +100,31 @@ pub trait Effects: Any {
         buffer: BufferId,
         base: u64,
         changes: &[(usize, usize, String)],
+        selections: Option<&[(usize, usize)]>,
     ) -> Result<u64, String>;
+}
+
+/// A buffer's selections: `(anchor, head)` byte offsets, the primary
+/// first. A cursor with nothing selected has its anchor at its head.
+pub type Selections = Vec<(usize, usize)>;
+
+/// Checks selections against the text they are offsets into: at least
+/// one, each in range and on a character boundary.
+pub fn check_selections(text: &str, selections: &[(usize, usize)]) -> Result<(), String> {
+    if selections.is_empty() {
+        return Err("a buffer has at least one selection".into());
+    }
+    for (anchor, head) in selections {
+        for at in [*anchor, *head] {
+            if at > text.len() {
+                return Err(format!("selection offset {at} is out of range"));
+            }
+            if !text.is_char_boundary(at) {
+                return Err(format!("selection offset {at} cuts a character"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Sorts `changes` and checks them against `text`: in range, not
@@ -179,9 +209,11 @@ pub(crate) enum Request<'a> {
     BufferRead {
         max: usize,
     },
+    BufferSelections,
     BufferEdit {
         base: u64,
         changes: &'a [(usize, usize, Rc<str>)],
+        selections: Option<&'a [(usize, usize)]>,
     },
 }
 
@@ -189,6 +221,7 @@ pub(crate) enum Reply {
     Text(String),
     Cap(CapId),
     Snapshot(u64, String),
+    Selections(u64, Selections),
     Version(u64),
 }
 
@@ -212,6 +245,7 @@ struct Buffer {
     text: String,
     version: u64,
     history: Vec<Edit>,
+    selections: Selections,
 }
 
 struct State {
@@ -284,8 +318,23 @@ impl Host {
             text: text.to_string(),
             version: 0,
             history: Vec::new(),
+            selections: vec![(0, 0)],
         });
         BufferId(s.buffers.len() - 1)
+    }
+
+    /// Places a host-owned buffer's selections, as an editor would.
+    pub fn set_selections(&self, buffer: BufferId, selections: Selections) -> Result<(), String> {
+        let mut s = self.0.borrow_mut();
+        let b = s.buffers.get_mut(buffer.0).ok_or("no such buffer")?;
+        check_selections(&b.text, &selections)?;
+        b.selections = selections;
+        Ok(())
+    }
+
+    /// A host-owned buffer's selections.
+    pub fn selections(&self, buffer: BufferId) -> Selections {
+        self.0.borrow().buffers[buffer.0].selections.clone()
     }
 
     /// The host's capability to edit one buffer.
@@ -414,7 +463,8 @@ impl Host {
             Request::Read { path, .. } => ("read", path.to_string()),
             Request::Narrow(dir) => ("narrow", dir.to_string()),
             Request::BufferRead { .. } => ("buffer-read", String::new()),
-            Request::BufferEdit { base, changes } => (
+            Request::BufferSelections => ("buffer-selections", String::new()),
+            Request::BufferEdit { base, changes, .. } => (
                 "buffer-edit",
                 format!("{} change(s) against version {base}", changes.len()),
             ),
@@ -526,9 +576,18 @@ impl State {
                 }
                 Ok(Reply::Snapshot(buf.version, buf.text.clone()))
             }
-            (Request::BufferEdit { base, changes }, Target::Buffer(b)) => {
-                self.edit(by, b, base, changes)
+            (Request::BufferSelections, Target::Buffer(b)) => {
+                let buf = self.buffers.get(b).ok_or("no such buffer")?;
+                Ok(Reply::Selections(buf.version, buf.selections.clone()))
             }
+            (
+                Request::BufferEdit {
+                    base,
+                    changes,
+                    selections,
+                },
+                Target::Buffer(b),
+            ) => self.edit(by, b, base, changes, selections.map(<[_]>::to_vec)),
             _ => Err("this capability doesn't allow that".into()),
         }
     }
@@ -541,6 +600,7 @@ impl State {
         b: usize,
         base: u64,
         changes: &[(usize, usize, Rc<str>)],
+        selections: Option<Selections>,
     ) -> Result<Reply, String> {
         let buf = self.buffers.get_mut(b).ok_or("no such buffer")?;
         if base != buf.version {
@@ -560,6 +620,18 @@ impl State {
             at = end;
         }
         text.push_str(&buf.text[at..]);
+        if let Some(selections) = &selections {
+            check_selections(&text, selections)?;
+        }
+        let len = text.len();
+        buf.selections = match selections {
+            Some(selections) => selections,
+            None => buf
+                .selections
+                .iter()
+                .map(|(a, h)| ((*a).min(len), (*h).min(len)))
+                .collect(),
+        };
         buf.text = text;
         buf.version += 1;
         buf.history.push(Edit {
@@ -612,7 +684,26 @@ fn perform_lent(
             let (version, text) = lent.buffer_read(buffer, max)?;
             Ok(Reply::Snapshot(version, text))
         }
-        (Request::BufferEdit { base, changes }, Target::Buffer(b)) => {
+        (Request::BufferSelections, Target::Buffer(b)) => {
+            let buffer = BufferId(b);
+            lent.approve(&Use {
+                by,
+                effect,
+                op: "buffer-selections",
+                path: None,
+                buffer: Some(buffer),
+            })?;
+            let (version, selections) = lent.buffer_selections(buffer)?;
+            Ok(Reply::Selections(version, selections))
+        }
+        (
+            Request::BufferEdit {
+                base,
+                changes,
+                selections,
+            },
+            Target::Buffer(b),
+        ) => {
             let buffer = BufferId(b);
             lent.approve(&Use {
                 by,
@@ -624,7 +715,7 @@ fn perform_lent(
             let mut changes = owned(changes);
             changes.sort_by_key(|c| (c.0, c.1));
             Ok(Reply::Version(
-                lent.buffer_edit(by, buffer, base, &changes)?,
+                lent.buffer_edit(by, buffer, base, &changes, selections)?,
             ))
         }
         _ => Err("this capability doesn't allow that".into()),
