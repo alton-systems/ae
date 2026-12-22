@@ -452,3 +452,22 @@ lives in `nas_history::create_session_start`:
 
 The check and the write happen under one lock, so the hook configured
 in two settings files can't create two either.
+
+## Amendment (2026-12-22, the editor's own saves)
+
+`record_last_save` (§5) was called by the hook and by `ae --mcp`, never
+by the editor. When an agent had edited a file, and you then edited and
+saved it in ae, the agent's next `pre-tool-use` didn't know the content
+it found and journaled the whole file as an external change: the review
+named that instead of you, and instead of the agent's first edit.
+
+Every save the editor makes is now recorded, as yours. So is a change
+from outside that ae notices and journals, as external: it is what the
+disk is known to have, and the hook doesn't journal it a second time.
+
+The cost: the hook now knows the last content of files only ever saved
+in ae, too. When one of them changes outside ae while ae isn't there to
+notice (a `git pull`), the agent's next edit journals the whole file as
+external first, as it already did for files an agent had saved, and a
+hunk where the agent changes part of a line reads as mixed with an
+external change (docs/decisions/0008-modo-de-revisao.md, known limit).

@@ -58,7 +58,10 @@ pub fn run(event: &str) -> io::Result<()> {
     };
 
     let event_owned = event.to_string();
-    let outcome = with_time_budget(LOCK_BUDGET, move || dispatch(&event_owned, &input));
+    let outcome = with_time_budget(LOCK_BUDGET, move || {
+        let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
+        dispatch(&event_owned, &input, &state_home)
+    });
 
     match outcome {
         Some(Ok(())) => {}
@@ -110,11 +113,11 @@ fn with_time_budget<T: Send + 'static>(
     rx.recv_timeout(budget).ok()
 }
 
-fn dispatch(event: &str, input: &str) -> Result<(), String> {
+pub(crate) fn dispatch(event: &str, input: &str, state_home: &Path) -> Result<(), String> {
     match event {
-        "session-start" => session_start(input),
-        "pre-tool-use" => pre_tool_use(input),
-        "post-tool-use" => post_tool_use(input),
+        "session-start" => session_start(input, state_home),
+        "pre-tool-use" => pre_tool_use(input, state_home),
+        "post-tool-use" => post_tool_use(input, state_home),
         other => Err(format!("evento desconhecido: {other}")),
     }
 }
@@ -152,12 +155,11 @@ struct ToolInput {
 /// do `ae-mcp` — ADR 0009 §5). One per session, and none when nothing
 /// changed since the last session's: `ae_history::create_session_start`,
 /// the rule `ae-commands` follows too (ADR 0006 §6).
-fn session_start(input: &str) -> Result<(), String> {
+fn session_start(input: &str, state_home: &Path) -> Result<(), String> {
     let payload: SessionStartPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
-    let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
     let history_dir = project
-        .ensure_history_dir(&state_home)
+        .ensure_history_dir(state_home)
         .map_err(|e| e.to_string())?;
 
     // Pendentes órfãos (revisão do PR "observacao 1"): uma edição
@@ -257,7 +259,7 @@ fn read_tracked_content(project_root: &Path, path: &str) -> Option<Vec<u8>> {
 /// estado que o ae conhecia daquele arquivo, registra essa
 /// diferença como `Author::External` — nunca atribuída ao agente,
 /// por definição: é o que já estava lá antes dele agir.
-fn pre_tool_use(input: &str) -> Result<(), String> {
+fn pre_tool_use(input: &str, state_home: &Path) -> Result<(), String> {
     let payload: ToolUsePayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     if !WATCHED_TOOLS.contains(&payload.tool_name.as_str()) {
         return Ok(());
@@ -267,9 +269,8 @@ fn pre_tool_use(input: &str) -> Result<(), String> {
     };
 
     let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
-    let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
     let history_dir = project
-        .ensure_history_dir(&state_home)
+        .ensure_history_dir(state_home)
         .map_err(|e| e.to_string())?;
 
     let Some(canonical) = resolve_in_project(project.root(), Path::new(&payload.cwd), file_path)
@@ -342,7 +343,7 @@ fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> 
 /// `Author::External`, desconhecida. Nos dois casos, chama
 /// `record_last_save` com o autor de fato gravado (issue #28, pro
 /// `ae` não duplicar esta mudança como `External` de novo).
-fn post_tool_use(input: &str) -> Result<(), String> {
+fn post_tool_use(input: &str, state_home: &Path) -> Result<(), String> {
     let payload: ToolUsePayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     if !WATCHED_TOOLS.contains(&payload.tool_name.as_str()) {
         return Ok(());
@@ -352,9 +353,8 @@ fn post_tool_use(input: &str) -> Result<(), String> {
     };
 
     let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
-    let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
     let history_dir = project
-        .ensure_history_dir(&state_home)
+        .ensure_history_dir(state_home)
         .map_err(|e| e.to_string())?;
 
     let Some(canonical) = resolve_in_project(project.root(), Path::new(&payload.cwd), file_path)
