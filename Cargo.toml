@@ -11,7 +11,7 @@ members = [
     "crates/ae-mcp",
     "crates/ae-syntax",
     "crates/zigen",
-    "spikes/lisp-spike",
+    "crates/ashilla",
 ]
 
 [workspace.package]

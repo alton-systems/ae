@@ -238,6 +238,9 @@ The language is **Ashilla**: "the Ashilla programming language".
 - The VM stays in `spikes/lisp-spike` until phase 6a moves it into the
   workspace as the `ashilla` crate, in a PR of its own.
 
+  **Done (2026-12-21):** phase 6a, part 1, moved it to
+  `crates/ashilla`. The base library's source is `src/prelude.ashl`.
+
 **What would reopen it:**
 
 - an isolation flaw that can't be fixed within the design;

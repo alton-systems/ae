@@ -28,7 +28,7 @@ pub fn minimap(lines: &[String]) -> Vec<String> {
     rows
 }
 
-/// The same minimap in the spike's Lisp. `lines` is a vector of
+/// The same minimap in Ashilla. `lines` is a vector of
 /// strings; the result is a list of strings.
 pub const LISP_MINIMAP: &str = r#"
 (define dots (vector 1 2 4 64 8 16 32 128))

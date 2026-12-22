@@ -24,17 +24,17 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # The Lisp VM spike's cost benchmark (docs/spikes/lisp.md, question
-  # 3), quick mode: it checks the VM's minimap agrees with Rust's and
-  # prints the numbers. The spike's tests already run in `check`.
-  spike-benches:
+  # Ashilla's cost benchmark (docs/spikes/lisp.md, question 3), quick
+  # mode: it checks the VM's minimap agrees with Rust's and prints the
+  # numbers. The crate's tests already run in `check`.
+  ashilla-bench:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: cargo bench (lisp-spike, quick)
-        run: cargo bench -p lisp-spike --bench cost -- --quick
+      - name: cargo bench (ashilla, quick)
+        run: cargo bench -p ashilla --bench cost -- --quick
 
   # ae has to be able to catch panics where a package meets the host
   # (ADR 0025, decision 3: a bug in the VM ends the call, not ae), so

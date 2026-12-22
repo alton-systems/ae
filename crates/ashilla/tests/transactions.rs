@@ -5,7 +5,7 @@
 //! author as the package that holds the capability, not as anything the
 //! package says.
 
-use lisp_spike::{DEFAULT_LIMITS, Data, Effect, Error, Host, Package, delegate};
+use ashilla::{DEFAULT_LIMITS, Data, Effect, Error, Host, Package, delegate};
 
 const EDITOR: &str = r#"
 (define (buf) (map-ref caps 'buffer))
@@ -29,7 +29,7 @@ const EDITOR: &str = r#"
 
 struct World {
     host: Host,
-    buffer: lisp_spike::BufferId,
+    buffer: ashilla::BufferId,
     a: Package,
     b: Package,
 }

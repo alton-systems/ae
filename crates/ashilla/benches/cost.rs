@@ -1,7 +1,7 @@
 //! Question 3 on our own Lisp: what does it cost? The same sections as
 //! `spikes/luau-spike/benches/cost.rs`.
 //!
-//! Run with `cargo bench -p lisp-spike --bench cost`; `--quick` (CI)
+//! Run with `cargo bench -p ashilla --bench cost`; `--quick` (CI)
 //! does fewer repetitions. Memory is live heap, counted by a wrapping
 //! global allocator, as in the other spikes. The allocator is the one
 //! `unsafe` here: it is measuring equipment in the bench, a separate
@@ -14,9 +14,9 @@ use std::hint::black_box;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
-use lisp_spike::minimap::{LISP_MINIMAP, minimap, sample_text};
-use lisp_spike::tail_calls::{MUTUAL, NAMED_LET, SELF_TAIL};
-use lisp_spike::{Data, Effect, Host, Package, repl};
+use ashilla::minimap::{LISP_MINIMAP, minimap, sample_text};
+use ashilla::tail_calls::{MUTUAL, NAMED_LET, SELF_TAIL};
+use ashilla::{Data, Effect, Host, Package, repl};
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 
@@ -160,9 +160,9 @@ fn main() {
             vec![],
             "",
             &host,
-            lisp_spike::Limits {
+            ashilla::Limits {
                 memory: 16 << 20,
-                ..lisp_spike::DEFAULT_LIMITS
+                ..ashilla::DEFAULT_LIMITS
             },
         )
         .unwrap();
@@ -276,7 +276,7 @@ fn main() {
     println!("\nLisp / Rust: {:.0}x", ms(lisp) / ms(rust));
 
     println!("\n## Capability call\n");
-    let dir = std::env::temp_dir().join(format!("lisp-spike-bench-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ashilla-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("note.txt"), "a note").unwrap();
     let mut reader = Package::load(

@@ -1,6 +1,6 @@
 //! The language core: reader, special forms, closures, data, macros.
 
-use lisp_spike::{Data, Error, Host, Package};
+use ashilla::{Data, Error, Host, Package};
 
 fn package() -> Package {
     Package::load("lang", &[], "", &Host::new(std::env::temp_dir())).unwrap()

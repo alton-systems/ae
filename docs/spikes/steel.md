@@ -5,7 +5,7 @@ tier: whether packages can take authority from each other, whether a
 runaway package can be stopped, and what it costs. This was a test, not
 a feature: nothing in the `ae` binary changed. The code was in
 `spikes/steel-spike`. It was removed on 2026-12-21, once ADR 0025 was
-decided and every test had a counterpart in `spikes/lisp-spike`
+decided and every test had a counterpart in `crates/ashilla`
 ([`lisp.md`](lisp.md) maps them); it is in the repository's history
 up to that change. This report stays as the record.
 

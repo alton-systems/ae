@@ -7,7 +7,9 @@ stopped, and what it costs. Then the follow-up questions the Luau
 spike added: capabilities as objects, a REPL inside ae, and tail calls.
 Two more are new: edits as transactions, and live reloading. Like the
 other two, this is a test, not a feature: nothing in the `ae` binary
-changed. The code is in `spikes/lisp-spike`. The other two spikes'
+changed. The code was in `spikes/lisp-spike`; on 2026-12-21 phase 6a
+moved it into the workspace as the `ashilla` crate, `crates/ashilla`,
+and the paths below follow. The other two spikes'
 code was removed on 2026-12-21; the last section maps each of their
 tests to its counterpart here.
 Its tests run in CI with the rest of the workspace, and its benchmark
@@ -73,7 +75,7 @@ while writing this report were exactly that kind of bug.
 - **Build:** a clean build of the crate takes 0.9 s in debug and 1.3 s
   in release. By comparison, Steel takes 30 s and Luau 57 s in
   release, mostly building their dependencies.
-- **The fuzz targets** live in `spikes/lisp-spike/fuzz`, a crate of
+- **The fuzz targets** live in `crates/ashilla/fuzz`, a crate of
   their own outside ae's workspace (it needs nightly Rust and
   `libfuzzer-sys`). On stable, `tests/fuzz_smoke.rs` runs the same
   entry points in CI.
@@ -257,7 +259,7 @@ gaps were found and fixed while writing this report ("What was hard").
 
 Same machine as the other spikes: Intel Core i7-13620H (16 threads),
 15 GiB RAM, Linux 7.3.9, rustc 1.100.1, release build. Run with
-`cargo bench -p lisp-spike --bench cost`.
+`cargo bench -p ashilla --bench cost`.
 
 **Startup** (median; memory is live heap):
 
@@ -612,7 +614,7 @@ language is meant to stay small. It would need:
 
 ## Files
 
-- `spikes/lisp-spike/src/`:
+- `crates/ashilla/src/`:
   - `reader.rs`, `expand.rs`, `compile.rs`: the language;
   - `vm.rs`, `heap.rs`, `value.rs`, `builtins.rs`, `prelude.scm`: the
     engine;
@@ -620,14 +622,14 @@ language is meant to stay small. It would need:
   - `package.rs`: packages, budgets, the interrupt and the watchdog,
     `transfer` and `delegate`;
   - `repl.rs`, `minimap.rs`, `tail_calls.rs`.
-- `spikes/lisp-spike/tests/`:
+- `crates/ashilla/tests/`:
   - `attacks.rs`, `capabilities.rs`: question 1;
   - `interrupt.rs`, `memory.rs`: question 2;
   - `language.rs`, `live.rs`, `transactions.rs`, `repl.rs`,
     `tail_calls.rs`, `minimap.rs`;
   - `properties.rs`, `fuzz_smoke.rs`.
-- `spikes/lisp-spike/benches/cost.rs`: question 3.
-- `spikes/lisp-spike/fuzz/`: the libFuzzer targets
+- `crates/ashilla/benches/cost.rs`: question 3.
+- `crates/ashilla/fuzz/`: the libFuzzer targets
   (`cargo +nightly fuzz run reader`, or `eval`).
 
 ## The accounting, closed by construction
@@ -703,7 +705,7 @@ minimap's time didn't change (181 ms).
 counterpart here. A test marked *control* showed a weakness of that
 engine; its counterpart shows the same move failing here, or the
 feature it abused not existing. Test files are under
-`spikes/lisp-spike/tests/`.
+`crates/ashilla/tests/`.
 
 | Steel spike | Luau spike | Here |
 |---|---|---|

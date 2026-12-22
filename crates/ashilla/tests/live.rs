@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use lisp_spike::{Data, Error, Host, Package};
+use ashilla::{Data, Error, Host, Package};
 
 const V1: &str = r#"
 (define (bump) (map-set! state 'n (+ 1 (map-ref state 'n 0))) (map-ref state 'n))
