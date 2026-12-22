@@ -72,12 +72,80 @@ de qualquer valor ser aplicado:
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
+| `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, in the active window. See "Window rules" below. |
 | `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
-`dim_inactive_windows`, `start_screen` e `scratch_at_start` não valem em
+`dim_inactive_windows`, `start_screen`, `scratch_at_start` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
+
+### Window rules
+
+A `[[window_rule]]` says where a buffer **a command opens** goes: the
+review, `*messages*`, `*help*`. The buffers you choose
+yourself (`* b`, `Alt+b`, `Ctrl+o`) open in the active window, and no
+rule runs.
+
+```toml
+# The review under the code, instead of beside it.
+[[window_rule]]
+buffer = "*review*"
+open = "below"
+size = 40
+
+# The help in a column on the right.
+[[window_rule]]
+buffer = "*help*"
+open = "side"
+edge = "right"
+columns = 80
+```
+
+| Field | Value | For |
+|---|---|---|
+| `buffer` | the buffer's name, as shown: `"*review*"` | matching; exactly one of `buffer` and `kind` |
+| `kind` | `"review"`, `"output"` (`*messages*`, `*ashilla*`, `*answer*`), `"page"` (`*intro*`, `*help*`, `*sponsor*`), `"scratch"`, `"package"` | matching |
+| `open` | `"here"`, `"right"`, `"left"`, `"below"`, `"above"`, `"side"` | required |
+| `size` | 10 to 90, percent of the window it splits; default 50 | `right`, `left`, `below`, `above` |
+| `edge` | `"left"` or `"right"` | required by `side` |
+| `columns` | 10 to 200; default 40 | `side` |
+| `share` | a name: rules with the same one use the same window | `right`, `left`, `below`, `above` |
+| `focus` | boolean, default `true`: whether opening goes there | all but `here`, which always does |
+
+The first rule that matches wins: yours, in the order you wrote them,
+then the built-in ones, in
+[`crates/ae-config/window-rules.toml`](../crates/ae-config/window-rules.toml).
+A buffer no rule names opens in the active window. Put the exception
+first; `ae --check-config` warns about a rule that can never match.
+
+In TOML, plain options must come before the first `[[window_rule]]`:
+after it, they belong to the rule.
+
+**The places:**
+
+- **`here`**: the active window shows it.
+- **`right`, `left`, `below`, `above`**: splits the active window. If
+  either half would have under 20 columns or 5 rows, it opens `here`.
+- **`side`**: a column on the edge of the screen, as tall as the
+  windows' area. It isn't one of the splits, so growing, flipping and
+  equalizing them don't touch it. There is one per edge, and a second
+  buffer for the same edge takes its place. If it would leave the splits
+  under 40 columns, it opens as a split on that side.
+
+A buffer already on screen isn't opened twice: the rule's `focus`
+decides whether you go to it. From a side column, a split divides the
+window you came from.
+
+**Closing** what a rule opened undoes it. `# q q` (or `Esc` in the
+review) removes a window the rule created, whatever it shows by then,
+and goes back to the window you came from. A window the rule reused
+(`here`) gives back the buffer it had, with its cursor and scroll, and
+stays; `# q q` again is an ordinary close. From one read-only page to
+the next, what comes back is what you had before the first.
+
+Once you choose another buffer in such a window, it is yours: no rule
+replaces what you put there.
 
 ### Accepted options, not implemented yet
 
@@ -88,19 +156,14 @@ error. None will be allowed in `.ae/config.toml`.
 
 | Option | Type | Default | What it will do |
 |---|---|---|---|
-| `[[window_rule]]` | array of tables | the built-in rules | Where a buffer that ae or a package opens goes: `here`, `right`, `left`, `below`, `above`, `side`, `float` or `scratchpad`. The first match wins, yours before the built-in ones |
 | `notification_seconds` | integer, 1 to 60 | `5` | How long an info notification stays |
 | `notification_allow` | list of strings | `[]` | Sources that get through `do-not-disturb` (alias `dnd`) |
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | Whether notifications go to the desktop while the terminal is out of focus (Kitty) |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | The scratchpad's size, in percent of the windows' area |
 
-```toml
-# The review under the code, instead of beside it.
-[[window_rule]]
-buffer = "*review*"
-open = "below"
-size = 40
-```
+So are two places a window rule can name, `open = "float"` and
+`open = "scratchpad"`, with their `width` and `height`: they are refused
+as not available yet.
 
 ### Projeto é restrito
 

@@ -42,7 +42,9 @@ line:
 ```
 
 The value goes to the echo area. One too wide for it, or a string with
-several lines, goes to the read-only `*ashilla*` buffer instead.
+several lines, goes to the read-only `*ashilla*` buffer instead, in the window along
+the bottom; the focus stays where you were (docs/config.md, "Window
+rules").
 `(` as the first character of the empty palette (`* Space`) opens the
 same line.
 
