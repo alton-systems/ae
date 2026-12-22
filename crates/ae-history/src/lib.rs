@@ -49,7 +49,7 @@ pub use checkpoint::{
     FileChange, FileDiff, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE, MAX_TOTAL_SIZE_BYTES,
     PruneReport, TextHunk, create as create_checkpoint, create_session_start, diff,
     diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints, prune,
-    prune_with_limits, read_object, session_start_exists, text_hunks,
+    prune_with_limits, read_object, session_start_exists, text_hunks, text_hunks_within,
 };
 pub use error::HistoryError;
 pub use evidence::Evidence;
