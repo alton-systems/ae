@@ -307,11 +307,28 @@ pub fn segments_for_line(
     width: usize,
     line: usize,
 ) -> Vec<VisualSegment> {
+    #[cfg(test)]
+    LINES_LAID_OUT.with(|count| count.set(count.get() + 1));
     if wrap {
         wrap_line(&document.line(line), width, is_markdown(document.path()))
     } else {
         vec![whole_line_segment(document.line(line).chars().count())]
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many document lines `segments_for_line` laid out on this
+    /// thread: work a test can count, where timing it would depend on
+    /// how busy the machine is.
+    static LINES_LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The count `segments_for_line` keeps on this thread, which this
+/// resets.
+#[cfg(test)]
+pub(crate) fn take_lines_laid_out() -> usize {
+    LINES_LAID_OUT.with(|count| count.replace(0))
 }
 
 /// Em que índice de `segments` o deslocamento `local_char`
