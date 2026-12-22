@@ -622,3 +622,21 @@ an agent's session, and the change is journaled at the agent's first
 edit of that file, after the checkpoint. If the agent then only deletes
 lines there, its hunk reads as mixed with an external change. It is an
 extra label on the hunk; the agent is still named.
+
+## Amendment (2026-12-22, text not saved yet)
+
+An agent's hook makes its checkpoint from the disk, so text that was
+only in your buffer then is a change to review, and its journal entries
+are older than the checkpoint: §2 found no author for it. Now, for a
+hunk with no author by §2's rule, and only then, the review also looks
+at that file's entries **after its last save before the checkpoint**.
+That is exactly the text the hook couldn't read; nothing older counts.
+
+The history doesn't record when a file was saved, and doesn't need to:
+the checkpoint holds what the save left on the disk. The review undoes
+the file's entries one by one, from the current text back, and the save
+is where the text is the checkpoint's again. An agent that edits the
+file while your buffer has unsaved changes edits the disk, not your
+buffer, so if the way back fails it is tried again without the agents'
+entries. If that fails too (a pruned journal, a change that was never
+journaled), the hunk still says its author is unknown.
