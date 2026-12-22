@@ -436,7 +436,7 @@ already takes Alt can remap them all (docs/config.md).
 | `Alt+Space` | Insert ↔ Visual (text ↔ command) — in `[insert]`/`[visual]`, not `[universal]`: where it goes depends on the state | — |
 | `Alt+j` / `Alt+;` / `Alt+k` / `Alt+l` | go to the window on the left / right / below / above | the direction radicals (§1), as in i3 |
 | `Alt++` / `Alt+-` | grow / shrink the active window, the same as `# +` / `# -` | more, less |
-| `Alt+b` | the window's previous **b**uffer — press again to go back (a toggle, like Vim's `Ctrl+^`) | alternating between two buffers is this class's idea |
+| `Alt+b` | `switch-buffer`: the window's previous **b**uffer — press again to go back (a toggle, like Vim's `Ctrl+^`) | alternating between two buffers is this class's idea |
 | `Alt+#` | the windows prefix (below) | the Alt form opens the same prefix from Insert |
 | `Alt+/` | the split prefix (below); `Alt+/ -` toggles the wrap | the same |
 | `Alt+@` | the time prefix (§5.14) | the same |
@@ -560,10 +560,11 @@ sem o que uma tabela ou a paleta mostrariam.
 (it was `Ctrl+b` until §10's open decision was settled; `Ctrl+b` is
 also tmux's default prefix, so inside tmux it never reached ae):
 
-- `Alt+b` (`previous-buffer`) goes to the active window's previous
-  buffer; pressing it again comes back. Each window remembers its own
+- `Alt+b` (`switch-buffer`) goes to the active window's previous
+  buffer; pressing it again comes back: Alt alternates between two, so
+  the command that switches is this one, not the list. Each window remembers its own
   previous buffer; with none yet, a short message says so.
-- `* b` (`switch-buffer`, §5.15) opens the buffer list, in the file
+- `* b` (`list-buffers`, §5.15) opens the buffer list, in the file
   selector's picker (`Ctrl+o`): every open buffer, most recently used
   first (the active window's own buffer on top, the selection starting
   on the one before it); typing filters, fuzzy, the file name weighing
@@ -585,7 +586,7 @@ also tmux's default prefix, so inside tmux it never reached ae):
 
 | Atalho | Ação |
 |---|---|
-| `* Space` | the list of commands (§5.15): the palette |
+| `* Space` | `list-commands`: the list of commands (§5.15), the palette |
 | `>` | abre a linha de comando direta — uma linha na echo area, sem tela cheia (ver abaixo) |
 
 The list is every command that can run on its own, with the user's
@@ -1115,15 +1116,30 @@ them" in a file pattern. Each key after it is the radical of what is
 listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 (`[universal]`) opens the same prefix from any state, Insert included.
 
-| Keys | List | Why this key |
-|---|---|---|
-| `* Space` | every command: the palette (§5.9) | `Space` is command |
-| `* @` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
-| `* >` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
-| `* h` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
-| `* b` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
-| `* #` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
-| `* *` | the lists: every other key of this table; `Enter` opens one | `*` is list |
+| Keys | Command | List | Why this key |
+|---|---|---|---|
+| `* Space` | `list-commands` | every command: the palette (§5.9) | `Space` is command |
+| `* @` | `list-checkpoints` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
+| `* >` | `list-messages` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
+| `* h` | `list-hunks` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
+| `* b` | `list-buffers` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
+| `* #` | `list-windows` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
+| `* *` | `list-lists` | the lists: every other key of this table; `Enter` opens one | `*` is list |
+
+**Names.** Every list's command is `list-` and what it lists, and the
+key after `*` is that thing's radical: `* b` is `list-buffers`, `* *`
+`list-lists`. A command that opens a list is never named for what you
+might do in it (switch, review, open).
+
+**Former names.** Until 2026-12-22 some of these had other names:
+`open-command-palette`, `checkpoint-list`, `message-history`,
+`review-open-picker`, `switch-buffer` (the buffer list), and
+`previous-buffer` (`Alt+b`). The key system lists them in
+`[former-names]`, former name → command: typed on the `>` line they
+still run the command, for now, but the palette doesn't show them,
+search doesn't find them, and they aren't aliases (`[aliases]`, §5.9).
+`switch-buffer` now names `Alt+b`'s command, so it is no former name:
+the new meaning wins.
 
 `* *` isn't a table of its own: it shows whatever else the prefix that
 holds `list-lists` binds, so a list added or remapped in

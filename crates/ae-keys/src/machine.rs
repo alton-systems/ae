@@ -195,7 +195,7 @@ pub enum SystemAction {
     /// `@ n` — cria um checkpoint nomeado do projeto.
     CheckpointNew,
     /// `* @` — lista os checkpoints do projeto.
-    CheckpointList,
+    ListCheckpoints,
     /// `@ =` — diff entre os dois checkpoints mais recentes.
     CheckpointDiff,
     /// `@ r` — restaura um checkpoint.
@@ -206,13 +206,13 @@ pub enum SystemAction {
     HistoryDelete,
     /// `* >` — abre o histórico de mensagens (a echo area,
     /// docs/keys.md regra 8) numa visualização — "mensagens".
-    MessageHistory,
+    ListMessages,
     /// `@ h` — abre a revisão **direto**, no padrão (sessão de
     /// IA mais recente) — docs/decisions/0008-modo-de-revisao.md §1/§4.
     ReviewOpen,
     /// `* h` — abre a revisão com a lista de checkpoints
     /// pra escolher qual usar como "antes" — mesma ADR, §1/§4.
-    ReviewOpenPicker,
+    ListHunks,
     /// Palette and command line only, no key: opens the read-only
     /// "How to support ae" page, which the start screen points to.
     Sponsor,
@@ -243,14 +243,14 @@ impl SystemAction {
         SystemAction::CloseBuffer,
         SystemAction::ReloadBuffer,
         SystemAction::CheckpointNew,
-        SystemAction::CheckpointList,
+        SystemAction::ListCheckpoints,
         SystemAction::CheckpointDiff,
         SystemAction::CheckpointRestore,
         SystemAction::CheckpointBlame,
         SystemAction::HistoryDelete,
-        SystemAction::MessageHistory,
+        SystemAction::ListMessages,
         SystemAction::ReviewOpen,
-        SystemAction::ReviewOpenPicker,
+        SystemAction::ListHunks,
         SystemAction::Sponsor,
         SystemAction::Scratch,
         SystemAction::Intro,
@@ -270,14 +270,14 @@ impl SystemAction {
             SystemAction::CloseBuffer => "close-buffer",
             SystemAction::ReloadBuffer => "reload-buffer",
             SystemAction::CheckpointNew => "checkpoint-new",
-            SystemAction::CheckpointList => "checkpoint-list",
+            SystemAction::ListCheckpoints => "list-checkpoints",
             SystemAction::CheckpointDiff => "checkpoint-diff",
             SystemAction::CheckpointRestore => "checkpoint-restore",
             SystemAction::CheckpointBlame => "checkpoint-blame",
             SystemAction::HistoryDelete => "history-delete",
-            SystemAction::MessageHistory => "message-history",
+            SystemAction::ListMessages => "list-messages",
             SystemAction::ReviewOpen => "review-open",
-            SystemAction::ReviewOpenPicker => "review-open-picker",
+            SystemAction::ListHunks => "list-hunks",
             SystemAction::Sponsor => "sponsor",
             SystemAction::Scratch => "scratch",
             SystemAction::Intro => "intro",
@@ -348,7 +348,7 @@ pub enum Action {
     /// Abre a paleta de comandos (`* Espaço`). Quem chama decide
     /// como mostrar e executar a paleta — a máquina só sabe que foi
     /// pedida.
-    OpenCommandPalette,
+    ListCommands,
     /// Abre a linha de comando direta (`/`, docs/decisions/0014-
     /// linha-de-comando-direta.md) — uma entrada na echo area pro
     /// mesmo motor de argumentos que a paleta já usa, sem tela
@@ -411,10 +411,10 @@ pub enum Action {
     /// `Alt+b` (`[universal]`): the window's previous buffer — press
     /// again to go back, like Vim's `Ctrl+^`. Alternate class: the
     /// window alternates between two buffers (docs/keys.md §4).
-    PreviousBuffer,
+    SwitchBuffer,
     /// `* b`: the buffer
     /// list, to pick any open buffer for the window.
-    SwitchBuffer,
+    ListBuffers,
     /// `Alt+j`/`Alt+;`/`Alt+k`/`Alt+l` — move focus to the window to
     /// the left/right/below/above (docs/keys.md §5.8,
     /// docs/decisions/0015-windows.md §3). Classe alternar (Alt):
@@ -645,7 +645,7 @@ impl Action {
             Action::StartSelection => "start-selection",
             Action::SelectAll => "select-all",
             Action::Paste => "paste",
-            Action::OpenCommandPalette => "open-command-palette",
+            Action::ListCommands => "list-commands",
             Action::OpenCommandLine => "open-command-line",
             Action::ReviewAccept => "review-accept",
             Action::ReviewReject => "review-reject",
@@ -658,8 +658,8 @@ impl Action {
             Action::EvaluateExpression => "evaluate-expression",
             Action::EvaluateBuffer => "evaluate-buffer",
             Action::EvaluateSelection => "evaluate-selection",
-            Action::PreviousBuffer => "previous-buffer",
             Action::SwitchBuffer => "switch-buffer",
+            Action::ListBuffers => "list-buffers",
             Action::FocusWindowLeft => "focus-window-left",
             Action::FocusWindowRight => "focus-window-right",
             Action::FocusWindowDown => "focus-window-down",
@@ -796,7 +796,7 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::StartSelection,
     Action::SelectAll,
     Action::Paste,
-    Action::OpenCommandPalette,
+    Action::ListCommands,
     Action::OpenCommandLine,
     Action::ReviewAccept,
     Action::ReviewReject,
@@ -809,8 +809,8 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::EvaluateExpression,
     Action::EvaluateBuffer,
     Action::EvaluateSelection,
-    Action::PreviousBuffer,
     Action::SwitchBuffer,
+    Action::ListBuffers,
     Action::FocusWindowLeft,
     Action::FocusWindowRight,
     Action::FocusWindowDown,
@@ -2382,14 +2382,14 @@ mod tests {
                 | SystemAction::CloseBuffer
                 | SystemAction::ReloadBuffer
                 | SystemAction::CheckpointNew
-                | SystemAction::CheckpointList
+                | SystemAction::ListCheckpoints
                 | SystemAction::CheckpointDiff
                 | SystemAction::CheckpointRestore
                 | SystemAction::CheckpointBlame
                 | SystemAction::HistoryDelete
-                | SystemAction::MessageHistory
+                | SystemAction::ListMessages
                 | SystemAction::ReviewOpen
-                | SystemAction::ReviewOpenPicker
+                | SystemAction::ListHunks
                 | SystemAction::Sponsor
                 | SystemAction::Scratch
                 | SystemAction::Intro
@@ -2433,7 +2433,7 @@ mod tests {
                 | Action::StartSelection
                 | Action::SelectAll
                 | Action::Paste
-                | Action::OpenCommandPalette
+                | Action::ListCommands
                 | Action::OpenCommandLine
                 | Action::ReviewAccept
                 | Action::ReviewReject
@@ -2446,8 +2446,8 @@ mod tests {
                 | Action::EvaluateExpression
                 | Action::EvaluateBuffer
                 | Action::EvaluateSelection
-                | Action::PreviousBuffer
                 | Action::SwitchBuffer
+                | Action::ListBuffers
                 | Action::FocusWindowLeft
                 | Action::FocusWindowRight
                 | Action::FocusWindowDown
@@ -3238,11 +3238,11 @@ mod tests {
             ("g -", Action::PromptGotoLine),
             ("/ -", Action::ToggleWrap),
             ("M-/ -", Action::ToggleWrap),
-            ("* SPC", Action::OpenCommandPalette),
-            ("* @", Action::System(S::CheckpointList)),
-            ("* >", Action::System(S::MessageHistory)),
-            ("* h", Action::System(S::ReviewOpenPicker)),
-            ("* b", Action::SwitchBuffer),
+            ("* SPC", Action::ListCommands),
+            ("* @", Action::System(S::ListCheckpoints)),
+            ("* >", Action::System(S::ListMessages)),
+            ("* h", Action::System(S::ListHunks)),
+            ("* b", Action::ListBuffers),
             ("@ -", Action::System(S::CheckpointBlame)),
             ("@ h", Action::System(S::ReviewOpen)),
             ("| TAB", Action::SelectNextOccurrence),
@@ -4792,7 +4792,7 @@ z = { verb = "delete" }
         assert_eq!(machine.handle_key(Key::alt_char('*'), false), vec![]);
         assert_eq!(
             machine.handle_key(Key::char('b'), false),
-            vec![Action::SwitchBuffer]
+            vec![Action::ListBuffers]
         );
         assert_eq!(machine.state(), ModalState::Insert);
         assert!(machine.manual().unwrap().contains("### 5.16 Help"));
@@ -4813,11 +4813,11 @@ z = { verb = "delete" }
             shown,
             [
                 "* #: list-windows",
-                "* >: message-history",
-                "* @: checkpoint-list",
-                "* SPC: open-command-palette",
-                "* b: switch-buffer",
-                "* h: review-open-picker",
+                "* >: list-messages",
+                "* @: list-checkpoints",
+                "* SPC: list-commands",
+                "* b: list-buffers",
+                "* h: list-hunks",
             ]
         );
     }

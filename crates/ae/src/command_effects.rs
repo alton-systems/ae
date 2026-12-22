@@ -59,13 +59,13 @@ fn of_system(action: SystemAction) -> Effect {
         SystemAction::CloseBuffer | SystemAction::ReloadBuffer => Effect::WriteBuffer,
         SystemAction::CheckpointNew | SystemAction::HistoryDelete => Effect::WriteHistory,
         SystemAction::OpenFile
-        | SystemAction::CheckpointList
+        | SystemAction::ListCheckpoints
         | SystemAction::CheckpointDiff
         | SystemAction::CheckpointBlame
         | SystemAction::ReviewOpen
-        | SystemAction::ReviewOpenPicker => Effect::ReadFile,
+        | SystemAction::ListHunks => Effect::ReadFile,
         SystemAction::Quit
-        | SystemAction::MessageHistory
+        | SystemAction::ListMessages
         | SystemAction::Sponsor
         | SystemAction::Scratch
         | SystemAction::Intro
@@ -122,7 +122,7 @@ fn of_action(action: Action) -> Effect {
         | Action::SelectAll
         | Action::Copy
         | Action::ClearSelection
-        | Action::OpenCommandPalette
+        | Action::ListCommands
         | Action::OpenCommandLine
         | Action::ReviewNextHunk
         | Action::ReviewPrevHunk
@@ -132,8 +132,8 @@ fn of_action(action: Action) -> Effect {
         | Action::ReviewActionBlocked
         | Action::GotoHunk
         | Action::ToggleWrap
-        | Action::PreviousBuffer
         | Action::SwitchBuffer
+        | Action::ListBuffers
         | Action::FocusWindowLeft
         | Action::FocusWindowRight
         | Action::FocusWindowDown

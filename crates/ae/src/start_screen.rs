@@ -146,7 +146,7 @@ fn full_lines(
     });
     let command_rows: Vec<TypeRow> = [
         ("open-file", "start-screen-open-file"),
-        ("open-command-palette", "start-screen-palette"),
+        ("list-commands", "start-screen-palette"),
         ("open-command-line", "start-screen-command-line"),
         ("split-right", "start-screen-split"),
         ("review-open", "start-screen-review"),

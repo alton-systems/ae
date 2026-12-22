@@ -332,11 +332,11 @@ fn draw_checkpoint_picker(frame: &mut Frame, area: Rect, app: &App, picker: &Che
     let close = list_key(catalog, &[Key::escape()], "close");
     let (title, keys) = match picker.purpose {
         CheckpointPurpose::Review => (
-            tr!(catalog, "list-title-review-open-picker"),
+            tr!(catalog, "list-title-list-hunks"),
             vec![list_key(catalog, &[Key::enter()], "review"), moves, close],
         ),
         CheckpointPurpose::Browse => (
-            tr!(catalog, "list-title-checkpoint-list"),
+            tr!(catalog, "list-title-list-checkpoints"),
             vec![
                 list_key(catalog, &[Key::enter()], "compare"),
                 list_key(catalog, &[Key::with_alt(KeyCode::Enter)], "restore"),
@@ -463,7 +463,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
     let catalog = app.catalog();
     let (title, empty, enter) = match picked.kind {
         ListKind::Buffers => (
-            tr!(catalog, "list-title-switch-buffer"),
+            tr!(catalog, "list-title-list-buffers"),
             tr!(catalog, "buffer-list-empty"),
             "open",
         ),
@@ -538,7 +538,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
 fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
     let catalog = app.catalog();
     let (title, enter) = match palette.purpose {
-        PalettePurpose::Run => (tr!(catalog, "list-title-open-command-palette"), "run"),
+        PalettePurpose::Run => (tr!(catalog, "list-title-list-commands"), "run"),
         PalettePurpose::Explain => (tr!(catalog, "palette-explain-prompt"), "explain"),
     };
     let message = app.status_message();

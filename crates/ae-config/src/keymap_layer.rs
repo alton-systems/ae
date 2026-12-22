@@ -292,7 +292,7 @@ mod tests {
         let padrao = zigen_keymap();
         assert_eq!(
             padrao.universal.get(&Key::alt_char('b')),
-            Some(&Binding::Action(Action::PreviousBuffer))
+            Some(&Binding::Action(Action::SwitchBuffer))
         );
 
         let (keymap, _) = load_zigen(Some("[universal]\n\"M-z\" = \"close-window\"\n"))
@@ -304,7 +304,7 @@ mod tests {
         // the rest of the default stays intact.
         assert_eq!(
             keymap.universal.get(&Key::alt_char('b')),
-            Some(&Binding::Action(Action::PreviousBuffer))
+            Some(&Binding::Action(Action::SwitchBuffer))
         );
     }
 

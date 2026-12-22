@@ -14,7 +14,7 @@ use ae_translations::tr;
 /// Os comandos que o modo de argumentos cobre nesta etapa — os
 /// quatro que já tinham um prompt de teclado antes de existir uma
 /// linha de comando, plus `replace` (docs/decisions/
-/// 0017-search-and-replace.md §8), whose own prompt is `Space r`; `switch-buffer` e `history-delete` ficam de
+/// 0017-search-and-replace.md §8), whose own prompt is `Space r`; `list-buffers` e `history-delete` ficam de
 /// fora de propósito, e os comandos do registro `ae-commands`
 /// (`edit`, `open_file`, `search` da ferramenta...) nunca entram
 /// aqui — ver issue #52. Chaveado pelo **nome real** do catálogo,

@@ -314,6 +314,16 @@ Removido com `chave = false`, como qualquer outro atalho:
 /home/alguem/.config/ae/keymap.toml: [aliases] não pode usar "search": já é o nome de um comando existente
 ```
 
+**Former names.** Some commands were renamed on 2026-12-22, so that
+every list is `list-` and what it lists (`list-buffers` for `* b`,
+`list-commands` for `* Space`) and `Alt+b` is `switch-buffer`
+(crates/zigen/SPEC.md §5.15). The old names, in the key system's
+`[former-names]`, still run on the `>` line for now; the palette
+doesn't show them. A `keymap.toml` must use the new names: one that
+binds an old name is refused, and ae uses the default keys. Careful
+with `switch-buffer`: it was the buffer list, and is now `Alt+b`'s
+command; the list is `list-buffers`.
+
 ### Exemplo
 
 ```toml

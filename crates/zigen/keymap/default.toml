@@ -370,11 +370,11 @@ z = { action = "history-delete", destructive = true }
 [prefixes.list]
 "*" = "list-lists"
 "#" = "list-windows"
-SPC = "open-command-palette"
-"@" = "checkpoint-list"
-">" = "message-history"
-h = "review-open-picker"
-b = "switch-buffer"
+SPC = "list-commands"
+"@" = "list-checkpoints"
+">" = "list-messages"
+h = "list-hunks"
+b = "list-buffers"
 
 # The Alt class: what works the same from every state, Insert included.
 # Moving between windows is the same direction radicals as everywhere
@@ -394,7 +394,7 @@ b = "switch-buffer"
 "M--" = "shrink-window"
 # "M-b" goes back to the window's previous buffer — press again to
 # return, like Vim's Ctrl+^ (SPEC.md §5.8). The buffer list is "* b".
-"M-b" = "previous-buffer"
+"M-b" = "switch-buffer"
 # The same prefixes "#", "/", "@" and "*" open in [visual], so they work
 # from Insert too, without leaving it first.
 "M-#" = { prefix = "windows", rearm = ["+", "-"] }
@@ -441,6 +441,18 @@ l = "replace-previous-match"
 a = "replace-accept-rest"
 U = "replace-skip-rest"
 TAB = "replace-back"
+
+# The names commands had before (SPEC.md §5.15): former name →
+# command. Typed on the ">" line they still run it, for now; the
+# palette neither shows nor searches them, unlike [aliases]. A name a
+# command has now is never one: "switch-buffer" was the buffer list's,
+# and is Alt+b's.
+[former-names]
+open-command-palette = "list-commands"
+checkpoint-list = "list-checkpoints"
+message-history = "list-messages"
+review-open-picker = "list-hunks"
+previous-buffer = "switch-buffer"
 
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou

@@ -13,7 +13,7 @@ ESC = "enter-visual"
 
 [visual]
 RET = "enter-insert"
-p = "open-command-palette"
+p = "list-commands"
 ">" = "open-command-line"
 
 [universal]

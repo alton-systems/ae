@@ -72,7 +72,7 @@ command-desc-replace-back = voltar aos campos
 command-desc-enter-insert = entrar no modo de inserção
 command-desc-enter-visual = entrar no modo visual
 command-desc-enter-sequential = modo sequencial
-command-desc-open-command-palette = paleta de comandos
+command-desc-list-commands = paleta de comandos
 command-desc-open-command-line = linha de comando
 command-desc-delete = apagar
 command-desc-copy = copiar
@@ -104,20 +104,20 @@ command-desc-whole-buffer = o arquivo inteiro
 command-desc-save = salvar
 command-desc-quit = sair do editor
 command-desc-open-file = abrir arquivo
-command-desc-switch-buffer = lista de buffers
-command-desc-previous-buffer = buffer anterior (desta janela)
+command-desc-list-buffers = lista de buffers
+command-desc-switch-buffer = o buffer anterior, e de volta (desta janela)
 command-desc-close-buffer = fechar o buffer atual
 command-desc-reload-buffer = recarregar o buffer a partir do disco
 command-desc-time = tempo (checkpoints e histórico)
 command-desc-checkpoint-new = novo checkpoint
-command-desc-checkpoint-list = listar checkpoints
+command-desc-list-checkpoints = listar checkpoints
 command-desc-checkpoint-diff = diff entre checkpoints
 command-desc-checkpoint-restore = restaurar checkpoint
 command-desc-checkpoint-blame = autoria (histórico do arquivo)
 command-desc-history-delete = apagar histórico do projeto
-command-desc-message-history = histórico de mensagens
+command-desc-list-messages = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
-command-desc-review-open-picker = revisar — escolher o checkpoint
+command-desc-list-hunks = revisar — escolher o checkpoint
 command-desc-sponsor = como apoiar o ae
 command-desc-intro = mostrar a tela inicial
 command-desc-review = revisão
@@ -208,8 +208,8 @@ keymap-error-toml = keymap malformado: { $details }
 keymap-error-invalid-key = tecla inválida no keymap: { $key }
 keymap-error-unknown-action = ação desconhecida no keymap: { $name }
 keymap-error-unknown-object = objeto desconhecido no keymap: { $name }
-keymap-error-unknown-command = [aliases] aponta pra um comando que não existe: { $name }
-keymap-error-alias-shadows-command = [aliases] não pode usar { $name }: já é o nome de um comando existente
+keymap-error-unknown-command = [aliases] ou [former-names] aponta pra um comando que não existe: { $name }
+keymap-error-alias-shadows-command = [aliases] ou [former-names] não pode usar { $name }: já é o nome de um comando existente
 keymap-error-prefix-loop = o prefixo { $name } abre a si mesmo
 
 # ae_config::ConfigErrorKind — same keys as en.ftl's own block; see
@@ -277,7 +277,7 @@ buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
 buffer-open-error = Erro ao abrir '{ $path }': { $error }
 buffer-selector-no-file-found = Nenhum arquivo encontrado.
 buffer-no-previous = Nenhum buffer anterior nesta janela.
-list-title-switch-buffer = buffers
+list-title-list-buffers = buffers
 buffer-list-empty = nenhum buffer bate
 list-title-list-windows = janelas
 window-list-empty = nenhuma janela bate
@@ -354,7 +354,7 @@ checkpoint-excluded-not-utf8 = não-UTF8
 
 checkpoint-list-empty = Nenhum checkpoint ainda.
 checkpoint-list-error = Erro ao listar checkpoints: { $error }
-list-title-checkpoint-list = checkpoints
+list-title-list-checkpoints = checkpoints
 checkpoint-kind-automatic = automático
 checkpoint-kind-named = nomeado
 
@@ -432,7 +432,7 @@ review-save-error = Erro ao gravar '{ $file }': { $error }
 review-reject-unsaved = Trecho rejeitado; arquivo com alterações não salvas.
 review-reject-saved = Trecho rejeitado e salvo.
 review-removed-file-no-destination = Arquivo removido — não há onde ir; rejeitar recria o arquivo.
-list-title-review-open-picker = revisão
+list-title-list-hunks = revisão
 review-summary = Revisão — { $files ->
         [0] nenhum arquivo
         [one] 1 arquivo
@@ -532,8 +532,8 @@ message-history-empty = Nenhuma mensagem ainda.
 # cortado, e a posição do cursor depois do rótulo depende da
 # contagem exata de caracteres (`palette_prompt`/
 # `file_selector_prompt`).
-list-title-open-command-palette = comandos
-list-title-message-history = mensagens
+list-title-list-commands = comandos
+list-title-list-messages = mensagens
 # The palette that only says what a command does (? Space).
 palette-explain-prompt = explicar um comando
 palette-empty = nenhum comando encontrado
