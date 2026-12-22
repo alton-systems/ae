@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! A package as the host sees it: one engine, its limits, and the
 //! values that cross between it and the host.
 

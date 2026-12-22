@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 use std::fmt;
 
 /// Why a call into a package failed, as the host sees it.

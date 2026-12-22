@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Question 1: can two packages with different capabilities take
 //! authority from each other?
 //!

@@ -10,7 +10,10 @@ only through what they were given.
 
 This page is for people writing Ashilla. The implementation is
 `crates/ashilla`; the reasons behind the design are in
-[the spike's report](spikes/lisp.md).
+[the spike's report](spikes/lisp.md). The crate is MPL-2.0, unlike the rest
+of ae (GPL-3.0-or-later): any program may embed it, and changes to its
+own files stay open. It never depends on ae: whatever belongs to the
+editor comes in through its host.
 
 You can try it in ae right away: type `>` for the command line, then
 an expression starting with `(` (see "The `>(` line" below), or open

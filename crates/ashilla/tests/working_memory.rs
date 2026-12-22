@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The one part of the memory accounting the types can't close:
 //! builtins' temporaries.
 //!

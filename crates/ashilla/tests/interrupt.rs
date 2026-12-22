@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Question 2: can a runaway package be stopped?
 //!
 //! Ported from `luau-spike/tests/interrupt.rs`. The VM checks the

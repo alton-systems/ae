@@ -1,3 +1,5 @@
+;; SPDX-License-Identifier: MPL-2.0
+
 ;; The base library's procedures written in the language itself. They
 ;; are compiled into every engine's base, so a package's definitions
 ;; can't change what they call.

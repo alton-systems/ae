@@ -55,7 +55,12 @@ uma ADR própria decida o contrário.
   GPL-compatível — `cargo deny check licenses` (CI) falha se entrar
   uma dependência fora da lista permitida em `deny.toml`. Ver
   `docs/decisions/0012-licenca-gpl.md` (substitui a 0002) e
-  `CONTRIBUTING.md` (DCO, sem CLA).
+  `CONTRIBUTING.md` (DCO, sem CLA). **The exception is
+  `crates/ashilla`, which is MPL-2.0** (ADR 0025, amendment of
+  2026-12-22): every file in it, new ones included, starts with an
+  `SPDX-License-Identifier: MPL-2.0` line (`//`, `;;` or `#`). ae and
+  its packages stay GPL-3.0-or-later. CI checks both
+  (`.github/scripts/check-spdx.py`).
 - **The key system is `zigen` (`crates/zigen`), a piece: data, no key
   logic.** The specification is `crates/zigen/SPEC.md` (roots and
   compounds, the rules, the whole table, what is missing), and

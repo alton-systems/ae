@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Finding an expression in source text, for an editor that evaluates
 //! "the expression at the cursor". Reads only enough to know where
 //! lists open and close: strings and comments are skipped, nothing is

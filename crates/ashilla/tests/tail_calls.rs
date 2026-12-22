@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Tail calls: every call in tail position replaces its caller's frame,
 //! self and mutual, through every form that has a tail position. Deep
 //! recursion that isn't in tail position is bounded by the memory

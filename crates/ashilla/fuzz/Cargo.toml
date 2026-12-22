@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # libFuzzer targets for ashilla's reader and evaluator. Not part of
 # the workspace: they need nightly Rust and libFuzzer. Run with
 # `cargo +nightly fuzz run reader` (or `eval`) from this directory;
@@ -6,7 +7,7 @@
 name = "ashilla-fuzz"
 version = "0.0.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "MPL-2.0"
 publish = false
 
 [package.metadata]

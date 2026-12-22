@@ -453,3 +453,36 @@ CI enforces the rule: `.github/scripts/check-ashilla-independence.py`
 walks every dependency Cargo resolves for `ashilla`, however indirect,
 and the fuzz crate's own, and fails on any package named `ae` or
 `ae-*`. It runs in the `ashilla-independence` job.
+
+## Amendment (2026-12-22): Ashilla is MPL-2.0
+
+**The `ashilla` crate moves from GPL-3.0-or-later to MPL-2.0.** The
+author, its only copyright holder, decided it on 2026-12-21. ae and its
+packages, the official ones in `crates/ae/packages/` included, stay
+GPL-3.0-or-later (ADR 0012).
+
+Why:
+
+- **Any program may embed Ashilla**, a closed one too: MPL-2.0 is a
+  file-level copyleft, so it covers Ashilla's own files and not the
+  program around them.
+- **Changes to Ashilla's own files must be published**, so a security
+  fix to the VM, the host or the capabilities stays open, whoever makes
+  it. A permissive licence wouldn't ask for that.
+- **It is compatible with ae's GPL-3.0**: MPL-2.0 §3.3 lets it be
+  combined into a larger work under the GPL, and the crate's files
+  don't carry the "Incompatible With Secondary Licenses" notice. ae
+  keeps embedding it in-process, as ADR 0012 §2 requires.
+- **It has a patent grant** (§2.1), as GPL-3.0 does.
+
+What changed with it:
+
+- every file in `crates/ashilla` (source, tests, benches, fuzz
+  targets, the prelude, its manifests) starts with an
+  `SPDX-License-Identifier: MPL-2.0` line, and new ones must;
+- `license = "MPL-2.0"` in `crates/ashilla/Cargo.toml` and its fuzz
+  crate, and the licence's text in `crates/ashilla/LICENSE`;
+- `cargo deny` already allowed MPL-2.0 (helix-core's and nucleo's);
+- `.github/scripts/check-spdx.py`, in CI's `spdx` job, checks the
+  crate's headers and manifests, and that every other crate declares
+  GPL-3.0-or-later, as any SPDX header outside the crate must.

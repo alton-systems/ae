@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! A fuzz run that fits in `cargo test`: generated source, from random
 //! bytes and from random sequences of the language's own tokens, read,
 //! compiled and run with small budgets. Nothing may panic; everything

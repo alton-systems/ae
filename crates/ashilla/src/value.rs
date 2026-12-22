@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Values and heap objects.
 
 use std::collections::HashMap;

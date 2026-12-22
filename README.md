@@ -163,7 +163,12 @@ and the theme live in `~/.config/ae/` (`config.toml`, `keymap.toml`,
 
 ## Licence
 
-GPL-3.0-or-later (see [`LICENSE`](LICENSE)). Permissive dependencies
+GPL-3.0-or-later (see [`LICENSE`](LICENSE)), except Ashilla, the
+`ashilla` crate, which is MPL-2.0 (see
+[`crates/ashilla/LICENSE`](crates/ashilla/LICENSE)): any program may
+embed it, and changes to its own files stay open
+([ADR 0025](docs/decisions/0025-ashilla-for-the-light-tier.md)).
+Permissive dependencies
 (MIT, Apache-2.0, BSD, MPL-2.0) are compatible; anything that runs
 inside the ae process must be GPL-compatible
 ([ADR 0012](docs/decisions/0012-licenca-gpl.md)). To contribute, see

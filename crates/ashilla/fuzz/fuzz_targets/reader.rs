@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Any text through the reader: it returns forms or a syntax error,
 //! and never panics or overflows the stack.
 #![no_main]

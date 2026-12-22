@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The builtins: pure functions over values, plus the few that reach
 //! the host, and only through a capability value.
 //!

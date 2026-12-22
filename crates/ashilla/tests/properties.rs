@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Property tests, with a small deterministic generator of their own
 //! (the spike takes no dependencies). Each property runs on a few
 //! hundred generated cases; a failure prints the case and its seed.

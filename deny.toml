@@ -42,6 +42,9 @@ expression = "MPL-2.0"
 license-files = []
 
 [licenses.private]
+# `ashilla` is MPL-2.0 (ADR 0025, amendment of 2026-12-22), which is
+# in the list above; `.github/scripts/check-spdx.py` checks that it is,
+# and that every other crate of ae is GPL-3.0-or-later.
 # As próprias crates do ae (`ae`, `ae-*`) nunca são publicadas no
 # crates.io — sem isto, `cargo deny` as marcaria como "sem registro
 # conhecido" à parte da checagem de licença (que já as cobre via

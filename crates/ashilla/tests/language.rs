@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The language core: reader, special forms, closures, data, macros.
 
 use ashilla::{Data, Error, Host, Package};

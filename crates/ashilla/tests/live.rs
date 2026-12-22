@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Live programming: the host redefines a function or reloads a whole
 //! package while it keeps running, and the package keeps its state.
 //!

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Tail calls, the same shapes as `luau-spike/src/tail_calls.rs`. Here
 //! the compiler marks every call in tail position and the VM replaces
 //! the frame, so none of them needs a rewrite.

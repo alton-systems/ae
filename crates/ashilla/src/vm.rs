@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The machine: one engine's state and its run loop.
 //!
 //! The call stack is a `Vec` of frames, not Rust's stack, so:
