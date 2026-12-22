@@ -9,7 +9,7 @@ use std::rc::Rc;
 pub(crate) const MAX_DEPTH: usize = 200;
 
 pub(crate) use crate::heap::Sym;
-use crate::heap::{Heap, OutOfMemory};
+use crate::heap::{Buf, Heap, OutOfMemory};
 
 /// Why reading failed.
 #[derive(Debug)]
@@ -35,8 +35,39 @@ pub(crate) enum Datum {
     Str(Rc<str>),
     Sym(Sym),
     /// A non-empty list, and its tail if it is dotted.
-    List(Rc<[Datum]>, Option<Rc<Datum>>),
-    Vector(Rc<[Datum]>),
+    List(Items, Option<Rc<Datum>>),
+    Vector(Items),
+}
+
+/// The items of a list or a vector of data: a charged buffer, shared.
+/// It can only be made from a [`Buf`], so every datum the reader, the
+/// expander or the compiler makes is charged while it lives.
+#[derive(Clone)]
+pub(crate) struct Items(Rc<Buf<Datum>>);
+
+impl From<Buf<Datum>> for Items {
+    fn from(items: Buf<Datum>) -> Items {
+        Items(Rc::new(items))
+    }
+}
+
+impl std::ops::Deref for Items {
+    type Target = [Datum];
+    fn deref(&self) -> &[Datum] {
+        &self.0
+    }
+}
+
+impl PartialEq for Items {
+    fn eq(&self, other: &Items) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for Items {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
 }
 
 impl Datum {
@@ -57,38 +88,40 @@ impl Datum {
 
 /// A list of `items` ending in `tail`, flattened if `tail` is itself a
 /// list.
-pub(crate) fn make_list(mut items: Vec<Datum>, tail: Datum) -> Datum {
+pub(crate) fn make_list(mut items: Buf<Datum>, tail: Datum) -> Result<Datum, OutOfMemory> {
     let tail = match tail {
         Datum::Nil => None,
         Datum::List(more, t) => {
-            items.extend(more.iter().cloned());
+            items.extend_from_slice(&more)?;
             t
         }
         other => Some(Rc::new(other)),
     };
-    if items.is_empty() {
+    Ok(if items.is_empty() {
         match tail {
             Some(t) => (*t).clone(),
             None => Datum::Nil,
         }
     } else {
         Datum::List(items.into(), tail)
-    }
+    })
 }
 
-pub(crate) fn read_all(src: &str, heap: &mut Heap) -> RResult<Vec<Datum>> {
+/// The data in `src`, in order.
+pub(crate) fn read_all(src: &str, heap: &mut Heap) -> RResult<Buf<Datum>> {
     let mut r = Reader {
         src,
         b: src.as_bytes(),
         i: 0,
     };
-    let mut out = Vec::new();
+    let mut out = heap.buf();
     loop {
         r.skip()?;
         if r.i >= r.b.len() {
             return Ok(out);
         }
-        out.push(r.datum(heap, 0)?);
+        let d = r.datum(heap, 0)?;
+        out.push(d)?;
     }
 }
 
@@ -170,16 +203,16 @@ impl Reader<'_> {
             b'\'' => {
                 self.i += 1;
                 let quoted = self.datum(heap, depth + 1)?;
-                Ok(Datum::List(
-                    vec![Datum::Sym(heap.intern("quote")?), quoted].into(),
-                    None,
-                ))
+                let mut items = heap.buf();
+                items.push(Datum::Sym(heap.intern("quote")?))?;
+                items.push(quoted)?;
+                Ok(Datum::List(items.into(), None))
             }
             b'"' => self.string(),
             b'#' if self.b.get(self.i + 1) == Some(&b'(') => {
                 self.i += 2;
                 match self.list(heap, depth, b')')? {
-                    Datum::Nil => Ok(Datum::Vector(Vec::new().into())),
+                    Datum::Nil => Ok(Datum::Vector(heap.buf().into())),
                     Datum::List(items, None) => Ok(Datum::Vector(items)),
                     _ => Err(ReadError::Syntax(format!(
                         "a vector can't be dotted (byte {at})"
@@ -200,7 +233,7 @@ impl Reader<'_> {
 
     fn list(&mut self, heap: &mut Heap, depth: usize, close: u8) -> RResult<Datum> {
         let open = self.i - 1;
-        let mut items = Vec::new();
+        let mut items = heap.buf();
         loop {
             self.skip()?;
             match self.peek() {
@@ -236,12 +269,15 @@ impl Reader<'_> {
                         )));
                     }
                     self.i += 1;
-                    return Ok(make_list(items, tail));
+                    return Ok(make_list(items, tail)?);
                 }
-                Some(_) => items.push(self.datum(heap, depth + 1)?),
+                Some(_) => {
+                    let d = self.datum(heap, depth + 1)?;
+                    items.push(d)?;
+                }
             }
         }
-        Ok(make_list(items, Datum::Nil))
+        Ok(make_list(items, Datum::Nil)?)
     }
 
     fn string(&mut self) -> RResult<Datum> {

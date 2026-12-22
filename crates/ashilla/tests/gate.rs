@@ -153,8 +153,9 @@ fn the_symbol_table_cannot_be_reached_outside_the_heap() {
 #[test]
 fn what_is_charged_cannot_be_set_outside_the_heap() {
     // The old accounting let the machine write the counter itself.
+    // The counters are in the heap's meter now, a private field.
     refused(
-        "fn set(m: &mut Machine) { m.heap.charged = [0; 5]; }",
+        "fn set(m: &mut Machine) { m.heap.meter.charged[0].set(0); }",
         "E0616",
     );
     refused(
@@ -225,4 +226,96 @@ fn a_frame_cannot_be_pushed_without_the_gate() {
         "fn push(f: &mut crate::heap::Frames<u8>) { f.0.push(1); }",
         "E0616",
     );
+}
+
+// --- Working memory (phase 6a) --------------------------------------------
+//
+// The value stack, the `try` records, the globals, the compiler's output,
+// every datum's items and builtins' temporaries are `Buf`s or `Text`s:
+// storage private to the heap module, charged as it grows.
+
+#[test]
+fn a_buffer_cannot_grow_without_the_gate() {
+    refused(
+        "fn grow(b: &mut crate::heap::Buf<Value>) { b.items.push(Value::Nil); }",
+        "E0616",
+    );
+    refused(
+        "fn grow(t: &mut crate::heap::Text) { t.s.push('x'); }",
+        "E0616",
+    );
+    // It derefs to a slice, which has no `push`.
+    refused(
+        "fn grow(b: &mut crate::heap::Buf<Value>) { Vec::push(b, Value::Nil); }",
+        "E0308",
+    );
+}
+
+#[test]
+fn a_buffer_cannot_be_made_outside_the_heap() {
+    refused(
+        "fn make() -> crate::heap::Buf<Value> { crate::heap::Buf { items: Vec::new(), cap: 0, meter: todo!() } }",
+        "E0451",
+    );
+}
+
+#[test]
+fn the_globals_cannot_be_a_plain_vector() {
+    // The table of globals is working memory: a `Vec` doesn't fit.
+    refused(
+        "fn swap(m: &mut Machine) { m.globals = Vec::new(); }",
+        "E0308",
+    );
+}
+
+#[test]
+fn a_datum_list_cannot_be_made_from_a_plain_vector() {
+    // What the reader, the expander and the compiler build is charged:
+    // a list's items can only come from a `Buf`.
+    refused(
+        "fn list() -> crate::reader::Datum { crate::reader::Datum::List(vec![crate::reader::Datum::Nil].into(), None) }",
+        "E0277",
+    );
+}
+
+#[test]
+fn compiled_code_cannot_be_built_from_plain_vectors() {
+    // A function's code is a `Buf` filled as it compiles, and its own
+    // part a `Charge` only the heap makes.
+    let with = |code: &str, charge: &str| {
+        format!(
+            "fn build() -> crate::compile::Proto {{
+                crate::compile::Proto {{
+                    name: \"f\".into(), nparams: 0, rest: false, frame_size: 0,
+                    code: {code}, consts: {code}, quotes: {code}, protos: {code},
+                    {charge}
+                }}
+            }}"
+        )
+    };
+    refused(&with("Vec::new()", "_charge: todo!(),"), "E0308");
+    refused(&with("todo!()", "_charge: todo!(),"), "E0451");
+    refused(
+        "fn mint() -> crate::heap::Charge { crate::heap::Charge { kind: todo!(), bytes: 0, meter: todo!() } }",
+        "E0451",
+    );
+}
+
+#[test]
+fn going_through_the_gate_with_working_memory_compiles() {
+    compile_with(
+        r#"
+    use crate::heap::OutOfMemory;
+    fn through_the_gate(m: &mut Machine) -> Result<(), OutOfMemory> {
+        let mut b = m.heap.buf();
+        b.push(Value::Nil)?;
+        b.extend_from_slice(&[Value::Int(1)])?;
+        let mut t = m.heap.text();
+        t.push_str("x")?;
+        let _ = m.heap.string_from(t)?;
+        Ok(())
+    }
+    "#,
+    )
+    .unwrap();
 }

@@ -88,16 +88,21 @@ pub struct Edit {
     pub changes: Vec<(usize, usize, String)>,
 }
 
-pub(crate) enum Request {
+/// What a package asks the host for. Its text is the package's own
+/// strings, shared, not copied.
+pub(crate) enum Request<'a> {
     Read {
-        path: String,
+        path: Rc<str>,
         max: usize,
     },
-    Narrow(String),
-    BufferRead,
+    Narrow(Rc<str>),
+    /// The text is refused if longer than `max`.
+    BufferRead {
+        max: usize,
+    },
     BufferEdit {
         base: u64,
-        changes: Vec<(usize, usize, String)>,
+        changes: &'a [(usize, usize, Rc<str>)],
     },
 }
 
@@ -297,9 +302,9 @@ impl Host {
     pub(crate) fn invoke(&self, by: &str, cap: CapId, request: Request) -> Result<Reply, String> {
         let mut s = self.0.borrow_mut();
         let (op, detail) = match &request {
-            Request::Read { path, .. } => ("read", path.clone()),
-            Request::Narrow(dir) => ("narrow", dir.clone()),
-            Request::BufferRead => ("buffer-read", String::new()),
+            Request::Read { path, .. } => ("read", path.to_string()),
+            Request::Narrow(dir) => ("narrow", dir.to_string()),
+            Request::BufferRead { .. } => ("buffer-read", String::new()),
             Request::BufferEdit { base, changes } => (
                 "buffer-edit",
                 format!("{} change(s) against version {base}", changes.len()),
@@ -393,12 +398,18 @@ impl State {
                     by: by.to_string(),
                     from: cap,
                     cap: id,
-                    dir,
+                    dir: dir.to_string(),
                 });
                 Ok(Reply::Cap(id))
             }
-            (Request::BufferRead, Target::Buffer(b)) => {
+            (Request::BufferRead { max }, Target::Buffer(b)) => {
                 let buf = &self.buffers[b];
+                if buf.text.len() > max {
+                    return Err(format!(
+                        "the buffer's {} bytes don't fit in the package's memory",
+                        buf.text.len()
+                    ));
+                }
                 Ok(Reply::Snapshot(buf.version, buf.text.clone()))
             }
             (Request::BufferEdit { base, changes }, Target::Buffer(b)) => {
@@ -415,7 +426,7 @@ impl State {
         by: &str,
         b: usize,
         base: u64,
-        mut changes: Vec<(usize, usize, String)>,
+        changes: &[(usize, usize, Rc<str>)],
     ) -> Result<Reply, String> {
         let buf = &mut self.buffers[b];
         if base != buf.version {
@@ -424,6 +435,10 @@ impl State {
                 buf.version
             ));
         }
+        let mut changes: Vec<(usize, usize, String)> = changes
+            .iter()
+            .map(|(s, e, t)| (*s, *e, t.to_string()))
+            .collect();
         changes.sort_by_key(|c| (c.0, c.1));
         let mut text = String::with_capacity(buf.text.len());
         let mut at = 0;

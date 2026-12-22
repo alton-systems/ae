@@ -464,7 +464,7 @@ fn data_out(m: &mut Machine, package: u64, v: Value, depth: usize) -> Result<Dat
     Ok(match shape {
         Shape::Str(s) => Data::Str(s),
         Shape::Procedure => {
-            m.pinned.push(v);
+            m.pinned.push(v)?;
             Data::Procedure(Opaque {
                 package,
                 root: m.pinned.len() as u32 - 1,
