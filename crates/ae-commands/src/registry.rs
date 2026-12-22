@@ -189,18 +189,18 @@ impl Registry {
         // computado de novo depois). Só é de fato criado (gravado em
         // disco) se o comando terminar com sucesso — nunca numa
         // tentativa que falhou (não foi uma mudança efetiva).
+        //
+        // Its time is taken here too. The review leaves out the entries
+        // older than the checkpoint: stamped after the command, a
+        // session whose first edit fell at the end of a second would
+        // lose that edit's author.
         let session_checkpoint = prepare_session_checkpoint(ctx, effect);
 
         let mut result = spec.run(ctx, args);
 
         if result.is_ok()
-            && let Some((history_dir, author, files)) = session_checkpoint
-            && let Err(err) = ae_history::create_session_start(
-                &history_dir,
-                author,
-                ae_history::now_unix(),
-                &files,
-            )
+            && let Some((history_dir, author, now, files)) = session_checkpoint
+            && let Err(err) = ae_history::create_session_start(&history_dir, author, now, &files)
         {
             ctx.warnings.push(format!(
                 "could not create the automatic session checkpoint: {err}"
@@ -258,8 +258,8 @@ fn append_warning(value: &mut serde_json::Value, message: String) {
 /// comando terminar com sucesso: onde (`history_dir`), o
 /// autor, e o conteúdo de todo arquivo já rastreado (caminho,
 /// bytes) — o mesmo formato que `ae_history::create_checkpoint`
-/// espera.
-type SessionCheckpointPlan = (PathBuf, Author, Vec<(String, Vec<u8>)>);
+/// espera. The `u64` is when the contents were about to be read.
+type SessionCheckpointPlan = (PathBuf, Author, u64, Vec<(String, Vec<u8>)>);
 
 /// Se esta é a primeira chamada efetiva de `(agent, session)` com um
 /// efeito que de fato muda algo (ADR 0006 §6, etapa 3e): captura, pra
@@ -288,6 +288,7 @@ fn prepare_session_checkpoint(
         return None;
     }
     let canonical_root = ctx.workspace.canonical_root().ok()?;
+    let now = ae_history::now_unix();
     let files = ae_history::list_tracked(&history_dir)
         .unwrap_or_default()
         .iter()
@@ -307,7 +308,7 @@ fn prepare_session_checkpoint(
             Some((entry.path.clone(), content))
         })
         .collect();
-    Some((history_dir, ctx.author.clone(), files))
+    Some((history_dir, ctx.author.clone(), now, files))
 }
 
 /// Efeitos que pedem aprovação pelo risco real (ADR 0006 §5):
@@ -326,4 +327,74 @@ fn prepare_session_checkpoint(
 /// antes desta chamada.
 fn needs_approval(effect: Effect) -> bool {
     matches!(effect, Effect::WriteFile | Effect::Shell | Effect::Network)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::Workspace;
+
+    #[derive(serde::Deserialize, JsonSchema)]
+    struct NoArgs {}
+
+    /// The review looks for a hunk's author among the entries at least as
+    /// new as the checkpoint, in whole seconds. The first edit of a
+    /// session is always one of them, even when the second changes
+    /// between the edit and the end of its command.
+    #[test]
+    fn a_sessions_first_edit_is_never_older_than_its_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let history_dir = dir.path().join(".history");
+        std::fs::create_dir_all(&history_dir).unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "text").unwrap();
+        let key = path.display().to_string();
+
+        let mut registry = Registry::new();
+        registry.register(typed_command(
+            "slow-edit",
+            "edits, and is still running when the second changes",
+            Effect::WriteBuffer,
+            true,
+            move |ctx, NoArgs {}| {
+                let change = ae_text::TextChange {
+                    from: 0,
+                    to: 0,
+                    removed: String::new(),
+                    inserted: "new ".to_string(),
+                };
+                let author = ctx.author.clone();
+                ctx.workspace
+                    .record_change(author, "slow-edit", &path, &change)?;
+                let edited = ae_history::now_unix();
+                while ae_history::now_unix() <= edited {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Ok(())
+            },
+        ));
+
+        let author = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        let journal = ae_history::Journal::open(&history_dir).unwrap();
+        let mut workspace = Workspace::new(dir.path())
+            .with_history_dir(history_dir.clone())
+            .with_journal(journal);
+        let mut ctx = CommandContext {
+            workspace: &mut workspace,
+            author: author.clone(),
+            approved_effects: Default::default(),
+            warnings: Vec::new(),
+        };
+        registry
+            .run("slow-edit", &mut ctx, serde_json::json!({}))
+            .unwrap();
+
+        let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap();
+        let since = checkpoints[0].created_at;
+        let authors = ae_history::attribute_hunk(&history_dir, &key, since, (0, 4)).unwrap();
+        assert_eq!(authors, [author]);
+    }
 }
