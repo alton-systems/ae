@@ -574,7 +574,10 @@ also tmux's default prefix, so inside tmux it never reached ae):
   the list stays open. With unsaved changes it asks first, like
   `close-buffer`: `Delete` again on the same buffer closes it, and any
   other key is a no. `Backspace` only edits the query.
-  `[+]` marks unsaved changes; special buffers are dimmed.
+  `[+]` marks unsaved changes; special buffers are dimmed. With more
+  than one window, a buffer on screen shows the keys that go to its
+  window, by the number `#` puts on it: `# 2`, or `# 1 # 3` for one in
+  two windows.
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
@@ -1123,7 +1126,7 @@ listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 | `* @` | `list-checkpoints` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
 | `* >` | `list-messages` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
 | `* h` | `list-hunks` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
-| `* b` | `list-buffers` | the open buffers (§5.8) | **b**uffer, as in `Alt+b` |
+| `* b` | `list-buffers` | the open buffers (§5.8), with the keys that go to the ones on screen: `# 2` | **b**uffer, as in `Alt+b` |
 | `* #` | `list-windows` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
 | `* *` | `list-lists` | the lists: every other key of this table; `Enter` opens one | `*` is list |
 

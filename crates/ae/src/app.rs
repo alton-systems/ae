@@ -7788,8 +7788,31 @@ impl App {
                 std::cmp::Reverse(self.buffers[index].last_used),
             )
         });
-        let item = |index: usize| self.buffer_item(index, None, ListTarget::Buffer);
+        let windows = self.window_label_order();
+        let item = |index: usize| {
+            let keys = self.keys_to_windows_showing(index, &windows);
+            self.buffer_item(index, keys, ListTarget::Buffer)
+        };
         order.into_iter().map(item).collect()
+    }
+
+    /// The keys that go to each window showing the buffer at `index`:
+    /// `# 2`, or `# 1 # 3`. None when there is only one window to be in,
+    /// and none past the ninth, which has no number to press.
+    fn keys_to_windows_showing(
+        &self,
+        index: usize,
+        windows: &[(crate::window::WindowId, ratatui::layout::Rect)],
+    ) -> Option<String> {
+        if windows.len() < 2 {
+            return None;
+        }
+        let keys: Vec<_> = (1..=9)
+            .zip(windows)
+            .filter(|(_, (id, _))| self.buffer_index_for(*id) == index)
+            .map(|(number, _)| self.command_key_label(&format!("focus-window-{number}")))
+            .collect();
+        (!keys.is_empty()).then(|| keys.join(" "))
     }
 
     /// The buffer at `index` as a list shows it.
@@ -16695,6 +16718,39 @@ mod tests {
         app.handle_key(key(KeyCode::Esc));
         assert!(app.pick_list.is_none());
         assert_eq!(active_name(&app), "beta.txt");
+    }
+
+    #[test]
+    fn the_buffer_list_tells_the_keys_to_the_buffers_on_screen() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let (mut app, _dir) = app_with_files(layout, &["a.txt", "b.txt"]);
+            app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 120, 40));
+            let keys = |app: &mut App| -> Vec<(String, Option<String>)> {
+                app.press_keys("* b");
+                let list = app.pick_list.take().unwrap();
+                let short = |name: &str| name.rsplit('/').next().unwrap().to_string();
+                list.visible_items()
+                    .map(|item| (short(&item.name), item.key.clone()))
+                    .collect()
+            };
+            assert!(
+                keys(&mut app).iter().all(|(_, key)| key.is_none()),
+                "nowhere else to go with one window"
+            );
+
+            app.run_command("split-right");
+            app.run_command("split-right");
+            app.press_keys("* b RET"); // a.txt in the third
+            let got = keys(&mut app);
+            let find = |name: &str| got.iter().find(|(n, _)| n == name).unwrap().1.clone();
+            assert_eq!(find("a.txt").as_deref(), Some("# 3"), "{layout:?}");
+            assert_eq!(find("b.txt").as_deref(), Some("# 1 # 2"));
+            assert_eq!(find("[no name]"), None);
+
+            // They are the numbers `#` goes by.
+            app.press_keys("# 1");
+            assert_eq!(active_name(&app), "b.txt");
+        }
     }
 
     #[test]
