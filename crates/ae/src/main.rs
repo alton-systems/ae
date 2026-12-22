@@ -1,8 +1,6 @@
 //! Binário do ae: interface ratatui/crossterm e loop de eventos.
 
 mod app;
-// `>(` uses it from the next step on.
-#[cfg_attr(not(test), allow(dead_code))]
 mod ashilla_host;
 mod command_effects;
 mod command_line;

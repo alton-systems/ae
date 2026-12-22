@@ -257,13 +257,14 @@ impl CommandArgs {
 /// curta, no estilo Helix, não a lista inteira do catálogo.
 const MAX_NAME_COMPLETIONS: usize = 10;
 
-/// O modo da linha de comando direta (`/`, docs/decisions/0014-
-/// linha-de-comando-direta.md) — o primeiro caractere digitado, com
-/// `Name` ainda vazio, decide entre os quatro: `(` (Ashilla), `!`
-/// (shell) e `?` (IA) guardam só o texto depois do sinal, pra exibir
-/// — nenhum dos três tem o que fazer com ele ainda, só o aviso fixo
-/// mostrado uma vez (`App::push_command_line_char`). Em qualquer
-/// outra posição, os três símbolos são caracteres comuns.
+/// The mode of the direct command line (`/`, docs/decisions/0014-
+/// linha-de-comando-direta.md). The first character typed, with `Name`
+/// still empty, chooses among the four: `(` (Ashilla), `!` (shell) and
+/// `?` (AI) keep only the text after the sign. `Enter` on an Ashilla
+/// line evaluates `(` plus that text in your session's engine
+/// (`App::execute_command_line_ashilla`); shell and AI only show a
+/// fixed notice once (`App::push_command_line_char`). Anywhere else,
+/// the three signs are ordinary characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandLineMode {
     /// Ainda digitando o nome do comando — `completions` é o que o

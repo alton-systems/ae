@@ -239,7 +239,9 @@ config-error-unknown-language = { $key }: idioma desconhecido { $value } — use
 
 # Mesmas chaves do bloco de en.ftl — paleta & linha de comando
 # direta (PR 4a).
-command-line-ashilla-not-implemented = avaliar expressões chega com o Ashilla
+ashilla-failed = Ashilla: { $error }
+ashilla-bug = o Ashilla parou num bug da VM, e a sua sessão recomeçou: { $error }
+ashilla-value-in-buffer = o valor está em *ashilla*
 command-line-shell-not-implemented = o executor de comandos com proveniência ainda não existe
 command-line-ai-not-implemented = a IA ainda não existe
 command-line-unknown-command = comando desconhecido: "{ $typed }"

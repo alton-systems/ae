@@ -256,7 +256,9 @@ config-error-unknown-language = { $key }: unknown language { $value } — use { 
 
 # App's palette & direct command-line dispatch (docs/decisions/
 # 0016-i18n.md §2) — PR 4a.
-command-line-ashilla-not-implemented = evaluating expressions is coming with Ashilla
+ashilla-failed = Ashilla: { $error }
+ashilla-bug = Ashilla stopped on a bug in its VM, and your session was reset: { $error }
+ashilla-value-in-buffer = the value is in *ashilla*
 command-line-shell-not-implemented = the command runner with provenance doesn't exist yet
 command-line-ai-not-implemented = the AI isn't here yet
 command-line-unknown-command = unknown command: "{ $typed }"
