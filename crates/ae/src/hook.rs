@@ -188,7 +188,7 @@ fn session_start(input: &str) -> Result<(), String> {
 /// are on disk. Its time is taken before they are read: a change made
 /// while they are is then never older than a checkpoint that doesn't
 /// have it, and the review finds its author.
-fn create_session_checkpoint(
+pub(crate) fn create_session_checkpoint(
     history_dir: &Path,
     project_root: &Path,
     author: Author,
