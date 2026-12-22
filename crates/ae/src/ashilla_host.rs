@@ -24,6 +24,7 @@ use ae_history::{Author, PermissionDecision, PermissionDecisionEntry, Permission
 use ashilla::{BufferId, Effect, Effects, LineAnswer, LineQuery, Use};
 
 use crate::app::Buffer;
+use ae_config::BufferKind;
 
 /// The engine `>(` evaluates in: your own session's. Its edits are
 /// yours.
@@ -33,7 +34,7 @@ pub const SESSION_ENGINE: &str = "you";
 pub fn ae_effect(effect: Effect) -> AeEffect {
     match effect {
         Effect::FsRead => AeEffect::ReadFile,
-        Effect::BufferEdit => AeEffect::WriteBuffer,
+        Effect::BufferEdit | Effect::BufferOpen => AeEffect::WriteBuffer,
     }
 }
 
@@ -64,12 +65,30 @@ pub struct Applied {
     pub changes: Vec<ae_text::TextChange>,
 }
 
+/// A buffer an engine asked to show during a call, for the app to open
+/// once it returns, where the window rules say.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub owner: String,
+    /// Without the stars it shows with.
+    pub name: String,
+    pub text: String,
+}
+
+/// How many buffers an engine may have open, and how long the text of
+/// each may be, in bytes. ae's copy of the text is outside the
+/// package's own memory, so it has a limit of its own.
+const MAX_OPENED: usize = 8;
+const MAX_OPENED_TEXT: usize = 8 << 20;
+
 /// What ae lends Ashilla's host for one call.
 pub struct Lent {
     pub buffers: Vec<Buffer>,
     pub project_root: Option<PathBuf>,
     pub history_dir: Option<PathBuf>,
     pub applied: Vec<Applied>,
+    /// What `buffer-open` asked for, each buffer once.
+    pub shown: Vec<Shown>,
     /// The active window's cursors, for `buffer-selections`, and where
     /// an edit that says so leaves them.
     pub selections: Option<Active>,
@@ -309,6 +328,55 @@ impl Effects for Lent {
         }
         Ok(version)
     }
+
+    fn buffer_open(&mut self, by: &str, name: &str, text: &str) -> Result<(), String> {
+        // The shape of a command's name: never a path, so never a
+        // file's buffer.
+        if !is_command_name(name) {
+            return Err(format!(
+                "{name:?}: a buffer's name is lowercase letters, digits and dashes"
+            ));
+        }
+        let shown_as = format!("*{name}*");
+        if BufferKind::of(&shown_as) != BufferKind::Package {
+            return Err(format!("{shown_as} is ae's own buffer"));
+        }
+        let taken = self
+            .buffers
+            .iter()
+            .find(|buffer| buffer.special.as_deref() == Some(name));
+        if taken.is_some_and(|buffer| buffer.owner.as_deref() != Some(by)) {
+            return Err(format!("{shown_as} is another package's buffer"));
+        }
+        if text.len() > MAX_OPENED_TEXT {
+            return Err(format!(
+                "{shown_as}: {} bytes are too many to show (the most is {MAX_OPENED_TEXT})",
+                text.len()
+            ));
+        }
+        if let Some(shown) = self.shown.iter_mut().find(|shown| shown.name == name) {
+            shown.text = text.to_string();
+            return Ok(());
+        }
+        let is_open = |shown: &&Shown| {
+            let name = Some(shown.name.as_str());
+            self.buffers.iter().any(|b| b.special.as_deref() == name)
+        };
+        let owned = self
+            .buffers
+            .iter()
+            .filter(|b| b.owner.as_deref() == Some(by));
+        let new = self.shown.len() - self.shown.iter().filter(is_open).count();
+        if taken.is_none() && owned.count() + new >= MAX_OPENED {
+            return Err(format!("{by} already has {MAX_OPENED} buffers open"));
+        }
+        self.shown.push(Shown {
+            owner: by.to_string(),
+            name: name.to_string(),
+            text: text.to_string(),
+        });
+        Ok(())
+    }
 }
 
 /// How a call ended, for the echo area.
@@ -420,8 +488,8 @@ impl Session {
 
     /// Runs the command `name` from `init.ashl`, with the capabilities
     /// of the effects it declared, granted for this run and revoked
-    /// after it: `buffer` for the active buffer (`buffer.edit`) and
-    /// `files` (`fs.read`).
+    /// after it: `buffer` for the active buffer (`buffer.edit`),
+    /// `files` (`fs.read`) and `buffers` (`buffer.open`).
     pub fn run_command(&mut self, name: &str, lent: Lent, active: u64) -> (Outcome, Lent) {
         let host = self.host(lent.project_root.as_deref());
         let Some(command) = self.command(name).cloned() else {
@@ -488,7 +556,8 @@ impl Session {
 
 /// Runs `command` in `engine`, with the capabilities of the effects it
 /// declared, granted for this run and revoked after it: `buffer` for
-/// the active buffer (`buffer.edit`) and `files` (`fs.read`).
+/// the active buffer (`buffer.edit`), `files` (`fs.read`) and `buffers`
+/// (`buffer.open`).
 fn run_in(
     host: &ashilla::Host,
     engine: &mut ashilla::Package,
@@ -505,6 +574,7 @@ fn run_in(
                     host.buffer_cap(BufferId::from_raw(active as usize)),
                 ),
                 Effect::FsRead => ("files", host.fs_cap()),
+                Effect::BufferOpen => ("buffers", host.open_cap()),
             };
             granted.push(cap);
             if let Err(err) = engine.grant(cap_name, cap) {
@@ -642,13 +712,8 @@ fn load_init_engine(
         memory: SESSION_MEMORY,
         fuel: INIT_FUEL,
     };
-    let mut engine = ashilla::Package::new(
-        INIT_ENGINE,
-        &[Effect::FsRead, Effect::BufferEdit],
-        host,
-        limits,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut engine =
+        ashilla::Package::new(INIT_ENGINE, ALL_EFFECTS, host, limits).map_err(|e| e.to_string())?;
     engine
         .with_budget(INIT_BUDGET, |p| p.run(source))
         .value
@@ -663,7 +728,7 @@ fn load_init_engine(
 }
 
 /// `commands`: a list of `(name description effects procedure)`, the
-/// name a symbol, the effects a list of `fs.read` and `buffer.edit`.
+/// name a symbol, the effects a list of the names in [`ALL_EFFECTS`].
 fn parse_commands(data: &ashilla::Data) -> Result<Vec<UserCommand>, String> {
     use ashilla::Data;
     let Data::List(entries) = data else {
@@ -696,12 +761,16 @@ fn parse_commands(data: &ashilla::Data) -> Result<Vec<UserCommand>, String> {
             Data::Nil => Vec::new(),
             Data::List(effects) => effects
                 .iter()
-                .map(|effect| match effect {
-                    Data::Sym(s) if s == "fs.read" => Ok(Effect::FsRead),
-                    Data::Sym(s) if s == "buffer.edit" => Ok(Effect::BufferEdit),
-                    other => Err(format!(
-                        "commands: {name}: unknown effect {other}; the effects are fs.read and buffer.edit"
-                    )),
+                .map(|effect| {
+                    let known = match effect {
+                        Data::Sym(s) => effect_named(s),
+                        _ => None,
+                    };
+                    known.ok_or_else(|| {
+                        format!(
+                            "commands: {name}: unknown effect {effect}; the effects are {EFFECT_NAMES}"
+                        )
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?,
             _ => return Err(shape()),
@@ -716,13 +785,13 @@ fn parse_commands(data: &ashilla::Data) -> Result<Vec<UserCommand>, String> {
     Ok(commands)
 }
 
+/// Every effect Ashilla has, and their names for a message.
+const ALL_EFFECTS: &[Effect] = &[Effect::FsRead, Effect::BufferEdit, Effect::BufferOpen];
+pub const EFFECT_NAMES: &str = "fs.read, buffer.edit and buffer.open";
+
 /// The Ashilla effect `name` names, as `commands` and a manifest write it.
 pub fn effect_named(name: &str) -> Option<Effect> {
-    match name {
-        "fs.read" => Some(Effect::FsRead),
-        "buffer.edit" => Some(Effect::BufferEdit),
-        _ => None,
-    }
+    ALL_EFFECTS.iter().copied().find(|e| e.name() == name)
 }
 
 pub fn is_command_name(name: &str) -> bool {
@@ -738,13 +807,9 @@ fn new_session_engine(host: &ashilla::Host) -> Result<ashilla::Package, ashilla:
         memory: SESSION_MEMORY,
         fuel: ashilla::repl::LINE_FUEL,
     };
-    let mut engine = ashilla::Package::new(
-        SESSION_ENGINE,
-        &[Effect::FsRead, Effect::BufferEdit],
-        host,
-        limits,
-    )?;
+    let mut engine = ashilla::Package::new(SESSION_ENGINE, ALL_EFFECTS, host, limits)?;
     engine.grant("files", host.fs_cap())?;
+    engine.grant("buffers", host.open_cap())?;
     Ok(engine)
 }
 
@@ -943,5 +1008,10 @@ mod tests {
     fn effects_are_ae_effects() {
         assert_eq!(ae_effect(Effect::FsRead), AeEffect::ReadFile);
         assert_eq!(ae_effect(Effect::BufferEdit), AeEffect::WriteBuffer);
+        assert_eq!(ae_effect(Effect::BufferOpen), AeEffect::WriteBuffer);
+        for effect in ALL_EFFECTS {
+            assert!(EFFECT_NAMES.contains(effect.name()));
+            assert_eq!(effect_named(effect.name()), Some(*effect));
+        }
     }
 }

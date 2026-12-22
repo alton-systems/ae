@@ -5,9 +5,7 @@
 Accepted (2026-12-22). It is written to be implemented in three parts:
 §2 (where things open), §3 (notifications), §4 (the scratchpad).
 
-§2 is implemented, except for packages (`buffer-open`, the `buffer.open`
-effect and `[[window_rule]]` in `package.toml`), which come in a PR of
-their own. §3 and §4 aren't implemented yet.
+§2 is implemented. §3 and §4 aren't yet.
 
 ## Context
 

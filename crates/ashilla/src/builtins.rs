@@ -79,7 +79,7 @@ builtins! {
     "read-file" => read_file, "narrow" => narrow, "buffer-read" => buffer_read,
     "buffer-selections" => buffer_selections, "buffer-edit" => buffer_edit,
     "buffer-line-count" => buffer_line_count, "buffer-line-of" => buffer_line_of,
-    "buffer-line" => buffer_line,
+    "buffer-line" => buffer_line, "buffer-open" => buffer_open,
 }
 
 fn val(v: Value) -> R {
@@ -1133,4 +1133,20 @@ fn buffer_edit(m: &mut Machine, a: &[Value]) -> R {
         return Err(Fault::internal("buffer-edit reply"));
     };
     val(Value::Int(version as i64))
+}
+
+/// `(buffer-open cap name text)`: shows `text` in the package's own
+/// read-only buffer `name`, opening it or bringing it up to date. It
+/// says what, never where.
+fn buffer_open(m: &mut Machine, a: &[Value]) -> R {
+    want(a, 3, "buffer-open")?;
+    let cap = cap_id(m, a[0], "buffer-open")?;
+    let name = m.str_of(a[1], "buffer-open")?;
+    let text = m.str_of(a[2], "buffer-open")?;
+    m.burn(text.len() as u64 / 16 + 1)?;
+    let request = Request::BufferOpen { name, text };
+    let Reply::Opened = invoke(m, cap, request, "buffer-open")? else {
+        return Err(Fault::internal("buffer-open reply"));
+    };
+    val(Value::Unspecified)
 }

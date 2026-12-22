@@ -83,7 +83,7 @@ quem está editando, não sobre o projeto.
 ### Window rules
 
 A `[[window_rule]]` says where a buffer **a command opens** goes: the
-review, `*messages*`, `*help*`. The buffers you choose
+review, `*messages*`, `*help*`, a package's own. The buffers you choose
 yourself (`* b`, `Alt+b`, `Ctrl+o`) open in the active window, and no
 rule runs.
 
@@ -113,8 +113,9 @@ columns = 80
 | `share` | a name: rules with the same one use the same window | `right`, `left`, `below`, `above` |
 | `focus` | boolean, default `true`: whether opening goes there | all but `here`, which always does |
 
-The first rule that matches wins: yours, in the order you wrote them,
-then the built-in ones, in
+The first rule that matches wins: yours, in the order you wrote them;
+then what a package suggests for the buffer named after it
+(docs/ashilla.md, "The manifest"); then the built-in ones, in
 [`crates/ae-config/window-rules.toml`](../crates/ae-config/window-rules.toml).
 A buffer no rule names opens in the active window. Put the exception
 first; `ae --check-config` warns about a rule that can never match.

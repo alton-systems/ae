@@ -486,3 +486,35 @@ What changed with it:
 - `.github/scripts/check-spdx.py`, in CI's `spdx` job, checks the
   crate's headers and manifests, and that every other crate declares
   GPL-3.0-or-later, as any SPDX header outside the crate must.
+
+## Amendment (2026-12-22): opening buffers
+
+Decision 7 asks for an ADR to grow the language. ADR 0026 §2 ("Where
+things open") decided this one, for a package that has something to
+show: an outline, a report.
+
+- **`(buffer-open cap name text)`** shows `text` in the read-only buffer
+  `*name*`: a new one, or the one the same package opened before,
+  brought up to date. It returns nothing.
+- **It is a new effect, `buffer.open`**, with a capability of its own.
+  `buffer.edit` reaches one buffer the host chose; this one makes
+  buffers, so holding either gives nothing of the other. For permission
+  it is ae's `write-buffer`, which needs no approval: it changes no file
+  and nothing you wrote.
+- **The capability reaches only the holder's own buffers.** A name is
+  lowercase letters, digits and dashes, so never a path; the names of
+  ae's own buffers are refused, open or not; and so is a buffer another
+  package opened. The host checks and logs each use like any other.
+- **It says what, never where.** The function takes no place. The window
+  rules decide: yours, then what the package suggests in `package.toml`
+  for the buffer named after it, then the built-in ones.
+- **It has limits.** ae's copy of the text is outside the package's
+  memory budget (decision 8, "every structure that grows with what a
+  package does"), so an engine has at most 8 buffers open, with at most
+  8 MiB of text each. The builtin burns fuel in proportion to the text.
+
+The buffers open once the call is over, since ae's own state is lent
+while it runs. In ae, the `>(` line and `init.ashl` may use it too, each
+as a package of its own. In the `ashilla` crate it is one more method of
+`Effects`, for any host: what a name may be, and the limits, are the
+editor's.

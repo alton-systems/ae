@@ -70,15 +70,22 @@ impl App {
         Some(Opened { window, origin })
     }
 
-    /// The rule for the buffer at `index`: the first that matches, yours
-    /// before the built-in ones.
+    /// The rule for the buffer at `index`: the first that matches, yours,
+    /// then what a package suggests for its own buffer, then the
+    /// built-in ones.
     fn window_rule_for(&self, index: usize) -> Option<WindowRule> {
         let buffer = &self.buffers[index];
         let name = self.display_name(buffer);
         let kind = buffer.kind.unwrap_or(BufferKind::Package);
+        let suggested = self
+            .official_packages
+            .iter()
+            .filter(|package| buffer.owner.as_ref() == Some(&package.manifest.name))
+            .flat_map(|package| &package.manifest.window_rules);
         self.config
             .window_rules
             .iter()
+            .chain(suggested)
             .chain(ae_config::builtin_window_rules())
             .find(|rule| rule.matches(&name, kind))
             .cloned()
@@ -835,6 +842,142 @@ columns = 25
         assert_eq!(all_shown(&app), ["*messages*"]);
         evaluate_something_long(&mut app);
         assert_eq!(all_shown(&app), ["*messages*", "*ashilla*"]);
+    }
+
+    /// ae with a package `outline`, whose commands open buffers.
+    fn with_outline(app: &mut App) -> crate::packages::Official {
+        let manifest = r#"
+name = "outline"
+version = "0.1.0"
+license = "MIT"
+description = "Opens buffers"
+effects = ["buffer.open", "buffer.edit"]
+commands = ["outline", "second", "theft", "undeclared", "many", "huge"]
+source = "outline.ashl"
+
+[[window_rule]]
+buffer = "*outline*"
+open = "side"
+edge = "left"
+columns = 30
+"#;
+        let source = r#"
+(define (show name text) (buffer-open (map-ref caps 'buffers) name text))
+(define (attempt name) (try (begin (show name "mine") "opened") (lambda (e) (repr e))))
+(define commands
+  (list
+    (list 'outline "" '(buffer.open)
+      (lambda ()
+        (map-set! state 'n (+ 1 (if (map-has? state 'n) (map-ref state 'n) 0)))
+        (show "outline" (string-append "run " (number->string (map-ref state 'n)) "\nline"))))
+    (list 'second "" '(buffer.open) (lambda () (show "second" "text")))
+    (list 'theft "" '(buffer.open)
+      (lambda ()
+        (string-append (attempt "review") (attempt "scratch") (attempt "messages")
+                       (attempt "you") (attempt "/a.txt") (attempt "*x*"))))
+    (list 'undeclared "" '(buffer.edit) (lambda () (show "outline" "text")))
+    (list 'many "" '(buffer.open)
+      (lambda ()
+        (let loop ((i 0))
+          (if (< i 9) (begin (show (string-append "b" (number->string i)) "") (loop (+ i 1)))))))
+    (list 'huge "" '(buffer.open)
+      (lambda ()
+        (let loop ((s "0123456789abcdef") (i 0))
+          (if (< i 20) (loop (string-append s s) (+ i 1)) (show "outline" s)))))))
+"#;
+        let official = crate::packages::Official {
+            manifest: crate::packages::Manifest::parse(manifest).unwrap(),
+            source,
+        };
+        app.official_packages.push(official.clone());
+        official
+    }
+
+    #[test]
+    fn a_package_opens_its_buffer_where_it_suggests_and_updates_it_there() {
+        let mut app = app();
+        let outline = with_outline(&mut app);
+        let text = app.active_window;
+        app.run_package_command(&outline, "outline");
+        assert_eq!(app.status_message(), None);
+        assert_eq!(all_shown(&app), ["*outline*", "[no name]"]);
+        let column = app.active_window;
+        assert_eq!(app.arrangement.left.map(|side| side.columns), Some(30));
+        assert_eq!(app.document().full_text(), "run 1\nline");
+        assert!(app.buffer_read_only_for_window(column));
+
+        // Up to date in its window, with your place in it kept.
+        app.press_keys("k");
+        app.set_active_window(text);
+        app.run_package_command(&outline, "outline");
+        assert_eq!(all_shown(&app), ["*outline*", "[no name]"]);
+        assert_eq!(app.active_window, column);
+        assert_eq!(app.document().full_text(), "run 2\nline");
+        assert_eq!(app.document().cursor_position(app.cursor()).line, 1);
+        app.press_keys("# q q");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        assert_eq!(app.active_window, text);
+    }
+
+    #[test]
+    fn your_rule_wins_over_the_packages_and_it_places_no_other_buffer() {
+        let mut app = app();
+        let outline = with_outline(&mut app);
+        app.run_package_command(&outline, "second");
+        assert_eq!(all_shown(&app), ["*second*"], "no rule names it: here");
+        app.press_keys("# q q");
+        with_rules(
+            &mut app,
+            "[[window_rule]]\nkind = \"package\"\nopen = \"below\"\n",
+        );
+        app.run_package_command(&outline, "outline");
+        assert_eq!(all_shown(&app), ["[no name]", "*outline*"]);
+        assert_eq!(app.arrangement.left, None);
+    }
+
+    #[test]
+    fn a_package_touches_no_buffer_but_its_own() {
+        let mut app = app();
+        let outline = with_outline(&mut app);
+        // One your session opened, which the package didn't.
+        let outcome = app.evaluate_ashilla("(buffer-open (map-ref caps 'buffers) \"you\" \"hi\")");
+        app.show_ashilla_outcome(outcome);
+        assert_eq!(all_shown(&app), ["*you*"]);
+        app.press_keys("# q q");
+        let before: Vec<_> = app.buffers.iter().map(|b| b.uid).collect();
+
+        let (lent, active) = app.lend_to_ashilla();
+        let (outcome, lent) = app
+            .ashilla
+            .run_package(&outline, "theft", "en", lent, active);
+        assert!(lent.shown.is_empty());
+        app.take_back_from_ashilla(lent, None);
+        let crate::ashilla_host::Outcome::Value(ashilla::Data::Str(said)) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(!said.contains("opened"), "{said}");
+        assert_eq!(said.matches("ae's own buffer").count(), 3, "{said}");
+        assert_eq!(said.matches("another package's").count(), 1, "{said}");
+        assert_eq!(said.matches("lowercase letters").count(), 2, "{said}");
+        let after: Vec<_> = app.buffers.iter().map(|b| b.uid).collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn opening_takes_the_effect_and_has_limits() {
+        for (command, said, opened) in [
+            ("undeclared", "buffers", 0),
+            ("many", "already has 8 buffers", 8),
+            ("huge", "too many to show", 0),
+        ] {
+            let mut app = app();
+            let outline = with_outline(&mut app);
+            app.run_package_command(&outline, command);
+            let owned = app.buffers.iter().filter(|b| b.owner.is_some()).count();
+            assert_eq!(owned, opened, "{command}");
+            let message = app.status_message().unwrap_or_default();
+            assert!(message.contains(said), "{command}: {message}");
+        }
     }
 
     #[test]
