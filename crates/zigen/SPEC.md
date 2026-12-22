@@ -1205,6 +1205,7 @@ answer that. In Insert `?` is text.
 | `g c` | ir para uma posição em caracteres |
 | `g f` | ir para a definição de uma função (LSP) |
 | `Espaço t` | falar com a IA (a "tia") |
+| `* .` | the command history (planned 21/12/2026): the commands that ran, yours and an agent's, with author and effect; `Enter` runs one again. `.` is repeat, so `* .` reads as "the list of what can be repeated". Not in the keymap yet, and not to be used for anything else |
 | `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `#` and `# q` are windows and never collide with these |
 | `# ! q` | reopen the last closed window: not close (§3). Unlike the rest of this table it is in the keymap, `{ reserved = "reopen-window" }` in `[prefixes.windows-not]`, so the hint after `# !` and `? # ! q` show it, marked reserved |
 

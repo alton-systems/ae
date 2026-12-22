@@ -9,8 +9,12 @@
 use ae_commands::Effect;
 use ae_keys::{Action, Binding, CommandTarget, SystemAction, Verb};
 
+/// A host command's effects are the host's to tell
+/// (`App::explain_command`); here it is `Pure`, the one a command that
+/// declares none has.
 pub fn effect_of(target: &CommandTarget) -> Effect {
     match target {
+        CommandTarget::Host(_) => Effect::Pure,
         CommandTarget::System(action) => of_system(*action),
         CommandTarget::Modal(binding) => match binding {
             Binding::Action(action) => of_action(*action),

@@ -1053,6 +1053,21 @@ pub struct CatalogEntry {
 pub enum CommandTarget {
     Modal(Binding),
     System(SystemAction),
+    /// A command the host registered while running ([`HostCommand`]):
+    /// the machine lists it, and the host runs it by its name.
+    Host(String),
+}
+
+/// A command the host adds to the catalog while running — one a script
+/// defined, say. It has no key of its own (a keymap can't name it yet),
+/// so the palette and the command line reach it by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostCommand {
+    pub name: String,
+    pub description: String,
+    /// Its palette area, after the key system's own: the title is the
+    /// catalog key `palette-group-<group>`.
+    pub group: String,
 }
 
 /// Fills `PendingHint::entries`' third field with `false`, for hints
@@ -1090,6 +1105,8 @@ pub struct Machine {
     /// The last keys asked about, already resolved
     /// ([`Machine::explanation`]).
     explained: Option<Reading>,
+    /// What the host registered ([`Machine::set_host_commands`]).
+    host_commands: Vec<HostCommand>,
 }
 
 impl Machine {
@@ -1109,7 +1126,22 @@ impl Machine {
             last_altering_compound: None,
             multiple_cursors: false,
             explained: None,
+            host_commands: Vec::new(),
         }
+    }
+
+    /// Replaces the host's commands. One named like a command of the
+    /// key system is left out: the key system's name wins.
+    pub fn set_host_commands(&mut self, commands: Vec<HostCommand>) {
+        let taken = all_command_names();
+        self.host_commands = commands
+            .into_iter()
+            .filter(|command| !taken.contains(&command.name.as_str()))
+            .collect();
+    }
+
+    pub fn host_commands(&self) -> &[HostCommand] {
+        &self.host_commands
     }
 
     /// Tells the machine whether the active window has more than one
@@ -1324,7 +1356,8 @@ impl Machine {
     }
 
     pub fn command_catalog(&self, catalog: &ae_translations::Catalog) -> Vec<CatalogEntry> {
-        self.keymap
+        let mut entries: Vec<CatalogEntry> = self
+            .keymap
             .catalog(self.state, catalog)
             .into_iter()
             .map(|mut entry| {
@@ -1334,7 +1367,18 @@ impl Machine {
                 entry.group = self.groups.of(&entry.name);
                 entry
             })
-            .collect()
+            .collect();
+        entries.extend(self.host_commands.iter().map(|command| CatalogEntry {
+            name: command.name.clone(),
+            description: command.description.clone(),
+            keys: Vec::new(),
+            ctrl: false,
+            destructive: false,
+            target: Some(CommandTarget::Host(command.name.clone())),
+            group: Some(crate::CommandGroup::after_the_key_system(&command.group)),
+            aliases: Vec::new(),
+        }));
+        entries
     }
 
     /// The other commands of the prefix that binds `command`, as
@@ -2163,6 +2207,29 @@ mod tests {
 
     fn zigen_on(layout: Layout) -> Machine {
         Machine::new(&KeySystem::load(crate::key_system::ZIGEN), layout)
+    }
+
+    #[test]
+    fn host_commands_join_the_catalog_after_the_key_system_and_never_shadow_it() {
+        let mut machine = zigen();
+        let command = |name: &str| HostCommand {
+            name: name.to_string(),
+            description: format!("{name}!"),
+            group: "yours".to_string(),
+        };
+        machine.set_host_commands(vec![command("shout"), command("save")]);
+        let catalog = machine.command_catalog(&english_catalog());
+        let shout = catalog.iter().find(|e| e.name == "shout").expect("listed");
+        assert_eq!(shout.target, Some(CommandTarget::Host("shout".into())));
+        assert!(shout.keys.is_empty());
+        let groups: Vec<_> = catalog.iter().filter_map(|e| e.group.clone()).collect();
+        assert_eq!(groups.iter().max().unwrap().name, "yours");
+        let saves: Vec<_> = catalog.iter().filter(|e| e.name == "save").collect();
+        assert_eq!(saves.len(), 1);
+        assert_eq!(
+            saves[0].target,
+            Some(CommandTarget::System(SystemAction::Save))
+        );
     }
 
     /// The embedded English catalog, no override — every test that

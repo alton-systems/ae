@@ -15,6 +15,16 @@ pub struct CommandGroup {
     pub name: String,
 }
 
+impl CommandGroup {
+    /// A group of the host's own, after every group of the key system.
+    pub fn after_the_key_system(name: &str) -> CommandGroup {
+        CommandGroup {
+            position: usize::MAX,
+            name: name.to_string(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct RawGroups {
     group: Vec<RawGroup>,
