@@ -66,6 +66,58 @@ impl Data {
     }
 }
 
+/// The written form, as `repr` gives it inside a package. A list
+/// from the host is always proper, so no dot.
+impl std::fmt::Display for Data {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let items = |f: &mut std::fmt::Formatter<'_>, xs: &[Data]| {
+            for (i, x) in xs.iter().enumerate() {
+                if i > 0 {
+                    f.write_str(" ")?;
+                }
+                write!(f, "{x}")?;
+            }
+            Ok(())
+        };
+        match self {
+            Data::Unspecified => f.write_str("#<unspecified>"),
+            Data::Nil => f.write_str("()"),
+            Data::Bool(true) => f.write_str("#t"),
+            Data::Bool(false) => f.write_str("#f"),
+            Data::Int(n) => write!(f, "{n}"),
+            Data::Sym(s) => f.write_str(s),
+            Data::Str(s) => {
+                f.write_str("\"")?;
+                for c in s.chars() {
+                    match c {
+                        '"' => f.write_str("\\\"")?,
+                        '\\' => f.write_str("\\\\")?,
+                        '\n' => f.write_str("\\n")?,
+                        '\t' => f.write_str("\\t")?,
+                        '\r' => f.write_str("\\r")?,
+                        '\0' => f.write_str("\\0")?,
+                        c => write!(f, "{c}")?,
+                    }
+                }
+                f.write_str("\"")
+            }
+            Data::List(xs) => {
+                f.write_str("(")?;
+                items(f, xs)?;
+                f.write_str(")")
+            }
+            Data::Vector(xs) => {
+                f.write_str("#(")?;
+                items(f, xs)?;
+                f.write_str(")")
+            }
+            Data::Map(entries) => write!(f, "#<map of {}>", entries.len()),
+            Data::Cap(_) => f.write_str("#<capability>"),
+            Data::Procedure(_) => f.write_str("#<procedure>"),
+        }
+    }
+}
+
 /// A capability held by one package. Its fields are private: the host
 /// can't forge one either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

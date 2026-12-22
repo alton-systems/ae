@@ -143,6 +143,13 @@ pub struct Buffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BufferUid(u64);
 
+#[cfg_attr(not(test), allow(dead_code))]
+impl BufferUid {
+    pub(crate) fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 /// A process-wide counter: buffer uids and the most-recently-used
 /// order both come from it, so both only ever grow.
 fn next_stamp() -> u64 {
@@ -541,6 +548,10 @@ pub struct Prompt {
 
 pub struct App {
     pub buffers: Vec<Buffer>,
+    /// Your session's Ashilla engine, for `>(`, made on first use
+    /// (docs/decisions/0025-ashilla-for-the-light-tier.md).
+    #[cfg_attr(not(test), allow(dead_code))]
+    ashilla: crate::ashilla_host::Session,
     /// Every open window, keyed by a monotonic id — docs/decisions/
     /// 0015-windows.md §1. More than one window may point at the
     /// same `buffers` entry, each with its own cursor/scroll.
@@ -829,6 +840,7 @@ impl App {
             start_screen: None,
             pick_list: None,
             answer: None,
+            ashilla: crate::ashilla_host::Session::default(),
         }
     }
 
@@ -2847,6 +2859,45 @@ impl App {
     /// `ArgSpec` despacha direto, igual a selecionar esse nome na
     /// paleta sem argumento (`execute_catalog_command`); um nome que
     /// não bate com nada mostra erro, sem fechar.
+    /// `>(` evaluates its line here (the next step); until then only
+    /// the tests call it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    /// Runs `source` in the session engine, with ae's buffers lent to
+    /// Ashilla's host for the call, and enters what it edited into the
+    /// history.
+    fn evaluate_ashilla(&mut self, source: &str) -> crate::ashilla_host::Outcome {
+        let active = self.buffers[self.active_buffer_index()].uid.raw();
+        let lent = crate::ashilla_host::Lent {
+            buffers: std::mem::take(&mut self.buffers),
+            project_root: self.project_root().map(Path::to_path_buf),
+            history_dir: self.history_dir(),
+            applied: Vec::new(),
+        };
+        let (outcome, lent) = self.ashilla.eval(source, lent, active);
+        self.buffers = lent.buffers;
+        self.enter_ashilla_edits(lent.applied);
+        outcome
+    }
+
+    /// Each edit an Ashilla call made, as any other edit: windows
+    /// follow it, undo knows its author, the journal records it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn enter_ashilla_edits(&mut self, applied: Vec<crate::ashilla_host::Applied>) {
+        for edit in applied {
+            let Some(index) = self.buffers.iter().position(|b| b.uid.raw() == edit.buffer) else {
+                continue;
+            };
+            self.propagate_changes(index, &edit.changes, None);
+            if edit.author != Author::User {
+                let buffer = &mut self.buffers[index];
+                let revision = buffer.document.undo_revision();
+                buffer.undo_authors.insert(revision, edit.author.clone());
+            }
+            let file = history_key(&self.buffers[index].document);
+            self.journal_group_by(edit.author, file, "ashilla", edit.changes);
+        }
+    }
+
     fn execute_command_line_name(&mut self) {
         let Some(command_line) = &self.command_line else {
             return;
@@ -16500,5 +16551,109 @@ mod tests {
                 assert_ne!(app.catalog().get(key), key, "{language}: {}", entry.name);
             }
         }
+    }
+
+    // --- ae's host for Ashilla ---
+
+    fn evaluate(app: &mut App, source: &str) -> Result<String, String> {
+        match app.evaluate_ashilla(source) {
+            crate::ashilla_host::Outcome::Value(value) => Ok(value.to_string()),
+            crate::ashilla_host::Outcome::Failed(message) => Err(message),
+            crate::ashilla_host::Outcome::Bug(message) => panic!("a VM bug: {message}"),
+        }
+    }
+
+    const EDIT_FIRST_CHAR: &str = "(let ((b (map-ref caps 'buffer))) \
+        (buffer-edit b (car (buffer-read b)) '((0 1 \"J\"))))";
+
+    #[test]
+    fn an_ashilla_edit_is_yours_journaled_and_undoable() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project.path(), state_home.path());
+        type_text(&mut app, "hello");
+
+        assert_eq!(evaluate(&mut app, EDIT_FIRST_CHAR).unwrap(), "6");
+        assert_eq!(text(&app), "Jello");
+        let entries = journal_entries(&history_dir);
+        let last = entries.last().unwrap();
+        assert_eq!(last.author, Author::User);
+        assert_eq!(last.command, "ashilla");
+        assert_eq!((last.removed.as_str(), last.inserted.as_str()), ("h", "J"));
+
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn a_stale_ashilla_edit_changes_nothing() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, "hello");
+        let message = evaluate(
+            &mut app,
+            "(buffer-edit (map-ref caps 'buffer) 0 '((0 1 \"J\")))",
+        )
+        .unwrap_err();
+        assert!(message.contains("stale edit"), "{message}");
+        assert_eq!(text(&app), "hello");
+    }
+
+    #[test]
+    fn ashilla_reads_the_project_and_asks_before_reading_outside_it() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("inside.txt"), "in").unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "out").unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project.path(), state_home.path());
+        let relative = |path: &Path| {
+            let path = path.canonicalize().unwrap();
+            let root = path.ancestors().last().unwrap().to_path_buf();
+            path.strip_prefix(root).unwrap().display().to_string()
+        };
+
+        let inside = relative(&project.path().join("inside.txt"));
+        let read = |path: &str| format!("(read-file (map-ref caps 'files) \"{path}\")");
+        assert_eq!(evaluate(&mut app, &read(&inside)).unwrap(), "\"in\"");
+
+        let secret = relative(&outside.path().join("secret.txt"));
+        let message = evaluate(&mut app, &read(&secret)).unwrap_err();
+        assert!(message.contains("needs approval"), "{message}");
+        let decisions = ae_history::read_permission_decisions(&history_dir).unwrap();
+        let last = decisions.last().unwrap();
+        assert_eq!(last.effect, "read-outside-project");
+        assert_eq!(last.session, crate::ashilla_host::SESSION_ENGINE);
+        assert_eq!(last.decision, ae_history::PermissionDecision::Denied);
+    }
+
+    #[test]
+    fn ashilla_cannot_edit_a_read_only_buffer() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.open_sponsor_page();
+        let before = text(&app);
+        let message = evaluate(&mut app, EDIT_FIRST_CHAR).unwrap_err();
+        assert!(message.contains("read-only"), "{message}");
+        assert_eq!(text(&app), before);
+    }
+
+    #[test]
+    fn a_kept_buffer_capability_still_names_its_own_buffer() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, "first");
+        evaluate(
+            &mut app,
+            "(define (keep) (map-set! state 'b (map-ref caps 'buffer)))",
+        )
+        .unwrap();
+        evaluate(&mut app, "(keep)").unwrap();
+        app.open_sponsor_page();
+        // `buffer` now names the sponsor page; the kept one is still
+        // the first buffer.
+        let kept =
+            "(let ((b (map-ref state 'b))) (buffer-edit b (car (buffer-read b)) '((0 0 \">\"))))";
+        evaluate(&mut app, kept).unwrap();
+        assert!(app.buffers[0].document.full_text().starts_with(">first"));
     }
 }
