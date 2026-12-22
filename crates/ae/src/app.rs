@@ -13379,56 +13379,55 @@ mod tests {
         );
     }
 
-    #[test]
-    fn benchmark_simples_rolar_e_digitar_num_markdown_de_1mb_e_rapido() {
-        // Item 7 do roadmap: "calcule a quebra só para a região
-        // visível... nunca do arquivo inteiro a cada frame" — não é
-        // um benchmark de verdade (o projeto não usa `criterion`, ver
-        // o mesmo tipo de teste em ae-syntax), só uma rede de
-        // segurança contra rolar/digitar voltarem a custar o tamanho
-        // do arquivo inteiro.
-        let dir = tempfile::tempdir().expect("diretório temporário");
-        let path = dir.path().join("livro.md");
-        let paragraph = "palavra ".repeat(200); // ~1600 bytes por parágrafo
-        let mut content = String::with_capacity(1_100_000);
-        while content.len() < 1_000_000 {
+    /// Scrolling and typing at the end of a Markdown file of `bytes`
+    /// bytes in an 80x40 window: how many lines they laid out.
+    fn lines_laid_out_scrolling_and_typing(bytes: usize) -> usize {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("book.md");
+        let paragraph = "word ".repeat(320); // ~1600 bytes a paragraph
+        let mut content = String::with_capacity(bytes + 2_000);
+        while content.len() < bytes {
             content.push_str(paragraph.trim_end());
             content.push_str("\n\n");
         }
         fs::write(&path, &content).unwrap();
-
-        let mut app = App::with_layout(
-            Document::open(&path).expect("abrir livro.md"),
-            Layout::Qwerty,
-        );
-        assert!(app.effective_wrap(), "livro.md deveria quebrar (wrap=auto)");
-
+        let mut app =
+            App::with_layout(Document::open(&path).expect("open book.md"), Layout::Qwerty);
+        assert!(app.effective_wrap(), "book.md wraps (wrap=auto)");
         {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.move_to_buffer_end(cursor);
         }
         app.ensure_cursor_visible_for_window(app.active_window, 80, 40);
 
-        let start = std::time::Instant::now();
-        // "rolar": recalcula as linhas visuais da tela, como
-        // `ui::draw` faria a cada frame.
+        crate::wrap::take_lines_laid_out();
+        // Scrolling: the visual lines of the screen, worked out again,
+        // as `ui::draw` does every frame.
         for _ in 0..20 {
             app.ensure_cursor_visible_for_window(app.active_window, 80, 40);
             let _ = app.visible_visual_rows_for_window(app.active_window, 80, 40);
         }
-        // "digitar": uma inserção de verdade, no fim do arquivo.
+        // Typing: a real insertion, at the end of the file.
         {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.insert_char(cursor, '!');
         }
         app.ensure_cursor_visible_for_window(app.active_window, 80, 40);
         let _ = app.visible_visual_rows_for_window(app.active_window, 80, 40);
-        let elapsed = start.elapsed();
+        crate::wrap::take_lines_laid_out()
+    }
 
-        assert!(
-            elapsed < std::time::Duration::from_millis(150),
-            "rolar e digitar num markdown de 1 MB levou {elapsed:?} — deveria ser imperceptível"
-        );
+    #[test]
+    fn scrolling_and_typing_lay_out_the_screen_not_the_file() {
+        // Roadmap item 7: wrap only the visible region, never the whole
+        // file every frame. Counted, not timed: a count doesn't change
+        // when the machine is busy, as under the whole test suite.
+        let small = lines_laid_out_scrolling_and_typing(100_000);
+        let large = lines_laid_out_scrolling_and_typing(1_000_000);
+        assert!(small > 0, "the screen was laid out");
+        assert_eq!(large, small, "a 1 MB file costs what a 100 KB one does");
+        // 21 frames of a 40-row screen, paragraphs of 21 rows each.
+        assert!(large <= 21 * 40, "{large} lines laid out for 21 frames");
     }
 
     // docs/decisions/0015-windows.md — windows and splits.
