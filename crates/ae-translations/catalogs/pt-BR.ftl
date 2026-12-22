@@ -233,6 +233,18 @@ config-error-expected-style-bool = { $scope }.{ $field }: esperava um booleano
 config-error-invalid-hex-color = { $scope }.{ $field }: esperava uma cor no formato "#RRGGBB", recebeu { $value }
 config-error-reserved-color = o escopo { $scope } do tema usa uma cor reservada pra estado (#{ $hex }) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
 config-error-suggestion = (você quis dizer { $name }?)
+config-error-window-rule-expected-tables = window_rule: esperava tabelas, cada uma sob [[window_rule]]
+config-error-window-rule-unknown-field = window_rule: campo desconhecido: { $field }
+config-error-window-rule-unknown-value = window_rule.{ $field }: valor desconhecido { $value } — use um destes: { $known }
+config-error-window-rule-buffer-name = window_rule.buffer: { $value } não é um buffer que o ae ou um pacote abre — escreva o nome como aparece, *review*
+config-error-window-rule-buffer-and-kind = window_rule: buffer e kind juntos — use só um
+config-error-window-rule-no-buffer-or-kind = window_rule: falta buffer ou kind
+config-error-window-rule-missing-open = window_rule: falta open
+config-error-window-rule-missing-edge = window_rule: open = "side" precisa de edge, "left" ou "right"
+config-error-window-rule-unused-field = window_rule: open = "{ $open }" não usa { $field }
+config-error-window-rule-not-available-yet = window_rule: open = "{ $open }" ainda não está disponível
+config-error-window-rule-review-in-scratchpad = window_rule: a revisão não pode ir para o scratchpad
+config-error-window-rule-never-matches = window_rule: esta regra nunca vale — a da linha { $line } já pega os buffers dela
 
 # ae_config::OptionProblem — mesmas chaves do bloco de en.ftl.
 config-error-expected-bool = { $key }: esperava um booleano (true ou false)

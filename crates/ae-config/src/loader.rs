@@ -18,7 +18,8 @@ use crate::config::Config;
 use crate::error::{ConfigError, ConfigErrorKind};
 use crate::theme::Theme;
 use crate::value::OptionValue;
-use crate::{keymap_layer, paths, theme, toml_parse};
+use crate::window_rules::ParsedRules;
+use crate::{keymap_layer, paths, theme, toml_parse, window_rules};
 
 /// O que uma carga completa produz, depois de validar tudo.
 #[derive(Debug)]
@@ -78,12 +79,30 @@ pub fn load(
     let user_keymap_path = user_dir.map(|dir| dir.join("keymap.toml"));
     let user_theme_path = user_dir.map(|dir| dir.join("theme.toml"));
 
+    let mut window_rules = ParsedRules::default();
     if let Some(path) = &user_config_path
         && let Some(source) = read_if_exists(path, &mut fatal_errors)
     {
-        match toml_parse::parse_config_toml(path, &source, false) {
-            Ok(parsed) => values.extend(parsed),
-            Err(mut parse_errors) => fatal_errors.append(&mut parse_errors),
+        let options = toml_parse::parse_config_toml(path, &source, false);
+        let rules = window_rules::parse_window_rules(path, &source);
+        match (options, rules) {
+            (Ok(parsed), Ok(rules)) => {
+                values.extend(parsed);
+                window_rules = rules;
+            }
+            (Err(mut errors), Ok(_)) | (Ok(_), Err(mut errors)) => {
+                fatal_errors.append(&mut errors);
+            }
+            (Err(mut errors), Err(rule_errors)) => {
+                // A file that isn't TOML fails both ways, with the one
+                // error.
+                let not_toml = |error: &ConfigError| {
+                    matches!(*error.kind, ConfigErrorKind::InvalidToml { .. })
+                };
+                errors.extend(rule_errors.into_iter().filter(|error| !not_toml(error)));
+                errors.sort_by_key(|error| (error.line, error.column));
+                fatal_errors.append(&mut errors);
+            }
         }
     }
 
@@ -98,7 +117,7 @@ pub fn load(
     // Camada de projeto: isolada de propósito (ADR 0007 §3/§4) — os
     // erros dela vão pra um balde próprio, nunca pra `fatal_errors`,
     // e só os valores dela (nunca os do usuário) somem se ela falhar.
-    let mut warnings = Vec::new();
+    let mut warnings = window_rules.warnings;
     let project_config_path = project_root.map(paths::project_config_path);
     if let Some(path) = &project_config_path
         && let Some(source) = read_if_exists(path, &mut warnings)
@@ -143,8 +162,11 @@ pub fn load(
         return Err(fatal_errors);
     }
 
+    let mut config = Config::from_values(&values);
+    config.window_rules = window_rules.rules;
+
     Ok(Loaded {
-        config: Config::from_values(&values),
+        config,
         keymap,
         theme: theme.expect("sem erros fatais, o tema deveria ter carregado"),
         warnings,
@@ -237,6 +259,28 @@ mod tests {
 
         let errors = load_zigen(Some(user_dir.path()), None).expect_err("deveria recusar");
         assert_eq!(errors.len(), 1);
+    }
+
+    #[test]
+    fn window_rules_load_with_the_options_and_their_errors_come_in_order() {
+        let user_dir = tempfile::tempdir().unwrap();
+        let path = user_dir.path().join("config.toml");
+        let rule = "[[window_rule]]\nbuffer = \"*help*\"\nopen = \"below\"\n";
+        fs::write(&path, format!("tab_width = 2\n\n{rule}\n{rule}")).unwrap();
+        let loaded = load_zigen(Some(user_dir.path()), None).unwrap();
+        assert_eq!(loaded.config.tab_width, 2);
+        assert_eq!(loaded.config.window_rules.len(), 2);
+        assert_eq!(loaded.warnings.len(), 1, "the second never matches");
+        assert_eq!(loaded.warnings[0].line, Some(7));
+
+        fs::write(&path, format!("tab_width = 99\n\n{rule}size = 5\n")).unwrap();
+        let errors = load_zigen(Some(user_dir.path()), None).unwrap_err();
+        let lines: Vec<_> = errors.iter().map(|error| error.line).collect();
+        assert_eq!(lines, vec![Some(1), Some(6)]);
+
+        fs::write(&path, "[[window_rule]\n").unwrap();
+        let errors = load_zigen(Some(user_dir.path()), None).unwrap_err();
+        assert_eq!(errors.len(), 1, "one error, not one for each reading");
     }
 
     #[test]

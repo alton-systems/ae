@@ -248,6 +248,18 @@ config-error-expected-style-bool = { $scope }.{ $field }: expected a boolean
 config-error-invalid-hex-color = { $scope }.{ $field }: expected a color in "#RRGGBB" format, got { $value }
 config-error-reserved-color = theme scope { $scope } uses a color reserved for state (#{ $hex }) — see docs/decisions/0010-destaque-de-sintaxe.md §4
 config-error-suggestion = (did you mean { $name }?)
+config-error-window-rule-expected-tables = window_rule: expected tables, each under [[window_rule]]
+config-error-window-rule-unknown-field = window_rule: unknown field: { $field }
+config-error-window-rule-unknown-value = window_rule.{ $field }: unknown value { $value } — use one of { $known }
+config-error-window-rule-buffer-name = window_rule.buffer: { $value } isn't a buffer ae or a package opens — write its name as shown, *review*
+config-error-window-rule-buffer-and-kind = window_rule: buffer and kind together — use one
+config-error-window-rule-no-buffer-or-kind = window_rule: missing buffer or kind
+config-error-window-rule-missing-open = window_rule: missing open
+config-error-window-rule-missing-edge = window_rule: open = "side" needs edge, "left" or "right"
+config-error-window-rule-unused-field = window_rule: open = "{ $open }" has no use for { $field }
+config-error-window-rule-not-available-yet = window_rule: open = "{ $open }" is not available yet
+config-error-window-rule-review-in-scratchpad = window_rule: the review can't go to the scratchpad
+config-error-window-rule-never-matches = window_rule: this rule never matches — the one on line { $line } already takes its buffers
 
 # ae_config::OptionProblem — a config.toml option's own value
 # problem; ConfigErrorKind::Option wraps one of these with the

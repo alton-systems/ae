@@ -4,6 +4,7 @@ use ae_keys::Layout;
 
 use crate::spec;
 use crate::value::OptionValue;
+use crate::window_rules::WindowRule;
 
 /// Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) —
 /// `Auto` decide pela extensão do arquivo (ligada em `.md`/`.txt`,
@@ -71,6 +72,10 @@ pub struct Config {
     /// Whether `*scratch*` exists from startup, as in Emacs
     /// (crates/zigen/SPEC.md §5.17) — read once, in `ae`'s `main`.
     pub scratch_at_start: bool,
+    /// Your `[[window_rule]]`s, in the order you wrote them
+    /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
+    /// They go before [`crate::builtin_window_rules`].
+    pub window_rules: Vec<WindowRule>,
 }
 
 impl Default for Config {
@@ -125,6 +130,7 @@ impl Config {
             dim_inactive_windows,
             start_screen,
             scratch_at_start,
+            window_rules: Vec::new(),
         }
     }
 }
