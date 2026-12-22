@@ -14,6 +14,7 @@ hoje — nada muda até você criar um dos arquivos abaixo.
 $XDG_CONFIG_HOME/ae/config.toml    # opções de comportamento, usuário
 $XDG_CONFIG_HOME/ae/keymap.toml    # atalhos, usuário
 $XDG_CONFIG_HOME/ae/theme.toml     # destaque de sintaxe, usuário
+$XDG_CONFIG_HOME/ae/init.ashl      # your own commands, in Ashilla (below)
 <raiz-do-projeto>/.ae/config.toml  # opções de comportamento, projeto (restrito)
 ```
 
@@ -25,6 +26,7 @@ o diretório onde o ae foi iniciado.
 
 **Não existe `keymap.toml` nem `theme.toml` de projeto.** Atalhos e
 destaque de sintaxe são seus, não do código que você está editando.
+Nor is there a project `init.ashl`: a project can't run code in ae.
 
 ## Ordem de prioridade
 
@@ -453,6 +455,22 @@ muda**, e o erro aparece na echo area; sem erro, a configuração nova
 (keymap e/ou tema, o que tiver mudado) entra em vigor na hora, sem
 precisar reiniciar o ae.
 
+## `init.ashl`
+
+Your own configuration in Ashilla, ae's small Lisp
+(docs/decisions/0025-ashilla-for-the-light-tier.md). It defines
+commands that enter ae's catalog, with a description and their
+declared effects: they appear in the palette (`* Space`), under "Yours
+(init.ashl)", on the `>` line, and in `? Space`. How to write one is in
+[docs/ashilla.md](ashilla.md), "init.ashl".
+
+It is not read when ae starts: it loads the first time something needs
+its commands (the palette, `? Space`, a name on the `>` line). Unlike
+the TOML layers, it isn't all or nothing with them: an error in
+`init.ashl` is a message in the echo area, ae runs on without your
+commands, and the rest of the configuration is untouched. Saving it
+from ae loads it again. `ae --no-config` doesn't read it.
+
 ## Coming from nas
 
 The editor was called nas until 2026-12-15. The first time `ae` runs,
@@ -498,7 +516,7 @@ se você versiona sua configuração).
 ## `ae --no-config`
 
 Abre ignorando `config.toml`, `keymap.toml`, `theme.toml`,
-`.ae/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
+`init.ashl`, `.ae/config.toml` e a pasta de sobrescrita `i18n/` por completo — só
 o padrão embutido do ae (inglês, no caso do catálogo de interface),
 como se nenhum arquivo de configuração existisse. Nenhum deles é
 lido, nem validado.

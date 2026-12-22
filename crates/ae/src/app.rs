@@ -17332,6 +17332,21 @@ mod tests {
         assert!(app.modal.host_commands().is_empty());
     }
 
+    /// The example in docs/ashilla.md, "init.ashl".
+    #[test]
+    fn the_init_ashl_example_in_the_docs_quotes_every_line() {
+        let docs = include_str!("../../../docs/ashilla.md");
+        let section = &docs[docs.find("## init.ashl").unwrap()..];
+        let start = section.find("```scheme\n").unwrap() + "```scheme\n".len();
+        let source = &section[start..start + section[start..].find("```").unwrap()];
+        let (mut app, _config) = app_with_init(source);
+        type_lines(&mut app, &["one", "two"]);
+        app.press_keys(">");
+        type_str(&mut app, "quote-lines");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(text(&app), "> one\n> two");
+    }
+
     #[test]
     fn without_init_ashl_nothing_is_said() {
         let config = tempfile::tempdir().unwrap();

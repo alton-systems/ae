@@ -256,6 +256,16 @@ are the user's; the notice that the amendments below put in ADRs 0013
 and 0014 (`command-line-ashilla-not-implemented`) is gone, and `(` at
 the start of the empty palette opens that line.
 
+**Progress (2026-12-21, phase 6a, part 2b).** `init.ashl` loads on
+first need from the user's configuration directory, in an engine of its
+own; its commands are data (`commands`), enter the catalog through a
+generic `CommandTarget::Host` in ae-keys, and hold only the
+capabilities of the effects they declare, granted for one run. `,`
+evaluates in `.ashl` buffers and `*scratch*`, in the session's engine;
+`Alt+y` and the terminal's paste reach every text line, and several
+expressions pasted into `>(` evaluate in order. The first official
+package, with its `package.toml`, is still to come.
+
 ### The name
 
 The language is **Ashilla**: "the Ashilla programming language".
