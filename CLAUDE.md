@@ -79,7 +79,8 @@ uma ADR própria decida o contrário.
   Lisp VM, in safe Rust, with source files ending in `.ashl`. ae's own
   packages may run in-process; third-party packages go to the heavy
   tier until the ADR's decision 8 is met. The VM is the `ashilla`
-  crate (`crates/ashilla`), std only and `#![forbid(unsafe_code)]`.
+  crate (`crates/ashilla`), std only and `#![forbid(unsafe_code)]`;
+  `docs/ashilla.md` describes the language for people who write it.
   ae doesn't embed it yet: that is phase 6a's second part.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
