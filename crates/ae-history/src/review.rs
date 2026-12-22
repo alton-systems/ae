@@ -243,10 +243,13 @@ pub fn hunk_origin(
     // cair no mesmo segundo por coincidência, uma atribuição de mais
     // — aceitável, mesma ordem de limitação que outros números de
     // resolução por segundo já têm no histórico (ADR 0005 §5).
-    for entry in entries
-        .into_iter()
-        .filter(|entry| entry.ts_start >= since_ts)
-    {
+    //
+    // By when an entry ended, not started: the journal starts a new one
+    // at each checkpoint (`Journal::close_at_new_checkpoint`), but it
+    // can only see a checkpoint once it is on disk, and `since_ts` is
+    // from before its files were read. An entry that spans `since_ts`
+    // has a key from that moment, which the checkpoint may not have.
+    for entry in entries.into_iter().filter(|entry| entry.ts_end >= since_ts) {
         let from = entry.from;
         let to = entry.to;
         let inserted_len = entry.inserted.chars().count();
@@ -599,6 +602,25 @@ mod tests {
         assert_eq!(authors.len(), 2);
         assert!(authors.contains(&ai("s1")));
         assert!(authors.contains(&Author::User));
+    }
+
+    /// Typing that goes on while a checkpoint is being written, and stops
+    /// before it is on disk: one entry, from before it to after its time.
+    #[test]
+    fn a_key_typed_while_the_checkpoint_is_written_keeps_its_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let checkpoint_time = 101;
+        for (now, at, text) in [(100, 0, "a"), (checkpoint_time, 1, "b")] {
+            journal
+                .record(now, Author::User, "insert", "f.txt", at, at, "", text)
+                .unwrap();
+        }
+        crate::checkpoint::create(dir.path(), "c", ai("s1"), checkpoint_time, true, &[]).unwrap();
+        journal.flush(102).unwrap();
+
+        let authors = attribute_hunk(dir.path(), "f.txt", checkpoint_time, (0, 2)).unwrap();
+        assert_eq!(authors, vec![Author::User]);
     }
 
     #[test]
