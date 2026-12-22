@@ -456,7 +456,7 @@ amendment):
 |---|---|---|
 | `# Enter` | **zoom** the active window (full screen; again restores the layout and its proportions) | `Enter` goes into what is here |
 | `# q` + `j` `;` `k` `l` or `1`–`9` | close another window (the close prefix, below) | **q**uit, as in `Ctrl+q` |
-| `# q q` | close this window (its buffer stays open) | doubled = "this" (§3) |
+| `# q q` | close this window (its buffer stays open); in one ae opened a buffer in, undo that (below) | doubled = "this" (§3) |
 | `# 1`–`# 9` | go to the window showing that number | the number is the window's name |
 | `# q !` | close every window but this one (the close prefix, below) | `!` in the target position: not this one (§3) |
 | `# ! q` | reopen the last closed window — reserved, not implemented (§6) | `!` before the action: not close |
@@ -476,6 +476,19 @@ move. There is no resize mode any more. Its four commands
 `resize-shrink-height`), which pick the axis and can reach an outer
 split, stay in the palette and on the command line, without a key, and
 say so when there is no border on that axis.
+
+**What ae opened** (the review, `*messages*`, `*help*`...) goes where a
+`[[window_rule]]` says (docs/config.md, "Window rules"), and closing the
+window with `# q q` undoes that: a window made for the buffer goes, and
+focus goes back to the window you came from; the active window, where a
+rule reused it, shows again the buffer it had, where you were in it. The
+next `# q q` is an ordinary close. Choosing another buffer there (`* b`,
+`Alt+b`, `Ctrl+o`) makes the window an ordinary one.
+
+A rule can also put a buffer in a **side column**, on the left or right
+edge. It has a number and `Alt+j`/`Alt+;` reach it, like any window, but
+it isn't one of the splits: `/` and a direction, `# /`, `# +`, `# -` and
+`# q !` don't work from it, and say so.
 
 Right after `#`, every window shows its number, the same one `# q`
 shows (below); `# 2` goes there. A lone window shows none: there is
@@ -754,7 +767,9 @@ buffer somente leitura com os trechos alterados de uma sessão de IA
 (docs/decisions/0008-modo-de-revisao.md). Aberto por `@ h`
 (§5.14) ou `* h` (§5.15), nunca por uma tecla do próprio Visual, numa janela
 nova ao lado da ativa (docs/decisions/0015-windows.md §5) — não mais
-substituindo o buffer da janela ativa.
+substituindo o buffer da janela ativa. That is the built-in rule; a
+`[[window_rule]]` of yours can put it elsewhere (docs/config.md, "Window
+rules").
 
 **O estado modal segue o foco.** `Review` só vale enquanto a janela
 da revisão é a ativa: mudar o foco pra ela (`@ h`, ou
@@ -1124,7 +1139,7 @@ listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 |---|---|---|---|
 | `* Space` | `list-commands` | every command: the palette (§5.9) | `Space` is command |
 | `* @` | `list-checkpoints` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
-| `* >` | `list-messages` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first | `>` is that area's prompt |
+| `* >` | `list-messages` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first, in the window along the bottom | `>` is that area's prompt |
 | `* h` | `list-hunks` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
 | `* b` | `list-buffers` | the open buffers (§5.8), with the keys that go to the ones on screen: `# 2` | **b**uffer, as in `Alt+b` |
 | `* #` | `list-windows` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
@@ -1215,7 +1230,10 @@ follow, like a pending prefix (the windows' numbers too), and answers as soon as
 can't. A combination that does nothing says so, and still says what
 each key means. A system key works too: `? Ctrl+s` explains it and
 saves nothing. `Esc` leaves without asking. The answer stays in the
-echo area, which grows to hold it, until the next key.
+echo area, which grows to hold it, until the next key; one that would
+take more than 3 lines goes to the read-only `*answer*` buffer, in the
+window along the bottom that `*messages*` uses too, and the focus stays
+where it was.
 
 What each key means is this key system's, not ae's:
 `crates/zigen/keymap/radicals.toml` names the meaning of each key and
@@ -1266,7 +1284,8 @@ buffer to try Ashilla in); anywhere else it says so. As in Emacs,
 session's engine, the same one as the `>(` line, with its capabilities
 and limits (docs/ashilla.md). The value shows dimmed at the end of the
 line where the expression ends (`⇒ value`) until the next edit, and in
-the echo area; one too long for it goes to `*ashilla*`. An error is a
+the echo area; one too long for it goes to `*ashilla*`, in the window
+along the bottom, and the focus stays where it was. An error is a
 message.
 
 `(` is not a radical. It opens the `>(` line (§5.9), and is kept only as

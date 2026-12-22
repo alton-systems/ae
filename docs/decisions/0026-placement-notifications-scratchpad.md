@@ -2,9 +2,12 @@
 
 ## Status
 
-Accepted (2026-12-22). Nothing here is implemented yet. It is written
-to be implemented in three parts, one PR each: §2 (where things open), §3
-(notifications), §4 (the scratchpad).
+Accepted (2026-12-22). It is written to be implemented in three parts:
+§2 (where things open), §3 (notifications), §4 (the scratchpad).
+
+§2 is implemented, except for packages (`buffer-open`, the `buffer.open`
+effect and `[[window_rule]]` in `package.toml`), which come in a PR of
+their own. §3 and §4 aren't implemented yet.
 
 ## Context
 
