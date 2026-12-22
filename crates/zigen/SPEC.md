@@ -1142,6 +1142,14 @@ search doesn't find them, and they aren't aliases (`[aliases]`, §5.9).
 `switch-buffer` now names `Alt+b`'s command, so it is no former name:
 the new meaning wins.
 
+In a user's `keymap.toml` (docs/config.md) a former name keeps working
+too: ae reads it as the command's name now, and says so once in the
+echo area, naming the new one. A name that now means another command
+is in `[changed-meaning]`, name → what it named before: only
+`switch-buffer`, which was `list-buffers`. A user's binding to it can't
+say which command it meant, so ae leaves that binding out, with a
+message naming both; the rest of the user's keymap applies.
+
 `* *` isn't a table of its own: it shows whatever else the prefix that
 holds `list-lists` binds, so a list added or remapped in
 `[prefixes.list]` is in it.

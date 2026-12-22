@@ -320,10 +320,25 @@ every list is `list-` and what it lists (`list-buffers` for `* b`,
 `list-commands` for `* Space`) and `Alt+b` is `switch-buffer`
 (crates/zigen/SPEC.md §5.15). The old names, in the key system's
 `[former-names]`, still run on the `>` line for now; the palette
-doesn't show them. A `keymap.toml` must use the new names: one that
-binds an old name is refused, and ae uses the default keys. Careful
-with `switch-buffer`: it was the buffer list, and is now `Alt+b`'s
-command; the list is `list-buffers`.
+doesn't show them.
+
+In your `keymap.toml` a former name keeps working too: ae binds the
+command's new name, and says so once in the echo area when it starts,
+naming the new one:
+
+```
+Config warning(s) — ~/.config/ae/keymap.toml: old name previous-buffer, use switch-buffer
+```
+
+`switch-buffer` is the exception. It was the buffer list, and is now
+`Alt+b`'s command, so a binding to it can't say which one it meant:
+ae leaves that binding out, with a message, and applies the rest of
+your keymap. Bind the list with `list-buffers`. For now there is no
+way to bind `Alt+b`'s command from `keymap.toml` under that name.
+
+```
+Config warning(s) — ~/.config/ae/keymap.toml: [visual] z = switch-buffer left out: switch-buffer now names another command; what it named is list-buffers
+```
 
 ### Exemplo
 

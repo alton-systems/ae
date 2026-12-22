@@ -112,6 +112,94 @@ fn collect_legacy_names<'a>(value: &'a toml::Value, found: &mut Vec<&'a str>) {
     }
 }
 
+/// The key system's `[former-names]` and `[changed-meaning]`
+/// (crates/zigen/SPEC.md §5.15), applied to the user's keymap before it
+/// is merged. A binding to a former name binds the command's name now,
+/// with one warning for each name, naming the new one. A binding to a
+/// name in `[changed-meaning]` can't say which command it meant: it is
+/// left out, that binding alone, with a message. Both tables are the
+/// key system's data: nothing here knows a command's name.
+fn former_names(file: &Path, base: &toml::Value, user: &mut toml::Value) -> Vec<ConfigError> {
+    let names = |table: &str| -> Vec<(String, String)> {
+        base.get(table)
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flatten()
+            .filter_map(|(old, new)| Some((old.clone(), new.as_str()?.to_string())))
+            .collect()
+    };
+    let renames = Renames {
+        former: names("former-names"),
+        changed: names("changed-meaning"),
+    };
+    let mut renamed = Vec::new();
+    let mut left_out = Vec::new();
+    if let toml::Value::Table(sections) = user {
+        for (section, value) in sections.iter_mut() {
+            if section == "former-names" || section == "changed-meaning" {
+                continue;
+            }
+            if let toml::Value::Table(table) = value {
+                renames.apply(table, section, &mut renamed, &mut left_out);
+            }
+        }
+    }
+    renamed.sort();
+    renamed.dedup();
+    let renamed = renamed
+        .into_iter()
+        .map(|(old, new)| ConfigError::new(file, ConfigErrorKind::RenamedAction { old, new }));
+    let left_out = left_out.into_iter().map(|(key, name, was)| {
+        ConfigError::new(file, ConfigErrorKind::ChangedMeaning { key, name, was })
+    });
+    renamed.chain(left_out).collect()
+}
+
+struct Renames {
+    former: Vec<(String, String)>,
+    changed: Vec<(String, String)>,
+}
+
+impl Renames {
+    /// Rewrites former names in a table of bindings (or of groups of
+    /// them, as `[prefixes]`), and leaves out bindings to a changed
+    /// name. A binding is a command's name, or a table with an
+    /// `action`; any other table is a group, walked in turn.
+    fn apply(
+        &self,
+        table: &mut toml::map::Map<String, toml::Value>,
+        path: &str,
+        renamed: &mut Vec<(String, String)>,
+        left_out: &mut Vec<(String, String, String)>,
+    ) {
+        let mut drop = Vec::new();
+        for (key, value) in table.iter_mut() {
+            let name = match value {
+                toml::Value::String(name) => name,
+                toml::Value::Table(inner) => match inner.get_mut("action") {
+                    Some(toml::Value::String(name)) => name,
+                    Some(_) => continue,
+                    None => {
+                        self.apply(inner, &format!("{path}.{key}"), renamed, left_out);
+                        continue;
+                    }
+                },
+                _ => continue,
+            };
+            if let Some((_, was)) = self.changed.iter().find(|(changed, _)| changed == name) {
+                left_out.push((format!("[{path}] {key}"), name.clone(), was.clone()));
+                drop.push(key.clone());
+            } else if let Some((old, new)) = self.former.iter().find(|(old, _)| old == name) {
+                renamed.push((old.clone(), new.clone()));
+                *name = new.clone();
+            }
+        }
+        for key in drop {
+            table.remove(&key);
+        }
+    }
+}
+
 /// `base` is the key system's keymap file. With no user `keymap.toml`
 /// (`user_source` is `None`, the common case) the result is exactly
 /// that. The second element holds the old-name warnings (above), never
@@ -140,8 +228,9 @@ pub(crate) fn load_keymap(
     };
 
     let default_value = parse_toml(base)?;
-    let user_value = parse_toml(user_source)?;
+    let mut user_value = parse_toml(user_source)?;
     let mut warnings = legacy_action_warnings(file, &user_value);
+    warnings.extend(former_names(file, &default_value, &mut user_value));
     warnings.extend(legacy_commands_table_warning(file, &user_value));
     warnings.extend(legacy_system_prefixes_warning(file, &user_value));
     warnings.extend(legacy_resize_warning(file, &user_value));
@@ -361,6 +450,85 @@ mod tests {
         let (_, warnings) =
             load_zigen(Some("[visual]\nl = \"goto-line\"\n")).expect("deveria carregar");
         assert!(warnings.is_empty());
+    }
+
+    /// The keymap `user_source` makes over zigen's, read with no
+    /// `[changed-meaning]`: what a binding written with today's names
+    /// gives.
+    fn with_todays_names(user_source: &str) -> Keymap {
+        let base =
+            zigen::KEYMAP.replace("[changed-meaning]\nswitch-buffer = \"list-buffers\"\n", "");
+        assert_ne!(
+            base,
+            zigen::KEYMAP,
+            "the table is where this test expects it"
+        );
+        load_keymap(&file(), &base, Some(user_source)).unwrap().0
+    }
+
+    #[test]
+    fn a_former_name_keeps_working_and_says_the_new_one_once() {
+        let (keymap, warnings) = load_zigen(Some(
+            "[visual]\nz = \"previous-buffer\"\nZ = \"previous-buffer\"\n\
+             [prefixes.list]\nx = \"open-command-palette\"\n\
+             [universal]\n\"M-n\" = { action = \"message-history\" }\n",
+        ))
+        .expect("former names don't refuse the file");
+        assert_eq!(
+            keymap,
+            with_todays_names(
+                "[visual]\nz = \"switch-buffer\"\nZ = \"switch-buffer\"\n\
+                 [prefixes.list]\nx = \"list-commands\"\n\
+                 [universal]\n\"M-n\" = { action = \"list-messages\" }\n"
+            )
+        );
+        let said: Vec<_> = warnings
+            .iter()
+            .map(|w| match &*w.kind {
+                ConfigErrorKind::RenamedAction { old, new } => format!("{old} -> {new}"),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "message-history -> list-messages",
+                "open-command-palette -> list-commands",
+                "previous-buffer -> switch-buffer",
+            ],
+            "one for each name, however many keys use it"
+        );
+    }
+
+    #[test]
+    fn the_old_switch_buffer_is_left_out_and_the_rest_applies() {
+        let (keymap, warnings) = load_zigen(Some(
+            "[visual]\nz = \"switch-buffer\"\ny = \"move-left\"\n\
+             [prefixes.list]\nB = { action = \"switch-buffer\" }\n\
+             [aliases]\nsb = \"switch-buffer\"\nw = \"save\"\n",
+        ))
+        .expect("one binding doesn't refuse the file");
+        assert_eq!(
+            keymap,
+            with_todays_names("[visual]\ny = \"move-left\"\n[aliases]\nw = \"save\"\n")
+        );
+        let said: Vec<_> = warnings
+            .iter()
+            .map(|w| match &*w.kind {
+                ConfigErrorKind::ChangedMeaning { key, name, was } => {
+                    format!("{key}: {name} was {was}")
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(said.len(), 3);
+        for expected in [
+            "[visual] z: switch-buffer was list-buffers",
+            "[prefixes.list] B: switch-buffer was list-buffers",
+            "[aliases] sb: switch-buffer was list-buffers",
+        ] {
+            assert!(said.contains(&expected.to_string()), "{said:?}");
+        }
     }
 
     #[test]

@@ -141,6 +141,15 @@ pub enum ConfigErrorKind {
     /// (docs/decisions/0013-linha-de-comando.md) — aviso, nunca erro
     /// (`crate::keymap_layer::legacy_action_warnings`).
     RenamedAction { old: String, new: String },
+    /// The user's `keymap.toml` binds `key` to `name`, a name that now
+    /// means another command than it did (it named `was`; the key
+    /// system's `[changed-meaning]`): that binding alone is left out,
+    /// never an error (`crate::keymap_layer`).
+    ChangedMeaning {
+        key: String,
+        name: String,
+        was: String,
+    },
     /// `theme.toml`: a raiz do documento não é uma tabela.
     ExpectedTableAtRoot,
     /// `theme.toml`: um escopo que `crate::theme::SCOPE_KEYS` não
@@ -184,6 +193,7 @@ impl ConfigErrorKind {
             }
             ConfigErrorKind::ResizeTableLeftover => "config-error-resize-table-leftover",
             ConfigErrorKind::RenamedAction { .. } => "config-error-renamed-action",
+            ConfigErrorKind::ChangedMeaning { .. } => "config-error-changed-meaning",
             ConfigErrorKind::ExpectedTableAtRoot => "config-error-expected-table-at-root",
             ConfigErrorKind::UnknownThemeScope { .. } => "config-error-unknown-theme-scope",
             ConfigErrorKind::ExpectedStyleTable { .. } => "config-error-expected-style-table",
@@ -216,6 +226,11 @@ impl ConfigErrorKind {
             ConfigErrorKind::RenamedAction { old, new } => {
                 vec![("old", old.clone().into()), ("new", new.clone().into())]
             }
+            ConfigErrorKind::ChangedMeaning { key, name, was } => vec![
+                ("key", key.clone().into()),
+                ("name", name.clone().into()),
+                ("was", was.clone().into()),
+            ],
             ConfigErrorKind::ExpectedTableAtRoot => vec![],
             ConfigErrorKind::UnknownThemeScope { scope } => vec![("scope", scope.clone().into())],
             ConfigErrorKind::ExpectedStyleTable { scope } => vec![("scope", scope.clone().into())],
@@ -280,6 +295,10 @@ impl fmt::Display for ConfigErrorKind {
             ConfigErrorKind::RenamedAction { old, new } => {
                 write!(f, "old name {old:?}, use {new:?}")
             }
+            ConfigErrorKind::ChangedMeaning { key, name, was } => write!(
+                f,
+                "{key} = {name:?} left out: {name:?} now names another command; what it named is {was:?}"
+            ),
             ConfigErrorKind::ExpectedTableAtRoot => write!(f, "expected a table at the root"),
             ConfigErrorKind::UnknownThemeScope { scope } => write!(
                 f,
@@ -487,6 +506,11 @@ mod tests {
                 old: "x".to_string(),
                 new: "y".to_string(),
             },
+            ConfigErrorKind::ChangedMeaning {
+                key: "x".to_string(),
+                name: "y".to_string(),
+                was: "z".to_string(),
+            },
             ConfigErrorKind::ExpectedTableAtRoot,
             ConfigErrorKind::UnknownThemeScope {
                 scope: "x".to_string(),
@@ -529,6 +553,7 @@ mod tests {
                 | ConfigErrorKind::SystemPrefixesTableLeftover
                 | ConfigErrorKind::ResizeTableLeftover
                 | ConfigErrorKind::RenamedAction { .. }
+                | ConfigErrorKind::ChangedMeaning { .. }
                 | ConfigErrorKind::ExpectedTableAtRoot
                 | ConfigErrorKind::UnknownThemeScope { .. }
                 | ConfigErrorKind::ExpectedStyleTable { .. }
