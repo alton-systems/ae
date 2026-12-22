@@ -68,6 +68,9 @@ pub struct Config {
     /// (docs/keys.md, "Start screen") — read once, in `ae`'s
     /// `main`.
     pub start_screen: bool,
+    /// Whether `*scratch*` exists from startup, as in Emacs
+    /// (crates/zigen/SPEC.md §5.17) — read once, in `ae`'s `main`.
+    pub scratch_at_start: bool,
 }
 
 impl Default for Config {
@@ -109,6 +112,7 @@ impl Config {
             .map(str::to_string);
         let dim_inactive_windows = get("dim_inactive_windows").as_bool().unwrap_or(true);
         let start_screen = get("start_screen").as_bool().unwrap_or(true);
+        let scratch_at_start = get("scratch_at_start").as_bool().unwrap_or(true);
 
         Config {
             keyboard_layout,
@@ -120,6 +124,7 @@ impl Config {
             language,
             dim_inactive_windows,
             start_screen,
+            scratch_at_start,
         }
     }
 }

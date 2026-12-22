@@ -235,6 +235,7 @@ async fn main() -> io::Result<()> {
     if start_screen {
         app.start_on_intro();
     }
+    app.start_with_scratch();
 
     let mut terminal = setup_terminal()?;
     let result = run(&mut terminal, &mut app).await;

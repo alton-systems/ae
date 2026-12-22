@@ -110,6 +110,14 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_bool,
         },
+        // *scratch* from startup, as in Emacs — about whoever is using
+        // the editor, not the project.
+        OptionSpec {
+            name: "scratch_at_start",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            parse: parse_bool,
+        },
     ]
 }
 
