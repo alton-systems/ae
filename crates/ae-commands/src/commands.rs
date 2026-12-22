@@ -925,6 +925,9 @@ fn checkpoint_create(
         .history_dir()
         .ok_or(CommandError::HistoryUnavailable)?
         .to_path_buf();
+    // Before the files are read: another process's edit made meanwhile
+    // is then never older than a checkpoint that doesn't have it.
+    let now = ae_history::now_unix();
     let tracked = ae_history::list_tracked(&history_dir)?;
     let files: Vec<(String, Vec<u8>)> = tracked
         .iter()
@@ -937,7 +940,7 @@ fn checkpoint_create(
         &history_dir,
         &args.name,
         ctx.author.clone(),
-        ae_history::now_unix(),
+        now,
         false,
         &files,
     )?;
@@ -1066,6 +1069,44 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, content).expect("escrever arquivo de teste");
         path
+    }
+
+    /// A named pipe stands for a slow read: its reader waits for its
+    /// writer, which edits the file and lets the second change first.
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_made_while_a_checkpoint_reads_keeps_its_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = workspace(dir.path());
+        let history_dir = dir.path().join(".history");
+        let path = dir.path().join("pipe.txt");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.unwrap().success());
+        let key = path.display().to_string();
+        ae_history::ensure_tracked(&history_dir, &key, Some(b"text")).unwrap();
+
+        let (journal_dir, file) = (history_dir.clone(), key.clone());
+        std::thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            let edited = ae_history::now_unix();
+            let mut journal = Journal::open(&journal_dir).unwrap();
+            journal
+                .record(edited, Author::External, "edit", file, 0, 0, "", "new ")
+                .unwrap();
+            journal.flush(edited).unwrap();
+            while ae_history::now_unix() <= edited {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            std::io::Write::write_all(&mut pipe, b"text").unwrap();
+        });
+
+        let args = CheckpointCreateArgs {
+            name: "before".to_string(),
+        };
+        checkpoint_create(&mut ctx(&mut ws, Author::User), args).unwrap();
+        let since = ae_history::list_checkpoints(&history_dir).unwrap()[0].created_at;
+        let authors = ae_history::attribute_hunk(&history_dir, &key, since, (0, 4)).unwrap();
+        assert_eq!(authors, [Author::External]);
     }
 
     #[test]
