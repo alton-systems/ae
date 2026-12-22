@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 
+use ae_config::Edge;
 use ae_text::Cursors;
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -381,12 +382,12 @@ impl WindowTree {
                 if let WindowTree::Leaf(id) = first.as_ref()
                     && *id == target
                 {
-                    return first_leaf(second);
+                    return Some(first_leaf(second));
                 }
                 if let WindowTree::Leaf(id) = second.as_ref()
                     && *id == target
                 {
-                    return first_leaf(first);
+                    return Some(first_leaf(first));
                 }
                 first.sibling(target).or_else(|| second.sibling(target))
             }
@@ -478,6 +479,31 @@ impl WindowTree {
 pub struct Arrangement {
     /// The splits. Never empty.
     pub tree: WindowTree,
+    /// The columns on the screen's edges, outside the splits.
+    pub left: Option<SideWindow>,
+    pub right: Option<SideWindow>,
+}
+
+/// A column on an edge, as tall as the windows' area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SideWindow {
+    pub window: WindowId,
+    pub columns: u16,
+}
+
+/// The least the splits keep for a side column to open, and to keep its
+/// width when the terminal gets narrower.
+const MIN_TREE_COLUMNS: u16 = 40;
+/// What a side column keeps in a terminal too narrow for both.
+const MIN_SIDE_COLUMNS: u16 = 10;
+
+/// `Arrangement::areas`: an area divided between the splits and the
+/// sides.
+struct Areas {
+    left: Option<(WindowId, Rect)>,
+    tree: Rect,
+    right: Option<(WindowId, Rect)>,
+    separators: Vec<Rect>,
 }
 
 impl Arrangement {
@@ -485,28 +511,118 @@ impl Arrangement {
     pub fn only(window: WindowId) -> Self {
         Arrangement {
             tree: WindowTree::leaf(window),
+            left: None,
+            right: None,
         }
     }
 
     /// Every window in the layout, as `tiled_rects` lists them.
     pub fn window_ids(&self) -> Vec<WindowId> {
-        self.tree.window_ids()
+        let side = |side: &Option<SideWindow>| side.map(|side| side.window);
+        side(&self.left)
+            .into_iter()
+            .chain(self.tree.window_ids())
+            .chain(side(&self.right))
+            .collect()
+    }
+
+    /// Whether `window` is one of the splits, not a side column.
+    pub fn in_tree(&self, window: WindowId) -> bool {
+        self.tree.window_ids().contains(&window)
+    }
+
+    /// The first of the splits: where focus goes with nowhere better.
+    pub fn first_in_tree(&self) -> WindowId {
+        first_leaf(&self.tree)
+    }
+
+    pub fn side_mut(&mut self, edge: Edge) -> &mut Option<SideWindow> {
+        match edge {
+            Edge::Left => &mut self.left,
+            Edge::Right => &mut self.right,
+        }
+    }
+
+    /// Whether the splits keep a usable width within `area` with a
+    /// column this wide on `edge`.
+    pub fn side_fits(&self, area: Rect, edge: Edge, columns: u16) -> bool {
+        let other = match edge {
+            Edge::Left => self.right,
+            Edge::Right => self.left,
+        };
+        // Each column has a separator beside it.
+        let taken = columns + 1 + other.map_or(0, |side| side.columns + 1);
+        area.width >= taken.saturating_add(MIN_TREE_COLUMNS)
     }
 
     /// Takes `window` out. `false`, and nothing done, for the tree's
     /// last window.
     pub fn remove(&mut self, window: WindowId) -> bool {
+        for side in [&mut self.left, &mut self.right] {
+            if side.is_some_and(|side| side.window == window) {
+                *side = None;
+                return true;
+            }
+        }
         self.tree.remove(window)
     }
 
-    /// Every window in the layout, with its place within `area`.
+    /// Every window in the layout, sides included, with its place
+    /// within `area`.
     pub fn tiled_rects(&self, area: Rect) -> Vec<(WindowId, Rect)> {
-        self.tree.leaf_rects(area)
+        let areas = self.areas(area);
+        areas
+            .left
+            .into_iter()
+            .chain(self.tree.leaf_rects(areas.tree))
+            .chain(areas.right)
+            .collect()
     }
 
     /// The strips between side-by-side windows.
     pub fn separator_rects(&self, area: Rect) -> Vec<Rect> {
-        self.tree.separator_rects(area)
+        let areas = self.areas(area);
+        let mut separators = areas.separators;
+        separators.extend(self.tree.separator_rects(areas.tree));
+        separators
+    }
+
+    /// Divides `area`: the sides have the width they asked for, as long
+    /// as the splits keep [`MIN_TREE_COLUMNS`]; a terminal that got too
+    /// narrow for that takes from the sides first.
+    fn areas(&self, area: Rect) -> Areas {
+        let wanted = |side: &Option<SideWindow>| side.map_or(0, |side| side.columns);
+        let sides = u16::from(self.left.is_some()) + u16::from(self.right.is_some());
+        let (left, right) = (wanted(&self.left), wanted(&self.right));
+        let without_separators = area.width.saturating_sub(sides);
+        let room = without_separators
+            .saturating_sub(MIN_TREE_COLUMNS)
+            .max(MIN_SIDE_COLUMNS * sides)
+            .min(without_separators);
+        let (left, right) = if left + right <= room {
+            (left, right)
+        } else {
+            let scaled = u32::from(left) * u32::from(room) / u32::from(left + right);
+            (scaled as u16, room - scaled as u16)
+        };
+        let separator = |side: &Option<SideWindow>| Constraint::Length(u16::from(side.is_some()));
+        let columns = Layout::horizontal([
+            Constraint::Length(left),
+            separator(&self.left),
+            Constraint::Fill(1),
+            separator(&self.right),
+            Constraint::Length(right),
+        ])
+        .split(area);
+        Areas {
+            left: self.left.map(|side| (side.window, columns[0])),
+            tree: columns[2],
+            right: self.right.map(|side| (side.window, columns[4])),
+            separators: [(self.left, columns[1]), (self.right, columns[3])]
+                .into_iter()
+                .filter_map(|(side, rect)| side.map(|_| rect))
+                .collect(),
+        }
     }
 
     /// The window geometrically adjacent to `from` in `direction`,
@@ -532,13 +648,12 @@ impl Arrangement {
     }
 }
 
-/// The first leaf found in `tree`, in layout order — always `Some`
-/// for a real `WindowTree` (a tree with no leaf at all can't exist:
+/// The first leaf found in `tree`, in layout order. There always is one:
 /// every `Split` has two children, and the only way to build one is
-/// `WindowTree::split`, which always starts from an existing leaf).
-fn first_leaf(tree: &WindowTree) -> Option<WindowId> {
+/// `WindowTree::split`, which starts from an existing leaf.
+fn first_leaf(tree: &WindowTree) -> WindowId {
     match tree {
-        WindowTree::Leaf(id) => Some(*id),
+        WindowTree::Leaf(id) => *id,
         WindowTree::Split { first, .. } => first_leaf(first),
     }
 }
@@ -839,5 +954,92 @@ mod tests {
     fn toggle_split_axis_of_the_only_window_is_a_no_op() {
         let mut tree = WindowTree::leaf(WindowId(0));
         assert!(!tree.toggle_split_axis(WindowId(0)));
+    }
+
+    fn side(window: u64, columns: u16) -> Option<SideWindow> {
+        Some(SideWindow {
+            window: WindowId(window),
+            columns,
+        })
+    }
+
+    /// Each window's column and width in a `width` wide area.
+    fn columns(arrangement: &Arrangement, width: u16) -> Vec<(u64, u16, u16)> {
+        arrangement
+            .tiled_rects(Rect::new(0, 0, width, 10))
+            .into_iter()
+            .map(|(id, rect)| (id.0, rect.x, rect.width))
+            .collect()
+    }
+
+    #[test]
+    fn a_side_column_has_its_own_width_whatever_the_splits_do() {
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement.left = side(8, 20);
+        arrangement.right = side(9, 30);
+        assert_eq!(
+            columns(&arrangement, 120),
+            [(8, 0, 20), (0, 21, 68), (9, 90, 30)]
+        );
+        arrangement
+            .tree
+            .split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        arrangement.tree.resize(WindowId(0), true);
+        arrangement.tree.equalize();
+        arrangement.tree.toggle_split_axis(WindowId(0));
+        let got = columns(&arrangement, 120);
+        assert_eq!((got[0], got[3]), ((8, 0, 20), (9, 90, 30)));
+        assert_eq!(
+            arrangement.separator_rects(Rect::new(0, 0, 120, 10)).len(),
+            2
+        );
+
+        assert!(arrangement.remove(WindowId(8)));
+        assert_eq!(columns(&arrangement, 120)[0], (0, 0, 89));
+    }
+
+    #[test]
+    fn a_narrower_terminal_takes_from_the_sides_and_never_breaks() {
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement.left = side(8, 20);
+        arrangement.right = side(9, 40);
+        assert_eq!(
+            columns(&arrangement, 72),
+            [(8, 0, 10), (0, 11, 40), (9, 52, 20)]
+        );
+        for width in 0..72 {
+            let got = columns(&arrangement, width);
+            let total: u16 = got.iter().map(|(_, _, width)| width).sum();
+            assert_eq!(total, width.saturating_sub(2), "{width}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_side_fits_while_the_splits_keep_forty_columns() {
+        let area = |width| Rect::new(0, 0, width, 10);
+        let mut arrangement = Arrangement::only(WindowId(0));
+        assert!(arrangement.side_fits(area(71), Edge::Left, 30));
+        assert!(!arrangement.side_fits(area(70), Edge::Left, 30));
+        arrangement.right = side(9, 20);
+        assert!(arrangement.side_fits(area(92), Edge::Left, 30));
+        assert!(!arrangement.side_fits(area(91), Edge::Left, 30));
+        // The one on the same edge is the one it replaces.
+        assert!(arrangement.side_fits(area(71), Edge::Right, 30));
+    }
+
+    #[test]
+    fn focus_reaches_the_side_columns_from_the_splits() {
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement
+            .tree
+            .split(WindowId(0), Axis::Vertical, WindowId(1), false, 0.5);
+        arrangement.right = side(9, 30);
+        let area = Rect::new(0, 0, 100, 20);
+        for from in [0, 1] {
+            let to = arrangement.focus_in_direction(area, WindowId(from), Direction::Right);
+            assert_eq!(to, Some(WindowId(9)));
+        }
+        let back = arrangement.focus_in_direction(area, WindowId(9), Direction::Left);
+        assert!(back.is_some_and(|id| arrangement.in_tree(id)));
     }
 }

@@ -632,6 +632,9 @@ pub struct App {
     pub arrangement: crate::window::Arrangement,
     /// Which window receives keys and movement right now.
     pub active_window: crate::window::WindowId,
+    /// The last of the splits that was active: from a side column, the
+    /// window you came from.
+    last_tree_window: crate::window::WindowId,
     /// `# Enter` (docs/decisions/0015-windows.md, i3 amendment): the
     /// one window drawn full-area while zoomed, or `None`. A pure
     /// rendering overlay — the layout tree and every ratio are left
@@ -866,6 +869,7 @@ impl App {
             windows,
             arrangement: crate::window::Arrangement::only(window_id),
             active_window: window_id,
+            last_tree_window: window_id,
             zoomed: None,
             modal: Machine::new(&key_system, layout),
             key_system,
@@ -1321,6 +1325,9 @@ impl App {
             self.set_status_message(tr!(self.catalog, "window-split-review-refused"));
             return;
         }
+        if self.refuse_outside_the_splits() {
+            return;
+        }
         let source = self
             .windows
             .get(self.active_window)
@@ -1333,6 +1340,17 @@ impl App {
         window.scroll_left = source.scroll_left;
         let new_window = self.split_from(self.active_window, axis, window, new_window_first, 0.5);
         self.set_active_window(new_window);
+    }
+
+    /// Refuses, with a message, what only makes sense for one of the
+    /// splits when the active window is a side column. `true` when it
+    /// refused.
+    fn refuse_outside_the_splits(&mut self) -> bool {
+        if self.arrangement.in_tree(self.active_window) {
+            return false;
+        }
+        self.set_status_message(tr!(self.catalog, "window-not-a-split"));
+        true
     }
 
     /// Inserts `window` as a new leaf and splits `pivot` in the
@@ -1375,24 +1393,22 @@ impl App {
     /// focus where it is. Either way the zoom ends, and closing the
     /// review's window ends the review session.
     fn close_window_by_id(&mut self, closing: crate::window::WindowId) {
-        if self.arrangement.window_ids().len() <= 1 {
-            self.set_status_message(tr!(self.catalog, "window-close-only-window"));
+        if !self.arrangement.remove(closing) {
+            let only = self.arrangement.window_ids().len() == 1;
+            self.set_status_message(if only {
+                tr!(self.catalog, "window-close-only-window")
+            } else {
+                tr!(self.catalog, "window-close-last-split")
+            });
             return;
         }
         let was_review_window = self
             .review
             .as_ref()
             .is_some_and(|session| session.window_id == closing);
-        self.arrangement.remove(closing);
         self.windows.remove(closing);
         if closing == self.active_window {
-            let fallback = self
-                .arrangement
-                .window_ids()
-                .first()
-                .copied()
-                .expect("at least one window remains after closing a non-last one");
-            self.set_active_window(fallback);
+            self.set_active_window(self.arrangement.first_in_tree());
         } else {
             self.zoomed = None;
         }
@@ -1462,6 +1478,9 @@ impl App {
     /// same reasoning as `close_window` (docs/decisions/0015-windows.md
     /// §5, PR 2).
     fn only_this_window(&mut self) {
+        if self.refuse_outside_the_splits() {
+            return;
+        }
         let active = self.active_window;
         let closes_review = self
             .review
@@ -1482,6 +1501,9 @@ impl App {
     /// window's share of its nearest enclosing split (`# +`/`# -`,
     /// `Alt++`/`Alt+-`).
     fn resize_active_window(&mut self, grow: bool) {
+        if self.refuse_outside_the_splits() {
+            return;
+        }
         let active = self.active_window;
         self.arrangement.tree.resize(active, grow);
     }
@@ -1493,6 +1515,9 @@ impl App {
     /// silently doing nothing when the active window already spans
     /// the whole screen on that axis (no such border exists).
     fn resize_border(&mut self, axis: crate::window::Axis, grow: bool) {
+        if self.refuse_outside_the_splits() {
+            return;
+        }
         let active = self.active_window;
         if !self.arrangement.tree.resize_on_axis(active, axis, grow) {
             self.set_status_message(tr!(self.catalog, "window-resize-no-border"));
@@ -1505,6 +1530,9 @@ impl App {
     /// of doing nothing silently when the active window is the only
     /// one (no enclosing split to flip).
     fn toggle_split_axis(&mut self) {
+        if self.refuse_outside_the_splits() {
+            return;
+        }
         let active = self.active_window;
         if !self.arrangement.tree.toggle_split_axis(active) {
             self.set_status_message(tr!(self.catalog, "window-toggle-axis-only-window"));
@@ -1561,6 +1589,9 @@ impl App {
     /// the window they care about, so there's no need to repeat the
     /// clear at each call site.
     fn set_active_window(&mut self, window_id: crate::window::WindowId) {
+        if self.arrangement.in_tree(self.active_window) {
+            self.last_tree_window = self.active_window;
+        }
         self.active_window = window_id;
         if let Some(window) = self.windows.get(window_id)
             && let Some(buffer) = self.buffers.get_mut(window.buffer)
@@ -7291,6 +7322,11 @@ impl App {
         } else if let Some(sibling) = self.arrangement.tree.sibling(review_window) {
             self.choose_window_buffer(sibling, buffer_index);
             sibling
+        } else if !self.arrangement.in_tree(review_window) {
+            // A review in a side column has no split to divide.
+            let first = self.arrangement.first_in_tree();
+            self.choose_window_buffer(first, buffer_index);
+            first
         } else {
             self.split_from(
                 review_window,
@@ -7474,17 +7510,10 @@ impl App {
             return;
         };
         self.end_review_session();
-        if self.arrangement.window_ids().len() > 1 {
-            self.arrangement.remove(window_id);
+        if self.arrangement.remove(window_id) {
             self.windows.remove(window_id);
             if self.active_window == window_id {
-                let fallback = self
-                    .arrangement
-                    .window_ids()
-                    .first()
-                    .copied()
-                    .expect("at least one window remains after closing a non-last one");
-                self.set_active_window(fallback);
+                self.set_active_window(self.arrangement.first_in_tree());
             }
         }
     }
@@ -14054,6 +14083,35 @@ mod tests {
             );
             assert_eq!(file == code_window, open == "below");
         }
+    }
+
+    #[test]
+    fn g_h_from_a_review_in_a_side_column_uses_the_splits() {
+        let (mut app, code_window, path, _project_dir, _state_home) = app_with_review_open();
+        app.handle_key(key(KeyCode::Esc));
+        app.set_last_window_area(ratatui::layout::Rect::new(0, 0, 120, 24));
+        let source = "[[window_rule]]\nbuffer = \"*review*\"\nopen = \"side\"\nedge = \"right\"\n";
+        app.config.window_rules = ae_config::parse_window_rules(Path::new("config.toml"), source)
+            .unwrap()
+            .rules;
+        app.press_keys("/ ;");
+        let origin = app.active_window;
+        app.press_keys("M-@ h");
+        let review_window = app.active_window;
+        assert_eq!(app.arrangement.right.unwrap().window, review_window);
+        move_cursor_to_hunk(&mut app, 0);
+
+        // The window it was opened from is gone: the first of the splits.
+        app.close_window_by_id(origin);
+        app.press_keys("g h");
+        assert_eq!(app.windows.len(), 2);
+        assert_eq!(app.active_window, review_window);
+        assert_eq!(
+            buffer_name(app.document_for_window(code_window), &app.catalog),
+            path.to_string_lossy()
+        );
+        app.handle_key(key(KeyCode::Esc));
+        assert_eq!(app.arrangement.window_ids(), [code_window]);
     }
 
     #[test]

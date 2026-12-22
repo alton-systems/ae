@@ -4366,6 +4366,38 @@ mod tests {
         );
     }
 
+    /// ADR 0026 §2: a column on the edge, alone and beside splits, and
+    /// the split it becomes where there is no room for it.
+    #[test]
+    fn screens_with_a_side_column() {
+        let source = "[[window_rule]]\nkind = \"page\"\nopen = \"side\"\nedge = \"right\"\n\
+                      columns = 24\n";
+        let rules = ae_config::parse_window_rules("config.toml".as_ref(), source).unwrap();
+        let config = ae_config::Config {
+            window_rules: rules.rules,
+            ..ae_config::Config::default()
+        };
+        for (name, width, keys) in [
+            ("alone", 80, None),
+            ("beside_splits", 80, Some("/ k / ;")),
+            ("without_room", 62, None),
+        ] {
+            let mut app = app_on_some_text();
+            app.attach_config(config.clone(), None, None);
+            render_to_string(&mut app, width, 14);
+            if let Some(keys) = keys {
+                app.press_keys(keys);
+            }
+            app.open_special_buffer("sponsor", "a page\nof text");
+            insta::assert_snapshot!(
+                format!("screen_with_a_side_column_{name}"),
+                render_to_string(&mut app, width, 14)
+            );
+            // Much narrower than it opened in: still drawn.
+            render_to_string(&mut app, 12, 4);
+        }
+    }
+
     #[test]
     fn screen_with_a_command_explained() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
