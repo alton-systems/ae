@@ -12,7 +12,7 @@
 //!   ([`expand`]), which are templates: expanding one runs no code;
 //! - a VM ([`vm`]) whose call stack is data, not Rust's, so every tail
 //!   call is proper, recursion is bounded by the memory budget, and an
-//!   interrupt or a fuel limit can stop it at any instruction;
+//!   interrupt or a fuel limit can stop it within 64 instructions;
 //! - a heap of objects reached by handles, with a mark-and-sweep
 //!   collector that handles cycles ([`heap`]), charged against the
 //!   package's memory budget before anything is allocated;

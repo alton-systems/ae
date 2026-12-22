@@ -52,6 +52,19 @@ fn an_infinite_loop_is_interrupted_and_the_engine_survives() {
 }
 
 #[test]
+fn straight_line_code_is_charged_and_stopped_without_a_call() {
+    // The VM checks fuel and the interrupt once per batch of
+    // instructions, not only at calls, so a long function with no call
+    // and no loop is charged for each instruction and still stopped.
+    let body = vec!["1"; 100_000].join(" ");
+    let mut p = package(&format!("{RUNAWAY} (define (long) {body})"));
+    p.set_fuel(10_000);
+    assert_eq!(p.call("long", &[]), Err(Error::OutOfFuel));
+    p.set_fuel(1_000_000_000);
+    assert_eq!(p.call("long", &[]).unwrap(), Data::Int(1));
+}
+
+#[test]
 fn an_infinite_loop_runs_out_of_fuel_without_a_watchdog() {
     let mut p = package(RUNAWAY);
     p.set_fuel(1_000_000);

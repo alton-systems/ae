@@ -428,7 +428,7 @@ fn main() {
         each("lengths", 4.0, &mut per_step)
     );
     println!(
-        "| `(id i)`, a closure call (a heap environment), and a pop | {:.1} |",
+        "| `(id i)`, a closure call (its window on the stack), and a pop | {:.1} |",
         each("calls", 4.0, &mut per_step)
     );
 
@@ -446,5 +446,33 @@ fn main() {
         "Infinite loop, interrupt armed by a watchdog thread: median {:.1} µs, max {:.1} µs over {runs} runs.",
         median(latencies).as_secs_f64() * 1e6,
         max.as_secs_f64() * 1e6
+    );
+    // The figure above includes waking and joining the watchdog's
+    // thread. This one is the VM alone: from the moment another thread
+    // arms the flag to the moment the call has returned.
+    let mut vm_only: Vec<Duration> = (0..runs.max(50))
+        .map(|_| {
+            let interrupt = spin.interrupt_handle();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let arm = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(2));
+                let at = Instant::now();
+                interrupt.arm();
+                tx.send(at).unwrap();
+            });
+            assert!(spin.call("spin", &[]).is_err());
+            let done = Instant::now();
+            let at = rx.recv().unwrap();
+            arm.join().unwrap();
+            spin.interrupt_handle().disarm();
+            done - at
+        })
+        .collect();
+    vm_only.sort();
+    println!(
+        "The VM alone, flag armed to call returned: median {:.2} µs, 90th percentile {:.2} µs over {} runs.",
+        vm_only[vm_only.len() / 2].as_secs_f64() * 1e6,
+        vm_only[vm_only.len() * 9 / 10].as_secs_f64() * 1e6,
+        vm_only.len()
     );
 }

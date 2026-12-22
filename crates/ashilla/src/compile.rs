@@ -1,10 +1,22 @@
 //! The compiler: data to bytecode, after macro expansion.
 //!
-//! Variables are resolved here, once: a local becomes (frames up,
-//! slot), a module global a slot number. Nothing at run time looks a
-//! name up, and nothing at run time can see a frame it wasn't compiled
-//! to see: there is no instruction that reaches a caller's frame, and
-//! no builtin that reaches an environment.
+//! Variables are resolved here, once. Nothing at run time looks a name
+//! up, and nothing at run time can see a frame it wasn't compiled to
+//! see: there is no instruction that reaches a caller's frame.
+//!
+//! - A variable of the function itself, parameter or `let`, is a slot
+//!   of its window in the value stack (`Local`). Lua 5.0's register
+//!   window: a call allocates nothing on the heap.
+//! - A variable of an enclosing function is an upvalue of this one
+//!   (`Upval`), captured when the closure is made. As in Lua 5.0's flat
+//!   closures, a function that uses a variable two functions out
+//!   captures it from its parent, which captures it in turn.
+//! - A module global is a slot number in the module's table.
+//!
+//! Slots are never reused within one call of a function: the compiler
+//! emits only forward jumps, so each `let` runs at most once per call,
+//! and an upvalue open on its slot sees no other variable there before
+//! the function returns and closes it.
 //!
 //! Tail position is tracked, and a call in tail position becomes
 //! `TailCall`, which replaces the caller's frame: every tail call is
@@ -24,8 +36,12 @@ pub(crate) enum Op {
     Const(u32),
     /// Builds a fresh copy of a quoted datum (or a string literal).
     Quote(u32),
-    Local(u16, u16),
-    SetLocal(u16, u16),
+    /// Slot `.0` of the function's window.
+    Local(u16),
+    SetLocal(u16),
+    /// The function's upvalue `.0`.
+    Upval(u16),
+    SetUpval(u16),
     /// A module global, or else the base library's.
     Global(u32),
     /// The base library's only (isolated code and the prelude).
@@ -40,9 +56,6 @@ pub(crate) enum Op {
     TailCall(u16),
     Return,
     Pop,
-    /// A new frame of `.1` slots, the first `.0` taken from the stack.
-    PushEnv(u16, u16),
-    PopEnv,
     /// Pops a handler; until `TryEnd`, an error resumes at `.0` with
     /// the handler's result.
     TryStart(u32),
@@ -104,6 +117,14 @@ impl Prim {
     }
 }
 
+/// What a closure captures, from the function that makes it: a slot of
+/// that function's window, or one of its own upvalues.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Capture {
+    Local(u16),
+    Upval(u16),
+}
+
 /// A compiled function. Every part of it is charged while it lives:
 /// the buffers as they were filled, its own record and name by
 /// `charge`, which only the heap makes.
@@ -116,6 +137,8 @@ pub(crate) struct Proto {
     pub(crate) consts: Buf<Value>,
     pub(crate) quotes: Buf<Datum>,
     pub(crate) protos: Buf<Rc<Proto>>,
+    /// What a closure of this function captures, by upvalue index.
+    pub(crate) captures: Buf<Capture>,
     _charge: Charge,
 }
 
@@ -306,6 +329,34 @@ impl Emit {
     }
 }
 
+/// Where a variable is, seen from the function being compiled.
+#[derive(Clone, Copy)]
+enum Var {
+    Local(u16),
+    Upval(u16),
+}
+
+/// A function being compiled: its scopes, innermost last, each a list
+/// of names and their slots; how many slots its window needs; what it
+/// captures.
+struct Func {
+    scopes: Vec<Vec<(Sym, u16)>>,
+    size: usize,
+    captures: Buf<Capture>,
+}
+
+impl Func {
+    fn find(&self, s: Sym) -> Option<u16> {
+        self.scopes.iter().rev().find_map(|scope| {
+            scope
+                .iter()
+                .rev()
+                .find(|(name, _)| *name == s)
+                .map(|(_, slot)| *slot)
+        })
+    }
+}
+
 pub(crate) struct Compiler<'m> {
     heap: &'m mut Heap,
     slots: &'m mut Slots,
@@ -315,7 +366,8 @@ pub(crate) struct Compiler<'m> {
     mode: Mode,
     fuel: &'m mut u64,
     stop: &'m AtomicBool,
-    scopes: Vec<Vec<Sym>>,
+    /// The functions being compiled, outermost (the chunk) first.
+    fns: Vec<Func>,
     depth: usize,
 }
 
@@ -342,9 +394,122 @@ impl<'m> Compiler<'m> {
             mode,
             fuel,
             stop,
-            scopes: Vec::new(),
+            fns: Vec::new(),
             depth: 0,
         }
+    }
+
+    // --- Scopes and variables ---------------------------------------------
+
+    fn func(&mut self) -> CResult<&mut Func> {
+        self.fns.last_mut().ok_or_else(|| msg("no function"))
+    }
+
+    /// Opens a scope binding `names` to fresh slots of the function's
+    /// window; returns the slots.
+    fn push_scope(&mut self, names: &[Sym]) -> CResult<Vec<u16>> {
+        let f = self.func()?;
+        f.scopes.push(Vec::new());
+        Self::declare(f, names)
+    }
+
+    /// Adds `names` to the innermost scope, at fresh slots.
+    fn extend_scope(&mut self, names: &[Sym]) -> CResult<Vec<u16>> {
+        let f = self.func()?;
+        Self::declare(f, names)
+    }
+
+    fn declare(f: &mut Func, names: &[Sym]) -> CResult<Vec<u16>> {
+        let mut slots = Vec::with_capacity(names.len());
+        for &name in names {
+            if f.size >= u16::MAX as usize {
+                return Err(msg("too many variables in one function"));
+            }
+            let slot = f.size as u16;
+            f.size += 1;
+            if let Some(scope) = f.scopes.last_mut() {
+                scope.push((name, slot));
+            }
+            slots.push(slot);
+        }
+        Ok(slots)
+    }
+
+    fn pop_scope(&mut self) {
+        if let Some(f) = self.fns.last_mut() {
+            f.scopes.pop();
+        }
+    }
+
+    /// Whether `s` is bound by any enclosing function or scope.
+    fn bound(&self, s: Sym) -> bool {
+        self.fns.iter().any(|f| f.find(s).is_some())
+    }
+
+    /// Where `s` is, seen from function `level`, capturing it as an
+    /// upvalue through every function in between if it belongs to an
+    /// outer one.
+    fn resolve(&mut self, level: usize, s: Sym) -> CResult<Option<Var>> {
+        if let Some(slot) = self.fns[level].find(s) {
+            return Ok(Some(Var::Local(slot)));
+        }
+        if level == 0 {
+            return Ok(None);
+        }
+        let Some(outer) = self.resolve(level - 1, s)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.capture(level, outer)?))
+    }
+
+    /// Slot `slot` of the chunk's window (its parameters), seen from
+    /// function `level`.
+    fn chunk_slot(&mut self, level: usize, slot: u16) -> CResult<Var> {
+        if level == 0 {
+            return Ok(Var::Local(slot));
+        }
+        let outer = self.chunk_slot(level - 1, slot)?;
+        self.capture(level, outer)
+    }
+
+    /// Function `level`'s upvalue for `outer`, a variable of the
+    /// function around it, added if it is new.
+    fn capture(&mut self, level: usize, outer: Var) -> CResult<Var> {
+        let cap = match outer {
+            Var::Local(slot) => Capture::Local(slot),
+            Var::Upval(k) => Capture::Upval(k),
+        };
+        let caps = &mut self.fns[level].captures;
+        let k = match caps.iter().position(|c| *c == cap) {
+            Some(k) => k,
+            None => {
+                caps.push(cap)?;
+                caps.len() - 1
+            }
+        };
+        if k > u16::MAX as usize {
+            return Err(msg("a function captures too many variables"));
+        }
+        Ok(Var::Upval(k as u16))
+    }
+
+    /// The slot of the chunk's parameter named `g`, if there is one.
+    fn chunk_param(&self, g: Sym) -> Option<u16> {
+        self.fns
+            .first()
+            .and_then(|f| f.scopes.first())
+            .and_then(|params| params.iter().find(|(n, _)| *n == g))
+            .map(|(_, slot)| *slot)
+    }
+
+    fn get(&mut self, s: Sym, e: &mut Emit) -> CResult<bool> {
+        let level = self.fns.len() - 1;
+        match self.resolve(level, s)? {
+            Some(Var::Local(slot)) => e.op(Op::Local(slot))?,
+            Some(Var::Upval(k)) => e.op(Op::Upval(k))?,
+            None => return Ok(false),
+        }
+        Ok(true)
     }
 
     /// Compiles a chunk: the body of a function of `params`.
@@ -370,33 +535,36 @@ impl<'m> Compiler<'m> {
     ) -> CResult<Rc<Proto>> {
         let mut vars = params.to_vec();
         vars.extend(rest);
-        self.scopes.push(vars);
-        let emitted = self.function_body(body, top);
-        let vars = self.scopes.pop().unwrap_or_default();
+        self.fns.push(Func {
+            scopes: Vec::new(),
+            size: 0,
+            captures: self.heap.buf(),
+        });
+        let emitted = match self.push_scope(&vars) {
+            Ok(_) => self.function_body(body, top),
+            Err(e) => Err(e),
+        };
+        let f = self.fns.pop().ok_or_else(|| msg("no function"))?;
         let e = emitted?;
-        if vars.len() > u16::MAX as usize {
-            return Err(msg("too many variables in one function"));
-        }
         let charge = self.heap.function_charge(&name)?;
         Ok(Rc::new(Proto {
             _charge: charge,
             name,
             nparams: params.len(),
             rest: rest.is_some(),
-            frame_size: vars.len(),
+            frame_size: f.size,
             code: e.code,
             consts: e.consts,
             quotes: e.quotes,
             protos: e.protos,
+            captures: f.captures,
         }))
     }
 
     fn function_body(&mut self, body: &[Datum], top: bool) -> CResult<Emit> {
         if !top {
             let defines = self.scan_defines(body)?;
-            if let Some(scope) = self.scopes.last_mut() {
-                scope.extend(defines);
-            }
+            self.extend_scope(&defines)?;
         }
         let mut e = Emit::new(self.heap);
         self.body(body, true, top, &mut e)?;
@@ -493,20 +661,11 @@ impl<'m> Compiler<'m> {
         }
     }
 
-    fn local(&self, s: Sym) -> Option<(u16, u16)> {
-        for (d, scope) in self.scopes.iter().rev().enumerate() {
-            if let Some(i) = scope.iter().rposition(|v| *v == s) {
-                return Some((d as u16, i as u16));
-            }
-        }
-        None
-    }
-
     fn head(&self, d: &Datum) -> Head {
         let Datum::Sym(s) = d else {
             return Head::Call;
         };
-        if self.local(*s).is_some() {
+        if self.bound(*s) {
             return Head::Call;
         }
         let g = self.heap.root(*s);
@@ -520,8 +679,7 @@ impl<'m> Compiler<'m> {
     }
 
     fn variable(&mut self, s: Sym, e: &mut Emit) -> CResult {
-        if let Some((d, i)) = self.local(s) {
-            e.op(Op::Local(d, i))?;
+        if self.get(s, e)? {
             return Ok(());
         }
         // An alias not bound by its own expansion means what its
@@ -532,12 +690,13 @@ impl<'m> Compiler<'m> {
         let g = self.heap.root(s);
         if g != s
             && self.mode == Mode::Module
-            && let Some(i) = self
-                .scopes
-                .first()
-                .and_then(|chunk| chunk.iter().position(|v| *v == g))
+            && let Some(slot) = self.chunk_param(g)
         {
-            e.op(Op::Local((self.scopes.len() - 1) as u16, i as u16))?;
+            let level = self.fns.len() - 1;
+            match self.chunk_slot(level, slot)? {
+                Var::Local(slot) => e.op(Op::Local(slot))?,
+                Var::Upval(k) => e.op(Op::Upval(k))?,
+            }
             return Ok(());
         }
         if self.sp.reserved(g) || self.macros.contains_key(&g) {
@@ -596,7 +755,8 @@ impl<'m> Compiler<'m> {
                 let [Datum::Sym(s), value] = args else {
                     return Err(msg("set! takes a variable and a value"));
                 };
-                let Some((d, i)) = self.local(*s) else {
+                let level = self.fns.len() - 1;
+                let Some(var) = self.resolve(level, *s)? else {
                     return Err(msg(format!(
                         "can't set! {}: a module's globals are immutable once it is loaded; \
                          the host loads a new version",
@@ -604,7 +764,10 @@ impl<'m> Compiler<'m> {
                     )));
                 };
                 self.expr(value, false, false, e)?;
-                e.op(Op::SetLocal(d, i))?;
+                e.op(match var {
+                    Var::Local(slot) => Op::SetLocal(slot),
+                    Var::Upval(k) => Op::SetUpval(k),
+                })?;
                 e.konst(Value::Unspecified)?;
             }
             Special::Lambda => {
@@ -711,15 +874,17 @@ impl<'m> Compiler<'m> {
             compile_value(self, e)?;
             e.op(Op::DefGlobal(self.slots.get_or_add(g)))?;
         } else {
-            let Some(i) = self
-                .scopes
+            let Some(slot) = self
+                .fns
                 .last()
-                .and_then(|scope| scope.iter().rposition(|v| *v == name))
+                .and_then(|f| f.scopes.last())
+                .and_then(|scope| scope.iter().rev().find(|(n, _)| *n == name))
+                .map(|(_, slot)| *slot)
             else {
                 return Err(msg("define is only allowed at the start of a body"));
             };
             compile_value(self, e)?;
-            e.op(Op::SetLocal(0, i as u16))?;
+            e.op(Op::SetLocal(slot))?;
             e.konst(Value::Unspecified)?;
         }
         Ok(())
@@ -749,28 +914,20 @@ impl<'m> Compiler<'m> {
         }
     }
 
-    /// A frame whose first `names.len()` slots are on the stack, then
-    /// the body's own defines; then the body.
+    /// A scope whose first `names.len()` variables are on the stack,
+    /// then the body's own defines; then the body.
     fn frame(&mut self, names: Vec<Sym>, body: &[Datum], tail: bool, e: &mut Emit) -> CResult {
-        let n = names.len();
-        self.scopes.push(names);
+        let slots = self.push_scope(&names)?;
         let r = (|| {
-            let defines = self.scan_defines(body)?;
-            let scope = self.scopes.last_mut().ok_or_else(|| msg("no scope"))?;
-            scope.extend(defines);
-            let size = scope.len();
-            if size > u16::MAX as usize {
-                return Err(msg("too many variables in one frame"));
+            for &slot in slots.iter().rev() {
+                e.op(Op::SetLocal(slot))?;
             }
-            e.op(Op::PushEnv(n as u16, size as u16))?;
+            let defines = self.scan_defines(body)?;
+            self.extend_scope(&defines)?;
             self.body(body, tail, false, e)
         })();
-        self.scopes.pop();
-        r?;
-        if !tail {
-            e.op(Op::PopEnv)?;
-        }
-        Ok(())
+        self.pop_scope();
+        r
     }
 
     fn let_star(
@@ -791,17 +948,15 @@ impl<'m> Compiler<'m> {
             return Err(msg("let* with too many bindings"));
         }
         self.expr(&inits[0], false, false, e)?;
-        e.op(Op::PushEnv(1, 1))?;
-        self.scopes.push(vec![names[0]]);
+        let slots = self.push_scope(&names[..1])?;
         self.depth += 1;
-        let r = self.let_star(&names[1..], &inits[1..], body, tail, e);
+        let r = match e.op(Op::SetLocal(slots[0])) {
+            Ok(()) => self.let_star(&names[1..], &inits[1..], body, tail, e),
+            Err(err) => Err(err),
+        };
         self.depth -= 1;
-        self.scopes.pop();
-        r?;
-        if !tail {
-            e.op(Op::PopEnv)?;
-        }
-        Ok(())
+        self.pop_scope();
+        r
     }
 
     fn letrec(&mut self, args: &[Datum], tail: bool, e: &mut Emit) -> CResult {
@@ -810,29 +965,24 @@ impl<'m> Compiler<'m> {
         };
         let (names, inits) = bindings_of(bindings)?;
         let body = &args[1..];
-        self.scopes.push(names);
+        let slots = self.push_scope(&names)?;
         let r = (|| {
             let defines = self.scan_defines(body)?;
-            let scope = self.scopes.last_mut().ok_or_else(|| msg("no scope"))?;
-            scope.extend(defines);
-            e.op(Op::PushEnv(0, scope.len() as u16))?;
-            for (i, init) in inits.iter().enumerate() {
+            self.extend_scope(&defines)?;
+            for (slot, init) in slots.iter().zip(&inits) {
                 self.expr(init, false, false, e)?;
-                e.op(Op::SetLocal(0, i as u16))?;
+                e.op(Op::SetLocal(*slot))?;
             }
             self.body(body, tail, false, e)
         })();
-        self.scopes.pop();
-        r?;
-        if !tail {
-            e.op(Op::PopEnv)?;
-        }
-        Ok(())
+        self.pop_scope();
+        r
     }
 
-    /// `(let loop ((v init) ...) body)`: the inits are evaluated
-    /// outside, then held in hidden slots of a frame that also binds
-    /// `loop`, then `loop` is called with them.
+    /// `(let loop ((v init) ...) body)`: `loop` is bound, in a scope of
+    /// its own, to a procedure of the `v`s, which is called with the
+    /// inits. They are compiled outside that scope, so they can't see
+    /// `loop`.
     fn named_let(
         &mut self,
         name: Sym,
@@ -843,37 +993,24 @@ impl<'m> Compiler<'m> {
     ) -> CResult {
         let (vars, inits) = bindings_of(bindings)?;
         let n = vars.len();
-        for init in &inits {
-            self.expr(init, false, false, e)?;
-        }
-        let mut scope: Vec<Sym> = (0..n)
-            .map(|_| self.heap.alias(name))
-            .collect::<Result<_, OutOfMemory>>()?;
-        scope.push(name);
-        self.scopes.push(scope);
-        e.op(Op::PushEnv(n as u16, n as u16 + 1))?;
+        let slots = self.push_scope(&[name])?;
         let r: CResult = (|| {
             let label = self.heap.name_rc(self.heap.root(name));
             let p = self.function(label, &vars, None, body, false)?;
             e.closure(p)?;
-            e.op(Op::SetLocal(0, n as u16))?;
-            e.op(Op::Local(0, n as u16))?;
-            for i in 0..n {
-                e.op(Op::Local(0, i as u16))?;
-            }
-            e.op(if tail {
-                Op::TailCall(n as u16)
-            } else {
-                Op::Call(n as u16)
-            })?;
-            Ok(())
+            e.op(Op::SetLocal(slots[0]))?;
+            e.op(Op::Local(slots[0]))
         })();
-        self.scopes.pop();
+        self.pop_scope();
         r?;
-        if !tail {
-            e.op(Op::PopEnv)?;
+        for init in &inits {
+            self.expr(init, false, false, e)?;
         }
-        Ok(())
+        e.op(if tail {
+            Op::TailCall(n as u16)
+        } else {
+            Op::Call(n as u16)
+        })
     }
 
     fn cond(&mut self, clauses: &[Datum], tail: bool, e: &mut Emit) -> CResult {
@@ -910,7 +1047,7 @@ impl<'m> Compiler<'m> {
     }
 
     fn is_else(&self, d: &Datum) -> bool {
-        matches!(d, Datum::Sym(s) if self.local(*s).is_none() && self.heap.root(*s) == self.sp.else_)
+        matches!(d, Datum::Sym(s) if !self.bound(*s) && self.heap.root(*s) == self.sp.else_)
     }
 
     fn define_syntax(&mut self, args: &[Datum], top: bool, e: &mut Emit) -> CResult {
@@ -947,10 +1084,10 @@ impl<'m> Compiler<'m> {
         if argc == 2
             && self.mode == Mode::Module
             && let Datum::Sym(s) = &items[0]
-            && self.local(*s).is_none()
+            && !self.bound(*s)
             && let g = self.heap.root(*s)
             && let Some(p) = Prim::of(self.heap.name(g))
-            && !self.scopes.first().is_some_and(|chunk| chunk.contains(&g))
+            && self.chunk_param(g).is_none()
         {
             let slot = self.slots.get_or_add(g);
             self.expr(&items[1], false, false, e)?;

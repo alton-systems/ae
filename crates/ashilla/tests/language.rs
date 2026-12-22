@@ -90,6 +90,77 @@ fn closures_capture_their_environment() {
 }
 
 #[test]
+fn captured_variables_are_shared_and_outlive_their_call() {
+    // Variables live in the stack while their function runs; a closure
+    // reaches one through an upvalue, closed when the function returns.
+    let mut p = package();
+    // Two closures over one variable see each other's `set!`, during
+    // the call and after it.
+    eval(
+        &mut p,
+        "(define (pair-of) (let ((n 0)) (list (lambda () (set! n (+ n 1)) n) (lambda () n))))",
+    );
+    eval(&mut p, "(define both (pair-of))");
+    assert_eq!(
+        int(
+            &mut p,
+            "(begin ((car both)) ((car both)) ((car (cdr both))))"
+        ),
+        2
+    );
+    // A variable two functions out, captured through the one between.
+    assert_eq!(
+        int(
+            &mut p,
+            "((((lambda (x) (lambda (y) (lambda (z) (+ x y z)))) 1) 2) 3)"
+        ),
+        6
+    );
+    // The function's own `set!` after the closure was made is seen.
+    assert_eq!(
+        int(
+            &mut p,
+            "(let ((x 1)) (let ((f (lambda () x))) (set! x 2) (f)))"
+        ),
+        2
+    );
+    // Each call gets its own variables: closures from a loop keep the
+    // value of their own iteration.
+    assert_eq!(
+        eval(
+            &mut p,
+            "(map (lambda (f) (f)) (let loop ((i 0) (acc '())) (if (= i 3) acc (loop (+ i 1) (cons (lambda () i) acc)))))"
+        ),
+        Data::List(vec![Data::Int(2), Data::Int(1), Data::Int(0)])
+    );
+    // A tail call closes the caller's captured variables before it
+    // reuses the caller's place on the stack.
+    eval(
+        &mut p,
+        "(define (keep n) (let ((f (lambda () n))) (finish f (* n 10))))
+         (define (finish f m) (+ (f) m))",
+    );
+    assert_eq!(int(&mut p, "(keep 4)"), 44);
+    // So does an error caught by `try`, which unwinds past them.
+    assert_eq!(
+        int(
+            &mut p,
+            "(let ((saved #f))
+               (try (let ((v 7)) (set! saved (lambda () v)) (error \"out\")) (lambda (e) 0))
+               (saved))"
+        ),
+        7
+    );
+    // And an error that ends the call: what escaped into `state`
+    // still works in the next one.
+    assert!(
+        p.run("(let ((v 9)) (map-set! state 'g (lambda () v)) (error \"out\"))")
+            .is_err()
+    );
+    assert_eq!(int(&mut p, "((map-ref state 'g))"), 9);
+}
+
+#[test]
 fn data_structures() {
     let mut p = package();
     assert_eq!(int(&mut p, "(length (append '(1 2) '(3) '()))"), 3);

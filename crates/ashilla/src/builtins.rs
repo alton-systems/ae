@@ -934,7 +934,7 @@ fn eval_in(m: &mut Machine, a: &[Value]) -> R {
     let mut no_macros = HashMap::new();
     let code = m.compile(&names, &forms, Mode::Isolated, &mut no_macros)?;
     m.ensure(HEADER)?;
-    let f = Value::Obj(m.heap.closure(code, None)?);
+    let f = Value::Obj(m.heap.closure(code, &[])?);
     Ok(Action::Call(f, values))
 }
 

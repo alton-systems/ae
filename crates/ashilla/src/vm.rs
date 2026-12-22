@@ -4,8 +4,16 @@
 //!
 //! - a tail call replaces the current frame, and deep recursion costs
 //!   memory, which is charged to the package's budget like any other;
-//! - at every instruction the loop burns one unit of fuel and checks
-//!   the interrupt flag, which nothing in the language can clear;
+//! - a function's variables live in its window of the value stack, as
+//!   in Lua 5.0, so a call allocates nothing on the heap. A variable a
+//!   closure captures gets an upvalue, open on its slot while the
+//!   function runs and closed (the value moved into it) when the
+//!   function returns, tail-calls or is unwound;
+//! - the loop burns one unit of fuel per instruction. It settles the
+//!   count, checks the interrupt flag (which nothing in the language
+//!   can clear) and lets the collector run once every [`BATCH`]
+//!   instructions: an interrupt lands within that many instructions
+//!   (plus whatever builtin is running), and can't be caught;
 //! - every value the program can still reach is in the machine (the
 //!   value stack, the frames, the globals), so the collector can run
 //!   at any instruction boundary;
@@ -23,7 +31,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::builtins::{Action, BUILTINS};
-use crate::compile::{CErr, Compiler, Mode, Op, Slots, Specials};
+use crate::compile::{CErr, Capture, Compiler, Mode, Op, Slots, Specials};
 use crate::error::Error;
 use crate::expand::Rules;
 use crate::heap::{
@@ -31,7 +39,15 @@ use crate::heap::{
 };
 use crate::host::{CapId, Host};
 use crate::reader::{Datum, ReadError, Sym, read_all};
-use crate::value::{Handle, Key, Obj, Value};
+use crate::value::{Handle, Key, Obj, Upval, Value};
+
+/// How many instructions run between two checks of the fuel, the
+/// interrupt and the collector. The idea is piccolo's
+/// (`Executor::VM_GRANULARITY`, 64), which runs a batch of instructions
+/// and then charges fuel for them. The compiler only emits forward
+/// jumps, so every loop goes through a call; a batch bounds the time
+/// between checks however long a function's straight-line code is.
+pub(crate) const BATCH: u32 = 64;
 
 /// The base library written in the language itself.
 const PRELUDE: &str = include_str!("prelude.ashl");
@@ -90,20 +106,26 @@ pub(crate) fn compile_error(e: CErr) -> Error {
     }
 }
 
+/// One call: the function, where it is, and its window: slot `i` of
+/// the function is `stack[base + i]`, and the closure itself sits just
+/// below, at `stack[base - 1]`.
 struct Frame {
     proto: Code,
     pc: usize,
-    env: Option<Handle>,
     base: usize,
+    closure: Handle,
 }
 
 struct TryRec {
     frames: usize,
     stack: usize,
-    env: Option<Handle>,
     handler: Value,
     resume: usize,
 }
+
+/// Room reserved on the value stack past a function's window when it
+/// is called, collecting first if it must, for its temporaries.
+const STACK_SLACK: usize = 32;
 
 /// A module's code: its globals and macros. Replaced whole by the host,
 /// never changed in place by the package.
@@ -120,6 +142,8 @@ pub(crate) struct Machine {
     /// The version being replaced while a new one loads.
     saved: Option<Version>,
     stack: Buf<Value>,
+    /// The open upvalues, by the stack slot they point to, ascending.
+    open: Buf<(u32, Handle)>,
     frames: Frames<Frame>,
     tries: Buf<TryRec>,
     argbuf: Buf<Value>,
@@ -156,6 +180,7 @@ impl Machine {
         let mut m = Machine {
             globals: heap.buf(),
             stack: heap.buf(),
+            open: heap.buf(),
             tries: heap.buf(),
             argbuf: heap.buf(),
             pinned: heap.buf(),
@@ -297,7 +322,7 @@ impl Machine {
         // `chunk` takes the code by value: dropping it below releases
         // what only the call held.
         self.ensure(HEADER).map_err(fatal)?;
-        let f = Value::Obj(self.heap.closure(code, None)?);
+        let f = Value::Obj(self.heap.closure(code, &[])?);
         let (caps, state) = (self.caps, self.state);
         self.apply(f, &[caps, state])
     }
@@ -345,13 +370,9 @@ impl Machine {
             .chain(self.base.iter().flatten().copied())
             .chain(saved.iter().flatten().copied())
             .chain([self.state, self.caps])
-            .chain(self.frames.iter().filter_map(|f| f.env.map(Value::Obj)))
-            .chain(
-                self.tries
-                    .iter()
-                    .flat_map(|t| [Some(t.handler), t.env.map(Value::Obj)])
-                    .flatten(),
-            );
+            .chain(self.frames.iter().map(|f| Value::Obj(f.closure)))
+            .chain(self.open.iter().map(|(_, h)| Value::Obj(*h)))
+            .chain(self.tries.iter().map(|t| t.handler));
         self.heap.collect(roots);
     }
 
@@ -371,6 +392,9 @@ impl Machine {
     /// Empties the stacks between calls, and gives back what a deep
     /// call left them holding.
     fn reset(&mut self) {
+        // A closure made during the call may have escaped into the
+        // state or the globals: its variables leave the stack first.
+        self.close_upvals(0);
         self.stack.clear();
         self.stack.shrink(1024);
         self.frames.truncate(&mut self.heap, 0);
@@ -379,7 +403,7 @@ impl Machine {
     }
 
     fn drive(&mut self, argc: usize) -> Result<Value, Error> {
-        let mut step = self.call(argc, false);
+        let mut step = self.call(argc, false).map(drop);
         loop {
             if let Err(fault) = step {
                 self.unwind(fault)?;
@@ -406,12 +430,12 @@ impl Machine {
                 }));
             };
             self.frames.truncate(&mut self.heap, rec.frames);
+            self.close_upvals(rec.stack);
             self.stack.truncate(rec.stack);
             let Some(top) = self.frames.last_mut() else {
                 return Err(Error::Internal("a try without its frame".into()));
             };
             top.pc = rec.resume;
-            top.env = rec.env;
             self.stack.push(rec.handler)?;
             let value = match raised {
                 Ok(v) => v,
@@ -425,7 +449,7 @@ impl Machine {
             };
             self.stack.push(value)?;
             match self.call(1, false) {
-                Ok(()) => return Ok(()),
+                Ok(_) => return Ok(()),
                 Err(f) => fault = f,
             }
         }
@@ -435,243 +459,378 @@ impl Machine {
         self.stack.pop().unwrap_or(Value::Unspecified)
     }
 
-    fn jump(&mut self, target: u32) {
-        if let Some(f) = self.frames.last_mut() {
-            f.pc = target as usize;
+    /// Runs until the outermost frame returns or a fault, then charges
+    /// the fuel the last, unfinished batch used.
+    fn run(&mut self) -> Result<(), Fault> {
+        let batch = self.batch();
+        let mut left = batch;
+        let result = self.run_batches(batch, &mut left);
+        self.fuel = self.fuel.saturating_sub(u64::from(batch - left));
+        result
+    }
+
+    /// Instructions per batch: one under the collector's stress test,
+    /// which collects at every instruction that allocated.
+    fn batch(&self) -> u32 {
+        if self.heap.stress { 1 } else { BATCH }
+    }
+
+    /// The check between batches: the fuel the batch used, the
+    /// interrupt, and a collection if one is due.
+    fn checkpoint(&mut self, ran: u32) -> Result<(), Fault> {
+        self.burn(u64::from(ran))?;
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(Fault::Fatal(Error::Interrupted));
+        }
+        if self.heap.wants_gc() {
+            self.collect();
+        }
+        Ok(())
+    }
+
+    /// The interpreter loop. The current frame's code, position and
+    /// window are kept in locals, and read again from the frame only
+    /// when a call, a return or an unwind changes the frame; its
+    /// position is written back before each call, as the place to
+    /// return to.
+    fn run_batches(&mut self, batch: u32, left: &mut u32) -> Result<(), Fault> {
+        'frames: loop {
+            let Some(frame) = self.frames.last() else {
+                return Ok(());
+            };
+            let code = frame.proto.clone();
+            let (mut pc, base, closure) = (frame.pc, frame.base, frame.closure);
+            loop {
+                if *left == 0 {
+                    self.checkpoint(batch)?;
+                    *left = batch;
+                }
+                *left -= 1;
+                let Some(&op) = code.code.get(pc) else {
+                    return Err(Fault::internal("ran past the end of a function"));
+                };
+                pc += 1;
+                match op {
+                    Op::Const(i) => {
+                        let v = code.consts[i as usize];
+                        self.stack.push(v)?;
+                    }
+                    Op::Quote(i) => {
+                        let d = code.quotes[i as usize].clone();
+                        let v = self.materialize(&d)?;
+                        self.stack.push(v)?;
+                    }
+                    Op::Local(i) => {
+                        let v = self.local(base, i)?;
+                        self.stack.push(v)?;
+                    }
+                    Op::SetLocal(i) => {
+                        let v = self.pop();
+                        match self.stack.get_mut(base + i as usize) {
+                            Some(slot) => *slot = v,
+                            None => return Err(Fault::internal("no such local")),
+                        }
+                    }
+                    Op::Upval(k) => {
+                        let v = self.upval_get(closure, k)?;
+                        self.stack.push(v)?;
+                    }
+                    Op::SetUpval(k) => {
+                        let v = self.pop();
+                        self.upval_set(closure, k, v)?;
+                    }
+                    Op::Global(s) => {
+                        let v = self.global(s)?;
+                        self.stack.push(v)?;
+                    }
+                    Op::Base(s) => {
+                        let v = match self.base.get(s as usize) {
+                            Some(Some(v)) => *v,
+                            _ => {
+                                return Err(Fault::Error(format!(
+                                    "unbound variable: {}",
+                                    self.slot_name(s)
+                                )));
+                            }
+                        };
+                        self.stack.push(v)?;
+                    }
+                    Op::DefGlobal(s) => {
+                        let v = self.pop();
+                        let s = s as usize;
+                        if self.globals.len() <= s {
+                            self.globals.resize(s + 1, None)?;
+                        }
+                        self.globals[s] = Some(v);
+                        self.stack.push(Value::Unspecified)?;
+                    }
+                    Op::Jump(t) => pc = t as usize,
+                    Op::JumpIfFalse(t) => {
+                        if self.pop() == Value::Bool(false) {
+                            pc = t as usize;
+                        }
+                    }
+                    Op::JumpIfFalseElsePop(t) => {
+                        if self.stack.last() == Some(&Value::Bool(false)) {
+                            pc = t as usize;
+                        } else {
+                            self.stack.pop();
+                        }
+                    }
+                    Op::JumpIfTrueElsePop(t) => {
+                        if self.stack.last() != Some(&Value::Bool(false)) {
+                            pc = t as usize;
+                        } else {
+                            self.stack.pop();
+                        }
+                    }
+                    Op::Closure(i) => {
+                        let p = code
+                            .inner(i as usize)
+                            .ok_or_else(|| Fault::internal("no such function"))?;
+                        self.make_closure(p, base, closure)?;
+                    }
+                    Op::Call(n) => {
+                        self.save_pc(pc);
+                        if self.call(n as usize, false)? {
+                            continue 'frames;
+                        }
+                    }
+                    Op::TailCall(n) => {
+                        self.save_pc(pc);
+                        if self.call(n as usize, true)? {
+                            continue 'frames;
+                        }
+                    }
+                    Op::Return => {
+                        self.ret()?;
+                        continue 'frames;
+                    }
+                    Op::Pop => {
+                        self.stack.pop();
+                    }
+                    Op::TryStart(resume) => {
+                        let handler = self.pop();
+                        self.tries.push(TryRec {
+                            frames: self.frames.len(),
+                            stack: self.stack.len(),
+                            handler,
+                            resume: resume as usize,
+                        })?;
+                    }
+                    Op::TryEnd => {
+                        self.tries.pop();
+                    }
+                    Op::Prim(p, slot, tail) => {
+                        let n = self.stack.len();
+                        if n < 2 {
+                            return Err(Fault::internal("operator without arguments"));
+                        }
+                        let shadowed = matches!(self.globals.get(slot as usize), Some(Some(_)));
+                        let fast = match (shadowed, self.stack[n - 2], self.stack[n - 1]) {
+                            (false, Value::Int(a), Value::Int(b)) => p.apply(a, b),
+                            _ => None,
+                        };
+                        if let Some(v) = fast {
+                            self.stack.truncate(n - 2);
+                            self.stack.push(v)?;
+                            if tail {
+                                self.ret()?;
+                                continue 'frames;
+                            }
+                        } else {
+                            let f = self.global(slot)?;
+                            self.stack.insert(n - 2, f)?;
+                            self.save_pc(pc);
+                            if self.call(2, tail)? {
+                                continue 'frames;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    fn run(&mut self) -> Result<(), Fault> {
-        loop {
-            if self.heap.wants_gc() {
-                self.collect();
-            }
-            if self.fuel == 0 {
-                return Err(Fault::Fatal(Error::OutOfFuel));
-            }
-            self.fuel -= 1;
-            if self.stop.load(Ordering::Relaxed) {
-                return Err(Fault::Fatal(Error::Interrupted));
-            }
-            let Some(frame) = self.frames.last_mut() else {
-                return Ok(());
-            };
-            let Some(&op) = frame.proto.code.get(frame.pc) else {
-                return Err(Fault::internal("ran past the end of a function"));
-            };
-            frame.pc += 1;
-            let env = frame.env;
-            match op {
-                Op::Const(i) => {
-                    let v = frame.proto.consts[i as usize];
-                    self.stack.push(v)?;
-                }
-                Op::Quote(i) => {
-                    let d = frame.proto.quotes[i as usize].clone();
-                    let v = self.materialize(&d)?;
-                    self.stack.push(v)?;
-                }
-                Op::Local(d, i) => {
-                    let v = self.local(env, d, i)?;
-                    self.stack.push(v)?;
-                }
-                Op::SetLocal(d, i) => {
-                    let v = self.pop();
-                    self.set_local(env, d, i, v)?;
-                }
-                Op::Global(s) => {
-                    let v = self.global(s)?;
-                    self.stack.push(v)?;
-                }
-                Op::Base(s) => {
-                    let v = match self.base.get(s as usize) {
-                        Some(Some(v)) => *v,
-                        _ => {
-                            return Err(Fault::Error(format!(
-                                "unbound variable: {}",
-                                self.slot_name(s)
-                            )));
-                        }
-                    };
-                    self.stack.push(v)?;
-                }
-                Op::DefGlobal(s) => {
-                    let v = self.pop();
-                    let s = s as usize;
-                    if self.globals.len() <= s {
-                        self.globals.resize(s + 1, None)?;
-                    }
-                    self.globals[s] = Some(v);
-                    self.stack.push(Value::Unspecified)?;
-                }
-                Op::Jump(t) => self.jump(t),
-                Op::JumpIfFalse(t) => {
-                    if self.pop() == Value::Bool(false) {
-                        self.jump(t);
-                    }
-                }
-                Op::JumpIfFalseElsePop(t) => {
-                    if self.stack.last() == Some(&Value::Bool(false)) {
-                        self.jump(t);
-                    } else {
-                        self.stack.pop();
-                    }
-                }
-                Op::JumpIfTrueElsePop(t) => {
-                    if self.stack.last() != Some(&Value::Bool(false)) {
-                        self.jump(t);
-                    } else {
-                        self.stack.pop();
-                    }
-                }
-                Op::Closure(i) => {
-                    let p = frame
-                        .proto
-                        .inner(i as usize)
-                        .ok_or_else(|| Fault::internal("no such function"))?;
-                    self.ensure(HEADER)?;
-                    let h = self.heap.closure(p, env)?;
-                    self.stack.push(Value::Obj(h))?;
-                }
-                Op::Call(n) => self.call(n as usize, false)?,
-                Op::TailCall(n) => self.call(n as usize, true)?,
-                Op::Return => self.ret()?,
-                Op::Pop => {
-                    self.stack.pop();
-                }
-                Op::PushEnv(n, size) => {
-                    let (n, size) = (n as usize, size as usize);
-                    self.ensure(HEADER + SLOT * size)?;
-                    let start = self.stack.len().saturating_sub(n);
-                    let h = self.heap.env(&self.stack[start..], size, env)?;
-                    self.stack.truncate(start);
-                    if let Some(f) = self.frames.last_mut() {
-                        f.env = Some(h);
-                    }
-                }
-                Op::PopEnv => {
-                    let parent = self.env_parent(env)?;
-                    if let Some(f) = self.frames.last_mut() {
-                        f.env = parent;
-                    }
-                }
-                Op::TryStart(resume) => {
-                    let handler = self.pop();
-                    self.tries.push(TryRec {
-                        frames: self.frames.len(),
-                        stack: self.stack.len(),
-                        env,
-                        handler,
-                        resume: resume as usize,
-                    })?;
-                }
-                Op::TryEnd => {
-                    self.tries.pop();
-                }
-                Op::Prim(p, slot, tail) => {
-                    let n = self.stack.len();
-                    if n < 2 {
-                        return Err(Fault::internal("operator without arguments"));
-                    }
-                    let shadowed = matches!(self.globals.get(slot as usize), Some(Some(_)));
-                    let fast = match (shadowed, self.stack[n - 2], self.stack[n - 1]) {
-                        (false, Value::Int(a), Value::Int(b)) => p.apply(a, b),
-                        _ => None,
-                    };
-                    if let Some(v) = fast {
-                        self.stack.truncate(n - 2);
-                        self.stack.push(v)?;
-                        if tail && !self.frames.is_empty() {
-                            self.ret()?;
-                        }
-                    } else {
-                        let f = self.global(slot)?;
-                        self.stack.insert(n - 2, f)?;
-                        self.call(2, tail)?;
-                    }
-                }
-            }
+    /// Writes the current frame's position back: where it resumes.
+    fn save_pc(&mut self, pc: usize) {
+        if let Some(f) = self.frames.last_mut() {
+            f.pc = pc;
         }
     }
 
     fn ret(&mut self) -> Result<(), Fault> {
         let v = self.pop();
         if let Some(f) = self.frames.pop(&mut self.heap) {
-            self.stack.truncate(f.base);
+            self.close_upvals(f.base);
+            self.stack.truncate(f.base - 1);
         }
         Ok(self.stack.push(v)?)
     }
 
     /// Calls the procedure below `argc` arguments on the stack. In tail
-    /// position the callee replaces the current frame.
-    fn call(&mut self, argc: usize, tail: bool) -> Result<(), Fault> {
+    /// position the callee replaces the current frame. The arguments
+    /// become the first slots of the callee's window, where they are.
+    /// Whether the frame on top changed: not for a builtin that
+    /// returned its value in place.
+    fn call(&mut self, argc: usize, tail: bool) -> Result<bool, Fault> {
         let fpos = self.stack.len() - argc - 1;
         let f = self.stack[fpos];
-        let (proto, parent) = match f {
+        let (proto, closure) = match f {
             Value::Builtin(id) => return self.call_builtin(id, fpos, tail),
             Value::Obj(h) => match self.heap.get(h) {
-                Some(Obj::Closure(p, e)) => (p.clone(), *e),
+                Some(Obj::Closure(p, _)) => (p.clone(), h),
                 _ => return Err(Fault::Error(format!("not a procedure: {}", self.brief(f)))),
             },
             _ => return Err(Fault::Error(format!("not a procedure: {}", self.brief(f)))),
         };
-        if argc < proto.nparams || (!proto.rest && argc > proto.nparams) {
+        let nparams = proto.nparams;
+        if argc < nparams || (!proto.rest && argc > nparams) {
             return Err(Fault::Error(format!(
                 "{}: expected {}{} argument(s), got {argc}",
                 proto.name,
                 if proto.rest { "at least " } else { "" },
-                proto.nparams
+                nparams
             )));
         }
-        let extra = argc - proto.nparams;
+        let extra = argc - nparams;
         let frame_bytes = if tail { 0 } else { FRAME_BYTES };
         let rest_bytes = if proto.rest { HEADER * extra } else { 0 };
-        self.ensure(HEADER + SLOT * proto.frame_size + rest_bytes + frame_bytes)?;
-        let args = fpos + 1;
+        self.ensure(rest_bytes + frame_bytes)?;
+        self.reserve_stack(proto.frame_size + STACK_SLACK)?;
         let mut rest = Value::Nil;
         if proto.rest {
             for i in (0..extra).rev() {
-                let car = self.stack[args + proto.nparams + i];
+                let car = self.stack[fpos + 1 + nparams + i];
                 rest = Value::Obj(self.heap.pair(car, rest)?);
             }
         }
-        let params = &self.stack[args..args + proto.nparams];
-        let env = Some(if proto.rest {
-            let mut values = Vec::with_capacity(proto.nparams + 1);
-            values.extend_from_slice(params);
-            values.push(rest);
-            self.heap.env(&values, proto.frame_size, parent)?
-        } else {
-            self.heap.env(params, proto.frame_size, parent)?
-        });
+        let mut at = fpos;
+        if tail && let Some(top) = self.frames.last() {
+            // The callee and its arguments move down over the caller.
+            let caller = top.base;
+            self.close_upvals(caller);
+            at = caller - 1;
+            self.stack.copy_within(fpos..fpos + 1 + nparams, at);
+        }
+        self.stack.truncate(at + 1 + nparams);
+        if proto.rest {
+            self.stack.push(rest)?;
+        }
+        let window = proto.frame_size;
+        self.stack.resize(at + 1 + window, Value::Unspecified)?;
+        let frame = Frame {
+            proto,
+            pc: 0,
+            base: at + 1,
+            closure,
+        };
         match self.frames.last_mut() {
-            Some(top) if tail => {
-                let base = top.base;
-                self.stack.truncate(base);
-                *top = Frame {
-                    proto,
-                    pc: 0,
-                    env,
-                    base,
-                };
+            Some(top) if tail => *top = frame,
+            _ => self.frames.push(&mut self.heap, frame)?,
+        }
+        Ok(true)
+    }
+
+    /// Makes room on the value stack for `more` values, collecting
+    /// first if the budget is short.
+    fn reserve_stack(&mut self, more: usize) -> Result<(), Fault> {
+        if self.stack.reserve(more).is_ok() {
+            return Ok(());
+        }
+        self.collect();
+        Ok(self.stack.reserve(more)?)
+    }
+
+    /// A closure of `p`, made in the frame whose window starts at `base`
+    /// and whose closure is `closure`. Pushed on the stack.
+    fn make_closure(&mut self, p: Code, base: usize, closure: Handle) -> Result<(), Fault> {
+        let n = p.captures.len();
+        // The closure, and an upvalue for each capture at most.
+        self.ensure(HEADER * (n + 1) + SLOT * n)?;
+        let mut upvals = self.heap.buf();
+        upvals.reserve(n)?;
+        for cap in p.captures.iter() {
+            let h = match *cap {
+                Capture::Local(slot) => self.open_upval(base + slot as usize)?,
+                Capture::Upval(k) => self.closure_upval(closure, k)?,
+            };
+            upvals.push(h)?;
+        }
+        let h = self.heap.closure(p, &upvals)?;
+        Ok(self.stack.push(Value::Obj(h))?)
+    }
+
+    /// The open upvalue on stack slot `index`, made if there is none:
+    /// every closure that captures one variable shares its upvalue.
+    fn open_upval(&mut self, index: usize) -> Result<Handle, Fault> {
+        let index = u32::try_from(index).map_err(|_| Fault::internal("stack index"))?;
+        match self.open.binary_search_by_key(&index, |(i, _)| *i) {
+            Ok(at) => Ok(self.open[at].1),
+            Err(at) => {
+                let h = self.heap.upval(index)?;
+                self.open.insert(at, (index, h))?;
+                Ok(h)
             }
-            _ => {
-                self.stack.truncate(fpos);
-                self.frames.push(
-                    &mut self.heap,
-                    Frame {
-                        proto,
-                        pc: 0,
-                        env,
-                        base: fpos,
-                    },
-                )?;
+        }
+    }
+
+    /// Closes every open upvalue on a stack slot from `from` up: the
+    /// value moves from the stack into the upvalue.
+    fn close_upvals(&mut self, from: usize) {
+        while let Some(&(index, h)) = self.open.last() {
+            if (index as usize) < from {
+                break;
             }
+            let v = self
+                .stack
+                .get(index as usize)
+                .copied()
+                .unwrap_or(Value::Unspecified);
+            self.heap.set_upval(h, Upval::Closed(v));
+            self.open.pop();
+        }
+    }
+
+    fn closure_upval(&self, closure: Handle, k: u16) -> Result<Handle, Fault> {
+        match self.heap.get(closure) {
+            Some(Obj::Closure(_, upvals)) => upvals
+                .get(k as usize)
+                .copied()
+                .ok_or_else(|| Fault::internal("no such upvalue")),
+            _ => Err(Fault::internal("not a closure")),
+        }
+    }
+
+    fn upval_get(&self, closure: Handle, k: u16) -> Result<Value, Fault> {
+        let h = self.closure_upval(closure, k)?;
+        match self.heap.get(h) {
+            Some(Obj::Upval(Upval::Open(i))) => self
+                .stack
+                .get(*i as usize)
+                .copied()
+                .ok_or_else(|| Fault::internal("open upvalue past the stack")),
+            Some(Obj::Upval(Upval::Closed(v))) => Ok(*v),
+            _ => Err(Fault::internal("not an upvalue")),
+        }
+    }
+
+    fn upval_set(&mut self, closure: Handle, k: u16, v: Value) -> Result<(), Fault> {
+        let h = self.closure_upval(closure, k)?;
+        match self.heap.get(h) {
+            Some(Obj::Upval(Upval::Open(i))) => match self.stack.get_mut(*i as usize) {
+                Some(slot) => *slot = v,
+                None => return Err(Fault::internal("open upvalue past the stack")),
+            },
+            Some(Obj::Upval(Upval::Closed(_))) => {
+                self.heap.set_upval(h, Upval::Closed(v));
+            }
+            _ => return Err(Fault::internal("not an upvalue")),
         }
         Ok(())
     }
 
-    fn call_builtin(&mut self, id: u16, fpos: usize, tail: bool) -> Result<(), Fault> {
+    fn call_builtin(&mut self, id: u16, fpos: usize, tail: bool) -> Result<bool, Fault> {
         let Some(b) = BUILTINS.get(id as usize) else {
             return Err(Fault::internal("unknown builtin"));
         };
@@ -690,8 +849,9 @@ impl Machine {
                 self.stack.push(v)?;
                 if tail && !self.frames.is_empty() {
                     self.ret()?;
+                    return Ok(true);
                 }
-                Ok(())
+                Ok(false)
             }
             Action::Call(g, gargs) => {
                 self.stack.truncate(fpos);
@@ -702,44 +862,11 @@ impl Machine {
         }
     }
 
-    fn env_parent(&self, env: Option<Handle>) -> Result<Option<Handle>, Fault> {
-        match env.and_then(|h| self.heap.get(h)) {
-            Some(Obj::Env(_, parent)) => Ok(*parent),
-            _ => Err(Fault::internal("not an environment")),
-        }
-    }
-
-    fn env_at(&self, mut env: Option<Handle>, depth: u16) -> Result<Handle, Fault> {
-        for _ in 0..depth {
-            env = self.env_parent(env)?;
-        }
-        env.ok_or_else(|| Fault::internal("no environment"))
-    }
-
-    fn local(&self, env: Option<Handle>, depth: u16, i: u16) -> Result<Value, Fault> {
-        let h = self.env_at(env, depth)?;
-        match self.heap.get(h) {
-            Some(Obj::Env(slots, _)) => slots
-                .get(i as usize)
-                .copied()
-                .ok_or_else(|| Fault::internal("no such local")),
-            _ => Err(Fault::internal("not an environment")),
-        }
-    }
-
-    fn set_local(
-        &mut self,
-        env: Option<Handle>,
-        depth: u16,
-        i: u16,
-        v: Value,
-    ) -> Result<(), Fault> {
-        let h = self.env_at(env, depth)?;
-        if self.heap.set_item(h, i as usize, v) {
-            Ok(())
-        } else {
-            Err(Fault::internal("no such local"))
-        }
+    fn local(&self, base: usize, i: u16) -> Result<Value, Fault> {
+        self.stack
+            .get(base + i as usize)
+            .copied()
+            .ok_or_else(|| Fault::internal("no such local"))
     }
 
     fn global(&self, s: u32) -> Result<Value, Fault> {
@@ -928,7 +1055,7 @@ impl Machine {
                     out.push_str(&p.name);
                     out.push('>');
                 }
-                Some(Obj::Env(..)) => out.push_str("#<environment>"),
+                Some(Obj::Upval(_)) => out.push_str("#<upvalue>"),
             },
         }
         *left = left.saturating_sub(out.len() - before);

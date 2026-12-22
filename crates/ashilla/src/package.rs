@@ -458,7 +458,7 @@ fn data_out(m: &mut Machine, package: u64, v: Value, depth: usize) -> Result<Dat
                 Shape::Map(entries)
             }
             Some(Obj::Closure(..)) => Shape::Procedure,
-            Some(Obj::Env(..)) | None => return Err(Error::Internal("not a value".into())),
+            Some(Obj::Upval(..)) | None => return Err(Error::Internal("not a value".into())),
         },
     };
     Ok(match shape {
@@ -587,8 +587,8 @@ fn kind(d: &Data) -> &'static str {
     }
 }
 
-/// A package's interrupt: a flag the VM checks at every instruction.
-/// Once armed it stays armed until the host disarms it; nothing in the
+/// A package's interrupt: a flag the VM checks once every 64
+/// instructions, and before every call from the host. Once armed it stays armed until the host disarms it; nothing in the
 /// language can see it or clear it.
 #[derive(Clone)]
 pub struct Interrupt {

@@ -4,8 +4,8 @@
 //! charged by one private function, [`Meter::charge`], before it is
 //! allocated:
 //!
-//! - objects: pairs, strings, vectors, maps, closures, environments,
-//!   and the entries a map grows by;
+//! - objects: pairs, strings, vectors, maps, closures, upvalues, and
+//!   the entries a map grows by;
 //! - symbols, names included, and the aliases macro expansion makes;
 //! - compiled code, for as long as anything holds it;
 //! - call frames;
@@ -63,12 +63,12 @@ use std::rc::Rc;
 use crate::compile::Proto;
 use crate::host::CapId;
 use crate::reader::Datum;
-use crate::value::{Key, Obj, Value};
+use crate::value::{Key, Obj, Upval, Value};
 
 /// Charged per object, on top of its payload: the slot, the object's
 /// tag and its allocation.
 pub(crate) const HEADER: usize = 64;
-/// Charged per value in a vector or an environment.
+/// Charged per value in a vector, or per upvalue in a closure.
 pub(crate) const SLOT: usize = 16;
 /// Charged per entry in a map, on top of a string key's bytes.
 pub(crate) const ENTRY: usize = 64;
@@ -148,11 +148,13 @@ const KINDS: usize = 6;
 struct Meter {
     limit: Cell<usize>,
     charged: [Cell<usize>; KINDS],
+    /// The sum of `charged`, kept as it changes.
+    total: Cell<usize>,
 }
 
 impl Meter {
     fn total(&self) -> usize {
-        self.charged.iter().map(Cell::get).sum()
+        self.total.get()
     }
 
     // --- The gate ---------------------------------------------------------
@@ -168,12 +170,15 @@ impl Meter {
         }
         let c = &self.charged[kind as usize];
         c.set(c.get() + bytes);
+        self.total.set(total);
         Ok(())
     }
 
     fn refund(&self, kind: Kind, bytes: usize) {
         let c = &self.charged[kind as usize];
-        c.set(c.get().saturating_sub(bytes));
+        let bytes = bytes.min(c.get());
+        c.set(c.get() - bytes);
+        self.total.set(self.total.get() - bytes);
     }
 }
 
@@ -414,6 +419,7 @@ impl Heap {
             meter: Rc::new(Meter {
                 limit: Cell::new(limit),
                 charged: Default::default(),
+                total: Cell::new(0),
             }),
             symbols: Symbols::default(),
             caps: Vec::new(),
@@ -565,33 +571,30 @@ impl Heap {
         self.object(HEADER, || Obj::Map(HashMap::new()))
     }
 
-    pub(crate) fn closure(
-        &mut self,
-        code: Code,
-        env: Option<Handle>,
-    ) -> Result<Handle, OutOfMemory> {
-        self.object(HEADER, || Obj::Closure(code, env))
-    }
-
-    /// An environment of `size` variables, the first ones `values`, the
-    /// rest unspecified.
-    pub(crate) fn env(
-        &mut self,
-        values: &[Value],
-        size: usize,
-        parent: Option<Handle>,
-    ) -> Result<Handle, OutOfMemory> {
-        let size = size.max(values.len());
-        let bytes = SLOT
-            .checked_mul(size)
+    /// A closure of `code` over `upvals`.
+    pub(crate) fn closure(&mut self, code: Code, upvals: &[Handle]) -> Result<Handle, OutOfMemory> {
+        let size = SLOT
+            .checked_mul(upvals.len())
             .and_then(|b| b.checked_add(HEADER))
             .ok_or(OutOfMemory)?;
-        self.object(bytes, || {
-            let mut slots = Vec::with_capacity(size);
-            slots.extend_from_slice(values);
-            slots.resize(size, Value::Unspecified);
-            Obj::Env(slots, parent)
-        })
+        self.object(size, || Obj::Closure(code, upvals.into()))
+    }
+
+    /// An upvalue open on stack slot `index`.
+    pub(crate) fn upval(&mut self, index: u32) -> Result<Handle, OutOfMemory> {
+        self.object(HEADER, || Obj::Upval(Upval::Open(index)))
+    }
+
+    /// Sets an upvalue's state in place: closes it, or sets the value
+    /// of a closed one. Whether it was an upvalue.
+    pub(crate) fn set_upval(&mut self, h: Handle, state: Upval) -> bool {
+        match self.get_mut(h).and_then(|s| s.obj.as_mut()) {
+            Some(Obj::Upval(u)) => {
+                *u = state;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn get(&self, h: Handle) -> Option<&Obj> {
@@ -610,11 +613,10 @@ impl Heap {
         Some(slot)
     }
 
-    /// Sets item `i` of a vector or an environment, in place. Whether
-    /// there was one.
+    /// Sets item `i` of a vector, in place. Whether there was one.
     pub(crate) fn set_item(&mut self, h: Handle, i: usize, v: Value) -> bool {
         match self.get_mut(h).and_then(|s| s.obj.as_mut()) {
-            Some(Obj::Vector(xs) | Obj::Env(xs, _)) => match xs.get_mut(i) {
+            Some(Obj::Vector(xs)) => match xs.get_mut(i) {
                 Some(x) => {
                     *x = v;
                     true
@@ -783,11 +785,10 @@ impl Heap {
                 Obj::Str(_) => {}
                 Obj::Vector(xs) => xs.iter().for_each(|x| push(&mut work, x)),
                 Obj::Map(m) => m.values().for_each(|x| push(&mut work, x)),
-                Obj::Closure(_, env) => work.extend(env),
-                Obj::Env(xs, parent) => {
-                    xs.iter().for_each(|x| push(&mut work, x));
-                    work.extend(parent);
-                }
+                Obj::Closure(_, upvals) => work.extend(upvals.iter()),
+                // An open upvalue's variable is on the stack, a root.
+                Obj::Upval(Upval::Open(_)) => {}
+                Obj::Upval(Upval::Closed(v)) => push(&mut work, v),
             }
         }
         let mut freed = 0;
