@@ -248,6 +248,7 @@ ashilla-failed = Ashilla: { $error }
 ashilla-bug = o Ashilla parou num bug da VM, e a sua sessão recomeçou: { $error }
 ashilla-init-failed = init.ashl: { $error }
 ashilla-init-reloaded = init.ashl recarregado: { $count } comando(s)
+ashilla-pasted-failed = Ashilla, expressão { $number } de { $count }, { $expression }: { $error }
 ashilla-not-here = , avalia Ashilla: só num buffer .ashl ou no *scratch*
 ashilla-nothing-at-cursor = Nenhuma expressão no cursor.
 scratch-intro = ;; *scratch*: Ashilla. ", ," avalia a expressão no cursor, ", a" o buffer inteiro.

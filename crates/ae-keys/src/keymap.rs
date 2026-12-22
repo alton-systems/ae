@@ -956,11 +956,37 @@ fn shortcut_map(mut raw: Vec<RawCatalogEntry>) -> HashMap<String, (Vec<Key>, boo
             .then_with(|| needs_kitty(a).cmp(&needs_kitty(b)))
             .then_with(|| render_keys(&a.1).cmp(&render_keys(&b.1)))
     });
-    let mut map = HashMap::new();
+    let mut map: HashMap<String, (Vec<Key>, bool, bool)> = HashMap::new();
     for (name, keys, ctrl, destructive) in raw {
-        map.entry(name).or_insert((keys, ctrl, destructive));
+        match map.get(&name) {
+            None => {
+                map.insert(name, (keys, ctrl, destructive));
+            }
+            // A plain key shows rather than its Alt form, which says
+            // the same from any state: "y", not "alt+y".
+            Some((shown, ..)) if is_alt_form_of(shown, &keys) => {
+                map.insert(name, (keys, ctrl, destructive));
+            }
+            Some(_) => {}
+        }
     }
     map
+}
+
+/// Whether `alt` is `plain` with Alt on its first key.
+fn is_alt_form_of(alt: &[Key], plain: &[Key]) -> bool {
+    match (alt.split_first(), plain.split_first()) {
+        (Some((alt_first, alt_rest)), Some((plain_first, plain_rest))) => {
+            alt_first.alt
+                && !plain_first.alt
+                && Key {
+                    alt: false,
+                    ..*alt_first
+                } == *plain_first
+                && alt_rest == plain_rest
+        }
+        _ => false,
+    }
 }
 
 fn render_keys(keys: &[Key]) -> String {

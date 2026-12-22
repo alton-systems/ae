@@ -403,6 +403,9 @@ b = "switch-buffer"
 "M-*" = { prefix = "list" }
 # The manual, from any state; "? ?" in Visual.
 "<f1>" = "help"
+# "y" pastes; with Alt it works anywhere, a text line too: the command
+# line, search, replace and the lists' filters (SPEC.md §5.9).
+"M-y" = "paste"
 
 # The replace prompt opened by "SPC r" (docs/decisions/
 # 0017-search-and-replace.md §1). Not a modal state: while the prompt

@@ -165,6 +165,20 @@ pub(crate) const HELP: &str = "help";
 /// The palette area of the commands `init.ashl` defines: its title is
 /// the catalog key `palette-group-yours`.
 const USER_COMMANDS_GROUP: &str = "yours";
+/// How much of an expression a failed paste into `>(` quotes.
+const PASTED_EXPRESSION_SHOWN: usize = 40;
+
+/// `text` on one line, cut to `most` characters with `…`.
+fn shortened(text: &str, most: usize) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() <= most {
+        return one_line;
+    }
+    let mut cut: String = one_line.chars().take(most).collect();
+    cut.push('…');
+    cut
+}
+
 /// `*scratch*`, a buffer to try Ashilla in (`scratch`).
 pub(crate) const SCRATCH: &str = "scratch";
 
@@ -1929,6 +1943,16 @@ impl App {
             return;
         }
 
+        if self.text_line_open()
+            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && let Some(ae_key) = translate_key(key)
+            && self.modal.universal_action(ae_key) == Some(Action::Paste)
+        {
+            let text = self.clipboard.clone();
+            self.paste_into_text_line(&text);
+            return;
+        }
+
         if self.palette.is_some() {
             self.handle_palette_key(key);
             return;
@@ -2957,12 +2981,7 @@ impl App {
         }
         let mut document = Document::empty();
         let mut cursor = ae_text::Cursor::at_start();
-        let intro = format!(
-            "{}
-
-",
-            self.catalog.get("scratch-intro")
-        );
+        let intro = format!("{}\n\n", self.catalog.get("scratch-intro"));
         document.replace_all(&mut cursor, &intro);
         let mut buffer = Buffer::new_special(document, SCRATCH);
         buffer.read_only = false;
@@ -3922,7 +3941,123 @@ impl App {
         self.record_cursor_edit("delete", changes, was_multi);
     }
 
+    /// Whether a line that takes text has the keys: the palette, the
+    /// command line, search, replace, a list's filter, the file
+    /// selector.
+    fn text_line_open(&self) -> bool {
+        self.palette.is_some()
+            || self.command_line.is_some()
+            || self.replace_prompt.is_some()
+            || self.pick_list.is_some()
+            || self.prompt.is_some()
+            || self.file_selector.is_some()
+    }
+
+    /// Pastes `text` into the open text line, as if typed: `Alt+y` with
+    /// ae's clipboard, or the terminal's paste. A line is one line, so
+    /// a line break is a space, except in search and replace, which
+    /// look for text as it is. On the `>(` line, text of more than one
+    /// line is a list of expressions to evaluate
+    /// (`evaluate_pasted_expressions`).
+    fn paste_into_text_line(&mut self, text: &str) {
+        if let Some(command_line) = &self.command_line
+            && text.contains('\n')
+        {
+            let typed = match command_line.mode() {
+                CommandLineMode::Ashilla(typed) => Some(format!("({typed}")),
+                CommandLineMode::Name { typed, .. } if typed.is_empty() => {
+                    text.trim_start().starts_with('(').then(String::new)
+                }
+                _ => None,
+            };
+            if let Some(typed) = typed {
+                self.command_line = None;
+                self.evaluate_pasted_expressions(&format!("{typed}{text}"));
+                return;
+            }
+        }
+        if text.contains('\n')
+            && text.trim_start().starts_with('(')
+            && self.palette.as_ref().is_some_and(|palette| {
+                palette.query.is_empty()
+                    && palette.purpose == PalettePurpose::Run
+                    && palette.arguments().is_none()
+            })
+        {
+            self.palette = None;
+            self.evaluate_pasted_expressions(text);
+            return;
+        }
+        if self.palette.is_some() || self.command_line.is_some() {
+            for c in text.chars() {
+                let c = if c == '\n' { ' ' } else { c };
+                if c == '\r' {
+                    continue;
+                }
+                let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                if self.palette.is_some() {
+                    self.handle_palette_key(key);
+                } else if self.command_line.is_some() {
+                    self.handle_command_line_key(key);
+                }
+            }
+            return;
+        }
+        if self.pick_list.is_some() || self.file_selector.is_some() {
+            let one_line: String = text
+                .chars()
+                .filter(|c| *c != '\r')
+                .map(|c| if c == '\n' { ' ' } else { c })
+                .collect();
+            self.handle_paste(one_line);
+            return;
+        }
+        self.handle_paste(text.to_string());
+    }
+
+    /// Several lines pasted into the `>(` line: each expression in
+    /// order, in your session's engine, stopping at the first that
+    /// fails and saying which one. The last value shows as one line's
+    /// would.
+    fn evaluate_pasted_expressions(&mut self, source: &str) {
+        let expressions = ashilla::locate::expressions(source);
+        let count = expressions.len();
+        let mut last = None;
+        for (number, (from, to)) in expressions.into_iter().enumerate() {
+            let expression = &source[from..to];
+            match self.evaluate_ashilla(expression) {
+                crate::ashilla_host::Outcome::Value(value) => last = Some(value),
+                outcome => {
+                    let error = match outcome {
+                        crate::ashilla_host::Outcome::Failed(error) => error,
+                        crate::ashilla_host::Outcome::Bug(error) => {
+                            tracing::error!(error = %error, "a bug in the Ashilla VM");
+                            error
+                        }
+                        crate::ashilla_host::Outcome::Value(_) => unreachable!(),
+                    };
+                    self.set_status_message(tr!(
+                        self.catalog,
+                        "ashilla-pasted-failed",
+                        "number" => number + 1,
+                        "count" => count,
+                        "expression" => shortened(expression, PASTED_EXPRESSION_SHOWN),
+                        "error" => error
+                    ));
+                    return;
+                }
+            }
+        }
+        if let Some(value) = last {
+            self.show_ashilla_value(&value);
+        }
+    }
+
     pub fn handle_paste(&mut self, text: String) {
+        if self.palette.is_some() || self.command_line.is_some() {
+            self.paste_into_text_line(&text);
+            return;
+        }
         if let Some(list) = &mut self.pick_list {
             list.push_str(&text);
             return;
@@ -17351,5 +17486,115 @@ mod tests {
             app.status_message.as_deref(),
             Some("No expression at the cursor.")
         );
+    }
+
+    // --- Pasting into text lines ---
+
+    /// An app whose clipboard holds `copied`, copied with `c` like any
+    /// text.
+    fn app_with_copied(copied: &str) -> App {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        type_text(&mut app, copied);
+        app.press_keys("c a");
+        assert_eq!(app.clipboard, copied);
+        app
+    }
+
+    fn alt_y(app: &mut App) {
+        app.handle_key(alt_key(KeyCode::Char('y')));
+    }
+
+    #[test]
+    fn alt_y_pastes_ae_s_clipboard_into_the_command_line_and_the_palette() {
+        let mut app = app_with_copied("sav");
+        app.press_keys(">");
+        alt_y(&mut app);
+        let typed = app.command_line.as_ref().and_then(CommandLine::typed);
+        assert_eq!(typed, Some("sav"));
+
+        app.handle_key(key(KeyCode::Esc));
+        app.press_keys("* SPC");
+        alt_y(&mut app);
+        assert_eq!(app.palette.as_ref().unwrap().query, "sav");
+    }
+
+    #[test]
+    fn alt_y_pastes_into_search_replace_and_a_list_filter() {
+        let mut app = app_with_copied("abc");
+        app.press_keys("SPC f");
+        alt_y(&mut app);
+        assert_eq!(app.prompt.as_ref().unwrap().input, "abc");
+        app.handle_key(key(KeyCode::Esc));
+
+        app.press_keys("SPC r");
+        alt_y(&mut app);
+        app.handle_key(key(KeyCode::Tab));
+        alt_y(&mut app);
+        let prompt = app.replace_prompt.as_ref().unwrap();
+        assert_eq!(
+            (prompt.search.as_str(), prompt.replacement.as_str()),
+            ("abc", "abc")
+        );
+        app.handle_key(key(KeyCode::Esc));
+
+        app.press_keys("* b");
+        alt_y(&mut app);
+        assert_eq!(app.pick_list.as_ref().unwrap().query, "abc");
+    }
+
+    #[test]
+    fn alt_y_on_the_ashilla_line_pastes_an_expression_to_evaluate() {
+        let mut app = app_with_copied("(* 6 7)");
+        app.press_keys(">");
+        alt_y(&mut app);
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.status_message.as_deref(), Some("42"));
+        assert_eq!(text(&app), "(* 6 7)", "the buffer is untouched");
+    }
+
+    #[test]
+    fn several_lines_pasted_into_the_ashilla_line_evaluate_in_order() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("> (");
+        app.handle_paste("define (sq x) (* x x))\n(define n 3) ; a comment\n(sq n)\n".into());
+        assert!(app.command_line.is_none());
+        assert_eq!(app.status_message.as_deref(), Some("9"));
+
+        // From an empty line, or the empty palette.
+        app.press_keys(">");
+        app.handle_paste("(define n 4)\n(sq n)".into());
+        assert_eq!(app.status_message.as_deref(), Some("16"));
+        app.press_keys("* SPC");
+        app.handle_paste("(define n 5)\n(sq n)".into());
+        assert!(app.palette.is_none());
+        assert_eq!(app.status_message.as_deref(), Some("25"));
+    }
+
+    #[test]
+    fn a_pasted_list_stops_at_the_first_expression_that_fails_and_says_which() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys(">");
+        app.handle_paste("(define n 1)\n(car n)\n(define n 2)".into());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Ashilla, expression 2 of 3, (car n): error: car: expected a pair, got 1")
+        );
+        app.press_keys("> (");
+        type_str(&mut app, "+ n 0)");
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("1"),
+            "the third never ran"
+        );
+    }
+
+    #[test]
+    fn a_paste_into_the_palette_or_a_name_is_typed_on_one_line() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("* SPC");
+        app.handle_paste("close\nbuffer".into());
+        assert_eq!(app.palette.as_ref().unwrap().query, "close buffer");
+        assert_eq!(text(&app), "", "never into the buffer behind it");
     }
 }
