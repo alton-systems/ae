@@ -8,7 +8,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ae_history::{Author, Evidence};
 use serde_json::{Value, json};
@@ -734,33 +734,48 @@ fn trava_ocupada_sai_com_codigo_0_rapido_e_sem_escrever_nada() {
     // Mantém a trava do histórico presa durante a chamada inteira —
     // como outro processo do ae (`ae`, `ae --mcp`, outra
     // chamada de `ae hook`) escrevendo ao mesmo tempo.
+    //
+    // Checked by what happened, not by the clock: the lock is held
+    // until the hook has returned, so a hook that ran at all gave up
+    // without it, and its log says it ran out of its time budget. A
+    // hook that waited for the lock would get it only when the holder
+    // stops waiting for the hook, after a minute: then it writes, and
+    // the checks below fail instead of the suite hanging.
     let lock_path = history_dir.join(".lock");
-    let lock_file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock_path)
-        .expect("abrir .lock");
-    let locked = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) };
+    let (hook_done, holder_wait) = std::sync::mpsc::channel::<()>();
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let lock_file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .expect("abrir .lock");
+        let locked = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) };
+        locked_tx.send(locked).unwrap();
+        let _ = holder_wait.recv_timeout(Duration::from_secs(60));
+        drop(lock_file); // libera a trava.
+    });
+    let locked = locked_rx.recv().unwrap();
     assert_eq!(locked, 0, "não conseguiu travar pra simular a contenção");
 
     let payload = tool_use_payload(project_dir.path(), "Write", "t1", file_name);
-    let start = Instant::now();
     let r = run_hook(
         "pre-tool-use",
         project_dir.path(),
         state_home.path(),
         &payload,
     );
-    let elapsed = start.elapsed();
-
-    drop(lock_file); // libera a trava.
+    let _ = hook_done.send(());
+    holder.join().unwrap();
 
     assert!(r.status.success());
     assert!(r.stdout.is_empty());
+    let log = std::fs::read_to_string(state_home.path().join("ae").join("ae.log"))
+        .expect("the hook's log");
     assert!(
-        elapsed < Duration::from_secs(5),
-        "deveria ter desistido rápido (orçamento curto), não {elapsed:?}"
+        log.contains("budget_ms="),
+        "the hook gave up when its time budget ran out: {log}"
     );
     assert!(
         ae_history::file_history(&history_dir, &file)

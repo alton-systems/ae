@@ -284,7 +284,9 @@ Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
   reparses once (`Highlighter::apply_edits`) instead of a parse per
   region or a full reparse past 64 changes. Goal: under 16 ms per
   keystroke at 10,000 cursors in a release build, checked by an
-  `#[ignore]` timing test (`typing_at_many_cursors_stays_fast`).
+  `#[ignore]` timing test (`bench_typing_at_many_cursors`, run by
+  CI's `ae-bench` job since 2026-12-22; the suite keeps a functional
+  check, `typing_at_many_cursors_types_at_each`).
 - Measured in PR 1 (release, a 10,000-line Rust file, highlight sync
   included): about 4 ms per keystroke at 1,000 cursors and 5.5 ms at
   10,000 with no highlighting, but about 27 ms at 10,000 with
@@ -302,8 +304,9 @@ Target: **10,000 selections**, the cap ADR 0017 §9 already uses.
   refusal on its prompt while the pattern is typed, and `Enter` then
   keeps the prompt open.
 - Measured in PR 2 (release, a 10,000-line Rust file, i7-13620H, each
-  command making 10,000 selections; `selection_commands_at_the_cap_stay_fast`,
-  `#[ignore]`, asserts a 500 ms ceiling): `| N` about 5 ms; `| f`
+  command making 10,000 selections; `bench_selection_commands_at_the_cap`,
+  `#[ignore]`, asserts a 500 ms ceiling, in CI's `ae-bench` job since
+  2026-12-22): `| N` about 5 ms; `| f`
   about 7 ms, typing a three-letter pattern with its live highlight
   and status included, then `Enter`; `| /` on one selection over the
   whole file about 7 ms; `| Enter` over 10,000 selections about

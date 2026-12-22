@@ -36,6 +36,19 @@ jobs:
       - name: cargo bench (ashilla, quick)
         run: cargo bench -p ashilla --bench cost -- --quick
 
+  # ae's timings: the ignored bench_ tests, in a release build and one
+  # at a time, alone on their runner. The suite checks what the same
+  # scenarios do, never how long they take: under the whole suite in
+  # parallel a clock measures how busy the machine is.
+  ae-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test --release (ae, bench_ tests)
+        run: cargo test --release -p ae --bin ae bench_ -- --ignored --test-threads=1 --nocapture
+
   # ae has to be able to catch panics where a package meets the host
   # (ADR 0025, decision 3: a bug in the VM ends the call, not ae), so
   # no profile, Cargo config or workflow may set panic = "abort".
