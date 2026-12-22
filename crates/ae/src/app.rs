@@ -5620,7 +5620,7 @@ impl App {
         self.external_overwrite_confirm_pending = false;
 
         let file = buffer_name(self.document(), &self.catalog);
-        let message = match self.document_mut().save() {
+        let message = match self.save_buffer(self.active_buffer_index()) {
             Ok(true) => self
                 .reload_config_if_relevant(&file)
                 .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok")),
@@ -5631,6 +5631,33 @@ impl App {
         };
         self.set_status_message(message);
         self.flush_history();
+    }
+
+    /// Writes buffer `index` to its file, and tells the history it is
+    /// yours. `false` if it has no name. Every save of a buffer goes
+    /// through here.
+    fn save_buffer(&mut self, index: usize) -> io::Result<bool> {
+        let saved = self.buffers[index].document.save()?;
+        if saved {
+            self.record_last_save(&self.buffers[index].document);
+        }
+        Ok(saved)
+    }
+
+    /// `document` was just saved: an agent's hook that finds this
+    /// content on the disk knows it for yours, already in the journal,
+    /// and doesn't record it again as an external change
+    /// (`ae_history::record_last_save`, as `ae --mcp` does). A failure
+    /// is only that duplicate, never a failed save.
+    fn record_last_save(&self, document: &Document) {
+        if let Some(history_dir) = self.history_dir() {
+            let _ = ae_history::record_last_save(
+                &history_dir,
+                &history_key(document),
+                document.full_text().as_bytes(),
+                Author::User,
+            );
+        }
     }
 
     /// Ctrl+r: recarrega o buffer atual a partir do disco — resolve
@@ -5791,6 +5818,17 @@ impl App {
         // deste método), só não grava uma segunda entrada no journal.
         if self.last_save_author(&file, &change.inserted).is_some() {
             return;
+        }
+        // From here on this is what the disk is known to have: the
+        // agent's hook would record the same change again, and a change
+        // back to your last save would pass for one already recorded.
+        if let Some(history_dir) = self.history_dir() {
+            let _ = ae_history::record_last_save(
+                &history_dir,
+                &file,
+                change.inserted.as_bytes(),
+                Author::External,
+            );
         }
         let Ok(mut guard) = self.history.lock() else {
             return;
@@ -7236,7 +7274,7 @@ impl App {
         for change in &changes {
             self.propagate_change(buffer_index, change, None);
         }
-        if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
+        if !already_open && let Err(err) = self.save_buffer(buffer_index) {
             return Err(tr!(
                 self.catalog,
                 "review-save-error",
@@ -7305,7 +7343,7 @@ impl App {
         // window on it rather than `propagate_change`/`after_change`,
         // same reasoning as `clamp_windows_on_buffer`'s doc comment.
         self.clamp_windows_on_buffer(buffer_index);
-        if !already_open && let Err(err) = self.buffers[buffer_index].document.save() {
+        if !already_open && let Err(err) = self.save_buffer(buffer_index) {
             return Err(tr!(
                 self.catalog,
                 "review-save-error",
@@ -8269,7 +8307,7 @@ impl App {
             // Whole-buffer swap — clamp every window on it, same
             // reasoning as `clamp_windows_on_buffer`'s doc comment.
             self.clamp_windows_on_buffer(index);
-            self.buffers[index].document.save()?;
+            self.save_buffer(index)?;
             self.journal_record_for(
                 path.to_string(),
                 "restore-checkpoint",
@@ -8284,6 +8322,7 @@ impl App {
         let mut scratch = ae_text::Cursor::at_start();
         let change = doc.replace_all(&mut scratch, content);
         doc.save()?;
+        self.record_last_save(&doc);
         self.journal_record_for(
             path.to_string(),
             "restore-checkpoint",
@@ -11367,6 +11406,118 @@ mod tests {
             !entries.iter().any(|e| e.author == Author::External),
             "nao deveria ter journalado de novo como External: {entries:?}"
         );
+    }
+
+    /// An agent's edit of `path`, with its hooks around it.
+    fn hook_edit(path: &Path, state_home: &Path, id: &str, new_text: &str) {
+        let payload = serde_json::json!({
+            "session_id": "s1",
+            "cwd": path.parent().unwrap(),
+            "tool_name": "Edit",
+            "tool_use_id": id,
+            "tool_input": { "file_path": path },
+        })
+        .to_string();
+        crate::hook::dispatch("pre-tool-use", &payload, state_home).unwrap();
+        fs::write(path, new_text).unwrap();
+        crate::hook::dispatch("post-tool-use", &payload, state_home).unwrap();
+    }
+
+    /// The agent edits, you edit and save, the agent edits again: the
+    /// second time its hook finds your save on the disk, not its own.
+    #[test]
+    fn your_save_between_two_agent_edits_names_you() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        // Far enough apart to be a hunk each.
+        let text = |first: &str, middle: &str, last: &str| {
+            let gap = "same\n".repeat(10);
+            format!("{first}\n{gap}{middle}\n{gap}{last}\n")
+        };
+        fs::write(&path, text("one", "two", "three")).unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+        let start = serde_json::json!({ "session_id": "s1", "cwd": root }).to_string();
+        ae_history::ensure_tracked(
+            &history_dir,
+            path.to_str().unwrap(),
+            Some(&fs::read(&path).unwrap()),
+        )
+        .unwrap();
+        crate::hook::dispatch("session-start", &start, state_home.path()).unwrap();
+
+        hook_edit(&path, state_home.path(), "t1", &text("ONE", "two", "three"));
+        app.check_external_changes();
+        {
+            let (doc, cursor) = app.document_and_cursor_mut();
+            doc.goto_line(cursor, 12);
+        }
+        type_text(&mut app, "your ");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        let saved = fs::read_to_string(&path).unwrap();
+        assert_eq!(saved, text("ONE", "your two", "three"));
+        hook_edit(
+            &path,
+            state_home.path(),
+            "t2",
+            &text("ONE", "your two", "THREE"),
+        );
+        app.check_external_changes();
+
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        let agent = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        let authors: Vec<_> = hunks
+            .iter()
+            .map(|h| (h.after.as_str(), h.authors.as_slice()))
+            .collect();
+        assert_eq!(
+            authors,
+            [
+                ("ONE\n", [agent.clone()].as_slice()),
+                ("your two\n", &[Author::User]),
+                ("THREE\n", &[agent]),
+            ]
+        );
+    }
+
+    /// A change from outside that ae journaled is what the disk has, for
+    /// the hook too; changing the file back to your save is another one.
+    #[test]
+    fn a_change_from_outside_after_your_save_is_recorded_once() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "line\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+        type_text(&mut app, "your ");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+
+        let external = |app: &mut App| {
+            app.check_external_changes();
+            app.flush_history();
+            let entries = journal_entries(&history_dir);
+            entries
+                .iter()
+                .filter(|e| e.author == Author::External)
+                .count()
+        };
+        fs::write(&path, "from outside\n").unwrap();
+        assert_eq!(external(&mut app), 1);
+        hook_edit(&path, state_home.path(), "t1", "from the agent, outside\n");
+        assert_eq!(external(&mut app), 1);
+
+        fs::write(&path, "outside again\n").unwrap();
+        assert_eq!(external(&mut app), 2);
+        fs::write(&path, "from the agent, outside\n").unwrap();
+        assert_eq!(external(&mut app), 3);
     }
 
     /// Mesma proteção do teste acima, mas provando o bug relatado na
