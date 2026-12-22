@@ -201,6 +201,31 @@ impl Lang {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a file was parsed from nothing on this thread,
+    /// rather than from the tree it had: work a test can count, where
+    /// timing it would depend on how busy the machine is.
+    static FULL_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The count [`FULL_PARSES`] keeps, which this resets.
+#[cfg(test)]
+fn take_full_parses() -> usize {
+    FULL_PARSES.with(|count| count.replace(0))
+}
+
+/// Parses `source`, from `old` (already told of the edits, with
+/// `Tree::edit`) when there is one: then tree-sitter parses again only
+/// what the edits touched.
+fn parse(parser: &mut Parser, source: &str, old: Option<&Tree>) -> Option<Tree> {
+    #[cfg(test)]
+    if old.is_none() {
+        FULL_PARSES.with(|count| count.set(count.get() + 1));
+    }
+    parser.parse(StrInput { text: source }, old)
+}
+
 struct TreeSitterState {
     lang: Lang,
     parser: Parser,
@@ -213,7 +238,7 @@ impl TreeSitterState {
         parser
             .set_grammar(lang.grammar())
             .expect("gramática embutida sempre compatível com o runtime embutido — ver rust.rs");
-        let tree = parser.parse(StrInput { text: source }, None)?;
+        let tree = parse(&mut parser, source, None)?;
         Some(TreeSitterState { lang, parser, tree })
     }
 
@@ -228,10 +253,7 @@ impl TreeSitterState {
         for edit in edits {
             self.edit_tree(edit);
         }
-        if let Some(new_tree) = self
-            .parser
-            .parse(StrInput { text: new_source }, Some(&self.tree))
-        {
+        if let Some(new_tree) = parse(&mut self.parser, new_source, Some(&self.tree)) {
             self.tree = new_tree;
         }
     }
@@ -529,41 +551,54 @@ mod tests {
         assert_eq!(span(&spans, "bloco", source).scope, Scope::Code);
     }
 
-    #[test]
-    fn benchmark_simples_edicao_em_arquivo_de_5_mil_linhas_e_rapida() {
-        // Item 2 do roadmap: "sem atraso perceptível digitando num
-        // arquivo de 5 mil linhas" — não é um benchmark de verdade
-        // (o projeto não usa `criterion`), só um teste que falha se o
-        // destaque voltar a reanalisar o arquivo inteiro a cada tecla.
+    /// Typing one key in the middle of a Rust file of `lines` lines,
+    /// then highlighting the screen around it: how many times the
+    /// file was parsed from nothing, and the spans the screen got.
+    fn one_key_in_a_file_of(lines: usize) -> (usize, Vec<HighlightSpan>) {
         let mut source = String::new();
-        for i in 0..5000 {
-            source.push_str(&format!("fn f{i}() {{ let x = {i}; }}\n"));
+        for i in 0..lines {
+            source.push_str(&format!("fn f{i:05}() {{ let x = {i:05}; }}\n"));
         }
         let mut highlighter = Highlighter::new(Some(&PathBuf::from("big.rs")), true, &source);
-
-        let edit_at = source.find("let x = 2500").unwrap() as u32 + "let x = ".len() as u32;
+        let middle = lines / 2;
+        let line_start = source.find(&format!("fn f{middle:05}()")).unwrap();
+        let prefix = format!("fn f{middle:05}() {{ let x = ");
+        let edit_at = (line_start + prefix.len()) as u32;
         let mut after = source.clone();
         after.insert(edit_at as usize, '9');
 
-        let start = std::time::Instant::now();
+        take_full_parses();
         highlighter.apply_edit(
             &Edit {
                 start_byte: edit_at,
-                start_point: (2500, "fn f2500() { let x = ".len() as u32),
+                start_point: (middle as u32, prefix.len() as u32),
                 removed: "",
                 inserted: "9",
             },
             &after,
         );
-        // Só a tela, não o arquivo inteiro — 60 linhas de sobra.
-        let visible_start = source.rfind("fn f2470").map(|b| b as u32).unwrap_or(0);
-        let visible_end = (visible_start + 4096).min(after.len() as u32);
-        let _ = highlighter.highlights(&after, visible_start..visible_end);
-        let elapsed = start.elapsed();
+        // Only the screen, never the whole file: 60 lines before.
+        let visible_start = source.find(&format!("fn f{:05}()", middle - 30)).unwrap() as u32;
+        let visible_end = visible_start + 4096;
+        let spans = highlighter.highlights(&after, visible_start..visible_end);
+        (take_full_parses(), spans)
+    }
 
-        assert!(
-            elapsed < std::time::Duration::from_millis(50),
-            "destaque incremental de uma tecla levou {elapsed:?} — deveria ser imperceptível"
+    #[test]
+    fn one_key_in_a_5000_line_file_parses_and_highlights_only_what_it_must() {
+        // Roadmap item 2: "no lag typing in a 5,000-line file". Counted,
+        // not timed: a count doesn't change when the machine is busy.
+        // The key reparses from the tree it had, never from nothing,
+        // and the screen gets the same spans in a 500- or 5,000-line
+        // file.
+        let (full_parses, spans) = one_key_in_a_file_of(5_000);
+        assert_eq!(full_parses, 0, "the key reparses incrementally");
+        let (_, small) = one_key_in_a_file_of(500);
+        assert!(!spans.is_empty());
+        assert_eq!(
+            spans.len(),
+            small.len(),
+            "the screen's spans, not the file's"
         );
     }
 

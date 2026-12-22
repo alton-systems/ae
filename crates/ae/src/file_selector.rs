@@ -263,6 +263,14 @@ fn has_nucleo_syntax(query: &str) -> bool {
     query.contains([' ', '!', '^', '$', '\'', '\\'])
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many candidates `rank` scored on this thread: work a test
+    /// can count, where timing it would depend on how busy the machine
+    /// is.
+    static CANDIDATES_SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A ordem de exibição: busca vazia mostra `display` na própria ordem
 /// (iniciais primeiro, por construção — ver `FileSelector::new`);
 /// busca não vazia pontua pelo nome do arquivo e pelo caminho inteiro
@@ -287,6 +295,8 @@ fn rank(
     );
     let mut name_buf = Vec::new();
     let mut path_buf = Vec::new();
+    #[cfg(test)]
+    CANDIDATES_SCORED.with(|count| count.set(count.get() + candidates.len()));
     let mut scored: Vec<(usize, u32)> = Vec::new();
     for &idx in candidates {
         let path = &display[idx];
@@ -572,11 +582,10 @@ mod tests {
     }
 
     /// Repositório sintético de 50 mil arquivos (100 pastas de 500,
-    /// uma forma mais realista que um único diretório enorme) — a
-    /// varredura inteira precisa terminar num tempo razoável, e depois
-    /// de pronta, filtrar por uma consulta não pode ter atraso
-    /// perceptível (abaixo do limite abaixo, bem generoso pra não
-    /// ficar instável num CI mais lento).
+    /// uma forma mais realista que um único diretório enorme) — depois
+    /// da varredura, filtrar por uma consulta não pode ter atraso
+    /// perceptível. Counted, not timed: each key scores only the
+    /// candidates the key before it left, never the 50,000 again.
     #[test]
     fn arvore_sintetica_de_50_mil_arquivos_filtra_sem_atraso_perceptivel() {
         let dir = tempfile::tempdir().unwrap();
@@ -604,22 +613,20 @@ mod tests {
         // resposta tem que ser mesmo imperceptível.
         let mut query = String::new();
         let mut previous_visible = names(&selector).len();
+        CANDIDATES_SCORED.with(|count| count.set(0));
         for c in "pasta042/arquivo0123".chars() {
             query.push(c);
-            let start = Instant::now();
             selector.push_char(c);
-            let elapsed = start.elapsed();
-            let limit = if previous_visible > 2_000 {
-                Duration::from_secs(2)
-            } else {
-                Duration::from_millis(100)
-            };
-            assert!(
-                elapsed < limit,
-                "tecla {query:?} (sobre {previous_visible} candidatos) levou {elapsed:?} — limite era {limit:?}"
+            let scored = CANDIDATES_SCORED.with(|count| count.replace(0));
+            assert_eq!(
+                scored, previous_visible,
+                "key {query:?} scores the {previous_visible} candidates left, no more"
             );
             previous_visible = selector.visible_entries().count();
         }
+        // "pasta042" leaves one folder: from then on a key scores a
+        // few hundred candidates at most.
+        assert!(previous_visible < 500, "{previous_visible}");
         assert_eq!(
             names(&selector).first().map(String::as_str),
             Some("pasta042/arquivo0123.txt")

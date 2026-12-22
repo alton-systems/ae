@@ -15763,34 +15763,53 @@ mod tests {
         );
     }
 
-    /// ADR 0018 §7: typing at 1,000 and 10,000 cursors in a Rust file,
-    /// syntax-highlight sync included. Run with
-    /// `cargo test --release -p ae -- --ignored typing_at_many --nocapture`.
+    /// ADR 0018 §7: typing ten letters at `count` cursors in a Rust
+    /// file, syntax-highlight sync included. Checks what the typing
+    /// did and returns the time a keystroke took, which only the
+    /// benchmark job asserts on (`bench_typing_at_many_cursors`).
+    fn typing_at_cursors(count: usize) -> Duration {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.rs");
+        fs::write(&path, "let value = 1;\n".repeat(count)).unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let ranges: Vec<ae_text::Cursor> = (0..count)
+            .map(|line| ae_text::Cursor {
+                position: line * 15 + 4,
+                selection_anchor: None,
+            })
+            .collect();
+        let active = app.active_window;
+        app.windows.get_mut(active).unwrap().cursors = ae_text::Cursors::from_ranges(ranges, 0);
+        app.handle_key(key(KeyCode::Enter));
+        let started = Instant::now();
+        for c in "abcdefghij".chars() {
+            app.handle_key(key(KeyCode::Char(c)));
+            app.sync_highlighters();
+        }
+        let per_key = started.elapsed() / 10;
+        assert_eq!(app.cursors().len(), count);
+        assert!(
+            app.document().full_text() == "let abcdefghijvalue = 1;\n".repeat(count),
+            "each cursor typed on its own line"
+        );
+        per_key
+    }
+
+    #[test]
+    fn typing_at_many_cursors_types_at_each() {
+        typing_at_cursors(1_000);
+    }
+
+    /// The time limits of [`typing_at_cursors`], asserted in the
+    /// benchmark job (ae-bench in .github/workflows/ci.yml), not in the
+    /// suite, where a busy machine would fail them. Run with
+    /// `cargo test --release -p ae --bin ae bench_ -- --ignored --nocapture`.
     #[test]
     #[ignore]
-    fn typing_at_many_cursors_stays_fast() {
+    fn bench_typing_at_many_cursors() {
         for count in [1_000usize, 10_000] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("a.rs");
-            fs::write(&path, "let value = 1;\n".repeat(count)).unwrap();
-            let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
-            let ranges: Vec<ae_text::Cursor> = (0..count)
-                .map(|line| ae_text::Cursor {
-                    position: line * 15 + 4,
-                    selection_anchor: None,
-                })
-                .collect();
-            let active = app.active_window;
-            app.windows.get_mut(active).unwrap().cursors = ae_text::Cursors::from_ranges(ranges, 0);
-            app.handle_key(key(KeyCode::Enter));
-            let started = Instant::now();
-            for c in "abcdefghij".chars() {
-                app.handle_key(key(KeyCode::Char(c)));
-                app.sync_highlighters();
-            }
-            let per_key = started.elapsed() / 10;
-            eprintln!("typing at {count} cursors: {per_key:?} per keystroke");
-            assert_eq!(app.cursors().len(), count);
+            let per_key = typing_at_cursors(count);
+            eprintln!("BENCH typing at {count} cursors: {per_key:?} per keystroke");
             assert!(per_key < Duration::from_millis(100), "{per_key:?}");
         }
     }
@@ -15798,17 +15817,17 @@ mod tests {
     /// ADR 0018 §7: the commands that build selections from the text,
     /// each making 10,000 on a 10,000-line file — `| a`, `| f` (typing
     /// its pattern, with the live highlight and the status a render
-    /// reads, then Enter), `| /` and `| Enter`. Recorded in the ADR; run with
-    /// `cargo test --release -p ae -- --ignored selection_commands_at_the_cap --nocapture`.
-    #[test]
-    #[ignore]
-    fn selection_commands_at_the_cap_stay_fast() {
+    /// reads, then Enter), `| /` and `| Enter`. Checks each makes the
+    /// most selections it may, and returns what each took, which only
+    /// the benchmark job asserts on (`bench_selection_commands_at_the_cap`).
+    fn selection_commands_at_the_cap() -> Vec<(&'static str, Duration)> {
         let count = ae_text::MAX_SELECTIONS;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.rs");
         fs::write(&path, "let value = 1;\n".repeat(count)).unwrap();
         let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
-        let time = |label: &str, app: &mut App, keys: &[KeyEvent]| {
+        let mut times = Vec::new();
+        let mut time = |label: &'static str, app: &mut App, keys: &[KeyEvent]| {
             let started = Instant::now();
             for &event in keys {
                 app.handle_key(event);
@@ -15816,12 +15835,9 @@ mod tests {
                 let _ = app.replace_status();
             }
             app.sync_highlighters();
-            let elapsed = started.elapsed();
-            eprintln!("{label}: {elapsed:?} ({} selections)", app.cursors().len());
+            times.push((label, started.elapsed()));
             assert_eq!(app.cursors().len(), count, "{label}");
-            assert!(elapsed < Duration::from_millis(500), "{label}: {elapsed:?}");
         };
-
         // On "value": every occurrence.
         app.handle_key(key(KeyCode::Char(';')));
         for _ in 0..4 {
@@ -15866,6 +15882,26 @@ mod tests {
             .chain([key(KeyCode::Enter)])
             .collect();
         time("| Enter (typing \"value\", then Enter)", &mut app, &keys);
+        times
+    }
+
+    #[test]
+    fn selection_commands_at_the_cap_make_the_most_selections() {
+        selection_commands_at_the_cap();
+    }
+
+    /// The time limit of [`selection_commands_at_the_cap`], asserted in
+    /// the benchmark job, as [`bench_typing_at_many_cursors`]'s.
+    #[test]
+    #[ignore]
+    fn bench_selection_commands_at_the_cap() {
+        for (label, elapsed) in selection_commands_at_the_cap() {
+            eprintln!(
+                "BENCH {label}: {elapsed:?} ({} selections)",
+                ae_text::MAX_SELECTIONS
+            );
+            assert!(elapsed < Duration::from_millis(500), "{label}: {elapsed:?}");
+        }
     }
 
     // ---- The close prefix (docs/decisions/0015-windows.md, close-prefix amendment) ----
