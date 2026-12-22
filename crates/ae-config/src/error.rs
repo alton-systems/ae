@@ -121,6 +121,9 @@ pub enum ConfigErrorKind {
     /// `line_numbers` e `syntax`), então só quem já sabe a chave
     /// (`toml_parse::parse_config_toml`) consegue completá-la aqui.
     Option { key: String, problem: OptionProblem },
+    /// A `[[window_rule]]` that isn't right, or, as a warning, one that
+    /// can never match (`crate::window_rules`).
+    WindowRule(WindowRuleProblem),
     /// Falha de E/S real lendo um arquivo que existe (sem permissão,
     /// etc.) — nunca "o arquivo não existe", que não é erro
     /// (`crate::loader::read_if_exists`).
@@ -190,6 +193,7 @@ impl ConfigErrorKind {
             ConfigErrorKind::UnknownKey { .. } => "config-error-unknown-key",
             ConfigErrorKind::ProjectOnlyOption { .. } => "config-error-project-only-option",
             ConfigErrorKind::Option { problem, .. } => problem.catalog_key(),
+            ConfigErrorKind::WindowRule(problem) => problem.catalog_key(),
             ConfigErrorKind::ReadFailed { .. } => "config-error-read-failed",
             ConfigErrorKind::InternalMergeError { .. } => "config-error-internal-merge-error",
             ConfigErrorKind::Keymap(err) => err.catalog_key(),
@@ -221,6 +225,7 @@ impl ConfigErrorKind {
                 args.extend(problem.catalog_args());
                 args
             }
+            ConfigErrorKind::WindowRule(problem) => problem.catalog_args(),
             ConfigErrorKind::ReadFailed { details } => vec![("details", details.clone().into())],
             ConfigErrorKind::InternalMergeError { details } => {
                 vec![("details", details.clone().into())]
@@ -274,6 +279,7 @@ impl fmt::Display for ConfigErrorKind {
                 "option {key:?} is only valid in the user configuration, not in the project"
             ),
             ConfigErrorKind::Option { key, problem } => write!(f, "{key}: {problem}"),
+            ConfigErrorKind::WindowRule(problem) => write!(f, "{problem}"),
             ConfigErrorKind::ReadFailed { details } => write!(f, "couldn't read: {details}"),
             ConfigErrorKind::InternalMergeError { details } => {
                 write!(f, "internal error combining the keymap: {details}")
@@ -420,6 +426,147 @@ impl fmt::Display for OptionProblem {
     }
 }
 
+/// What is wrong with a `[[window_rule]]`
+/// (docs/decisions/0026-placement-notifications-scratchpad.md §2,
+/// "Validation"). A field of the wrong type or out of range is an
+/// [`OptionProblem`] instead, as for any option.
+#[derive(Debug)]
+pub enum WindowRuleProblem {
+    /// `window_rule` isn't an array of tables.
+    ExpectedTables,
+    UnknownField {
+        field: String,
+    },
+    UnknownValue {
+        field: String,
+        value: String,
+        known: String,
+    },
+    /// `buffer` isn't a special buffer's name, `*name*`.
+    BufferName {
+        value: String,
+    },
+    BufferAndKind,
+    NoBufferOrKind,
+    MissingOpen,
+    /// `open = "side"` without `edge`.
+    MissingEdge,
+    /// A field that this `open` does nothing with.
+    UnusedField {
+        field: String,
+        open: String,
+    },
+    NotAvailableYet {
+        open: String,
+    },
+    ReviewInScratchpad,
+    /// The rule on `line` already takes these buffers. A warning.
+    NeverMatches {
+        line: usize,
+    },
+}
+
+impl WindowRuleProblem {
+    pub fn catalog_key(&self) -> &'static str {
+        match self {
+            WindowRuleProblem::ExpectedTables => "config-error-window-rule-expected-tables",
+            WindowRuleProblem::UnknownField { .. } => "config-error-window-rule-unknown-field",
+            WindowRuleProblem::UnknownValue { .. } => "config-error-window-rule-unknown-value",
+            WindowRuleProblem::BufferName { .. } => "config-error-window-rule-buffer-name",
+            WindowRuleProblem::BufferAndKind => "config-error-window-rule-buffer-and-kind",
+            WindowRuleProblem::NoBufferOrKind => "config-error-window-rule-no-buffer-or-kind",
+            WindowRuleProblem::MissingOpen => "config-error-window-rule-missing-open",
+            WindowRuleProblem::MissingEdge => "config-error-window-rule-missing-edge",
+            WindowRuleProblem::UnusedField { .. } => "config-error-window-rule-unused-field",
+            WindowRuleProblem::NotAvailableYet { .. } => {
+                "config-error-window-rule-not-available-yet"
+            }
+            WindowRuleProblem::ReviewInScratchpad => {
+                "config-error-window-rule-review-in-scratchpad"
+            }
+            WindowRuleProblem::NeverMatches { .. } => "config-error-window-rule-never-matches",
+        }
+    }
+
+    pub fn catalog_args(&self) -> Vec<(&'static str, ae_translations::FluentValue<'static>)> {
+        match self {
+            WindowRuleProblem::UnknownField { field } => vec![("field", field.clone().into())],
+            WindowRuleProblem::UnknownValue {
+                field,
+                value,
+                known,
+            } => vec![
+                ("field", field.clone().into()),
+                ("value", value.clone().into()),
+                ("known", known.clone().into()),
+            ],
+            WindowRuleProblem::BufferName { value } => vec![("value", value.clone().into())],
+            WindowRuleProblem::UnusedField { field, open } => vec![
+                ("field", field.clone().into()),
+                ("open", open.clone().into()),
+            ],
+            WindowRuleProblem::NotAvailableYet { open } => vec![("open", open.clone().into())],
+            WindowRuleProblem::NeverMatches { line } => vec![("line", line.to_string().into())],
+            WindowRuleProblem::ExpectedTables
+            | WindowRuleProblem::BufferAndKind
+            | WindowRuleProblem::NoBufferOrKind
+            | WindowRuleProblem::MissingOpen
+            | WindowRuleProblem::MissingEdge
+            | WindowRuleProblem::ReviewInScratchpad => vec![],
+        }
+    }
+}
+
+impl fmt::Display for WindowRuleProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WindowRuleProblem::ExpectedTables => {
+                write!(
+                    f,
+                    "window_rule: expected tables, each under [[window_rule]]"
+                )
+            }
+            WindowRuleProblem::UnknownField { field } => {
+                write!(f, "window_rule: unknown field {field:?}")
+            }
+            WindowRuleProblem::UnknownValue {
+                field,
+                value,
+                known,
+            } => write!(
+                f,
+                "window_rule.{field}: unknown value {value:?}; use one of {known}"
+            ),
+            WindowRuleProblem::BufferName { value } => write!(
+                f,
+                "window_rule.buffer: {value:?} isn't a buffer ae or a package opens; \
+                 write its name as shown"
+            ),
+            WindowRuleProblem::BufferAndKind => {
+                write!(f, "window_rule: buffer and kind together; use one")
+            }
+            WindowRuleProblem::NoBufferOrKind => write!(f, "window_rule: missing buffer or kind"),
+            WindowRuleProblem::MissingOpen => write!(f, "window_rule: missing open"),
+            WindowRuleProblem::MissingEdge => {
+                write!(f, "window_rule: open = \"side\" needs edge")
+            }
+            WindowRuleProblem::UnusedField { field, open } => {
+                write!(f, "window_rule: open = {open:?} has no use for {field}")
+            }
+            WindowRuleProblem::NotAvailableYet { open } => {
+                write!(f, "window_rule: open = {open:?} is not available yet")
+            }
+            WindowRuleProblem::ReviewInScratchpad => {
+                write!(f, "window_rule: the review can't go to the scratchpad")
+            }
+            WindowRuleProblem::NeverMatches { line } => write!(
+                f,
+                "window_rule: this rule never matches; the one on line {line} takes its buffers"
+            ),
+        }
+    }
+}
+
 /// `"en" or "pt-BR"` — built from `ae_translations::supported_languages()`
 /// itself, never hardcoded, so a third shipped catalog doesn't need
 /// this text updated by hand.
@@ -494,6 +641,7 @@ mod tests {
                 key: "x".to_string(),
                 problem: OptionProblem::ExpectedBool,
             },
+            ConfigErrorKind::WindowRule(WindowRuleProblem::MissingOpen),
             ConfigErrorKind::ReadFailed {
                 details: "x".to_string(),
             },
@@ -544,6 +692,7 @@ mod tests {
                 | ConfigErrorKind::UnknownKey { .. }
                 | ConfigErrorKind::ProjectOnlyOption { .. }
                 | ConfigErrorKind::Option { .. }
+                | ConfigErrorKind::WindowRule(_)
                 | ConfigErrorKind::ReadFailed { .. }
                 | ConfigErrorKind::InternalMergeError { .. }
                 | ConfigErrorKind::Keymap(_)
@@ -620,6 +769,58 @@ mod tests {
                 key,
                 "missing english catalog entry for {key:?}"
             );
+        }
+    }
+
+    #[test]
+    fn every_window_rule_problem_resolves_to_a_key_in_both_catalogs() {
+        let x = || "x".to_string();
+        let samples = vec![
+            WindowRuleProblem::ExpectedTables,
+            WindowRuleProblem::UnknownField { field: x() },
+            WindowRuleProblem::UnknownValue {
+                field: x(),
+                value: x(),
+                known: x(),
+            },
+            WindowRuleProblem::BufferName { value: x() },
+            WindowRuleProblem::BufferAndKind,
+            WindowRuleProblem::NoBufferOrKind,
+            WindowRuleProblem::MissingOpen,
+            WindowRuleProblem::MissingEdge,
+            WindowRuleProblem::UnusedField {
+                field: x(),
+                open: x(),
+            },
+            WindowRuleProblem::NotAvailableYet { open: x() },
+            WindowRuleProblem::ReviewInScratchpad,
+            WindowRuleProblem::NeverMatches { line: 1 },
+        ];
+        fn exhaustive(problem: &WindowRuleProblem) {
+            match problem {
+                WindowRuleProblem::ExpectedTables
+                | WindowRuleProblem::UnknownField { .. }
+                | WindowRuleProblem::UnknownValue { .. }
+                | WindowRuleProblem::BufferName { .. }
+                | WindowRuleProblem::BufferAndKind
+                | WindowRuleProblem::NoBufferOrKind
+                | WindowRuleProblem::MissingOpen
+                | WindowRuleProblem::MissingEdge
+                | WindowRuleProblem::UnusedField { .. }
+                | WindowRuleProblem::NotAvailableYet { .. }
+                | WindowRuleProblem::ReviewInScratchpad
+                | WindowRuleProblem::NeverMatches { .. } => {}
+            }
+        }
+        let english = english_catalog();
+        let portuguese = ae_translations::Catalog::load("pt-BR", None).0;
+        for problem in &samples {
+            exhaustive(problem);
+            let args = ae_translations::args_from(problem.catalog_args());
+            let texts = [&english, &portuguese]
+                .map(|catalog| catalog.get_args(problem.catalog_key(), Some(&args)));
+            assert_ne!(texts[0], problem.catalog_key());
+            assert_ne!(texts[0], texts[1], "{problem:?} isn't translated");
         }
     }
 }

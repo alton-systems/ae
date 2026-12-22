@@ -72,3 +72,51 @@ fn catalogo_de_interface_malformado_e_aviso_nao_erro() {
         "stdout deveria avisar sobre o en.ftl malformado: {stdout}"
     );
 }
+
+/// `ae --check-config` on `config`, in English.
+fn check(config: &str) -> std::process::Output {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let ae_dir = dir.path().join("ae");
+    std::fs::create_dir_all(&ae_dir).expect("the configuration directory");
+    std::fs::write(ae_dir.join("config.toml"), config).expect("config.toml");
+    Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("--check-config")
+        .env("XDG_CONFIG_HOME", dir.path())
+        .env("XDG_STATE_HOME", dir.path())
+        .env("HOME", dir.path())
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("LANG", "en_US.UTF-8")
+        .current_dir(dir.path())
+        .output()
+        .expect("run ae --check-config")
+}
+
+#[test]
+fn window_rules_are_checked_with_file_line_and_column() {
+    let bad = check(
+        "tab_width = 2\n\n[[window_rule]]\nbuffer = \"*review*\"\nopen = \"rigt\"\n\n\
+         [[window_rule]]\nkind = \"package\"\nopen = \"float\"\n",
+    );
+    assert!(!bad.status.success());
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    for said in [
+        "config.toml:5:8: window_rule.open: unknown value rigt",
+        "did you mean right?",
+        "config.toml:9:8: window_rule: open = \"float\" is not available yet",
+    ] {
+        assert!(stderr.contains(said), "{said}: {stderr}");
+    }
+
+    // A rule that never matches is a warning: the configuration is good.
+    let shadowed = check(
+        "[[window_rule]]\nkind = \"page\"\nopen = \"below\"\n\n\
+         [[window_rule]]\nbuffer = \"*help*\"\nopen = \"here\"\n",
+    );
+    assert!(shadowed.status.success());
+    let stdout = String::from_utf8_lossy(&shadowed.stdout);
+    assert!(
+        stdout.contains("config.toml:5:1: window_rule: this rule never matches"),
+        "{stdout}"
+    );
+}

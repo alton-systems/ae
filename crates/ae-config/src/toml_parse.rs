@@ -13,6 +13,7 @@ use crate::error::{ConfigError, ConfigErrorKind, line_col};
 use crate::spec;
 use crate::suggest;
 use crate::value::OptionValue;
+use crate::window_rules::WINDOW_RULE;
 
 /// `is_project`: `true` pra `.ae/config.toml` — recusa qualquer
 /// opção que não seja `project_allowed` (ADR 0007 §4), em vez de
@@ -46,13 +47,30 @@ pub(crate) fn parse_config_toml(
 
     let mut errors = Vec::new();
     let mut values = HashMap::new();
-    let known_names = spec::names();
+    let mut known_names = spec::names();
+    known_names.push(WINDOW_RULE);
 
     for (key, item) in doc.iter() {
         let key_span = doc.get_key_value(key).and_then(|(k, _)| k.span());
         let (line, column) = key_span
             .map(|span| line_col(source, span.start))
             .unwrap_or((1, 1));
+
+        // Not a value of its own: `window_rules::parse_window_rules`
+        // reads it. Never a project's (ADR 0007 §4).
+        if key == WINDOW_RULE {
+            if is_project {
+                errors.push(ConfigError::at(
+                    file,
+                    line,
+                    column,
+                    ConfigErrorKind::ProjectOnlyOption {
+                        key: key.to_string(),
+                    },
+                ));
+            }
+            continue;
+        }
 
         let Some(option) = spec::find(key) else {
             let mut error = ConfigError::at(
@@ -208,6 +226,18 @@ mod tests {
         assert!(matches!(
             &*errors[0].kind,
             ConfigErrorKind::ProjectOnlyOption { key } if key == "line_numbers"
+        ));
+    }
+
+    #[test]
+    fn a_project_never_sets_window_rules() {
+        let source = "[[window_rule]]\nbuffer = \"*help*\"\nopen = \"below\"\n";
+        assert!(parse_config_toml(&file(), source, false).is_ok());
+        let errors = parse_config_toml(&file(), source, true).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert!(matches!(
+            &*errors[0].kind,
+            ConfigErrorKind::ProjectOnlyOption { key } if key == "window_rule"
         ));
     }
 

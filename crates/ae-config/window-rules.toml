@@ -1,0 +1,12 @@
+# Where the buffers ae opens go, until a [[window_rule]] of yours in
+# config.toml says otherwise (docs/config.md, "Window rules"). The same
+# syntax, read by the same code; the first rule that matches wins.
+
+[[window_rule]]
+buffer = "*review*"
+open = "right"
+size = 50
+
+[[window_rule]]
+buffer = "*scratch*"
+open = "here"

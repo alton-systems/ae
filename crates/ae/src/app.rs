@@ -6141,6 +6141,7 @@ impl App {
             session.journal_stat = journal_stat(&history_dir);
             let buffer_index = session.buffer_index;
             let window_id = session.window_id;
+            let uid = self.buffers[buffer_index].uid;
             let mut scratch = ae_text::Cursor::at_start();
             self.buffers[buffer_index]
                 .document
@@ -6151,7 +6152,7 @@ impl App {
                     .document
                     .set_cursor(window.cursors.collapsed_mut(), 0);
             }
-            self.set_active_window(window_id);
+            self.open_buffer(uid);
             self.status_message = None;
             return;
         }
@@ -7228,7 +7229,10 @@ impl App {
             }
         };
 
-        let target = if self.windows.get(origin_window).is_some() {
+        // Opened in the window it came from, the review is all there is
+        // there: the file goes beside it.
+        let target = if origin_window != review_window && self.windows.get(origin_window).is_some()
+        {
             self.set_window_buffer(origin_window, buffer_index);
             origin_window
         } else if let Some(sibling) = self.arrangement.tree.sibling(review_window) {
@@ -13948,6 +13952,70 @@ mod tests {
         assert_eq!(session.window_id, review_window);
         assert_eq!(session.origin_window, code_window);
         assert_eq!(app.modal.state(), ModalState::Review);
+    }
+
+    #[test]
+    fn a_rule_of_yours_moves_the_review_and_goto_still_finds_the_code() {
+        for (open, windows) in [("below", 2), ("here", 1)] {
+            let (mut app, code_window, path, _project_dir, _state_home) = app_with_review_open();
+            app.handle_key(key(KeyCode::Esc));
+            let source = format!("[[window_rule]]\nbuffer = \"*review*\"\nopen = \"{open}\"\n");
+            app.config.window_rules =
+                ae_config::parse_window_rules(Path::new("config.toml"), &source)
+                    .unwrap()
+                    .rules;
+            app.press_keys("M-@ h");
+            assert_eq!(app.windows.len(), windows, "{open}");
+            assert_eq!(app.modal.state(), ModalState::Review);
+            let review_window = app.active_window;
+
+            move_cursor_to_hunk(&mut app, 0);
+            app.press_keys("g h");
+            assert_eq!(app.windows.len(), 2, "{open}");
+            assert_eq!(app.review.as_ref().unwrap().window_id, review_window);
+            assert!(app.is_review_buffer_for_window(review_window));
+            let file = app
+                .arrangement
+                .window_ids()
+                .into_iter()
+                .find(|id| *id != review_window)
+                .unwrap();
+            assert_eq!(
+                buffer_name(app.document_for_window(file), &app.catalog),
+                path.to_string_lossy()
+            );
+            assert_eq!(file == code_window, open == "below");
+        }
+    }
+
+    #[test]
+    fn a_window_rule_applies_as_soon_as_config_toml_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            "[[window_rule]]\nbuffer = \"*help*\"\nopen = \"below\"\n",
+        )
+        .unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let config = ae_config::Config::default();
+        app.attach_config(config, Some(dir.path().to_path_buf()), None);
+
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        app.run_command("help");
+        assert_eq!(app.windows.len(), 2);
+        app.press_keys("# q q");
+
+        // A mistake keeps the rules in use, and says where it is.
+        type_text(&mut app, "x");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert!(
+            app.status_message()
+                .is_some_and(|m| m.contains("config.toml:1:")),
+            "{:?}",
+            app.status_message()
+        );
+        assert_eq!(app.config.window_rules.len(), 1);
     }
 
     #[test]
