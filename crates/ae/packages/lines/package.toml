@@ -1,0 +1,21 @@
+# lines: ae's first official package (docs/ashilla.md, "Packages").
+name = "lines"
+version = "0.1.0"
+licence = "GPL-3.0-or-later"
+description = "Move the lines the cursors and selections touch, one line down or up"
+# What its commands may do, all together: each command declares its
+# own, within these.
+effects = ["buffer.edit"]
+# The commands it defines, so ae knows what to load it for before it
+# does. A key system's action of the same name runs it.
+commands = ["move-line-down", "move-line-up"]
+# The source, beside this file.
+source = "lines.ashl"
+
+# What its commands say, by language: the package reads them as
+# `messages`, in the language ae speaks, or English.
+[messages.en]
+edge = "The line is already at the edge."
+
+[messages.pt-BR]
+edge = "A linha já está na ponta."

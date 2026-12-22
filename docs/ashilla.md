@@ -15,7 +15,8 @@ This page is for people writing Ashilla. The implementation is
 You can try it in ae right away: type `>` for the command line, then
 an expression starting with `(` (see "The `>(` line" below), or open
 `*scratch*` with `>scratch` and evaluate with `,` (see "Evaluating in
-a buffer"). Your own commands go in `init.ashl`. Packages come next.
+a buffer"). Your own commands go in `init.ashl`, and ae ships packages written in
+it (see "Packages").
 
 ## The `>(` line
 
@@ -302,7 +303,9 @@ reach the host take one as their first argument:
 (read-file cap "notes/todo.txt")         ; a file under cap's directory
 (narrow cap "notes")                     ; a new capability, narrower
 (buffer-read cap)                        ; => (version text)
+(buffer-selections cap)                  ; => (version ((anchor head) ...))
 (buffer-edit cap version changes)        ; see "Edit transactions"
+(buffer-edit cap version changes selections)
 ```
 
 **Receiving.** A package declares the effects it needs, such as
@@ -391,9 +394,24 @@ with an author, against the version it read.
 ```
 
 - `buffer-read` returns `(version text)`.
+- `buffer-selections` returns `(version selections)`: the buffer's
+  selections in that version, each `(anchor head)` in bytes, the
+  primary first and the rest in the order they come in the text. A
+  cursor with nothing selected has its anchor at its head. In ae these
+  are the active window's, for its buffer; another buffer gives the one
+  place its cursor was left. It is a read, like `buffer-read`: the
+  `buffer` capability allows it, and needs no effect of its own.
 - `buffer-edit` takes the version the package read and a list of
   changes, each `(start end text)`: replace bytes `start` to `end` of
   that version with `text`. It returns the buffer's new version.
+- `buffer-edit` may take a fourth argument: where the selections land,
+  in the same shape `buffer-selections` gives them, as bytes into the
+  new version. ae puts the active window's cursors there, and undo
+  brings them back to where they were. Given as many as were read, each
+  takes the place of the one it was read as, and stays a selection even
+  where its anchor meets its head. Selections out of range, or cutting
+  a character, refuse the whole edit. Without it, the cursors follow
+  the edit as they follow any.
 - **All or nothing.** The changes apply together, or not at all: if
   any overlaps another, is out of range or cuts a character, the
   buffer doesn't change.
@@ -418,3 +436,77 @@ with an author, against the version it read.
 
 One `buffer-edit` is one entry in the buffer's history, however many
 changes it carries, and in ae one undo step.
+
+## Packages
+
+A package is Ashilla source with a manifest, `package.toml`, beside
+it. ae ships its official packages inside itself, in
+`crates/ae/packages/<name>/`, and loads one the first time one of its
+commands runs, in an engine of its own. The first is `lines`: `- k`
+and `- l`, move-line-down and move-line-up, were ae's own Rust and are
+now this package, with the same keys, behaviour and tests.
+
+Why that command: of the commands ae had, the ones that only transform
+the buffer's text all act where the cursors are, and moving lines is
+the smallest of them that changes text and nothing else (no state,
+no prompt, no mode). It needed the package to see the cursors and to
+say where they land, which is why `buffer-selections` and the fourth
+argument of `buffer-edit` exist.
+
+### The manifest
+
+```toml
+name = "lines"
+version = "0.1.0"
+licence = "GPL-3.0-or-later"
+description = "Move the lines the cursors and selections touch, one line down or up"
+effects = ["buffer.edit"]
+commands = ["move-line-down", "move-line-up"]
+source = "lines.ashl"
+
+[messages.en]
+edge = "The line is already at the edge."
+
+[messages.pt-BR]
+edge = "A linha já está na ponta."
+```
+
+| Field | What it is |
+|---|---|
+| `name` | lowercase letters, digits and dashes; the engine's name |
+| `version` | `major.minor.patch` |
+| `licence` | an SPDX name ae can ship: `GPL-3.0-or-later`, or one compatible with it (`LGPL-3.0-or-later`, `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `MPL-2.0`) |
+| `description` | one line about it |
+| `effects` | what its commands may do, together: `fs.read`, `buffer.edit`. Each command declares its own, within these |
+| `commands` | the commands it defines, so ae knows what to load it for before it does. Its source must define exactly these |
+| `source` | its `.ashl` file, beside the manifest |
+| `[messages.<language>]` | what it says, by language; English is required when there are any |
+
+Any other field is an error. ae checks every shipped manifest in its
+tests.
+
+### The source
+
+Its commands are data, as in `init.ashl`: a global `commands`, a list
+of `(name description effects procedure)`. Before its source loads, the
+package has `messages`, a map from each message's name (a symbol) to its
+text in the language ae speaks, falling back to English one by one:
+
+```scheme
+(define (move-line-down)
+  ...
+  (if (null? edits)
+      (map-ref messages 'edge)          ; a string: shown as a message
+      (begin (buffer-edit b version edits landed) (if #f #f))))
+```
+
+A key system's action with the name of a package's command runs the
+package's: the keys, the palette and `? Space` are the key system's, as
+before. A command holds the capabilities of the effects it declared
+only while it runs, like `init.ashl`'s. A command of an official
+package that runs from your keys acts for you: its edits are yours,
+journaled under the command's name, and `u` undoes them. The string a
+command returns is its message; any other value shows nothing.
+Running out of time (two seconds), fuel or memory (64 MiB) ends the run
+with a message; a bug in the VM drops the package, and its next use
+loads it again.

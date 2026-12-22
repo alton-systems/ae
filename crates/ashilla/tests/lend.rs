@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use ashilla::{
-    BufferId, DEFAULT_LIMITS, Data, Effect, Effects, Event, Host, Package, Use, check_changes,
+    BufferId, DEFAULT_LIMITS, Data, Effect, Effects, Event, Host, Package, Selections, Use,
+    check_changes, check_selections,
 };
 
 #[derive(Default)]
@@ -15,6 +16,7 @@ struct Editor {
     asked: Vec<String>,
     refuse_edits: bool,
     edits: Vec<(String, BufferId, u64)>,
+    selections: HashMap<BufferId, Selections>,
 }
 
 impl Effects for Editor {
@@ -42,12 +44,19 @@ impl Effects for Editor {
         self.buffers.get(&buffer).cloned().ok_or("gone".into())
     }
 
+    fn buffer_selections(&mut self, buffer: BufferId) -> Result<(u64, Selections), String> {
+        let (version, _) = self.buffers.get(&buffer).ok_or("gone")?;
+        let selections = self.selections.get(&buffer).cloned();
+        Ok((*version, selections.unwrap_or(vec![(0, 0)])))
+    }
+
     fn buffer_edit(
         &mut self,
         by: &str,
         buffer: BufferId,
         base: u64,
         changes: &[(usize, usize, String)],
+        selections: Option<&[(usize, usize)]>,
     ) -> Result<u64, String> {
         let (version, text) = self.buffers.get_mut(&buffer).ok_or("gone")?;
         if base != *version {
@@ -55,9 +64,15 @@ impl Effects for Editor {
         }
         let mut changes = changes.to_vec();
         check_changes(text, &mut changes)?;
+        let mut new_text = text.clone();
         for (start, end, insert) in changes.iter().rev() {
-            text.replace_range(*start..*end, insert);
+            new_text.replace_range(*start..*end, insert);
         }
+        if let Some(selections) = selections {
+            check_selections(&new_text, selections)?;
+            self.selections.insert(buffer, selections.to_vec());
+        }
+        *text = new_text;
         *version += 1;
         self.edits.push((by.to_string(), buffer, *version));
         Ok(*version)
@@ -70,6 +85,15 @@ const EDITOR: &str = r#"
   (let* ((s (buffer-read (buf))) (text (car (cdr s))))
     (buffer-edit (buf) (car s) (list (list 0 1 "H")))))
 (define (boom) (car 1))
+;; Selects what follows the primary cursor, to the end.
+(define (select-rest)
+  (let* ((s (buffer-read (buf)))
+         (head (car (cdr (car (car (cdr (buffer-selections (buf)))))))))
+    (buffer-edit (buf) (car s) (list (list 0 0 ">"))
+                 (list (list (+ head 1) (+ (string-length (car (cdr s))) 1))))))
+(define (select-badly)
+  (let ((s (buffer-read (buf))))
+    (buffer-edit (buf) (car s) '() '((0 99)))))
 "#;
 
 fn setup() -> (Host, Package, BufferId) {
@@ -165,4 +189,50 @@ fn data_is_shown_in_its_written_form() {
         let repr = p.run(&format!("(repr {src})")).unwrap();
         assert_eq!(Data::Str(shown), repr, "{src}");
     }
+}
+
+#[test]
+fn selections_are_a_read_on_the_buffer_capability_and_an_edit_may_place_them() {
+    let (host, mut p, id) = setup();
+    let mut e = editor(id);
+    e.selections.insert(id, vec![(2, 2), (4, 0)]);
+    let (result, e) = host.lend(e, || p.call("select-rest", &[]));
+    assert_eq!(result.unwrap().unwrap(), Data::Int(8));
+    assert_eq!(e.buffers[&id].1, ">hello");
+    assert_eq!(e.selections[&id], vec![(3, 6)]);
+    assert_eq!(
+        e.asked,
+        vec![
+            "pkg buffer-read buffer.edit",
+            "pkg buffer-selections buffer.edit",
+            "pkg buffer-edit buffer.edit"
+        ]
+    );
+
+    let (result, e) = host.lend(editor(id), || p.call("select-badly", &[]));
+    let err = result.unwrap().unwrap_err().to_string();
+    assert!(err.contains("out of range"), "{err}");
+    assert_eq!(e.buffers[&id], (7, "hello".to_string()), "all or nothing");
+}
+
+#[test]
+fn a_host_owned_buffer_keeps_its_selections() {
+    let host = Host::new(std::env::temp_dir());
+    let id = host.new_buffer("hello");
+    host.set_selections(id, vec![(1, 3)]).unwrap();
+    assert!(host.set_selections(id, vec![]).is_err());
+    let mut p = Package::load_granted(
+        "pkg",
+        &[Effect::BufferEdit],
+        vec![("buffer", host.buffer_cap(id))],
+        EDITOR,
+        &host,
+        DEFAULT_LIMITS,
+    )
+    .unwrap();
+    p.call("select-rest", &[]).unwrap();
+    assert_eq!(host.buffer(id).1, ">hello");
+    assert_eq!(host.selections(id), vec![(4, 6)]);
+    assert!(p.call("select-badly", &[]).is_err());
+    assert_eq!(host.selections(id), vec![(4, 6)]);
 }

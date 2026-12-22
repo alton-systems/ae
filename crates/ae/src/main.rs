@@ -13,6 +13,7 @@ mod hooks_install;
 mod key_encoding_tests;
 mod list;
 mod logging;
+mod packages;
 mod palette;
 mod rename;
 mod replace;

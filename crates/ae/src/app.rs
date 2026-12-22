@@ -101,7 +101,7 @@ pub struct Buffer {
     /// cursor is where you left it" needs the buffer itself to
     /// remember it. Updated by `App::set_window_buffer` every time a
     /// window stops pointing at this buffer.
-    last_cursor: ae_text::Cursor,
+    pub(crate) last_cursor: ae_text::Cursor,
     last_scroll: crate::wrap::ScrollAnchor,
     last_scroll_left: usize,
     /// `Some(b)` depois de `/ -` (`toggle-wrap`,
@@ -605,6 +605,8 @@ pub struct App {
     /// line where its expression ends (`⇒ value`), until the buffer is
     /// edited: it holds the buffer's revision when it was evaluated.
     evaluated: Option<EvaluatedNote>,
+    /// The packages ae ships, by their manifests: loaded on first use.
+    official_packages: Vec<crate::packages::Official>,
     /// Every open window, keyed by a monotonic id — docs/decisions/
     /// 0015-windows.md §1. More than one window may point at the
     /// same `buffers` entry, each with its own cursor/scroll.
@@ -896,6 +898,7 @@ impl App {
             ashilla: crate::ashilla_host::Session::default(),
             init_looked_for: false,
             evaluated: None,
+            official_packages: crate::packages::official(),
         }
     }
 
@@ -2164,6 +2167,15 @@ impl App {
             return;
         }
 
+        // A command an official package provides runs there, whatever
+        // key or name reached it (docs/ashilla.md, "Packages").
+        if let Some(name) = action.command_name()
+            && let Some(official) = self.official_package_for(name)
+        {
+            self.run_package_command(&official, name);
+            return;
+        }
+
         match action {
             Action::MoveLeft => self.move_cursors(Document::move_left),
             Action::MoveRight => self.move_cursors(Document::move_right),
@@ -2193,8 +2205,8 @@ impl App {
             Action::UndoToSaved => self.undo_to_saved(),
             Action::Redo => self.redo(false),
             Action::RedoAll => self.redo(true),
-            Action::MoveLineDown => self.move_lines(true),
-            Action::MoveLineUp => self.move_lines(false),
+            // The `lines` package's (above).
+            Action::MoveLineDown | Action::MoveLineUp => {}
             Action::OpenLineBelow => self.open_line(false),
             Action::OpenLineAbove => self.open_line(true),
             Action::HalfPageDown => self.scroll_screen(true, true),
@@ -3086,34 +3098,123 @@ impl App {
     /// Ashilla's host for the call, and enters what it edited into the
     /// history.
     fn evaluate_ashilla(&mut self, source: &str) -> crate::ashilla_host::Outcome {
+        let (lent, active) = self.lend_to_ashilla();
+        let (outcome, lent) = self.ashilla.eval(source, lent, active);
+        self.take_back_from_ashilla(lent, None);
+        outcome
+    }
+
+    /// ae's buffers and the active window's cursors, lent to Ashilla's
+    /// host for one call, and the active buffer's id.
+    fn lend_to_ashilla(&mut self) -> (crate::ashilla_host::Lent, u64) {
         let active = self.buffers[self.active_buffer_index()].uid.raw();
+        let cursors = self.cursors().clone();
         let lent = crate::ashilla_host::Lent {
             buffers: std::mem::take(&mut self.buffers),
             project_root: self.project_root().map(Path::to_path_buf),
             history_dir: self.history_dir(),
             applied: Vec::new(),
+            selections: Some(crate::ashilla_host::Active {
+                buffer: active,
+                cursors,
+            }),
         };
-        let (outcome, lent) = self.ashilla.eval(source, lent, active);
+        (lent, active)
+    }
+
+    /// Takes back what `lend_to_ashilla` lent: the buffers, the active
+    /// window's cursors where the call left them, and its edits, into
+    /// the history. `journal_as` names the command a key ran, with
+    /// whether it ran at several cursors, for its edits to the active
+    /// buffer to be journaled as that command's.
+    fn take_back_from_ashilla(
+        &mut self,
+        lent: crate::ashilla_host::Lent,
+        journal_as: Option<(&str, bool)>,
+    ) {
         self.buffers = lent.buffers;
-        self.enter_ashilla_edits(lent.applied);
-        outcome
+        let edited_active = lent
+            .applied
+            .iter()
+            .any(|edit| Some(edit.buffer) == lent.selections.as_ref().map(|a| a.buffer));
+        if let Some(active) = lent.selections {
+            *self.document_and_cursors_mut().1 = active.cursors;
+        }
+        if edited_active
+            && journal_as.is_none()
+            && !self.cursors().is_multi()
+            && let Some(window) = self.windows.get_mut(self.active_window)
+        {
+            window.session_group = None;
+        }
+        self.enter_ashilla_edits(lent.applied, journal_as);
     }
 
     /// Each edit an Ashilla call made, as any other edit: windows
     /// follow it, undo knows its author, the journal records it.
-    fn enter_ashilla_edits(&mut self, applied: Vec<crate::ashilla_host::Applied>) {
+    fn enter_ashilla_edits(
+        &mut self,
+        applied: Vec<crate::ashilla_host::Applied>,
+        journal_as: Option<(&str, bool)>,
+    ) {
+        let active = self.active_buffer_index();
         for edit in applied {
             let Some(index) = self.buffers.iter().position(|b| b.uid.raw() == edit.buffer) else {
                 continue;
             };
-            self.propagate_changes(index, &edit.changes, None);
+            // The active window's cursors already came back where the
+            // call left them.
+            let skip = (index == active).then_some(self.active_window);
+            self.propagate_changes(index, &edit.changes, skip);
             if edit.author != Author::User {
                 let buffer = &mut self.buffers[index];
                 let revision = buffer.document.undo_revision();
                 buffer.undo_authors.insert(revision, edit.author.clone());
             }
-            let file = history_key(&self.buffers[index].document);
-            self.journal_group_by(edit.author, file, "ashilla", edit.changes);
+            match journal_as {
+                Some((command, true)) if index == active && edit.author == Author::User => {
+                    self.journal_session(command, edit.changes);
+                }
+                Some((command, false)) if index == active && edit.author == Author::User => {
+                    self.journal_changes(command, edit.changes);
+                }
+                _ => {
+                    let file = history_key(&self.buffers[index].document);
+                    self.journal_group_by(edit.author, file, "ashilla", edit.changes);
+                }
+            }
+        }
+    }
+
+    /// The official package that provides the command `name`, if one
+    /// does (docs/ashilla.md, "Packages").
+    fn official_package_for(&self, name: &str) -> Option<crate::packages::Official> {
+        self.official_packages
+            .iter()
+            .find(|official| official.manifest.commands.iter().any(|c| c == name))
+            .cloned()
+    }
+
+    /// Runs the command `name` of an official package, as a key ran it:
+    /// loaded on first use, its edits yours and journaled as `name`, the
+    /// string it returns its message.
+    fn run_package_command(&mut self, official: &crate::packages::Official, name: &str) {
+        let was_multi = self.cursors().is_multi();
+        let language = self.catalog.language().to_string();
+        let (lent, active) = self.lend_to_ashilla();
+        let (outcome, mut lent) = self
+            .ashilla
+            .run_package(official, name, &language, lent, active);
+        for edit in &mut lent.applied {
+            edit.author = Author::User;
+        }
+        self.take_back_from_ashilla(lent, Some((name, was_multi)));
+        match outcome {
+            crate::ashilla_host::Outcome::Value(ashilla::Data::Str(message)) => {
+                self.set_status_message(message);
+            }
+            crate::ashilla_host::Outcome::Value(_) => {}
+            outcome => self.show_ashilla_outcome(outcome),
         }
     }
 
@@ -3281,16 +3382,9 @@ impl App {
     /// Runs a command `init.ashl` defined, as `>(` runs a line: ae's
     /// buffers lent for the call, its edits entered into the history.
     fn run_user_command(&mut self, name: &str) {
-        let active = self.buffers[self.active_buffer_index()].uid.raw();
-        let lent = crate::ashilla_host::Lent {
-            buffers: std::mem::take(&mut self.buffers),
-            project_root: self.project_root().map(Path::to_path_buf),
-            history_dir: self.history_dir(),
-            applied: Vec::new(),
-        };
+        let (lent, active) = self.lend_to_ashilla();
         let (outcome, lent) = self.ashilla.run_command(name, lent, active);
-        self.buffers = lent.buffers;
-        self.enter_ashilla_edits(lent.applied);
+        self.take_back_from_ashilla(lent, None);
         if matches!(outcome, crate::ashilla_host::Outcome::Bug(_)) {
             self.register_user_commands();
         }
@@ -3506,24 +3600,6 @@ impl App {
         } else {
             self.journal_changes(command, changes);
         }
-    }
-
-    /// `- k`/`- l`: the lines the cursors or selections touch, one line
-    /// down or up, as one edit.
-    fn move_lines(&mut self, down: bool) {
-        let was_multi = self.cursors().is_multi();
-        let (doc, cursors) = self.document_and_cursors_mut();
-        let changes = doc.move_lines(cursors, down);
-        if changes.is_empty() {
-            self.set_status_message(tr!(self.catalog, "buffer-move-line-edge"));
-            return;
-        }
-        let command = if down {
-            "move-line-down"
-        } else {
-            "move-line-up"
-        };
-        self.record_cursor_edit(command, changes, was_multi);
     }
 
     /// `- Enter`/`- Shift+Enter`: a new line below or above each
@@ -17611,5 +17687,155 @@ mod tests {
         app.handle_paste("close\nbuffer".into());
         assert_eq!(app.palette.as_ref().unwrap().query, "close buffer");
         assert_eq!(text(&app), "", "never into the buffer behind it");
+    }
+
+    // --- The `lines` package: move-line-down and move-line-up ---
+    //
+    // These were `Document::move_lines`'s tests, with the same
+    // assertions, when the command was ae's own Rust.
+
+    /// An app with `text` and cursors at `at` (position, anchor), the
+    /// first the primary.
+    fn lines_app(text: &str, at: &[(usize, Option<usize>)]) -> App {
+        let mut doc = Document::empty();
+        doc.replace_all(&mut ae_text::Cursor::at_start(), text);
+        let mut app = App::with_layout(doc, Layout::Qwerty);
+        let ranges = at
+            .iter()
+            .map(|&(position, selection_anchor)| ae_text::Cursor {
+                position,
+                selection_anchor,
+            })
+            .collect();
+        *app.document_and_cursors_mut().1 = ae_text::Cursors::from_ranges(ranges, 0);
+        app
+    }
+
+    /// Moves the lines, as `- k`/`- l` do; whether anything moved.
+    fn move_lines(app: &mut App, down: bool) -> bool {
+        let before = app.document().revision();
+        app.status_message = None;
+        app.apply_action(if down {
+            Action::MoveLineDown
+        } else {
+            Action::MoveLineUp
+        });
+        app.document().revision() != before
+    }
+
+    #[test]
+    fn move_lines_trades_places_and_undoes_in_one_step() {
+        let mut app = lines_app("a\nbb\nc\n", &[(1, None)]);
+        move_lines(&mut app, true);
+        assert_eq!(app.document().full_text(), "bb\na\nc\n");
+        assert_eq!(heads(&app), [4]);
+        move_lines(&mut app, true);
+        assert_eq!(app.document().full_text(), "bb\nc\na\n");
+        assert!(!move_lines(&mut app, true), "not past the final line break");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("The line is already at the edge.")
+        );
+        move_lines(&mut app, false);
+        assert_eq!(app.document().full_text(), "bb\na\nc\n");
+        let (doc, cursors) = app.document_and_cursors_mut();
+        doc.undo_cursors(cursors);
+        assert_eq!(app.document().full_text(), "bb\nc\na\n");
+        let (doc, cursors) = app.document_and_cursors_mut();
+        doc.redo_cursors(cursors);
+        assert_eq!(heads(&app), [4], "redo keeps the cursor on its line");
+    }
+
+    #[test]
+    fn move_lines_keeps_a_last_line_without_a_break() {
+        let mut app = lines_app("a\r\nb\r\nc", &[(3, None)]);
+        move_lines(&mut app, true);
+        assert_eq!(app.document().full_text(), "a\r\nc\r\nb");
+        assert_eq!(heads(&app), [6]);
+        move_lines(&mut app, false);
+        assert_eq!(app.document().full_text(), "a\r\nb\r\nc");
+        assert_eq!(heads(&app), [3]);
+    }
+
+    #[test]
+    fn move_lines_takes_every_line_a_selection_touches() {
+        // From inside "b" to the very start of "d": b and c, not d.
+        let mut app = lines_app("a\nb\nc\nd\n", &[(6, Some(2))]);
+        move_lines(&mut app, true);
+        assert_eq!(app.document().full_text(), "a\nd\nb\nc\n");
+        assert_eq!(app.document().selected_texts(app.cursors()), ["b\nc\n"]);
+        move_lines(&mut app, false);
+        move_lines(&mut app, false);
+        assert_eq!(app.document().full_text(), "b\nc\na\nd\n");
+        assert_eq!(app.document().selected_texts(app.cursors()), ["b\nc\n"]);
+    }
+
+    #[test]
+    fn move_lines_moves_each_cursors_line_and_leaves_the_ones_at_the_edge() {
+        let mut app = lines_app("a\nb\nc\nd", &[(0, None), (4, None)]);
+        move_lines(&mut app, true);
+        assert_eq!(app.document().full_text(), "b\na\nd\nc");
+        assert_eq!(heads(&app), [2, 6]);
+        move_lines(&mut app, true);
+        assert_eq!(
+            app.document().full_text(),
+            "b\nd\na\nc",
+            "c is at the edge already"
+        );
+        assert_eq!(heads(&app), [4, 6]);
+    }
+
+    #[test]
+    fn the_lines_package_loads_on_first_use_and_its_edits_are_yours() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, project.path(), state_home.path());
+        type_lines(&mut app, &["one", "two"]);
+        assert!(!app.ashilla.package_loaded("lines"));
+        app.press_keys("g g - k");
+        assert!(app.ashilla.package_loaded("lines"));
+        assert_eq!(text(&app), "two\none");
+        assert_eq!(app.status_message, None, "nothing to say when it moved");
+        // `- k` stays armed: `k` again moves it again (to the edge).
+        app.press_keys("k");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("The line is already at the edge.")
+        );
+        app.flush_history();
+        let last = journal_entries(&history_dir).pop().unwrap();
+        assert_eq!(last.author, Author::User);
+        assert_eq!(last.command, "move-line-down");
+        app.handle_key(key(KeyCode::Char('u')));
+        assert_eq!(text(&app), "one\ntwo");
+    }
+
+    #[test]
+    fn the_lines_package_speaks_your_language() {
+        let mut app = lines_app("a", &[(0, None)]);
+        app.attach_catalog(ae_translations::Catalog::load("pt-BR", None).0);
+        move_lines(&mut app, true);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("A linha já está na ponta.")
+        );
+    }
+
+    #[test]
+    fn a_read_only_buffer_refuses_the_package_as_it_did_the_rust() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.dispatch_system_action(SystemAction::Sponsor);
+        let before = text(&app);
+        app.apply_action(Action::MoveLineDown);
+        assert_eq!(text(&app), before);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(app.catalog().get("buffer-read-only").as_str())
+        );
+        assert!(
+            !app.ashilla.package_loaded("lines"),
+            "refused before it loads"
+        );
     }
 }

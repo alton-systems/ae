@@ -1283,11 +1283,40 @@ impl Document {
     /// `cursor` (the window that asked) is mapped through the edit like
     /// any other window's: before a match it stays, inside one it moves
     /// to that match's start, after one it shifts.
-    pub fn apply_replacements(
+    /// Applies `replacements` (sorted, as [`Document::apply_replacements`]
+    /// takes them) as one undo step that remembers `cursors` as they
+    /// were, and leaves them at `landed`, offsets into the new text, the
+    /// primary at `primary`: an edit that says where its selections go,
+    /// as a package's `buffer-edit` may (docs/ashilla.md). Undo brings
+    /// the cursors back; redo carries them through the edit again.
+    pub fn apply_replacements_landing(
         &mut self,
-        cursor: &mut Cursor,
+        cursors: &mut Cursors,
         replacements: &[Replacement],
+        landed: Vec<Cursor>,
+        primary: usize,
     ) -> Vec<TextChange> {
+        let edits = self.replacement_edits(replacements);
+        if edits.is_empty() {
+            return Vec::new();
+        }
+        let original = history::State {
+            doc: self.rope.clone(),
+            selection: selection_of(cursors),
+        };
+        let transaction = Transaction::change(&self.rope, edits.into_iter());
+        let changes = self.commit(transaction, original);
+        *cursors = Cursors::from_ranges(landed, primary);
+        cursors.clamp(self.rope.len_chars());
+        changes
+    }
+
+    /// `replacements` as a transaction's edits: in order, in range, and
+    /// not already the text they would put there.
+    fn replacement_edits(
+        &self,
+        replacements: &[Replacement],
+    ) -> Vec<(usize, usize, Option<Tendril>)> {
         let len = self.rope.len_chars();
         let mut previous_end = 0usize;
         let mut edits = Vec::new();
@@ -1313,6 +1342,15 @@ impl Document {
                 Some(Tendril::from(replacement.text.as_str())),
             ));
         }
+        edits
+    }
+
+    pub fn apply_replacements(
+        &mut self,
+        cursor: &mut Cursor,
+        replacements: &[Replacement],
+    ) -> Vec<TextChange> {
+        let edits = self.replacement_edits(replacements);
         if edits.is_empty() {
             return Vec::new();
         }
@@ -1537,120 +1575,6 @@ impl Document {
         let primary = lines.iter().position(|&l| l == primary_line).unwrap_or(0);
         *cursors = Cursors::from_ranges(landed, primary);
         changes
-    }
-
-    /// Moves the lines every range touches one line down (or up),
-    /// trading places with the line next to them. Ranges go along,
-    /// selections included, so the move can be repeated. Lines already
-    /// at the edge of the document stay; when no line can move, nothing
-    /// changes and the result is empty.
-    ///
-    /// The line next to them is what moves in the transaction, so a
-    /// cursor another window has on the moved lines goes along too.
-    pub fn move_lines(&mut self, cursors: &mut Cursors, down: bool) -> Vec<TextChange> {
-        // The empty "line" after a final line break isn't one to move,
-        // nor to move past.
-        let total = self.rope.len_lines();
-        let last = if total > 1 && self.rope.line(total - 1).len_chars() == 0 {
-            total - 2
-        } else {
-            total - 1
-        };
-        let blocks = self.touched_lines(cursors);
-        let mut edits: Vec<(usize, usize, Option<Tendril>)> = Vec::new();
-        // (first line, last line, characters to shift by) of what moves
-        let mut moved: Vec<(usize, usize, usize)> = Vec::new();
-        for (first, end) in blocks {
-            let end = if first <= last { end.min(last) } else { end };
-            let (first_char, after_end) = self.line_region(first, end);
-            let end_content = line_ending::line_end_char_index(&self.rope.slice(..), end);
-            let end_break = self.text_in(end_content, after_end);
-            if down {
-                if end >= last {
-                    continue;
-                }
-                let (from, to) = self.line_region(end + 1, end + 1);
-                let content_end = line_ending::line_end_char_index(&self.rope.slice(..), end + 1);
-                // The last line has no break of its own: it takes the
-                // block's, and the block ends the document without one.
-                let (text, cut) = if content_end == to {
-                    (
-                        self.text_in(from, to) + end_break.as_str(),
-                        (end_content, to),
-                    )
-                } else {
-                    (self.text_in(from, to), (from, to))
-                };
-                moved.push((first, end, text.chars().count()));
-                edits.push((first_char, first_char, Some(Tendril::from(text.as_str()))));
-                edits.push((cut.0, cut.1, None));
-            } else {
-                if first == 0 || first > last {
-                    continue;
-                }
-                let (from, to) = self.line_region(first - 1, first - 1);
-                let content_end = line_ending::line_end_char_index(&self.rope.slice(..), first - 1);
-                let text = if end_break.is_empty() {
-                    self.text_in(content_end, to) + self.text_in(from, content_end).as_str()
-                } else {
-                    self.text_in(from, to)
-                };
-                moved.push((first, end, to - from));
-                edits.push((from, to, None));
-                edits.push((after_end, after_end, Some(Tendril::from(text.as_str()))));
-            }
-        }
-        if edits.is_empty() {
-            return Vec::new();
-        }
-
-        // A range belongs to the block its start is in; its end may sit
-        // at the start of the line after.
-        let landed: Vec<Cursor> = cursors
-            .ranges()
-            .iter()
-            .map(|range| {
-                let line = self.rope.char_to_line(range_bounds(range).0);
-                let shift = moved
-                    .iter()
-                    .find(|(first, end, _)| (*first..=*end).contains(&line))
-                    .map_or(0, |(.., shift)| *shift);
-                let go = |pos: usize| if down { pos + shift } else { pos - shift };
-                Cursor {
-                    position: go(range.position),
-                    selection_anchor: range.selection_anchor.map(go),
-                }
-            })
-            .collect();
-        let original = history::State {
-            doc: self.rope.clone(),
-            selection: selection_of(cursors),
-        };
-        let transaction = Transaction::change(&self.rope, edits.into_iter());
-        let changes = self.commit(transaction, original);
-        *cursors = Cursors::from_ranges(landed, cursors.primary_index());
-        cursors.clamp(self.rope.len_chars());
-        changes
-    }
-
-    /// The lines the ranges touch, as `(first, last)` runs: sorted,
-    /// with neighbouring and shared lines in one run. A selection that
-    /// stops right at the start of a line doesn't touch it.
-    fn touched_lines(&self, cursors: &Cursors) -> Vec<(usize, usize)> {
-        let mut runs: Vec<(usize, usize)> = Vec::new();
-        for range in cursors.ranges() {
-            let (from, to) = range_bounds(range);
-            let first = self.rope.char_to_line(from);
-            let mut last = self.rope.char_to_line(to);
-            if last > first && self.rope.line_to_char(last) == to {
-                last -= 1;
-            }
-            match runs.last_mut() {
-                Some(run) if first <= run.1 + 1 => run.1 = run.1.max(last),
-                _ => runs.push((first, last)),
-            }
-        }
-        runs
     }
 
     /// Deletes `object`'s region at every range (a verb with an object,
@@ -3466,61 +3390,6 @@ mod multi_cursor_tests {
         assert!(!doc.is_modified());
         doc.undo_cursors(&mut cursors);
         assert!(doc.is_modified(), "the text before the reload");
-    }
-
-    #[test]
-    fn move_lines_trades_places_and_undoes_in_one_step() {
-        let (mut doc, mut cursors) = with_cursors("a\nbb\nc\n", &[(1, None)]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "bb\na\nc\n");
-        assert_eq!(heads(&cursors), [4]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "bb\nc\na\n");
-        assert!(
-            doc.move_lines(&mut cursors, true).is_empty(),
-            "not past the final line break"
-        );
-        doc.move_lines(&mut cursors, false);
-        assert_eq!(doc.full_text(), "bb\na\nc\n");
-        doc.undo_cursors(&mut cursors);
-        assert_eq!(doc.full_text(), "bb\nc\na\n");
-        doc.redo_cursors(&mut cursors);
-        assert_eq!(heads(&cursors), [4], "redo keeps the cursor on its line");
-    }
-
-    #[test]
-    fn move_lines_keeps_a_last_line_without_a_break() {
-        let (mut doc, mut cursors) = with_cursors("a\r\nb\r\nc", &[(3, None)]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "a\r\nc\r\nb");
-        assert_eq!(heads(&cursors), [6]);
-        doc.move_lines(&mut cursors, false);
-        assert_eq!(doc.full_text(), "a\r\nb\r\nc");
-        assert_eq!(heads(&cursors), [3]);
-    }
-
-    #[test]
-    fn move_lines_takes_every_line_a_selection_touches() {
-        // From inside "b" to the very start of "d": b and c, not d.
-        let (mut doc, mut cursors) = with_cursors("a\nb\nc\nd\n", &[(6, Some(2))]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "a\nd\nb\nc\n");
-        assert_eq!(doc.selected_texts(&cursors), ["b\nc\n"]);
-        doc.move_lines(&mut cursors, false);
-        doc.move_lines(&mut cursors, false);
-        assert_eq!(doc.full_text(), "b\nc\na\nd\n");
-        assert_eq!(doc.selected_texts(&cursors), ["b\nc\n"]);
-    }
-
-    #[test]
-    fn move_lines_moves_each_cursors_line_and_leaves_the_ones_at_the_edge() {
-        let (mut doc, mut cursors) = with_cursors("a\nb\nc\nd", &[(0, None), (4, None)]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "b\na\nd\nc");
-        assert_eq!(heads(&cursors), [2, 6]);
-        doc.move_lines(&mut cursors, true);
-        assert_eq!(doc.full_text(), "b\nd\na\nc", "c is at the edge already");
-        assert_eq!(heads(&cursors), [4, 6]);
     }
 
     #[test]

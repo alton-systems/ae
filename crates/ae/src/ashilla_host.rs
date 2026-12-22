@@ -70,6 +70,27 @@ pub struct Lent {
     pub project_root: Option<PathBuf>,
     pub history_dir: Option<PathBuf>,
     pub applied: Vec<Applied>,
+    /// The active window's cursors, for `buffer-selections`, and where
+    /// an edit that says so leaves them.
+    pub selections: Option<Active>,
+}
+
+/// The active window's buffer and cursors, lent for a call.
+pub struct Active {
+    pub buffer: u64,
+    pub cursors: ae_text::Cursors,
+}
+
+impl Active {
+    /// The ranges in the order `buffer-selections` gives them: the
+    /// primary first, then the rest in document order. Indices into
+    /// `cursors.ranges()`.
+    fn order(&self) -> Vec<usize> {
+        let primary = self.cursors.primary_index();
+        std::iter::once(primary)
+            .chain((0..self.cursors.len()).filter(|i| *i != primary))
+            .collect()
+    }
 }
 
 impl Lent {
@@ -169,12 +190,41 @@ impl Effects for Lent {
         Ok((document.revision(), document.full_text()))
     }
 
+    fn buffer_selections(
+        &mut self,
+        buffer: BufferId,
+    ) -> Result<(u64, ashilla::Selections), String> {
+        let document = &self.buffer(buffer)?.document;
+        let byte = |at: usize| document.char_to_byte(at.min(document.len_chars()));
+        let selections = match &self.selections {
+            Some(active) if active.buffer == buffer.raw() as u64 => {
+                let ranges = active.cursors.ranges();
+                active
+                    .order()
+                    .into_iter()
+                    .map(|i| {
+                        let range = ranges[i];
+                        let head = range.position;
+                        (byte(range.selection_anchor.unwrap_or(head)), byte(head))
+                    })
+                    .collect()
+            }
+            // A buffer no window has active: where its cursor was left.
+            _ => {
+                let at = byte(self.buffer(buffer)?.last_cursor.position);
+                vec![(at, at)]
+            }
+        };
+        Ok((document.revision(), selections))
+    }
+
     fn buffer_edit(
         &mut self,
         by: &str,
         buffer: BufferId,
         base: u64,
         changes: &[(usize, usize, String)],
+        selections: Option<&[(usize, usize)]>,
     ) -> Result<u64, String> {
         let index = self
             .buffers
@@ -196,8 +246,40 @@ impl Effects for Lent {
         let mut changes = changes.to_vec();
         ashilla::check_changes(&text, &mut changes)?;
         let replacements = to_chars(&text, &changes);
-        let mut scratch = ae_text::Cursor::at_start();
-        let applied = document.apply_replacements(&mut scratch, &replacements);
+        let applied = match selections {
+            None => {
+                let mut scratch = ae_text::Cursor::at_start();
+                let applied = document.apply_replacements(&mut scratch, &replacements);
+                // The active window's cursors follow the edit, as any
+                // window's do.
+                if let Some(active) = self
+                    .selections
+                    .as_mut()
+                    .filter(|active| active.buffer == buffer.raw() as u64)
+                {
+                    active.cursors.after_changes(&applied);
+                }
+                applied
+            }
+            Some(selections) => {
+                let Some(active) = self
+                    .selections
+                    .as_mut()
+                    .filter(|active| active.buffer == buffer.raw() as u64)
+                else {
+                    return Err("only the active buffer's selections can be placed".into());
+                };
+                let new_text = spliced(&text, &changes);
+                ashilla::check_selections(&new_text, selections)?;
+                let (landed, primary) = landing(active, &new_text, selections);
+                document.apply_replacements_landing(
+                    &mut active.cursors,
+                    &replacements,
+                    landed,
+                    primary,
+                )
+            }
+        };
         let version = document.revision();
         if !applied.is_empty() {
             self.applied.push(Applied {
@@ -236,7 +318,21 @@ pub struct Session {
     /// `init.ashl`'s engine, once loaded.
     init: Option<ashilla::Package>,
     commands: Vec<UserCommand>,
+    /// The official packages loaded so far, each in an engine of its
+    /// own.
+    packages: Vec<Loaded>,
 }
+
+/// An official package, loaded.
+struct Loaded {
+    name: String,
+    engine: ashilla::Package,
+    commands: Vec<UserCommand>,
+}
+
+/// The memory an official package may use: the buffer it reads is a
+/// copy in it.
+const PACKAGE_MEMORY: usize = 64 << 20;
 
 /// A command `init.ashl` defined.
 #[derive(Debug, Clone, PartialEq)]
@@ -315,6 +411,73 @@ impl Session {
         let Some(engine) = self.init.as_mut() else {
             return (Outcome::Failed("init.ashl isn't loaded".into()), lent);
         };
+        let (outcome, lent) = run_in(&host, engine, &command, lent, active);
+        if matches!(outcome, Outcome::Bug(_)) {
+            self.init = None;
+            self.commands.clear();
+        }
+        (outcome, lent)
+    }
+
+    /// Runs `command` of the official package `official`, loading it
+    /// first if this is its first use, with its messages in `language`.
+    pub fn run_package(
+        &mut self,
+        official: &crate::packages::Official,
+        command: &str,
+        language: &str,
+        lent: Lent,
+        active: u64,
+    ) -> (Outcome, Lent) {
+        let host = self.host(lent.project_root.as_deref());
+        let name = &official.manifest.name;
+        if !self.packages.iter().any(|p| &p.name == name) {
+            let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                load_package_engine(&host, official, language)
+            }));
+            match loaded {
+                Ok(Ok(loaded)) => self.packages.push(loaded),
+                Ok(Err(message)) => {
+                    return (Outcome::Failed(format!("package {name}: {message}")), lent);
+                }
+                Err(panic) => return (Outcome::Bug(panic_message(panic.as_ref())), lent),
+            }
+        }
+        let Some(index) = self.packages.iter().position(|p| &p.name == name) else {
+            return (Outcome::Bug("a package loaded and gone".into()), lent);
+        };
+        let loaded = &mut self.packages[index];
+        let Some(command) = loaded.commands.iter().find(|c| c.name == command).cloned() else {
+            return (
+                Outcome::Failed(format!("package {name} has no command {command}")),
+                lent,
+            );
+        };
+        let (outcome, lent) = run_in(&host, &mut loaded.engine, &command, lent, active);
+        if matches!(outcome, Outcome::Bug(_)) {
+            self.packages.remove(index);
+        }
+        (outcome, lent)
+    }
+
+    /// Whether the official package `name` is loaded.
+    #[cfg(test)]
+    pub fn package_loaded(&self, name: &str) -> bool {
+        self.packages.iter().any(|p| p.name == name)
+    }
+}
+
+/// Runs `command` in `engine`, with the capabilities of the effects it
+/// declared, granted for this run and revoked after it: `buffer` for
+/// the active buffer (`buffer.edit`) and `files` (`fs.read`).
+fn run_in(
+    host: &ashilla::Host,
+    engine: &mut ashilla::Package,
+    command: &UserCommand,
+    lent: Lent,
+    active: u64,
+) -> (Outcome, Lent) {
+    {
         let mut granted = Vec::new();
         for effect in &command.effects {
             let (cap_name, cap) = match effect {
@@ -343,13 +506,11 @@ impl Session {
             Ok(Err(err)) => Outcome::Failed(err.to_string()),
             Err(panic) => Outcome::Bug(panic_message(panic.as_ref())),
         };
-        if matches!(outcome, Outcome::Bug(_)) {
-            self.init = None;
-            self.commands.clear();
-        }
         (outcome, lent)
     }
+}
 
+impl Session {
     /// Evaluates `source` in the session's engine, as a new version of
     /// its module, with `lent` doing the uses. `active` is the buffer
     /// `buffer` names in its `caps`; `files` is a read capability for
@@ -394,6 +555,64 @@ impl Session {
         }
         (outcome, lent)
     }
+}
+
+/// Loads an official package: its messages, as `messages`, then its
+/// source, whose `commands` must be the ones its manifest names, each
+/// within the manifest's effects.
+fn load_package_engine(
+    host: &ashilla::Host,
+    official: &crate::packages::Official,
+    language: &str,
+) -> Result<Loaded, String> {
+    let manifest = &official.manifest;
+    let limits = ashilla::Limits {
+        memory: PACKAGE_MEMORY,
+        fuel: INIT_FUEL,
+    };
+    let mut engine = ashilla::Package::new(&manifest.name, &manifest.effects, host, limits)
+        .map_err(|e| e.to_string())?;
+    let mut messages = String::from("(define messages (make-map))");
+    for (key, text) in manifest.messages_in(language) {
+        let text = ashilla::Data::Str(text);
+        messages.push_str(&format!("\n(map-set! messages '{key} {text})"));
+    }
+    engine.run(&messages).map_err(|e| e.to_string())?;
+    engine
+        .with_budget(INIT_BUDGET, |p| p.run(official.source))
+        .value
+        .map_err(|e| format!("{}: {e}", manifest.source))?;
+    let data = engine.function("commands").map_err(|e| e.to_string())?;
+    let commands = parse_commands(&data)?;
+    let mut defined: Vec<_> = commands.iter().map(|c| c.name.as_str()).collect();
+    let mut named: Vec<_> = manifest.commands.iter().map(String::as_str).collect();
+    defined.sort();
+    named.sort();
+    if defined != named {
+        return Err(format!(
+            "it defines {}, and its manifest names {}",
+            defined.join(", "),
+            named.join(", ")
+        ));
+    }
+    for command in &commands {
+        if let Some(effect) = command
+            .effects
+            .iter()
+            .find(|effect| !manifest.effects.contains(effect))
+        {
+            return Err(format!(
+                "{} declares {}, which its manifest doesn't",
+                command.name,
+                effect.name()
+            ));
+        }
+    }
+    Ok(Loaded {
+        name: manifest.name.clone(),
+        engine,
+        commands,
+    })
 }
 
 fn load_init_engine(
@@ -478,7 +697,16 @@ fn parse_commands(data: &ashilla::Data) -> Result<Vec<UserCommand>, String> {
     Ok(commands)
 }
 
-fn is_command_name(name: &str) -> bool {
+/// The Ashilla effect `name` names, as `commands` and a manifest write it.
+pub fn effect_named(name: &str) -> Option<Effect> {
+    match name {
+        "fs.read" => Some(Effect::FsRead),
+        "buffer.edit" => Some(Effect::BufferEdit),
+        _ => None,
+    }
+}
+
+pub fn is_command_name(name: &str) -> bool {
     !name.is_empty()
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
@@ -513,6 +741,47 @@ fn file_system_root(project: Option<&Path>) -> PathBuf {
         .last()
         .map(Path::to_path_buf)
         .unwrap_or(start)
+}
+
+/// `text` with `changes` (sorted, checked) applied.
+fn spliced(text: &str, changes: &[(usize, usize, String)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end, insert) in changes {
+        out.push_str(&text[at..*start]);
+        out.push_str(insert);
+        at = *end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// The cursors `selections` (byte offsets into `text`, in the order
+/// `buffer-selections` gave them) make, and which is the primary. When
+/// there are as many as there were, each takes the place of the one it
+/// was given for, and keeps being a selection even where its anchor
+/// meets its head (`s` just pressed); otherwise the first is the
+/// primary.
+fn landing(
+    active: &Active,
+    text: &str,
+    selections: &[(usize, usize)],
+) -> (Vec<ae_text::Cursor>, usize) {
+    let char_at = |byte: usize| text[..byte].chars().count();
+    let ranges = active.cursors.ranges();
+    let cursor = |(anchor, head): (usize, usize), had_anchor: bool| ae_text::Cursor {
+        position: char_at(head),
+        selection_anchor: (anchor != head || had_anchor).then(|| char_at(anchor)),
+    };
+    if selections.len() != ranges.len() {
+        let landed = selections.iter().map(|s| cursor(*s, false)).collect();
+        return (landed, 0);
+    }
+    let mut landed = ranges.to_vec();
+    for (given, original) in selections.iter().zip(active.order()) {
+        landed[original] = cursor(*given, ranges[original].selection_anchor.is_some());
+    }
+    (landed, active.cursors.primary_index())
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
