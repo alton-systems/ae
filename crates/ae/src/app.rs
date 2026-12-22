@@ -5184,7 +5184,7 @@ impl App {
         match self.resolve_or_open_buffer(path) {
             Ok(index) => {
                 self.set_active_buffer_index(index);
-                self.check_external_change_active();
+                let _ = self.check_external_change_active();
             }
             Err(err) => self.set_status_message(err),
         }
@@ -5471,7 +5471,7 @@ impl App {
         if intro.is_some() {
             self.show_start_screen();
         }
-        self.check_external_change_active();
+        let _ = self.check_external_change_active();
         self.flush_history();
     }
 
@@ -5597,7 +5597,8 @@ impl App {
     /// mudou, pede confirmação (repetir a tecla) em vez de
     /// sobrescrever direto; a própria mudança externa já foi
     /// journalada no momento em que foi detectada, independente de
-    /// confirmar ou não a sobrescrita aqui.
+    /// confirmar ou não a sobrescrita aqui. A file that can't be
+    /// checked (no longer UTF-8, unreadable) counts as changed.
     fn save(&mut self) {
         self.quit_confirm_pending = false;
         self.close_confirm_pending = None;
@@ -5607,9 +5608,9 @@ impl App {
             return;
         }
 
-        self.check_external_change_active();
+        let unchecked = self.check_external_change_active().is_err();
         let uid = self.buffers[self.active_buffer_index()].uid;
-        if self.document().external_change_pending()
+        if (unchecked || self.document().external_change_pending())
             && self.external_overwrite_confirm_pending != Some(uid)
         {
             self.external_overwrite_confirm_pending = Some(uid);
@@ -5717,12 +5718,14 @@ impl App {
 
     /// Confere o buffer **ativo** contra o disco — chamado
     /// explicitamente antes de salvar (docs/decisions/0005 §1), além
-    /// da conferência geral de `check_external_changes`.
-    fn check_external_change_active(&mut self) {
+    /// da conferência geral de `check_external_changes`. An error means
+    /// the file couldn't be checked, not that it is unchanged.
+    fn check_external_change_active(&mut self) -> io::Result<()> {
         let index = self.active_buffer_index();
-        if let Some(message) = self.check_external_change_at(index) {
+        if let Some(message) = self.check_external_change_at(index)? {
             self.set_status_message(message);
         }
+        Ok(())
     }
 
     /// Confere **todo buffer aberto** contra o disco — um `stat` por
@@ -5732,7 +5735,7 @@ impl App {
     /// buffers que mudaram, se algum mudou.
     pub fn check_external_changes(&mut self) {
         let messages: Vec<String> = (0..self.buffers.len())
-            .filter_map(|index| self.check_external_change_at(index))
+            .filter_map(|index| self.check_external_change_at(index).ok().flatten())
             .collect();
         if !messages.is_empty() {
             self.set_status_message(messages.join("; "));
@@ -5752,26 +5755,25 @@ impl App {
     /// confirmada, journala como `Author::External` na hora (mesmo que
     /// o usuário nunca chegue a recarregar) e devolve uma mensagem pra
     /// avisar. Falha de E/S ao conferir (ex.: pasta removida) não trava
-    /// a interface — só não detecta nada desta vez.
-    fn check_external_change_at(&mut self, index: usize) -> Option<String> {
+    /// a interface: only `save` acts on the error, by asking first.
+    fn check_external_change_at(&mut self, index: usize) -> io::Result<Option<String>> {
         let file = buffer_name(&self.buffers[index].document, &self.catalog);
         let key = history_key(&self.buffers[index].document);
-        let change = self.buffers[index]
-            .document
-            .check_external_change()
-            .ok()??;
+        let Some(change) = self.buffers[index].document.check_external_change()? else {
+            return Ok(None);
+        };
         let author = self
             .last_save_author(&key, &change.inserted)
             .unwrap_or(Author::External);
         self.journal_record_external(key, change);
 
         if self.buffers[index].document.is_modified() {
-            return Some(tr!(
+            return Ok(Some(tr!(
                 self.catalog,
                 "buffer-external-change-pending",
                 "file" => file,
                 "reload" => self.command_key_label("reload-buffer")
-            ));
+            )));
         }
 
         // Buffer limpo: não há edição local pra perder, então
@@ -5780,7 +5782,7 @@ impl App {
         // acima como `Author::External`; isto só sincroniza a
         // memória com o que `check_external_change` já confirmou que
         // o disco tem.
-        match self.buffers[index].document.reload() {
+        let message = match self.buffers[index].document.reload() {
             Ok(reloaded) => {
                 if reloaded.is_some() {
                     let buffer = &mut self.buffers[index];
@@ -5788,19 +5790,20 @@ impl App {
                     buffer.undo_authors.insert(revision, author);
                 }
                 self.clamp_windows_on_buffer(index);
-                Some(tr!(
+                tr!(
                     self.catalog,
                     "buffer-external-change-auto-reloaded",
                     "file" => file
-                ))
+                )
             }
-            Err(err) => Some(tr!(
+            Err(err) => tr!(
                 self.catalog,
                 "buffer-external-change-reload-failed",
                 "file" => file,
                 "error" => error_text(&self.catalog, &err)
-            )),
-        }
+            ),
+        };
+        Ok(Some(message))
     }
 
     /// Registra uma mudança externa no journal — como `journal_record_for`,
@@ -7812,7 +7815,7 @@ impl App {
         if self.active_buffer_special() == Some(INTRO) {
             self.show_start_screen();
         }
-        self.check_external_change_active();
+        let _ = self.check_external_change_active();
     }
 
     /// `Alt+b`: the active window's previous buffer — pressing it
@@ -12954,6 +12957,24 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('s'))); // a confirms
         assert_eq!(fs::read_to_string(&a_path).unwrap(), "original edited");
         assert_eq!(fs::read_to_string(&b_path).unwrap(), "b changed outside");
+    }
+
+    #[test]
+    fn saving_asks_when_the_file_on_disk_cannot_be_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, path) = app_with_two_edited_files(dir.path());
+        let not_utf8 = [0xFF, 0xFE, 0x00, 0x01];
+        fs::write(&path, not_utf8).unwrap();
+
+        app.check_external_changes(); // the periodic check fails too
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert_eq!(fs::read(&path).unwrap(), not_utf8);
+        let message = app.status_message().unwrap();
+        assert!(message.contains("ctrl+s again"), "{message}");
+
+        app.handle_key(ctrl_key(KeyCode::Char('s'))); // confirms
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original edited");
+        assert_eq!(app.status_message(), Some("Saved."));
     }
 
     #[test]
