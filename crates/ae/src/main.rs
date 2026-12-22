@@ -19,6 +19,7 @@ mod rename;
 mod replace;
 mod sponsor;
 mod start_screen;
+mod told;
 mod ui;
 mod window;
 mod wrap;
@@ -162,13 +163,20 @@ async fn main() -> io::Result<()> {
     // --check-config` (docs/decisions/0016-i18n.md §2), not in
     // `ConfigError`'s own English-only `Display`.
     let key_system = load_key_system();
-    let config_result = (!no_config).then(|| {
+    let mut config_result = (!no_config).then(|| {
         ae_config::load(
             user_config_dir.as_deref(),
             project_root.as_deref(),
             key_system.keymap_source(),
         )
     });
+    // A warning to tell once shows the first time only
+    // (`ConfigError::told_once`); `ae --check-config` still tells it.
+    if let Some(Ok(loaded)) = &mut config_result {
+        loaded
+            .warnings
+            .retain(|warning| warning.told_once().is_none_or(told::first_time));
+    }
 
     // Interface catalog (docs/decisions/0016-i18n.md): the
     // `language` option, unless `--no-config` already dropped it

@@ -454,12 +454,6 @@ message-history = "list-messages"
 review-open-picker = "list-hunks"
 previous-buffer = "switch-buffer"
 
-# Names that now mean another command than they did, → what they named
-# before (SPEC.md §5.15). A user's keymap.toml binding one is left out,
-# that binding alone, with a message: ae can't tell which was meant.
-[changed-meaning]
-switch-buffer = "list-buffers"
-
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou
 # comando de sistema já existente. Vazio por padrão: nenhum apelido
