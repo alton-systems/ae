@@ -104,11 +104,20 @@ impl App {
     }
 
     /// The active window shows the buffer, and remembers the one it
-    /// had. A window a rule was already using goes on remembering what
-    /// it was before the first one.
+    /// had. A page a rule opened there isn't worth going back to, so
+    /// from one page to the next the window goes on remembering what it
+    /// had before the first; one you can write in, `*scratch*`, is.
     fn open_here(&mut self, uid: BufferUid) -> WindowId {
         let window = self.active_window;
-        let before = self.windows.get(window).and_then(|w| w.placed.clone());
+        if self.is_review_window(window) {
+            self.end_review_session();
+        }
+        let read_only = self.buffers[self.active_buffer_index()].read_only;
+        let before = self
+            .windows
+            .get(window)
+            .and_then(|window| window.placed.clone())
+            .filter(|placed| read_only || matches!(placed.how, Placement::Created));
         let had = self.buffers[self.active_buffer_index()].uid;
         if let Some(index) = self.buffer_index_by_uid(uid) {
             self.switch_active_window_to(index);
@@ -129,11 +138,7 @@ impl App {
     /// the review's, the review ends, as when anything else takes its
     /// window.
     fn reuse_window(&mut self, window: WindowId, uid: BufferUid) -> WindowId {
-        if self
-            .review
-            .as_ref()
-            .is_some_and(|session| session.window_id == window)
-        {
+        if self.is_review_window(window) {
             self.end_review_session();
         }
         if let Some(index) = self.buffer_index_by_uid(uid) {
@@ -141,6 +146,86 @@ impl App {
         }
         self.come_from_here(window);
         window
+    }
+
+    fn is_review_window(&self, window: WindowId) -> bool {
+        self.review
+            .as_ref()
+            .is_some_and(|session| session.window_id == window)
+    }
+
+    /// Closing a window a rule reused gives back the buffer it had, with
+    /// its cursor and scroll, and makes it an ordinary window again.
+    /// `false`, and nothing done, for any other window, or when that
+    /// buffer is closed.
+    pub(super) fn give_buffer_back(&mut self, window: WindowId) -> bool {
+        let Some(Placement::Reused(had)) = self
+            .windows
+            .get(window)
+            .and_then(|window| window.placed.as_ref())
+            .map(|placed| placed.how.clone())
+        else {
+            return false;
+        };
+        if self.buffer_index_by_uid(had).is_none() {
+            return false;
+        }
+        if self.is_review_window(window) {
+            self.end_review_session();
+        }
+        if let Some(index) = self.buffer_index_by_uid(had) {
+            self.choose_window_buffer(window, index);
+        }
+        if let Some(window) = self.windows.get_mut(window) {
+            window.placed = None;
+        }
+        if self.shows_intro(window) {
+            self.show_start_screen();
+        }
+        if window == self.active_window {
+            self.check_external_change_active();
+        }
+        true
+    }
+
+    /// Where focus goes when `window` closes: back to where you came
+    /// from if a rule opened it, else the first of the splits. Asked
+    /// before it closes.
+    pub(super) fn focus_after(&self, window: WindowId) -> Option<WindowId> {
+        let placed = self.windows.get(window)?.placed.as_ref()?;
+        Some(placed.origin).filter(|origin| *origin != window)
+    }
+
+    /// `window` closed while it had the focus: goes to `back`
+    /// ([`Self::focus_after`]) if it is still there.
+    pub(super) fn focus_back(&mut self, back: Option<WindowId>) {
+        let target = back
+            .filter(|window| self.arrangement.window_ids().contains(window))
+            .unwrap_or_else(|| self.arrangement.first_in_tree());
+        self.set_active_window(target);
+    }
+
+    /// Whether closing the review may remove its window: not one of
+    /// yours that it only borrowed.
+    pub(super) fn is_borrowed(&self, window: WindowId) -> bool {
+        self.windows
+            .get(window)
+            .and_then(|window| window.placed.as_ref())
+            .is_some_and(|placed| matches!(placed.how, Placement::Reused(_)))
+    }
+
+    /// After a buffer closed: a window that shows again the buffer a
+    /// rule took from it has nothing left to give back.
+    pub(super) fn settle_borrowed_windows(&mut self) {
+        for (_, window) in self.windows.iter_mut() {
+            let shown = self.buffers.get(window.buffer).map(|buffer| buffer.uid);
+            if let Some(placed) = &window.placed
+                && let Placement::Reused(had) = placed.how
+                && shown == Some(had)
+            {
+                window.placed = None;
+            }
+        }
     }
 
     /// Closing `window`, which a rule placed, will go back to where you
@@ -618,6 +703,138 @@ columns = 25
         app.press_keys("M-j # q !");
         assert_eq!(all_shown(&app), ["[no name]"]);
         assert_eq!(app.windows.len(), 1);
+    }
+
+    #[test]
+    fn closing_a_window_a_rule_created_restores_the_layout() {
+        for open in ["right", "left", "below", "above"] {
+            let mut app = app();
+            app.set_last_window_area(Rect::new(0, 0, 160, 60));
+            let rule =
+                format!("[[window_rule]]\nbuffer = \"*help*\"\nopen = \"{open}\"\nsize = 30\n");
+            with_rules(&mut app, &rule);
+            // An uneven tree, with you in the last of its windows.
+            app.press_keys("/ ; / k # + # +");
+            let before = app.arrangement.clone();
+            let you = app.active_window;
+            app.run_command("help");
+            assert_ne!(app.arrangement, before);
+            app.press_keys("# q q");
+            assert_eq!(app.arrangement, before, "{open}");
+            assert_eq!(app.active_window, you, "back where you came from");
+            assert_eq!(app.windows.len(), 3);
+        }
+    }
+
+    #[test]
+    fn a_created_window_closes_whatever_a_rule_put_in_it_since() {
+        let mut app = app();
+        let text = app.active_window;
+        app.set_status_message("something happened");
+        app.press_keys("* >");
+        app.run_command("help"); // here: in the bottom window
+        assert_eq!(all_shown(&app), ["[no name]", "*help*"]);
+        app.press_keys("# q q");
+        assert_eq!(app.arrangement.window_ids(), [text]);
+    }
+
+    #[test]
+    fn closing_goes_back_to_where_you_last_came_from() {
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 160, 60));
+        let first = app.active_window;
+        app.press_keys("/ ;");
+        let second = app.active_window;
+        app.set_status_message("something happened");
+        app.press_keys("* >");
+        app.set_active_window(first);
+        app.press_keys("* >"); // already on screen, now from the first
+        app.press_keys("# q q");
+        assert_eq!(app.active_window, first);
+
+        // Where you came from is gone: the first of the splits.
+        app.set_active_window(second);
+        app.press_keys("* >");
+        app.close_window_by_id(second);
+        app.press_keys("# q q");
+        assert_eq!(app.active_window, first);
+    }
+
+    #[test]
+    fn closing_a_window_a_rule_reused_gives_back_buffer_cursor_and_scroll() {
+        let mut app = app();
+        let window = app.active_window;
+        let (document, cursor) = app.document_and_cursor_mut();
+        document.goto_line(cursor, 40);
+        app.ensure_cursor_visible_for_window(window, 80, 20);
+        let view = |app: &App| {
+            let window = app.windows.get(window).unwrap();
+            (window.cursors.primary(), window.scroll, window.scroll_left)
+        };
+        let before = view(&app);
+        assert_ne!(before.1, crate::wrap::ScrollAnchor::default());
+
+        // One buffer after another: what comes back is what was yours.
+        app.run_command("help");
+        app.run_command("sponsor");
+        app.press_keys("# q q");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        assert_eq!(view(&app), before);
+        assert_eq!(app.status_message(), None);
+
+        // The second is an ordinary close: the only window stays.
+        app.press_keys("# q q");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        let refused = app.catalog.get("window-close-only-window");
+        assert_eq!(app.status_message(), Some(refused.as_str()));
+    }
+
+    #[test]
+    fn a_buffer_you_chose_is_not_taken_back_by_a_close() {
+        let mut app = app();
+        app.press_keys("/ ;");
+        app.run_command("help");
+        app.run_command("sponsor");
+        app.press_keys("* b RET"); // *help*, chosen now
+        assert_eq!(all_shown(&app), ["[no name]", "*help*"]);
+        app.press_keys("# q q");
+        assert_eq!(all_shown(&app), ["[no name]"], "an ordinary close");
+        assert_eq!(app.windows.len(), 1);
+    }
+
+    #[test]
+    fn a_reused_window_whose_buffer_closed_meanwhile_closes_as_any() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "a\n").unwrap();
+        let mut app = app();
+        app.open_file(path.to_str().unwrap());
+        app.run_command("help");
+        let file = app.buffers.iter().position(|b| b.document.path().is_some());
+        app.close_buffer_at(file.unwrap(), String::new());
+        assert_eq!(all_shown(&app), ["*help*"]);
+        app.press_keys("# q q");
+        assert_eq!(all_shown(&app), ["*help*"]);
+        assert!(app.status_message().is_some(), "the only window");
+
+        // Closing the buffer the rule opened gives back the other, and
+        // then there is nothing more to give back.
+        app.press_keys("* b RET");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        app.run_command("sponsor");
+        app.run_command("close-buffer");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        assert_eq!(app.windows.get(app.active_window).unwrap().placed, None);
+    }
+
+    #[test]
+    fn the_window_you_keep_alone_is_yours() {
+        let mut app = app();
+        app.set_status_message("something happened");
+        app.press_keys("* > # q !");
+        assert_eq!(all_shown(&app), ["*messages*"]);
+        evaluate_something_long(&mut app);
+        assert_eq!(all_shown(&app), ["*messages*", "*ashilla*"]);
     }
 
     #[test]

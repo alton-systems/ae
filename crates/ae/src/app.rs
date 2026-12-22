@@ -1281,6 +1281,10 @@ impl App {
             window.session_group = None;
             window.scroll = new_scroll;
             window.scroll_left = new_scroll_left;
+            // The text may have got shorter while no window showed it.
+            window
+                .cursors
+                .clamp(self.buffers[new_buffer].document.len_chars());
         }
     }
 
@@ -1392,7 +1396,16 @@ impl App {
     /// window moves focus to the first one left; closing another keeps
     /// focus where it is. Either way the zoom ends, and closing the
     /// review's window ends the review session.
+    ///
+    /// What a rule opened is undone instead (docs/decisions/
+    /// 0026-placement-notifications-scratchpad.md §2): a window it
+    /// created goes, and focus goes back to where you came from; one it
+    /// reused gives back the buffer it had, and stays.
     fn close_window_by_id(&mut self, closing: crate::window::WindowId) {
+        if self.give_buffer_back(closing) {
+            return;
+        }
+        let back = self.focus_after(closing);
         if !self.arrangement.remove(closing) {
             let only = self.arrangement.window_ids().len() == 1;
             self.set_status_message(if only {
@@ -1408,7 +1421,7 @@ impl App {
             .is_some_and(|session| session.window_id == closing);
         self.windows.remove(closing);
         if closing == self.active_window {
-            self.set_active_window(self.arrangement.first_in_tree());
+            self.focus_back(back);
         } else {
             self.zoomed = None;
         }
@@ -1492,6 +1505,12 @@ impl App {
             }
         }
         self.arrangement = crate::window::Arrangement::only(active);
+        // The only window left isn't a rule's to remove or to use again.
+        if !self.is_borrowed(active)
+            && let Some(window) = self.windows.get_mut(active)
+        {
+            window.placed = None;
+        }
         if closes_review {
             self.end_review_session();
         }
@@ -5434,6 +5453,7 @@ impl App {
                 window.buffer -= 1;
             }
         }
+        self.settle_borrowed_windows();
         if intro.is_some() {
             self.show_start_screen();
         }
@@ -7494,6 +7514,7 @@ impl App {
                     window.buffer -= 1;
                 }
             }
+            self.settle_borrowed_windows();
         }
     }
 
@@ -7509,11 +7530,18 @@ impl App {
         let Some(window_id) = self.review.as_ref().map(|s| s.window_id) else {
             return;
         };
+        if self.give_buffer_back(window_id) {
+            return;
+        }
+        let back = self.focus_after(window_id);
+        // One of yours whose own buffer closed meanwhile: it stays, on
+        // the buffer the end of the session gives it.
+        let borrowed = self.is_borrowed(window_id);
         self.end_review_session();
-        if self.arrangement.remove(window_id) {
+        if !borrowed && self.arrangement.remove(window_id) {
             self.windows.remove(window_id);
             if self.active_window == window_id {
-                self.set_active_window(self.arrangement.first_in_tree());
+                self.focus_back(back);
             }
         }
     }
@@ -14082,6 +14110,55 @@ mod tests {
                 path.to_string_lossy()
             );
             assert_eq!(file == code_window, open == "below");
+        }
+    }
+
+    #[test]
+    fn esc_from_a_review_opened_here_gives_the_code_back() {
+        let (mut app, code_window, _path, _project, _state) = app_with_review_open();
+        app.handle_key(key(KeyCode::Esc));
+        let source = "[[window_rule]]\nbuffer = \"*review*\"\nopen = \"here\"\n";
+        app.config.window_rules = ae_config::parse_window_rules(Path::new("config.toml"), source)
+            .unwrap()
+            .rules;
+        app.run_command("scratch");
+        app.run_command("split-right");
+        app.press_keys("# q q");
+        app.set_active_window(code_window);
+        let name = |app: &App| app.buffer_display_name_for_window(app.active_window);
+        for close in ["ESC", "# q q"] {
+            let before = name(&app);
+            app.press_keys("M-@ h");
+            assert_eq!(name(&app), "*review*");
+            assert_eq!(app.windows.len(), 1);
+            app.press_keys(close);
+            assert!(app.review.is_none(), "{close}");
+            assert_eq!(app.modal.state(), ModalState::Visual);
+            assert_eq!(name(&app), before, "{close}");
+            assert_eq!(app.windows.len(), 1);
+        }
+        // Another page over it ends the review, and still gives back the
+        // code, not the review that is gone.
+        let before = name(&app);
+        app.press_keys("M-@ h");
+        app.run_command("help");
+        assert!(app.review.is_none());
+        app.press_keys("# q q");
+        assert_eq!(name(&app), before);
+    }
+
+    #[test]
+    fn closing_the_review_goes_back_to_the_split_it_was_opened_from() {
+        for close in ["ESC", "# q q"] {
+            let (mut app, _code_window, _path, _project, _state) = app_with_review_open();
+            app.handle_key(key(KeyCode::Esc));
+            app.press_keys("/ ;");
+            let second = app.active_window;
+            let before = app.arrangement.clone();
+            app.press_keys("M-@ h");
+            app.press_keys(close);
+            assert_eq!(app.arrangement, before);
+            assert_eq!(app.active_window, second, "{close}");
         }
     }
 
