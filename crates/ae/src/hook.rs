@@ -181,8 +181,21 @@ fn session_start(input: &str) -> Result<(), String> {
         return Ok(());
     }
 
-    let files = tracked_files_from_disk(&history_dir, project.root());
-    ae_history::create_session_start(&history_dir, author, ae_history::now_unix(), &files)
+    create_session_checkpoint(&history_dir, project.root(), author)
+}
+
+/// The checkpoint "before the session", with the tracked files as they
+/// are on disk. Its time is taken before they are read: a change made
+/// while they are is then never older than a checkpoint that doesn't
+/// have it, and the review finds its author.
+fn create_session_checkpoint(
+    history_dir: &Path,
+    project_root: &Path,
+    author: Author,
+) -> Result<(), String> {
+    let now = ae_history::now_unix();
+    let files = tracked_files_from_disk(history_dir, project_root);
+    ae_history::create_session_start(history_dir, author, now, &files)
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -658,6 +671,23 @@ fn resolve_in_project(project_root: &Path, cwd: &Path, file_path: &str) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_made_while_the_session_checkpoint_reads_keeps_its_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let history_dir = root.join(".history");
+        std::fs::create_dir_all(&history_dir).unwrap();
+        let file = crate::test_files::edited_while_read(&root, &history_dir);
+
+        let session = Author::Ai {
+            agent: AGENT.to_string(),
+            session: "s1".to_string(),
+        };
+        create_session_checkpoint(&history_dir, &root, session).unwrap();
+        crate::test_files::assert_the_edit_has_its_author(&history_dir, &file);
+    }
 
     /// `before[..from] + inserido + before[to..]` deve sempre
     /// reconstruir `after` de volta — a propriedade que o journal
