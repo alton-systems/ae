@@ -15,14 +15,14 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lisp_spike::{Data, Effect, Error, Event, Host, Package, transfer};
+use ashilla::{Data, Effect, Error, Event, Host, Package, transfer};
 
 const SECRET: &str = "secret-token";
 
 fn sandbox_dir() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "lisp-spike-{}-{}",
+        "ashilla-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     ));
@@ -356,9 +356,9 @@ fn passing_authority_on_purpose_goes_through_the_host_and_is_recorded() {
     let cap = w.b.run("(map-ref caps 'fs)").unwrap();
     let err = c.call("use", std::slice::from_ref(&cap)).unwrap_err();
     assert!(matches!(err, Error::Host(_)), "{err}");
-    let err = lisp_spike::delegate(&w.b, &cap, &mut w.a).unwrap_err();
+    let err = ashilla::delegate(&w.b, &cap, &mut w.a).unwrap_err();
     assert!(err.contains("a didn't declare fs.read"), "{err}");
-    let given = lisp_spike::delegate(&w.b, &cap, &mut c).unwrap();
+    let given = ashilla::delegate(&w.b, &cap, &mut c).unwrap();
     let note = c.call("use", &[given]).unwrap();
     assert_eq!(note.as_str().unwrap().trim(), SECRET);
     let log = w.host.log();

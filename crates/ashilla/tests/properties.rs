@@ -2,7 +2,7 @@
 //! (the spike takes no dependencies). Each property runs on a few
 //! hundred generated cases; a failure prints the case and its seed.
 
-use lisp_spike::{DEFAULT_LIMITS, Data, Error, Host, Limits, Package};
+use ashilla::{DEFAULT_LIMITS, Data, Error, Host, Limits, Package};
 
 /// xorshift64*: deterministic, good enough to generate cases.
 struct Gen(u64);
@@ -371,7 +371,7 @@ fn memory_never_goes_over_the_budget() {
 
 #[test]
 fn tail_calls_hold_at_random_depths() {
-    let mut p = package(lisp_spike::tail_calls::MUTUAL);
+    let mut p = package(ashilla::tail_calls::MUTUAL);
     for seed in 0..30 {
         let n = Gen::new(seed).below(200_000) as i64;
         assert_eq!(

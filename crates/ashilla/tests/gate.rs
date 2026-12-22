@@ -34,7 +34,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 fn compile_with(probe: &str) -> Result<(), String> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "lisp-spike-gate-{}-{}",
+        "ashilla-gate-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -58,7 +58,7 @@ fn compile_with(probe: &str) -> Result<(), String> {
             "--crate-type",
             "lib",
             "--crate-name",
-            "lisp_spike_probe",
+            "ashilla_probe",
             "--emit=metadata",
             "--cap-lints",
             "allow",

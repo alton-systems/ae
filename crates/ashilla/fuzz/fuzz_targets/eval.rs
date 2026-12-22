@@ -9,7 +9,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use lisp_spike::{Data, Error, Host, Limits, Package};
+use ashilla::{Data, Error, Host, Limits, Package};
 
 const LIMITS: Limits = Limits {
     memory: 1 << 20,

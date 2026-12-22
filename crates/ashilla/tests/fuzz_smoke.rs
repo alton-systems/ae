@@ -5,7 +5,7 @@
 //! working. The libFuzzer targets in `fuzz/` run the same entry points
 //! for as long as one likes.
 
-use lisp_spike::{Data, Error, Host, Limits, Package, read_only};
+use ashilla::{Data, Error, Host, Limits, Package, read_only};
 
 struct Gen(u64);
 

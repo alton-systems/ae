@@ -20,7 +20,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use lisp_spike::{DEFAULT_LIMITS, Host, Limits, Package};
+use ashilla::{DEFAULT_LIMITS, Host, Limits, Package};
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 
@@ -115,7 +115,7 @@ fn the_live_heap_stays_within_twice_what_is_charged() {
         .unwrap();
         let outcome = p.run(fill);
         assert!(
-            matches!(outcome, Err(lisp_spike::Error::OutOfMemory)),
+            matches!(outcome, Err(ashilla::Error::OutOfMemory)),
             "{label}: {outcome:?}"
         );
         p.collect_garbage();

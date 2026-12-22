@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use lisp_spike::{Data, Effect, Error, Host, Package};
+use ashilla::{Data, Effect, Error, Host, Package};
 
 /// Code that catches errors and goes on, every way the language allows.
 /// Each inner loop is short and the outer one bounded, so if the
@@ -81,7 +81,7 @@ fn a_call_within_budget_is_not_interrupted() {
 
 #[test]
 fn interrupting_one_package_leaves_the_other_running() {
-    let dir = std::env::temp_dir().join(format!("lisp-spike-int-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ashilla-int-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("note.txt"), "hello").unwrap();
     let host = Host::new(&dir);

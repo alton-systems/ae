@@ -1,7 +1,7 @@
 //! The 10,000-line minimap, checked against Rust's.
 
-use lisp_spike::minimap::{LISP_MINIMAP, minimap, sample_text};
-use lisp_spike::{Data, Host, Package};
+use ashilla::minimap::{LISP_MINIMAP, minimap, sample_text};
+use ashilla::{Data, Host, Package};
 
 #[test]
 fn the_minimap_matches_rust() {

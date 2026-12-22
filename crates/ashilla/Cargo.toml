@@ -1,12 +1,13 @@
 [package]
-name = "lisp-spike"
+name = "ashilla"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
 
-# No dependencies: the VM is std only. Property tests use a small
+# Ashilla, ae's light-tier language (ADR 0025). No dependencies: the
+# VM is std only. Property tests use a small
 # generator of their own (tests/properties.rs); the libFuzzer targets
 # live in fuzz/, a separate crate outside the workspace.
 [dependencies]

@@ -1,10 +1,9 @@
-//! Lisp spike: a small Lisp VM of ae's own, in safe Rust, asked the
-//! same questions as the Steel and Luau spikes (`docs/spikes/lisp.md`).
-//! ADR 0025 chose it, as the Ashilla language. The other two spikes'
-//! code was removed once their tests were ported here; `lisp.md` maps
-//! each of their tests to the one that replaces it.
+//! Ashilla: ae's own small Lisp, the language of the light tier (ADR
+//! 0025), in safe Rust and with no dependency beyond `std`. It grew
+//! from the Lisp spike (`docs/spikes/lisp.md`), which asked it the same
+//! questions as the Steel and Luau spikes.
 //!
-//! This crate is a test bench, not a feature. Nothing in ae uses it.
+//! Nothing in ae uses it yet: embedding it is phase 6a's second part.
 //! It is a language specialised for ae's extensions, not a general
 //! Lisp:
 //!

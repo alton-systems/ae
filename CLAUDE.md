@@ -78,9 +78,9 @@ uma ADR própria decida o contrário.
   (`docs/decisions/0025-ashilla-for-the-light-tier.md`): ae's own small
   Lisp VM, in safe Rust, with source files ending in `.ashl`. ae's own
   packages may run in-process; third-party packages go to the heavy
-  tier until the ADR's decision 8 is met. The VM stays in
-  `spikes/lisp-spike` until phase 6a moves it into the workspace as the
-  `ashilla` crate.
+  tier until the ADR's decision 8 is met. The VM is the `ashilla`
+  crate (`crates/ashilla`), std only and `#![forbid(unsafe_code)]`.
+  ae doesn't embed it yet: that is phase 6a's second part.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
@@ -101,9 +101,8 @@ crates/
   ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
   zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, radicals, SPEC.md
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
+  ashilla/         # Ashilla, the light tier's Lisp VM (ADR 0025), a piece; std only. ae doesn't embed it yet (phase 6a, part 2)
 docs/decisions/  # ADRs — uma nota curta por decisão importante
-spikes/          # protótipos descartáveis, fora do workspace principal
-  lisp-spike/    # exception: in the workspace so its tests run in CI; ae doesn't use it yet. Ashilla, until phase 6a (docs/spikes/lisp.md, ADR 0025)
 ```
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —

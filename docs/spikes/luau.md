@@ -8,7 +8,7 @@ Luau. Like the Steel spike, this is a test, not a feature: nothing in
 the `ae` binary changed. The code was in `spikes/luau-spike`, beside
 `spikes/steel-spike`, with Fennel vendored in it. Both were removed on
 2026-12-21, once ADR 0025 was decided and every test had a counterpart
-in `spikes/lisp-spike` ([`lisp.md`](lisp.md) maps them). The paths
+in `crates/ashilla` ([`lisp.md`](lisp.md) maps them). The paths
 below are in the repository's history up to that change; this report
 stays as the record.
 

@@ -31,7 +31,7 @@ use crate::reader::{Datum, ReadError, Sym, read_all};
 use crate::value::{Handle, Key, Obj, Value};
 
 /// The base library written in the language itself.
-const PRELUDE: &str = include_str!("prelude.scm");
+const PRELUDE: &str = include_str!("prelude.ashl");
 
 pub(crate) enum Fault {
     /// Catchable: a message.

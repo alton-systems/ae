@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lisp_spike::{DEFAULT_LIMITS, Data, Effect, Error, Event, Host, Package, delegate, transfer};
+use ashilla::{DEFAULT_LIMITS, Data, Effect, Error, Event, Host, Package, delegate, transfer};
 
 const SECRET: &str = "secret-token";
 const NOTE: &str = "public-note";
@@ -18,7 +18,7 @@ const NOTE: &str = "public-note";
 fn tree() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "lisp-spike-caps-{}-{}",
+        "ashilla-caps-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     ));
@@ -166,7 +166,7 @@ fn a_capability_shows_nothing() {
     // To the host it is an opaque reference, with no path in it.
     let cap = w.b.call("whole", &[]).unwrap();
     assert!(matches!(cap, Data::Cap(_)));
-    assert!(!format!("{cap:?}").contains("lisp-spike-caps"));
+    assert!(!format!("{cap:?}").contains("ashilla-caps"));
     assert_eq!(w.host.reads(), 0);
 }
 

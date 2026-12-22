@@ -3,8 +3,8 @@
 //! recursion that isn't in tail position is bounded by the memory
 //! budget, and fails as an error.
 
-use lisp_spike::tail_calls::{MUTUAL, MUTUAL_THROUGH_FORMS, NAMED_LET, NOT_TAIL, SELF_TAIL};
-use lisp_spike::{DEFAULT_LIMITS, Data, Error, Host, Limits, Package};
+use ashilla::tail_calls::{MUTUAL, MUTUAL_THROUGH_FORMS, NAMED_LET, NOT_TAIL, SELF_TAIL};
+use ashilla::{DEFAULT_LIMITS, Data, Error, Host, Limits, Package};
 
 fn package(source: &str) -> Package {
     Package::load("tail", &[], source, &Host::new(std::env::temp_dir())).unwrap()

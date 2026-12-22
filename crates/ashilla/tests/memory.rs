@@ -1,7 +1,7 @@
 //! Question 2, memory: each engine has its own budget, charged before
 //! anything is allocated, and the collector reclaims cycles.
 
-use lisp_spike::{DEFAULT_LIMITS, Data, Effect, Error, Host, Limits, Package};
+use ashilla::{DEFAULT_LIMITS, Data, Effect, Error, Host, Limits, Package};
 
 const LIMIT: usize = 16 << 20;
 
@@ -95,7 +95,7 @@ fn cycles_are_collected() {
 
 #[test]
 fn a_file_larger_than_the_budget_is_refused_before_it_is_read() {
-    let dir = std::env::temp_dir().join(format!("lisp-spike-mem-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ashilla-mem-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("big.txt"), "x".repeat(2 << 20)).unwrap();
     let host = Host::new(&dir);

@@ -1,9 +1,9 @@
-# libFuzzer targets for lisp-spike's reader and evaluator. Not part of
+# libFuzzer targets for ashilla's reader and evaluator. Not part of
 # ae's workspace: they need nightly Rust and libFuzzer. Run with
 # `cargo +nightly fuzz run reader` (or `eval`) from this directory;
 # tests/fuzz_smoke.rs runs the same entry points on stable, in CI.
 [package]
-name = "lisp-spike-fuzz"
+name = "ashilla-fuzz"
 version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
@@ -14,7 +14,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-lisp-spike = { path = ".." }
+ashilla = { path = ".." }
 
 [workspace]
 

@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-use lisp_spike::repl::eval;
-use lisp_spike::{Data, Effect, Error, Host, Package};
+use ashilla::repl::eval;
+use ashilla::{Data, Effect, Error, Host, Package};
 
 fn dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lisp-spike-repl-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ashilla-repl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("secret.txt"), "secret").unwrap();
     dir
