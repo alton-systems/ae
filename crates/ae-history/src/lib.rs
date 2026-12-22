@@ -80,8 +80,9 @@ pub use project::{ProjectId, delete_project_history, state_home};
 pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{
     HunkOrigin, JournalGroupSummary, ReviewDecision, ReviewLogEntry, ReviewMark, attribute_hunk,
-    hunk_hash, hunk_origin, journal_group_summary, marks_for_checkpoint, read_log_entries,
-    read_marks, record_log_entry, record_mark, review_marks_path, reviews_log_path,
+    entries_since_last_save, hunk_hash, hunk_origin, journal_group_summary, marks_for_checkpoint,
+    origin_in, read_log_entries, read_marks, record_log_entry, record_mark, review_marks_path,
+    reviews_log_path,
 };
 pub use time::{format_short_timestamp, format_timestamp};
 pub use trash::move_to_trash;

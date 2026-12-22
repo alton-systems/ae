@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::author::Author;
+use crate::journal::JournalEntry;
 
 /// O que foi decidido sobre um trecho — ADR 0008 §3.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -226,13 +227,7 @@ pub fn hunk_origin(
     since_ts: u64,
     range: (usize, usize),
 ) -> io::Result<HunkOrigin> {
-    let entries = crate::journal::file_history(history_dir, file)?;
-
-    // Intervalos (início, fim, autor, grupo), em coordenadas que
-    // avançam junto com cada entrada aplicada — começa vazio: nada é
-    // "de um autor" até a primeira entrada depois do checkpoint tocar
-    // ali.
-    let mut spans: Vec<(usize, usize, Author, Option<String>)> = Vec::new();
+    let mut entries = crate::journal::file_history(history_dir, file)?;
 
     // `>=`, não `>`: o timestamp tem resolução de segundo
     // (`now_unix`), e o checkpoint da sessão e a primeira entrada
@@ -249,7 +244,85 @@ pub fn hunk_origin(
     // can only see a checkpoint once it is on disk, and `since_ts` is
     // from before its files were read. An entry that spans `since_ts`
     // has a key from that moment, which the checkpoint may not have.
-    for entry in entries.into_iter().filter(|entry| entry.ts_end >= since_ts) {
+    entries.retain(|entry| entry.ts_end >= since_ts);
+    Ok(origin_in(entries, range))
+}
+
+/// The entries behind the text that was only in the buffer when a
+/// checkpoint read the disk: `file`'s, from its last save before the
+/// checkpoint on. For a hunk [`hunk_origin`] finds no author for
+/// (docs/decisions/0008-modo-de-revisao.md, amendment of 2026-12-22,
+/// text not saved yet); [`origin_in`] then tells who wrote it.
+///
+/// No save is recorded with its time, but the checkpoint has what it
+/// left on the disk: undoing the entries one by one from
+/// `current_text`, the save is where the text is `checkpoint_text`
+/// again. Empty when that never happens (a pruned journal, a change
+/// that isn't in it) — then there is no telling, and no guess.
+pub fn entries_since_last_save(
+    history_dir: &Path,
+    file: &str,
+    since_ts: u64,
+    checkpoint_text: &str,
+    current_text: &str,
+) -> io::Result<Vec<JournalEntry>> {
+    let mut entries = crate::journal::file_history(history_dir, file)?;
+    // The journal is in the order it was written: yours can wait in
+    // memory while an agent's hook writes its own.
+    entries.sort_by_key(|entry| entry.ts_start);
+
+    let saved = |entries: &[JournalEntry]| {
+        last_save_before(entries, since_ts, checkpoint_text, current_text)
+    };
+    if let Some(start) = saved(&entries) {
+        return Ok(entries.split_off(start));
+    }
+    // An agent that edits the file while you have unsaved changes edits
+    // the disk: your buffer never had those entries.
+    entries.retain(|entry| !matches!(entry.author, Author::Ai { .. }));
+    Ok(match saved(&entries) {
+        Some(start) => entries.split_off(start),
+        None => Vec::new(),
+    })
+}
+
+/// How many of `entries` are from before the last save that precedes
+/// `since_ts`; see [`entries_since_last_save`].
+fn last_save_before(
+    entries: &[JournalEntry],
+    since_ts: u64,
+    checkpoint_text: &str,
+    current_text: &str,
+) -> Option<usize> {
+    let before_checkpoint = entries
+        .iter()
+        .position(|entry| entry.ts_end >= since_ts)
+        .unwrap_or(entries.len());
+    let saved: Vec<char> = checkpoint_text.chars().collect();
+    let mut text: Vec<char> = current_text.chars().collect();
+    for (index, entry) in entries.iter().enumerate().rev() {
+        if index < before_checkpoint && text == saved {
+            return Some(index + 1);
+        }
+        let inserted: Vec<char> = entry.inserted.chars().collect();
+        let range = entry.from..entry.from + inserted.len();
+        if text.get(range.clone()) != Some(&inserted[..]) {
+            return None;
+        }
+        text.splice(range, entry.removed.chars());
+    }
+    (text == saved).then_some(0)
+}
+
+/// Who wrote what is at `range` after `entries`, one file's, in order.
+pub fn origin_in(entries: Vec<JournalEntry>, range: (usize, usize)) -> HunkOrigin {
+    // Intervalos (início, fim, autor, grupo), em coordenadas que
+    // avançam junto com cada entrada aplicada — começa vazio: nada é
+    // "de um autor" até a primeira entrada depois do checkpoint tocar
+    // ali.
+    let mut spans: Vec<(usize, usize, Author, Option<String>)> = Vec::new();
+
+    for entry in entries {
         let from = entry.from;
         let to = entry.to;
         let inserted_len = entry.inserted.chars().count();
@@ -298,7 +371,7 @@ pub fn hunk_origin(
         [Some(group)] => Some(group.clone()),
         _ => None,
     };
-    Ok(HunkOrigin { authors, group })
+    HunkOrigin { authors, group }
 }
 
 /// What review needs to label a journal group with one header
@@ -621,6 +694,74 @@ mod tests {
 
         let authors = attribute_hunk(dir.path(), "f.txt", checkpoint_time, (0, 2)).unwrap();
         assert_eq!(authors, vec![Author::User]);
+    }
+
+    /// Journals `(time, author, from, removed, inserted)` in "f".
+    fn journal(entries: &[(u64, Author, usize, &str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        for (now, author, from, removed, inserted) in entries {
+            let to = from + removed.chars().count();
+            journal
+                .record(
+                    *now,
+                    author.clone(),
+                    "edit",
+                    "f",
+                    *from,
+                    to,
+                    *removed,
+                    *inserted,
+                )
+                .unwrap();
+            journal.flush(*now).unwrap();
+        }
+        dir
+    }
+
+    /// What each entry since the last save before a checkpoint at 100
+    /// inserted.
+    fn since_last_save(dir: &tempfile::TempDir, checkpoint: &str, current: &str) -> Vec<String> {
+        entries_since_last_save(dir.path(), "f", 100, checkpoint, current)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.inserted)
+            .collect()
+    }
+
+    #[test]
+    fn only_what_was_typed_after_the_last_save_is_looked_at() {
+        let you = Author::User;
+        let dir = journal(&[
+            (10, you.clone(), 0, "", "saved\n"),
+            (20, you.clone(), 6, "", "not "),
+            (30, you.clone(), 10, "", "saved\n"),
+            (110, ai("s1"), 0, "saved", "SAVED"),
+        ]);
+        let entries = since_last_save(&dir, "saved\n", "SAVED\nnot saved\n");
+        assert_eq!(entries, ["not ", "saved\n", "SAVED"]);
+        // All of it saved: nothing from before the checkpoint.
+        let entries = since_last_save(&dir, "saved\nnot saved\n", "SAVED\nnot saved\n");
+        assert_eq!(entries, ["SAVED"]);
+    }
+
+    /// The agent's edit is on the disk and your buffer doesn't have it;
+    /// it is also in the journal before yours.
+    #[test]
+    fn an_agents_edit_your_unsaved_buffer_never_had_is_left_out() {
+        let dir = journal(&[
+            (110, ai("s1"), 0, "", "agent\n"),
+            (20, Author::User, 5, "", "yours\n"),
+        ]);
+        let entries = since_last_save(&dir, "line\n", "line\nyours\n");
+        assert_eq!(entries, ["yours\n"]);
+    }
+
+    #[test]
+    fn no_author_is_guessed_when_the_journal_doesnt_lead_to_the_checkpoint() {
+        let dir = journal(&[(20, Author::User, 0, "", "yours")]);
+        assert!(since_last_save(&dir, "other", "yours").is_empty());
+        assert!(since_last_save(&dir, "", "changed").is_empty());
     }
 
     #[test]

@@ -6587,6 +6587,7 @@ impl App {
             }
 
             let mut file_hunks = Vec::new();
+            let mut since_last_save = None;
             for hunk in ae_history::text_hunks(&old_text, &new_text) {
                 let hash = ae_history::hunk_hash(
                     path,
@@ -6597,13 +6598,26 @@ impl App {
                 );
                 let range_start = char_offset_of_line(&new_text, hunk.new_start_line);
                 let range_end = range_start + hunk.new_text.chars().count();
-                let origin = ae_history::hunk_origin(
+                let mut origin = ae_history::hunk_origin(
                     history_dir,
                     path,
                     checkpoint.created_at,
                     (range_start, range_end),
                 )
                 .unwrap_or_default();
+                if origin.authors.is_empty() {
+                    let entries = since_last_save.get_or_insert_with(|| {
+                        ae_history::entries_since_last_save(
+                            history_dir,
+                            path,
+                            checkpoint.created_at,
+                            &old_text,
+                            &new_text,
+                        )
+                        .unwrap_or_default()
+                    });
+                    origin = ae_history::origin_in(entries.clone(), (range_start, range_end));
+                }
                 let decision = marks
                     .iter()
                     .find(|m| &m.file == path && m.hunk_hash == hash)
@@ -11798,6 +11812,36 @@ mod tests {
         let file = crate::test_files::edited_while_read(&root, &history_dir);
         app.checkpoint_new("before");
         crate::test_files::assert_the_edit_has_its_author(&history_dir, &file);
+    }
+
+    /// The hook's checkpoint reads the disk, so what you hadn't saved is
+    /// a change to review, and yours.
+    #[test]
+    fn text_not_saved_before_an_agents_session_names_you() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "line\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+
+        type_text(&mut app, "not saved ");
+        let typed = ae_history::now_unix();
+        while ae_history::now_unix() <= typed {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let session = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        crate::hook::create_session_checkpoint(&history_dir, &root, session).unwrap();
+
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].after, "not saved line\n");
+        assert_eq!(hunks[0].authors, [Author::User]);
     }
 
     #[test]
