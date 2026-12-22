@@ -560,6 +560,18 @@ struct ReviewSession {
     journal_stat: (Option<SystemTime>, Option<u64>),
 }
 
+/// What `Ctrl+s` or `Ctrl+r` asked about: the buffer, its text and the
+/// file on disk. The same key again confirms only while all three are
+/// the same; after an edit or another change on disk, it asks again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AskedAbout {
+    buffer: BufferUid,
+    /// `Document::revision`: every edit and undo moves it on.
+    revision: u64,
+    /// `Document::disk_stamp`.
+    disk: Option<(SystemTime, u64)>,
+}
+
 impl ReviewSession {
     /// How many hunks this session accepted and rejected.
     fn decided_counts(&self) -> (usize, usize) {
@@ -734,12 +746,10 @@ pub struct App {
     /// atual — a mesma tecla de novo confirma a sobrescrita
     /// (docs/decisions/0005 §1: "nunca salva por cima de uma mudança
     /// externa sem perguntar"). Mesma ideia de `close_confirm_pending`.
-    /// The buffer that asked: another one asks on its own.
-    external_overwrite_confirm_pending: Option<BufferUid>,
+    external_overwrite_confirm_pending: Option<AskedAbout>,
     /// `Ctrl+r` encontrou alterações locais não salvas no buffer atual
     /// — a mesma tecla de novo confirma descartá-las e recarregar.
-    /// The buffer that asked: another one asks on its own.
-    reload_confirm_pending: Option<BufferUid>,
+    reload_confirm_pending: Option<AskedAbout>,
     /// Uma visualização somente-leitura ativa (diff, lista de
     /// checkpoints, autoria) — ver [`Overlay`].
     pub overlay: Option<Overlay>,
@@ -5592,6 +5602,16 @@ impl App {
         ));
     }
 
+    /// What a question about the active buffer is about, right now.
+    fn asked_about_active(&self) -> AskedAbout {
+        let buffer = &self.buffers[self.active_buffer_index()];
+        AskedAbout {
+            buffer: buffer.uid,
+            revision: buffer.document.revision(),
+            disk: buffer.document.disk_stamp(),
+        }
+    }
+
     /// Ctrl+s. Confere antes se o arquivo mudou no disco desde a
     /// última leitura/escrita do ae (docs/decisions/0005 §1) — se
     /// mudou, pede confirmação (repetir a tecla) em vez de
@@ -5608,12 +5628,13 @@ impl App {
             return;
         }
 
+        // Before the check: a change that lands in between asks again.
+        let about = self.asked_about_active();
         let unchecked = self.check_external_change_active().is_err();
-        let uid = self.buffers[self.active_buffer_index()].uid;
         if (unchecked || self.document().external_change_pending())
-            && self.external_overwrite_confirm_pending != Some(uid)
+            && self.external_overwrite_confirm_pending != Some(about)
         {
-            self.external_overwrite_confirm_pending = Some(uid);
+            self.external_overwrite_confirm_pending = Some(about);
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-save-overwrite-confirm",
@@ -5624,6 +5645,7 @@ impl App {
             return;
         }
         self.external_overwrite_confirm_pending = None;
+        self.reload_confirm_pending = None;
 
         let file = buffer_name(self.document(), &self.catalog);
         let message = match self.save_buffer(self.active_buffer_index()) {
@@ -5680,9 +5702,9 @@ impl App {
             return;
         }
 
-        let uid = self.buffers[self.active_buffer_index()].uid;
-        if self.document().is_modified() && self.reload_confirm_pending != Some(uid) {
-            self.reload_confirm_pending = Some(uid);
+        let about = self.asked_about_active();
+        if self.document().is_modified() && self.reload_confirm_pending != Some(about) {
+            self.reload_confirm_pending = Some(about);
             self.set_status_message(tr!(
                 self.catalog,
                 "buffer-reload-confirm",
@@ -12975,6 +12997,100 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('s'))); // confirms
         assert_eq!(fs::read_to_string(&path).unwrap(), "original edited");
         assert_eq!(app.status_message(), Some("Saved."));
+    }
+
+    /// Whether the last key was answered with the question to press
+    /// `again` ("ctrl+s", "ctrl+r") once more.
+    fn asked(app: &App, again: &str) -> bool {
+        app.status_message()
+            .is_some_and(|message| message.contains(&format!("{again} again")))
+    }
+
+    #[test]
+    fn editing_cancels_an_overwrite_waiting_for_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, path) = app_with_two_edited_files(dir.path());
+        fs::write(&path, "changed outside").unwrap();
+
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert!(asked(&app, "ctrl+s"));
+        type_text(&mut app, " more");
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert!(asked(&app, "ctrl+s"), "{:?}", app.status_message());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "changed outside");
+
+        app.handle_key(ctrl_key(KeyCode::Char('s'))); // confirms
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original edited more");
+    }
+
+    #[test]
+    fn another_change_on_disk_cancels_an_overwrite_waiting_for_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        // Text, then bytes that aren't UTF-8: ae can't read the second.
+        for again in [&b"changed outside again"[..], &[0xFF, 0xFE, 0x00][..]] {
+            let (mut app, _, path) = app_with_two_edited_files(dir.path());
+            fs::write(&path, "changed outside").unwrap();
+
+            app.handle_key(ctrl_key(KeyCode::Char('s')));
+            assert!(asked(&app, "ctrl+s"));
+            fs::write(&path, again).unwrap();
+            app.handle_key(ctrl_key(KeyCode::Char('s')));
+            assert!(asked(&app, "ctrl+s"), "{:?}", app.status_message());
+            assert_eq!(fs::read(&path).unwrap(), again);
+
+            app.handle_key(ctrl_key(KeyCode::Char('s'))); // confirms
+            assert_eq!(fs::read_to_string(&path).unwrap(), "original edited");
+        }
+    }
+
+    #[test]
+    fn saving_editing_or_a_change_on_disk_cancels_a_reload_waiting_for_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let save_and_edit = |app: &mut App, _: &Path| {
+            app.handle_key(ctrl_key(KeyCode::Char('s')));
+            assert_eq!(app.status_message(), Some("Saved."));
+            type_text(app, " more");
+        };
+        let edit = |app: &mut App, _: &Path| type_text(app, " more");
+        let change = |_: &mut App, path: &Path| fs::write(path, "changed outside").unwrap();
+        type Step<'a> = &'a dyn Fn(&mut App, &Path);
+        let cases: [(&str, Step); 3] = [
+            ("save", &save_and_edit),
+            ("edit", &edit),
+            ("change on disk", &change),
+        ];
+        for (name, between) in cases {
+            let (mut app, _, path) = app_with_two_edited_files(dir.path());
+            app.handle_key(ctrl_key(KeyCode::Char('r')));
+            assert!(asked(&app, "ctrl+r"), "{name}");
+            between(&mut app, &path);
+            let before = text(&app);
+
+            app.handle_key(ctrl_key(KeyCode::Char('r')));
+            assert!(asked(&app, "ctrl+r"), "{name}: {:?}", app.status_message());
+            assert_eq!(text(&app), before, "{name}");
+
+            app.handle_key(ctrl_key(KeyCode::Char('r'))); // confirms
+            assert_eq!(text(&app), fs::read_to_string(&path).unwrap(), "{name}");
+        }
+    }
+
+    #[test]
+    fn reloading_cancels_an_overwrite_waiting_for_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _, path) = app_with_two_edited_files(dir.path());
+        fs::write(&path, "changed outside").unwrap();
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        app.handle_key(ctrl_key(KeyCode::Char('r')));
+        app.handle_key(ctrl_key(KeyCode::Char('r'))); // confirms the reload
+        assert_eq!(text(&app), "changed outside");
+
+        type_text(&mut app, " edited");
+        fs::write(&path, "changed outside again").unwrap();
+        app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert!(asked(&app, "ctrl+s"), "{:?}", app.status_message());
+        let on_disk = fs::read_to_string(&path).unwrap();
+        assert_eq!(on_disk, "changed outside again");
     }
 
     /// The limit on file size makes the write fail the way a full disk
