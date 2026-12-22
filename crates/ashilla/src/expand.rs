@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! `syntax-rules` macros: pattern and template, nothing else.
 //!
 //! Expanding a macro runs no code of the package's, so the expansion

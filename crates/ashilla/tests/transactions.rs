@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! An editor's semantics, as the host keeps them: an edit is a transaction, with an author and the
 //! version it read. A package edits a buffer only through a capability
 //! for it; the host applies all of an edit or none, refuses an edit

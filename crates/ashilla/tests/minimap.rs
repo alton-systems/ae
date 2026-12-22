@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The 10,000-line minimap, checked against Rust's.
 
 use ashilla::minimap::{LISP_MINIMAP, minimap, sample_text};

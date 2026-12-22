@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The budget against the real heap at its peak, while a call runs.
 //! `real_heap.rs` measures what a package keeps; this one measures the
 //! working memory a call uses on the way, which is gone by the time it

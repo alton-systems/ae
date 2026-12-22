@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The host: what stands between packages and the program that embeds
 //! them. It owns every effect (reading files, editing buffers) and a
 //! record of every capability it made.

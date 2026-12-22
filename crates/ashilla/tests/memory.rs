@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Question 2, memory: each engine has its own budget, charged before
 //! anything is allocated, and the collector reclaims cycles.
 

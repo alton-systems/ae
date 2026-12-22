@@ -1,9 +1,10 @@
+# SPDX-License-Identifier: MPL-2.0
 [package]
 name = "ashilla"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MPL-2.0"
 publish = false
 
 # Ashilla, the light tier's language (ADR 0025). No dependencies: the

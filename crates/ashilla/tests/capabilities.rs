@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Capabilities as values: B's `fs.read` is a capability in `caps`,
 //! the map its chunks receive. Can A forge one, or reach B's? Can one
 //! be narrowed, and does the narrowed one stay narrow? Can the host

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Any text read, compiled and run in a fresh package with small
 //! budgets: it returns a value or an error, never panics, never reports
 //! an internal error, never goes over its memory budget, and the engine

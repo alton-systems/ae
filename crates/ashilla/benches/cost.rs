@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Question 3 on our own Lisp: what does it cost? The same sections as
 //! `spikes/luau-spike/benches/cost.rs`.
 //!

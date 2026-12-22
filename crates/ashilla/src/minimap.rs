@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The realistic call for question 3, the same as in steel-spike and
 //! luau-spike: a minimap where each output character stands for 2 columns by 4
 //! lines, as a Braille pattern (U+2800 + dot bits). A dot is on when

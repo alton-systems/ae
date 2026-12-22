@@ -57,6 +57,16 @@ jobs:
       - name: ashilla depends on nothing of ae
         run: python3 .github/scripts/check-ashilla-independence.py
 
+  # Licences in the repository: crates/ashilla is MPL-2.0, an SPDX
+  # line in every file (ADR 0025, amendment of 2026-12-22); everything
+  # else is GPL-3.0-or-later (ADR 0012).
+  spdx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ashilla is MPL-2.0, the rest GPL-3.0-or-later
+        run: python3 .github/scripts/check-spdx.py
+
   msrv:
     runs-on: ubuntu-latest
     steps:

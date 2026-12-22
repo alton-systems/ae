@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The heap, and the one gate to the memory budget.
 //!
 //! Everything an engine keeps that grows with what its package does is

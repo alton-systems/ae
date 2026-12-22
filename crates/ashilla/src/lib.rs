@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! Ashilla: a small Lisp for extending an editor, made for ae's light
 //! tier (ADR 0025), in safe Rust and with no dependency beyond `std`.
 //! It grew from the Lisp spike (`docs/spikes/lisp.md`), which asked it

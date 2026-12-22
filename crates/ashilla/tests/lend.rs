@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! An editor lends the host its own backend for a call
 //! (`Host::lend`): the host still checks every capability and logs
 //! every use, and the backend approves and performs each one.

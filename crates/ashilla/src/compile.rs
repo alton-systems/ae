@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The compiler: data to bytecode, after macro expansion.
 //!
 //! Variables are resolved here, once. Nothing at run time looks a name

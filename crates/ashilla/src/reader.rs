@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The reader: text to data. Symbols are interned per engine, in its
 //! heap, which charges them.
 

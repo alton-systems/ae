@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The budget against the real heap. The other memory tests compare the
 //! budget with itself; this one counts what the allocator really holds.
 //! Both holes PR #89 found in the accounting were invisible to every

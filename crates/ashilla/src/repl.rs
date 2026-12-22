@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! A REPL for a host to offer, the same path as
 //! `luau-spike/src/repl.rs`, shorter: a line is source, read and
 //! compiled by the package's own compiler and run in the package's

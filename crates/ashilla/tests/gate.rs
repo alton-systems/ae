@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MPL-2.0
+
 //! The memory budget is closed by construction: nothing outside the
 //! heap module can put a value in the heap, mint a symbol or run code
 //! without the heap charging it first (`src/heap.rs`).
