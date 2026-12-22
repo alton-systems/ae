@@ -1,0 +1,17 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, width, 14)"
+---
+ 1 line 1 of the text behind th│1 a page                      
+ 2 line 2 of the text behind th│2 of text                     
+ 3 line 3 of the text behind th│                              
+ 4 line 4 of the text behind th│                              
+ 5 line 5 of the text behind th│                              
+ 6 line 6 of the text behind th│                              
+ 7 line 7 of the text behind th│                              
+ 8 line 8 of the text behind th│                              
+ 9 line 9 of the text behind th│                              
+10 line 10 of the text behind t│                              
+11 line 11 of the text behind t│                              
+12 line 12 of the text behind t│                              
+[no name] [+]               1:1│[V] *sponsor*              1:1

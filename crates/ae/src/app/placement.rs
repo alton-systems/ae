@@ -6,7 +6,7 @@
 use ae_config::{BufferKind, Edge, RulePlace, SplitSide, WindowRule};
 
 use super::{App, BufferUid};
-use crate::window::{Axis, Placed, Placement, Window, WindowId};
+use crate::window::{Axis, Placed, Placement, SideWindow, Window, WindowId};
 
 /// What [`App::open_buffer`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +51,7 @@ impl App {
                             None => self.open_in_split(index, side, size, share),
                         }
                     }
-                    // Side columns come with the `Arrangement`'s sides.
-                    RulePlace::Side { edge, .. } => {
-                        let side = match edge {
-                            Edge::Left => SplitSide::Left,
-                            Edge::Right => SplitSide::Right,
-                        };
-                        self.open_in_split(index, side, 50, None)
-                    }
+                    RulePlace::Side { edge, columns } => self.open_in_side(index, edge, columns),
                 };
                 placed.unwrap_or_else(|| {
                     focus = true;
@@ -164,6 +157,53 @@ impl App {
         }
     }
 
+    /// The column on `edge` shows the buffer: the one there, or a new
+    /// one. A split on that side instead, if you chose what the column
+    /// shows, or if a new one would leave the splits too narrow.
+    fn open_in_side(&mut self, index: usize, edge: Edge, columns: u16) -> Option<WindowId> {
+        let area = self.last_window_area;
+        // Before the first frame no size is known, and it fits.
+        let fits = area.is_empty() || self.arrangement.side_fits(area, edge, columns);
+        match self.arrangement.side_mut(edge) {
+            Some(side) => {
+                let window = side.window;
+                let placed = |window: &Window| window.placed.is_some();
+                if self.windows.get(window).is_some_and(placed) {
+                    if fits {
+                        side.columns = columns;
+                    }
+                    return Some(self.reuse_window(window, self.buffers[index].uid));
+                }
+            }
+            slot if fits => {
+                let mut window = Window::new(index);
+                window.placed = Some(Placed {
+                    share: None,
+                    origin: self.active_window,
+                    how: Placement::Created,
+                });
+                let window = self.windows.insert(window);
+                *slot = Some(SideWindow { window, columns });
+                return Some(window);
+            }
+            None => {}
+        }
+        let side = match edge {
+            Edge::Left => SplitSide::Left,
+            Edge::Right => SplitSide::Right,
+        };
+        self.open_in_split(index, side, 50, None)
+    }
+
+    /// The window a rule's split divides: the active one or, from a side
+    /// column, the last of the splits you were in.
+    fn window_to_split(&self) -> WindowId {
+        [self.active_window, self.last_tree_window]
+            .into_iter()
+            .find(|window| self.arrangement.in_tree(*window))
+            .unwrap_or_else(|| self.arrangement.first_in_tree())
+    }
+
     /// Splits the active window for the buffer. `None`, and nothing
     /// done, if that would leave either half too small.
     fn open_in_split(
@@ -173,7 +213,7 @@ impl App {
         size: u8,
         share: Option<String>,
     ) -> Option<WindowId> {
-        let pivot = self.active_window;
+        let pivot = self.window_to_split();
         let (axis, first) = split_of(side);
         let part = f32::from(size) / 100.0;
         if !self.split_fits(pivot, axis, first, part) {
@@ -463,6 +503,121 @@ open = "right"
             app.document().full_text(),
             "d w ; delete to\nthe next word\nd delete (verb)\nw word (unit)\n; right\n"
         );
+    }
+
+    const SIDES: &str = r#"
+[[window_rule]]
+buffer = "*help*"
+open = "side"
+edge = "right"
+columns = 30
+
+[[window_rule]]
+buffer = "*sponsor*"
+open = "side"
+edge = "right"
+columns = 35
+
+[[window_rule]]
+buffer = "*intro*"
+open = "side"
+edge = "left"
+columns = 25
+"#;
+
+    #[test]
+    fn a_side_column_opens_on_its_edge_and_the_next_one_there_takes_its_place() {
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 120, 30));
+        with_rules(&mut app, SIDES);
+        app.press_keys("/ ;"); // two splits
+        let tree = app.arrangement.tree.clone();
+
+        app.run_command("help");
+        let column = app.active_window;
+        assert_eq!(app.arrangement.right.map(|s| s.columns), Some(30));
+        app.run_command("sponsor");
+        assert_eq!(app.active_window, column);
+        assert_eq!(shown(&app, column), "*sponsor*");
+        assert_eq!(app.arrangement.right.map(|s| s.columns), Some(35));
+        app.run_command("intro");
+        assert_eq!(app.arrangement.window_ids().len(), 4, "one per edge");
+        assert_eq!(app.arrangement.tree, tree, "it splits no window");
+    }
+
+    #[test]
+    fn a_side_column_without_room_is_a_split_on_that_side() {
+        for (width, column) in [(71, true), (70, false)] {
+            let mut app = app();
+            app.set_last_window_area(Rect::new(0, 0, width, 30));
+            with_rules(&mut app, SIDES);
+            app.run_command("help");
+            assert_eq!(app.arrangement.right.is_some(), column, "{width}");
+            assert_eq!(all_shown(&app), ["[no name]", "*help*"], "{width}");
+        }
+        // And with no room for that either, the active window.
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 40, 30));
+        with_rules(&mut app, SIDES);
+        app.run_command("help");
+        assert_eq!(all_shown(&app), ["*help*"]);
+    }
+
+    #[test]
+    fn a_side_column_you_put_a_buffer_in_is_left_alone() {
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 120, 30));
+        with_rules(&mut app, SIDES);
+        app.run_command("help");
+        app.press_keys("* b RET");
+        app.run_command("sponsor");
+        assert_eq!(
+            all_shown(&app),
+            ["[no name]", "*sponsor*", "[no name]"],
+            "a split on that side instead"
+        );
+    }
+
+    #[test]
+    fn from_a_side_column_a_rule_splits_the_window_you_came_from() {
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 120, 40));
+        with_rules(&mut app, SIDES);
+        app.press_keys("/ ;");
+        let right = app.active_window;
+        app.run_command("help");
+        app.set_status_message("something happened");
+        app.press_keys("* >");
+        assert_eq!(
+            app.arrangement.tree.sibling(right),
+            Some(app.active_window),
+            "under the split you were in, not the column or the other split"
+        );
+    }
+
+    #[test]
+    fn what_only_makes_sense_in_the_splits_is_refused_in_a_side_column() {
+        let mut app = app();
+        app.set_last_window_area(Rect::new(0, 0, 120, 30));
+        with_rules(&mut app, SIDES);
+        app.run_command("help");
+        let before = app.arrangement.clone();
+        for keys in ["/ ;", "/ k", "# /", "# +", "# -", "# q !"] {
+            app.press_keys(keys);
+            assert_eq!(app.arrangement, before, "{keys}");
+            assert_eq!(app.windows.len(), 2, "{keys}");
+            let said = app.catalog.get("window-not-a-split");
+            assert_eq!(app.status_message(), Some(said.as_str()), "{keys}");
+        }
+        // The last of the splits stays; the column closes from there.
+        app.press_keys("M-j # q q");
+        assert_eq!(app.arrangement, before);
+        app.press_keys("# q ;");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        app.run_command("help");
+        app.press_keys("M-j # q !");
+        assert_eq!(all_shown(&app), ["[no name]"]);
+        assert_eq!(app.windows.len(), 1);
     }
 
     #[test]
