@@ -365,6 +365,15 @@ impl Document {
         self.external_change_pending
     }
 
+    /// The file on disk right now, as its modification time and size:
+    /// two equal stamps mean nobody wrote to it in between. It says
+    /// nothing about what ae last read. `None` without a file, or when
+    /// it can't be looked at.
+    pub fn disk_stamp(&self) -> Option<(SystemTime, u64)> {
+        let metadata = fs::metadata(self.path.as_ref()?).ok()?;
+        Some((metadata.modified().ok()?, metadata.len()))
+    }
+
     /// Escreve o buffer no caminho associado, atomicamente (arquivo
     /// temporário na mesma pasta + fsync + rename por cima do original,
     /// preservando as permissões). Retorna `false` se o documento não
