@@ -629,3 +629,12 @@ redo is a change in the journal like any other, with the command
 agent that saved the file, when that edit was a reload from the disk.
 `U` (back to the last save) is one `undo` change, however many edits it
 crosses.
+
+## Amendment (2026-12-22, typing stops at any checkpoint)
+
+§2 closes the open entry when ae creates a checkpoint. It now also
+closes at a checkpoint another process made, such as the one an agent's
+hook makes when its session starts: the journal looks for a new one on
+every edit (one `stat` of `checkpoints/`) and starts a new entry. The
+idle check of external changes would be too late: it runs after 3
+seconds without a key, and a pause of 2 already ends an entry.

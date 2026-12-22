@@ -602,3 +602,23 @@ they already have in the replace prompt. `U` makes one change per file,
 with the same refusals as `u`. A hunk that only deleted text, which `u`
 used to refuse always, can be rejected: it goes back by its place in the
 file, and only if a new diff still shows it there.
+
+## Amendment (2026-12-22, typing across a checkpoint, and a known limit)
+
+A checkpoint's time is taken before its files are read, and typing
+starts a new journal entry at each checkpoint
+(docs/decisions/0005-historico-com-autoria.md, amendment of the same
+date), so an entry's start tells which side it is on (§2). One case is
+left: a key typed while another process is still writing the checkpoint
+goes into the entry that was already open. For that entry the review
+compares its end instead, which in the code is one test for all:
+`ts_end` at or after the checkpoint. The cost is an author too many on
+what that same entry typed just before the checkpoint, never one too
+few.
+
+**Known limit: a change made outside ae counts from when ae notices
+it**, not from when it was made. Change a file in another editor, start
+an agent's session, and the change is journaled at the agent's first
+edit of that file, after the checkpoint. If the agent then only deletes
+lines there, its hunk reads as mixed with an external change. It is an
+extra label on the hunk; the agent is still named.
