@@ -1,0 +1,28 @@
+# window-tree-valid (seed 2036)
+#   "*help*" is in the scratchpad twice
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":">"}
+{"key":"r"}
+{"key":"e"}
+{"key":"p"}
+{"key":"e"}
+{"key":"a"}
+{"key":"t"}
+{"key":"RET"}
+{"key":"@"}
+{"key":"RET"}
+{"key":">"}
+{"key":"h"}
+{"key":"e"}
+{"key":"l"}
+{"key":"p"}
+{"key":"RET"}
+{"key":"#"}
+{"key":"S"}
+{"key":"SPC"}
+{"key":"RET"}
+{"open-and-close":"help"}
+{"open-and-close":"scratch"}
+{"key":"*"}
+{"key":"b"}
+{"key":"RET"}

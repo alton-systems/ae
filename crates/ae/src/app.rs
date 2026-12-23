@@ -1277,6 +1277,14 @@ impl App {
         {
             window.placed = None;
         }
+        // The scratchpad has one window for each buffer.
+        let there = self.arrangement.floating(window_id);
+        if there.is_some_and(|floating| floating.in_scratchpad())
+            && let Some(held) = self.in_scratchpad(index).filter(|held| *held != window_id)
+        {
+            self.arrangement.remove(held);
+            self.windows.remove(held);
+        }
         self.set_window_buffer(window_id, index);
     }
 
