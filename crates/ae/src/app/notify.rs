@@ -16,7 +16,7 @@ use crate::notices::{Kind, Notice};
 pub(crate) const DISK: &str = "disk";
 pub(crate) const CONFIG: &str = "config";
 pub(crate) const INIT: &str = "init.ashl";
-const REVIEW: &str = "review";
+pub(super) const REVIEW: &str = "review";
 
 /// The shortest wait for a border to drain: with a second or two to
 /// leave, a column goes faster than anyone sees.

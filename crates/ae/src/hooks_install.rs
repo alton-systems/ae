@@ -17,22 +17,27 @@ use std::path::{Path, PathBuf};
 use ae_translations::tr;
 use serde_json::{Map, Value};
 
-/// Os três eventos que `docs/observacao.md` instala sempre juntos —
-/// nunca só um (ADR 0009 §5: sem o par completo, toda edição cai pra
-/// "desconhecida" silenciosamente).
+/// The events `docs/observacao.md` installs, always together: without
+/// the pre/post pair every edit silently falls to "unknown" (ADR 0009
+/// §5), and without the others nobody tells that a turn or a session
+/// ended (the same ADR, amendment of 2026-12-23).
 struct EventSpec {
     /// O nome do evento na chave de `hooks` do Claude Code.
     name: &'static str,
     /// O subcomando de `ae hook <evento>` — também é o que
     /// identifica uma entrada como sendo do ae (`is_ae_command`).
     suffix: &'static str,
-    /// `None` pra `SessionStart` (sem matcher, docs/observacao.md).
+    /// `None` pra um evento sem matcher (docs/observacao.md).
     matcher: Option<&'static str>,
 }
 
 const WATCHED_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
-const EVENTS: [EventSpec; 3] = [
+/// `crate::hook::WAITING`, as a matcher.
+const WAITING_MATCHER: &str =
+    "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
+
+const EVENTS: [EventSpec; 8] = [
     EventSpec {
         name: "SessionStart",
         suffix: "session-start",
@@ -48,7 +53,65 @@ const EVENTS: [EventSpec; 3] = [
         suffix: "post-tool-use",
         matcher: Some(WATCHED_MATCHER),
     },
+    EventSpec {
+        name: "Stop",
+        suffix: "stop",
+        matcher: None,
+    },
+    EventSpec {
+        name: "StopFailure",
+        suffix: "stop-failure",
+        matcher: None,
+    },
+    EventSpec {
+        name: "Interrupt",
+        suffix: "interrupt",
+        matcher: None,
+    },
+    EventSpec {
+        name: "Notification",
+        suffix: "notification",
+        matcher: Some(WAITING_MATCHER),
+    },
+    EventSpec {
+        name: "SessionEnd",
+        suffix: "session-end",
+        matcher: None,
+    },
 ];
+
+/// The events ae's hooks are installed for in this project, in any of
+/// the files `status` reads. Never prints: ae asks while it has the
+/// screen.
+pub fn installed_events(project_root: &Path) -> Vec<&'static str> {
+    let paths = Scope::ALL.map(|scope| scope.path(project_root));
+    installed_events_in(paths.into_iter().flatten())
+}
+
+fn installed_events_in(paths: impl Iterator<Item = PathBuf>) -> Vec<&'static str> {
+    let mut installed = Vec::new();
+    for path in paths {
+        let settings = fs::read_to_string(path).unwrap_or_default();
+        let Ok(Value::Object(root)) = serde_json::from_str(&settings) else {
+            continue;
+        };
+        for (name, command) in find_ae_commands(&root) {
+            let suffix = EVENTS.iter().find(|spec| spec.name == name);
+            if !suffix.is_some_and(|spec| is_outdated(&command, spec.suffix))
+                && !installed.contains(&name)
+            {
+                installed.push(name);
+            }
+        }
+    }
+    installed
+}
+
+/// Whether some of the hooks are installed and some aren't: they were
+/// installed before the others existed.
+pub fn lacks_newer_events(installed: &[&str]) -> bool {
+    !installed.is_empty() && installed.len() < EVENTS.len()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scope {
@@ -401,7 +464,7 @@ fn pretty(value: &Value) -> String {
     text
 }
 
-/// Acrescenta (ou atualiza) os três eventos em `root`, criando
+/// Acrescenta (ou atualiza) os eventos de `EVENTS` em `root`, criando
 /// `hooks`/`hooks.<evento>` se preciso — nunca remove nada que já
 /// esteja lá. Devolve se algo mudou (pra `install_at` decidir se há
 /// o que gravar) ou um erro descrevendo a parte do JSON que não tinha
@@ -848,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn install_em_arquivo_inexistente_cria_os_tres_eventos() {
+    fn install_em_arquivo_inexistente_cria_os_eventos() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".claude").join("settings.local.json");
 
@@ -856,7 +919,7 @@ mod tests {
 
         let value = read_json(&path);
         let commands = find_ae_commands(value.as_object().unwrap());
-        assert_eq!(commands.len(), 3);
+        assert_eq!(commands.len(), EVENTS.len());
         assert!(
             commands.iter().any(|(name, cmd)| *name == "SessionStart"
                 && cmd == "'/opt/ae/bin/ae' hook session-start")
@@ -891,7 +954,10 @@ mod tests {
             value["hooks"]["Stop"][0]["hooks"][0]["command"],
             "outro-programa"
         );
-        assert_eq!(find_ae_commands(value.as_object().unwrap()).len(), 3);
+        assert_eq!(
+            find_ae_commands(value.as_object().unwrap()).len(),
+            EVENTS.len()
+        );
     }
 
     #[test]
@@ -920,7 +986,11 @@ mod tests {
 
         let value = read_json(&path);
         let commands = find_ae_commands(value.as_object().unwrap());
-        assert_eq!(commands.len(), 3, "não deveria duplicar entradas");
+        assert_eq!(
+            commands.len(),
+            EVENTS.len(),
+            "não deveria duplicar entradas"
+        );
         assert!(
             commands
                 .iter()
@@ -953,7 +1023,7 @@ mod tests {
         let commands = find_ae_commands(value.as_object().unwrap());
         assert_eq!(
             commands.len(),
-            3,
+            EVENTS.len(),
             "replaced, not added beside: {commands:?}"
         );
         assert!(
@@ -1029,7 +1099,7 @@ mod tests {
 
         let value = read_json(&path);
         let commands = find_ae_commands(value.as_object().unwrap());
-        assert_eq!(commands.len(), 3);
+        assert_eq!(commands.len(), EVENTS.len());
         let (_, command) = commands
             .iter()
             .find(|(name, _)| *name == "SessionStart")
@@ -1074,7 +1144,11 @@ mod tests {
 
         let value = read_json(&path);
         let commands = find_ae_commands(value.as_object().unwrap());
-        assert_eq!(commands.len(), 3, "não deveria duplicar entradas");
+        assert_eq!(
+            commands.len(),
+            EVENTS.len(),
+            "não deveria duplicar entradas"
+        );
         assert!(
             commands
                 .iter()
@@ -1231,5 +1305,44 @@ mod tests {
     fn gitignore_sem_arquivo_nao_cobre() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!gitignore_covers(dir.path(), ".claude/settings.local.json"));
+    }
+
+    #[test]
+    fn installing_over_the_older_three_adds_the_newer_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = Map::new();
+        apply_install(&test_catalog(), &mut old, "/bin/ae").unwrap();
+        let hooks = old["hooks"].as_object_mut().unwrap();
+        hooks.retain(|name, _| ["SessionStart", "PreToolUse", "PostToolUse"].contains(&&**name));
+        fs::write(&path, pretty(&Value::Object(old.clone()))).unwrap();
+        let installed = || installed_events_in([path.clone()].into_iter());
+        assert_eq!(installed().len(), 3);
+        assert!(lacks_newer_events(&installed()));
+
+        install_at(&test_catalog(), &path, "/bin/ae", true).unwrap();
+        assert_eq!(installed().len(), EVENTS.len());
+        assert!(!lacks_newer_events(&installed()));
+        let new = fs::read_to_string(&path).unwrap();
+        let new: Value = serde_json::from_str(&new).unwrap();
+        for (name, before) in old["hooks"].as_object().unwrap() {
+            assert_eq!(&new["hooks"][name], before, "untouched");
+        }
+
+        uninstall_at(&test_catalog(), &path, true).unwrap();
+        assert!(installed().is_empty());
+        assert!(!lacks_newer_events(&installed()), "never installed");
+    }
+
+    #[test]
+    fn the_waiting_matcher_is_what_the_hook_takes() {
+        assert_eq!(WAITING_MATCHER, crate::hook::WAITING.join("|"));
+        for spec in &EVENTS {
+            let state = tempfile::tempdir().unwrap();
+            let payload = r#"{"session_id":"s","cwd":"/"}"#;
+            let known = crate::hook::dispatch(spec.suffix, payload, state.path());
+            let unknown = known.is_err_and(|err| err.contains("desconhecido"));
+            assert!(!unknown, "ae hook {}", spec.suffix);
+        }
     }
 }

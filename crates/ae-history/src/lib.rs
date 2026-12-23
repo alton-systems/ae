@@ -24,6 +24,7 @@
 //! `trash` move pra `~/.local/share/Trash` (nunca apaga de vez) um
 //! arquivo que um checkpoint sendo restaurado não conhece.
 
+mod agent_events;
 mod atomic;
 mod author;
 mod checkpoint;
@@ -42,6 +43,10 @@ mod review;
 mod time;
 mod trash;
 
+pub use agent_events::{
+    AgentEvent, AgentEventKind, KEPT_FOR, agent_events_path, append_agent_event,
+    drop_old_agent_events, first_new_agent_event, read_agent_events,
+};
 pub use atomic::write_atomic;
 pub use author::Author;
 pub use checkpoint::{

@@ -20,6 +20,7 @@ use ae_text::{Document, OpenError, RegionObject};
 use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+mod agents;
 mod notify;
 pub(crate) use notify::CONFIG;
 mod placement;
@@ -694,6 +695,8 @@ pub struct App {
     pub(crate) notices_low: bool,
     /// How wide a notification's draining border was when last drawn.
     pub(crate) notice_columns: u16,
+    /// What the agents' hooks told.
+    agents: agents::Agents,
     /// How many hunks the notification about the open review tells of.
     review_update: i64,
     pub prompt: Option<Prompt>,
@@ -906,6 +909,7 @@ impl App {
             notices: Notices::default(),
             notices_low: false,
             notice_columns: 1,
+            agents: agents::Agents::default(),
             review_update: 0,
             prompt: None,
             last_search: None,
@@ -1110,6 +1114,7 @@ impl App {
         self.recent_files = self.load_recent_files();
         self.command_line_history = self.load_command_line_history();
         self.replace_history = self.load_replace_history();
+        self.start_watching_agents();
     }
 
     /// A pasta de histórico deste projeto, criando-a se preciso
@@ -7706,12 +7711,10 @@ impl App {
 
     /// The AI hunks still waiting for review since the review
     /// checkpoint — the same checkpoint and hunks `@ h` opens on
-    /// (`default_review_checkpoint`, `gather_review_hunks`), counting
-    /// those with no accept/reject mark that aren't the user's own
-    /// edits alone. The agent is the one whose session made the
-    /// checkpoint; a hunk counts as its own only with nothing unknown in
-    /// it. `None` when there's nothing to review.
-    pub(crate) fn pending_ai_review(&self) -> Option<crate::start_screen::PendingReview> {
+    /// (`default_review_checkpoint`, `gather_review_hunks`): those with
+    /// no accept/reject mark that aren't the user's own edits alone.
+    /// With the agent whose session made the checkpoint.
+    fn pending_review_hunks(&self) -> Option<(String, Vec<ReviewHunk>)> {
         let history_dir = self.history_dir()?;
         let checkpoints = ae_history::list_checkpoints(&history_dir).ok()?;
         let id = Self::default_review_checkpoint(&checkpoints)?;
@@ -7719,7 +7722,7 @@ impl App {
         let Author::Ai { agent, .. } = &checkpoint.author else {
             return None;
         };
-        let pending: Vec<ReviewHunk> = self
+        let pending = self
             .gather_review_hunks(checkpoint, &history_dir)
             .into_iter()
             .filter(|hunk| hunk.decision.is_none())
@@ -7731,6 +7734,15 @@ impl App {
                         .any(|author| !matches!(author, Author::User))
             })
             .collect();
+        Some((agent.clone(), pending))
+    }
+
+    /// How many hunks wait for review ([`Self::pending_review_hunks`]).
+    /// One counts as the agent's own only with nothing unknown in it.
+    /// `None` when there's nothing to review.
+    pub(crate) fn pending_ai_review(&self) -> Option<crate::start_screen::PendingReview> {
+        let (agent, pending) = self.pending_review_hunks()?;
+        let agent = &agent;
         let by_agent = pending
             .iter()
             .filter(|hunk| {

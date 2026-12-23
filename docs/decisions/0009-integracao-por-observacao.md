@@ -495,3 +495,32 @@ outside ae but not where, and journaled all of it as external.
 
 An outside change on the very line the agent then edits still reads as
 mixed: both did touch it.
+
+## Amendment (2026-12-23, how a turn ends)
+
+ae notifies when the agent finishes, stops or waits for you
+(docs/decisions/0026-placement-notifications-scratchpad.md §3). The
+three hooks of §5 only tell of edits, so `ae hooks install` now installs
+five more:
+
+| Hook | `ae hook` | Tells |
+| --- | --- | --- |
+| `Stop` | `stop` | the turn ended |
+| `StopFailure` | `stop-failure` | it ended on an API error, of this kind |
+| `Interrupt` | `interrupt` | it was stopped |
+| `Notification` | `notification` | the agent waits for an answer (only the types that do) |
+| `SessionEnd` | `session-end` | the session ended |
+
+- **Every event is a line in `agent_events.jsonl`**, in the project's
+  history folder, the three older ones included: a session that edits
+  again is no longer stopped or waiting. A line is the time, the agent,
+  the session, the event, and the kind of an error. The hook's input
+  also has the agent's last message and the error's details: they are
+  not read, and a kind that isn't a single word is kept as `unknown`.
+- **The file isn't history.** `session-start` drops what is older than a
+  day, and ae tells only what came after it opened.
+- **§5's rules hold**: 500 ms at most, exit code 0, nothing on stdout,
+  whatever happens.
+- **Hooks installed before** keep working. ae then takes 30 seconds
+  without an edit for the end of a turn, and says once per project that
+  `ae hooks install` adds the rest.
