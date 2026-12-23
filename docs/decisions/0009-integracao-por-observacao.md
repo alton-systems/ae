@@ -517,6 +517,10 @@ five more:
   the session, the event, and the kind of an error. The hook's input
   also has the agent's last message and the error's details: they are
   not read, and a kind that isn't a single word is kept as `unknown`.
+- **`SessionEnd` is for pruning**, not for the screen: a session that
+  started and hasn't ended keeps its checkpoint
+  (docs/decisions/0005-historico-com-autoria.md, amendment of the same
+  date). It only withdraws what the session was waiting for.
 - **The file isn't history.** `session-start` drops what is older than a
   day, and ae tells only what came after it opened.
 - **§5's rules hold**: 500 ms at most, exit code 0, nothing on stdout,

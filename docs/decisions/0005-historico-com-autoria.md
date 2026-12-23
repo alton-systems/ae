@@ -666,3 +666,15 @@ does:
   kept only by this don't count towards the size limit, or a busy hour
   would cost every automatic checkpoint its place; `objects/` can
   therefore be over the limit until the next pruning after they expire.
+
+## Amendment (2026-12-23, which sessions are going on)
+
+Claude Code's `SessionEnd` hook now records when a session ends
+(docs/decisions/0009-integracao-por-observacao.md, amendment of the same
+date), so "current" above no longer has to be guessed. Pruning keeps the
+checkpoint of **every session that started and hasn't ended**, however
+many run at once. One that was resumed after ending is going on again.
+
+A crash or a `kill` runs no hook, and other agents have none: such a
+session counts for 24 hours after the last sign of it (it started, it
+edited, or its hooks told something). Nothing calls the pruning yet.
