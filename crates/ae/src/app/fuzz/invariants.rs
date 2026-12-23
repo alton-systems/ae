@@ -206,8 +206,8 @@ fn floating_inside_screen(app: &App) -> Result<(), Broken> {
 #[derive(Debug, PartialEq)]
 pub struct Layout {
     /// The splits, the side columns, and what floats: without the
-    /// scratchpad's order and which of it shows, which a page that opens
-    /// there changes for good.
+    /// scratchpad's order, which a page that opens there changes for
+    /// good.
     arrangement: Arrangement,
     floating: BTreeSet<WindowId>,
     active: WindowId,
@@ -248,12 +248,9 @@ impl Layout {
 
     /// The window a rule made or borrowed since. Not one it had already:
     /// closing that goes back to before this layout. Nor anything while a
-    /// review is open, which the page may have ended; or when it took the
-    /// place of another in the scratchpad, which stays hidden (ADR 0026
-    /// §4: one at a time).
+    /// review is open, which the page may have ended.
     pub fn opened_by_a_rule(&self, app: &App) -> Option<WindowId> {
-        let mut hidden = app.arrangement.hidden_ids();
-        if self.review || hidden.any(|id| self.in_scratchpad == Some(id)) {
+        if self.review {
             return None;
         }
         every_window(app)
@@ -285,6 +282,13 @@ impl Layout {
             self.floating == now.floating,
             floating(self),
             floating(&now),
+        )?;
+        let in_scratchpad = |layout: &Layout| format!("{:?}", layout.in_scratchpad);
+        same(
+            "the scratchpad's window on screen",
+            self.in_scratchpad == now.in_scratchpad,
+            in_scratchpad(self),
+            in_scratchpad(&now),
         )?;
         let active = |layout: &Layout| format!("{:?}", layout.active);
         same(

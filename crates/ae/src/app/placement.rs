@@ -45,7 +45,7 @@ impl App {
                 window
             }
             (None, Some(held)) => {
-                self.show_in_scratchpad(held);
+                self.open_in_scratchpad(held);
                 held
             }
             (None, None) => {
@@ -367,9 +367,10 @@ impl App {
             } else {
                 FloatKind::Rule
             },
+            over: None,
         });
         if scratchpad {
-            self.show_in_scratchpad(window);
+            self.open_in_scratchpad(window);
         }
         window
     }
