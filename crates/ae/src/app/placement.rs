@@ -126,16 +126,18 @@ impl App {
             .and_then(|window| window.placed.clone())
             .filter(|placed| read_only || matches!(placed.how, Placement::Created));
         let had = self.buffers[self.active_buffer_index()].uid;
+        let view = self.windows.get(window).map(Window::view);
         if let Some(index) = self.buffer_index_by_uid(uid) {
             self.switch_active_window_to(index);
         }
         if had != uid
+            && let Some(view) = view
             && let Some(shown) = self.windows.get_mut(window)
         {
             shown.placed = before.or(Some(Placed {
                 share: None,
                 origin: window,
-                how: Placement::Reused(had),
+                how: Placement::Reused(had, view),
             }));
         }
         window
@@ -162,11 +164,13 @@ impl App {
     }
 
     /// Closing a window a rule reused gives back the buffer it had, with
-    /// its cursor and scroll, and makes it an ordinary window again.
+    /// its cursor and scroll as they were in this window, wherever you
+    /// went in the buffer from others, and makes it an ordinary window
+    /// again.
     /// `false`, and nothing done, for any other window, or when that
     /// buffer is closed.
     pub(super) fn give_buffer_back(&mut self, window: WindowId) -> bool {
-        let Some(Placement::Reused(had)) = self
+        let Some(Placement::Reused(had, view)) = self
             .windows
             .get(window)
             .and_then(|window| window.placed.as_ref())
@@ -185,6 +189,7 @@ impl App {
         }
         if let Some(window) = self.windows.get_mut(window) {
             window.placed = None;
+            window.set_view(view);
         }
         if self.shows_intro(window) {
             self.show_start_screen();
@@ -218,20 +223,20 @@ impl App {
         self.windows
             .get(window)
             .and_then(|window| window.placed.as_ref())
-            .is_some_and(|placed| matches!(placed.how, Placement::Reused(_)))
+            .is_some_and(|placed| matches!(placed.how, Placement::Reused(..)))
     }
 
     /// After a buffer closed: a window that shows again the buffer a
-    /// rule took from it has nothing left to give back.
+    /// rule took from it has nothing left to give back but where it was.
     pub(super) fn settle_borrowed_windows(&mut self) {
         for (_, window) in self.windows.iter_mut() {
             let shown = self.buffers.get(window.buffer).map(|buffer| buffer.uid);
-            if let Some(placed) = &window.placed
-                && let Placement::Reused(had) = placed.how
-                && shown == Some(had)
-            {
-                window.placed = None;
-            }
+            let view = match window.placed.as_ref().map(|placed| &placed.how) {
+                Some(Placement::Reused(had, view)) if shown == Some(*had) => view.clone(),
+                _ => continue,
+            };
+            window.placed = None;
+            window.set_view(view);
         }
     }
 
@@ -794,6 +799,65 @@ columns = 25
         assert_eq!(all_shown(&app), ["[no name]"]);
         let refused = app.catalog.get("window-close-only-window");
         assert_eq!(app.status_message(), Some(refused.as_str()));
+    }
+
+    /// Two windows on [`app`]'s buffer, the active one at line 40.
+    fn two_windows() -> (App, WindowId, WindowId) {
+        let mut app = app();
+        let other = app.active_window;
+        app.press_keys("/ ;");
+        let window = app.active_window;
+        assert_ne!(window, other);
+        go_to_line(&mut app, 40);
+        (app, window, other)
+    }
+
+    fn go_to_line(app: &mut App, line: usize) {
+        let (document, cursor) = app.document_and_cursor_mut();
+        document.goto_line(cursor, line);
+        let window = app.active_window;
+        app.ensure_cursor_visible_for_window(window, 80, 20);
+    }
+
+    #[test]
+    fn a_reused_window_comes_back_where_it_was_not_where_another_window_went() {
+        for close_the_page in [false, true] {
+            let (mut app, window, other) = two_windows();
+            let before = app.windows.get(window).unwrap().view();
+            app.run_command("help");
+            assert_eq!(app.active_window, window);
+
+            // The other window leaves its own last position in the buffer.
+            app.set_active_window(other);
+            go_to_line(&mut app, 55);
+            app.run_command("sponsor");
+            app.press_keys("# q q");
+            app.set_active_window(window);
+
+            if close_the_page {
+                app.run_command("close-buffer");
+            } else {
+                app.press_keys("# q q");
+            }
+            let shown = app.windows.get(window).unwrap();
+            assert_eq!(shown.view(), before, "closing the page: {close_the_page}");
+            assert!(shown.placed.is_none());
+        }
+    }
+
+    #[test]
+    fn the_place_a_reused_window_gives_back_follows_the_text() {
+        let (mut app, window, other) = two_windows();
+        let at = app.windows.get(window).unwrap().cursors.primary().position;
+        app.run_command("help");
+        app.set_active_window(other);
+        app.press_keys("L RET");
+        app.press_keys("a b c");
+        app.press_keys("M-SPC");
+        app.set_active_window(window);
+        app.press_keys("# q q");
+        let shown = app.windows.get(window).unwrap();
+        assert_eq!(shown.cursors.primary().position, at + 3);
     }
 
     #[test]
