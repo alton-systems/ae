@@ -342,7 +342,7 @@ impl App {
         let buffer = &self.buffers[index];
         let mut window = Window::new(index);
         window.set_view(View {
-            cursors: Cursors::single(buffer.last_cursor),
+            cursors: Cursors::single(buffer.cursor_to_resume()),
             scroll: buffer.last_scroll,
             scroll_left: buffer.last_scroll_left,
         });

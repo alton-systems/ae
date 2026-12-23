@@ -250,7 +250,7 @@ impl Effects for Lent {
             }
             // A buffer no window has active: where its cursor was left.
             _ => {
-                let at = byte(self.buffer(buffer)?.last_cursor.position);
+                let at = byte(self.buffer(buffer)?.cursor_to_resume().position);
                 vec![(at, at)]
             }
         };

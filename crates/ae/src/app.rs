@@ -228,6 +228,17 @@ const ANSWER_LINES: usize = 3;
 pub(crate) const ASHILLA: &str = "ashilla";
 
 impl Buffer {
+    /// Where a window that starts to show it puts the cursor: the last
+    /// one's, inside the text as it is now, which may have got shorter
+    /// since.
+    pub(crate) fn cursor_to_resume(&self) -> ae_text::Cursor {
+        let len = self.document.len_chars();
+        let mut cursor = self.last_cursor;
+        cursor.position = cursor.position.min(len);
+        cursor.selection_anchor = cursor.selection_anchor.map(|anchor| anchor.min(len));
+        cursor
+    }
+
     fn new(document: Document) -> Self {
         let (highlighter, highlighted_source, highlighter_revision) = highlighter_for(&document);
         Self {
@@ -1315,7 +1326,7 @@ impl App {
 
         let new_buffer_state = &self.buffers[new_buffer];
         let (new_cursor, new_scroll, new_scroll_left) = (
-            new_buffer_state.last_cursor,
+            new_buffer_state.cursor_to_resume(),
             new_buffer_state.last_scroll,
             new_buffer_state.last_scroll_left,
         );
@@ -5572,7 +5583,7 @@ impl App {
                     .unwrap_or(last);
                 let b = &self.buffers[target];
                 let (cursor, scroll, scroll_left) =
-                    (b.last_cursor, b.last_scroll, b.last_scroll_left);
+                    (b.cursor_to_resume(), b.last_scroll, b.last_scroll_left);
                 self.buffers[target].last_used = next_stamp();
                 let window = self.windows.get_mut(id).expect("checked above");
                 window.buffer = target;
@@ -7733,7 +7744,7 @@ impl App {
             let fallback = self.buffers.len() - 1;
             let fallback_view = {
                 let b = &self.buffers[fallback];
-                (b.last_cursor, b.last_scroll, b.last_scroll_left)
+                (b.cursor_to_resume(), b.last_scroll, b.last_scroll_left)
             };
             for (_, window) in self.windows.iter_mut() {
                 if window.buffer == session.buffer_index {
