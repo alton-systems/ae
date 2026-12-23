@@ -6,7 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -127,23 +127,9 @@ impl<'de> Deserialize<'de> for JournalEntry {
 /// into it — a multi-cursor session (`Journal::record_in_group`).
 pub fn new_group_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let nanos = crate::clock::since_epoch().as_nanos();
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:x}-{:x}-{seq:x}", std::process::id())
-}
-
-/// Agora, em segundos desde a época Unix — pra quem chama `record`
-/// fora de teste (ae, a partir da etapa de integração). Testes
-/// não precisam disto: eles controlam o tempo passando valores
-/// explícitos.
-pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 fn checkpoints_changed(history_dir: &Path) -> Option<SystemTime> {
@@ -510,7 +496,7 @@ impl Drop for Journal {
     /// `io::Result` — um erro aqui (disco cheio, etc.) é descartado em
     /// silêncio, não há mais ninguém a quem reportar.
     fn drop(&mut self) {
-        let _ = self.flush(now_unix());
+        let _ = self.flush(crate::now_unix());
     }
 }
 
@@ -807,7 +793,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         {
             let mut journal = Journal::open(dir.path()).unwrap();
-            let now = now_unix();
+            let now = crate::now_unix();
             journal
                 .record(now, Author::User, "insert", "arquivo.txt", 0, 0, "", "a")
                 .unwrap();
@@ -1032,7 +1018,7 @@ mod tests {
                     // (ADR 0005 §2), garantindo uma linha por chamada.
                     journal
                         .record(
-                            now_unix(),
+                            crate::now_unix(),
                             Author::User,
                             format!("insert-{i}"),
                             format!("{tag}.txt"),
@@ -1045,7 +1031,7 @@ mod tests {
                     // Força o flush a cada volta — maximiza a chance
                     // de uma gravação concorrente de verdade, em vez
                     // de só um flush grande no final.
-                    journal.flush(now_unix()).expect("flush");
+                    journal.flush(crate::now_unix()).expect("flush");
                 }
             })
         };

@@ -607,6 +607,7 @@ pub fn parse_sed(input: &str) -> Result<Option<SedExpression>, SedError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ae_history::clock;
     use ae_text::Cursor;
 
     fn doc(text: &str) -> Document {
@@ -624,7 +625,7 @@ mod tests {
         preview.set_query(
             ReplaceQuery::literal(pattern, replacement),
             document,
-            Instant::now(),
+            clock::now(),
         );
         preview
     }
@@ -697,7 +698,7 @@ mod tests {
                 selection_anchor: None,
             }),
         );
-        preview.set_query(ReplaceQuery::literal("foo", "x"), &document, Instant::now());
+        preview.set_query(ReplaceQuery::literal("foo", "x"), &document, clock::now());
         assert_eq!(preview.matches.len(), 3);
         assert_eq!(preview.current, Some(1));
         assert_eq!(preview.current_position(), Some(8));
@@ -720,7 +721,7 @@ mod tests {
             regex: true,
             ..ReplaceQuery::default()
         };
-        preview.set_query(query, &document, Instant::now());
+        preview.set_query(query, &document, clock::now());
         assert!(matches!(preview.error, Some(ReplaceError::InvalidRegex(_))));
         assert!(preview.matches.is_empty());
     }
@@ -743,7 +744,7 @@ mod tests {
         let text = "x".repeat(DEBOUNCE_BYTES + 1);
         let document = doc(&text);
         let mut preview = ReplacePreview::new(None, WindowId(0), Cursors::default());
-        let start = Instant::now();
+        let start = clock::now();
         preview.set_query(ReplaceQuery::literal("x", "y"), &document, start);
         assert!(preview.is_pending());
         assert!(preview.matches.is_empty());
@@ -765,7 +766,7 @@ mod tests {
             document.insert_char(&mut cursor, c);
         }
         assert!(preview.is_stale(&document));
-        assert!(preview.poll(&document, Instant::now()));
+        assert!(preview.poll(&document, clock::now()));
         assert_eq!(preview.matches.len(), 2);
     }
 
@@ -781,7 +782,7 @@ mod tests {
             }),
         );
         preview.show_replacement = true;
-        preview.set_query(ReplaceQuery::literal("a", "b"), &document, Instant::now());
+        preview.set_query(ReplaceQuery::literal("a", "b"), &document, clock::now());
         preview.enter_step(&document, None);
         assert_eq!(preview.current, Some(2));
         assert!(!preview.decide(true)); // 2 accepted, on to 3

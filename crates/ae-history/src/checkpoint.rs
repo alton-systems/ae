@@ -10,7 +10,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -189,7 +189,9 @@ pub(crate) fn store_object(history_dir: &Path, content: &[u8]) -> io::Result<Str
 pub(crate) fn freshen_object(history_dir: &Path, hash: &str) -> io::Result<bool> {
     let path = objects_dir(history_dir).join(hash);
     match fs::OpenOptions::new().write(true).open(path) {
-        Ok(object) => object.set_modified(SystemTime::now()).map(|()| true),
+        Ok(object) => object
+            .set_modified(crate::clock::system_now())
+            .map(|()| true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err),
     }
@@ -1006,9 +1008,8 @@ fn expired_size(object: &Path) -> io::Result<Result<u64, u64>> {
         Err(err) => return Err(err),
     };
     // An error is a time in the future: a clock that went back.
-    let expired = metadata
-        .modified()?
-        .elapsed()
+    let expired = crate::clock::system_now()
+        .duration_since(metadata.modified()?)
         .is_ok_and(|age| age >= UNUSED_OBJECT_GRACE);
     let size = metadata.len();
     Ok(if expired { Ok(size) } else { Err(size) })
@@ -1121,7 +1122,7 @@ fn size_of(dir: &Path) -> io::Result<u64> {
 /// period of the unused ones.
 #[cfg(test)]
 pub(crate) fn age_objects(dir: &Path) {
-    let two_hours_ago = SystemTime::now() - 2 * UNUSED_OBJECT_GRACE;
+    let two_hours_ago = crate::clock::system_now() - 2 * UNUSED_OBJECT_GRACE;
     for object in fs::read_dir(objects_dir(dir)).unwrap() {
         let object = fs::OpenOptions::new()
             .write(true)

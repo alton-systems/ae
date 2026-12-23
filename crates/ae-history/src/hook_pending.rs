@@ -224,14 +224,13 @@ mod tests {
         // Volta a mtime do registro "velho" pra mais de 24h atrás —
         // um pendente órfão de uma edição recusada há muito tempo.
         let old_path = entry_path(dir.path(), "velho");
-        let old_mtime = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 60 * 60);
+        let old_mtime = crate::clock::system_now() - std::time::Duration::from_secs(25 * 60 * 60);
         std::fs::File::open(&old_path)
             .unwrap()
             .set_modified(old_mtime)
             .unwrap();
 
-        let removed =
-            purge_stale_pending(dir.path(), crate::journal::now_unix(), 24 * 60 * 60).unwrap();
+        let removed = purge_stale_pending(dir.path(), crate::now_unix(), 24 * 60 * 60).unwrap();
         assert_eq!(removed, 1);
 
         assert!(
@@ -248,7 +247,7 @@ mod tests {
     fn purge_stale_pending_sem_pasta_nao_falha() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
-            purge_stale_pending(dir.path(), crate::journal::now_unix(), 86400).unwrap(),
+            purge_stale_pending(dir.path(), crate::now_unix(), 86400).unwrap(),
             0
         );
     }

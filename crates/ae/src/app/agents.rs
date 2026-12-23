@@ -97,7 +97,8 @@ impl App {
         let report = last.as_ref().and_then(|last| last.report.as_ref());
         let text = report.and_then(|report| pruned_text(&self.catalog, report));
         if let Some(text) = text {
-            self.notices.note(notify::HISTORY, text, notify::clock());
+            self.notices
+                .note(notify::HISTORY, text, notify::time_of_day());
         }
         self.agents.pruned = last;
     }
@@ -254,6 +255,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::notices::Kind;
+    use ae_history::clock;
     use ae_history::{Evidence, Journal, ProjectId};
     use ae_keys::Layout;
     use ae_text::Document;
@@ -278,7 +280,7 @@ mod tests {
             app.attach_project(id, state.path().to_path_buf());
             Desk {
                 app,
-                now: Instant::now(),
+                now: clock::now(),
                 project,
                 state,
             }
@@ -351,7 +353,7 @@ mod tests {
 
         fn shown(&mut self) -> Vec<(Kind, String)> {
             self.check();
-            let (shown, _) = self.app.notices.on_screen(9, Instant::now());
+            let (shown, _) = self.app.notices.on_screen(9, clock::now());
             let notices = shown.iter().map(|shown| &shown.message.notice);
             notices
                 .map(|n| {

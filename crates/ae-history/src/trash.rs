@@ -17,7 +17,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Move `path` pra lixeira do sistema, resolvendo `$XDG_DATA_HOME`
 /// (ou `~/.local/share` sem a variável) — ver [`move_to_trash_in`].
@@ -47,7 +46,7 @@ pub fn move_to_trash_in(path: &Path, trash_home: &Path) -> io::Result<()> {
     let info_content = format!(
         "[Trash Info]\nPath={}\nDeletionDate={}\n",
         encode_path(&original),
-        deletion_date(now_unix()),
+        deletion_date(crate::now_unix()),
     );
     fs::write(&info_path, info_content)?;
 
@@ -56,13 +55,6 @@ pub fn move_to_trash_in(path: &Path, trash_home: &Path) -> io::Result<()> {
         return Err(err);
     }
     Ok(())
-}
-
-fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 /// `$XDG_DATA_HOME`, ou `~/.local/share` sem a variável — mesmo

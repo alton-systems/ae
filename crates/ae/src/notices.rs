@@ -509,6 +509,7 @@ impl Notices {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ae_history::clock;
 
     /// A model and a clock that only moves when told.
     struct Desk {
@@ -520,7 +521,7 @@ mod tests {
         fn new() -> Self {
             Desk {
                 notices: Notices::default(),
-                now: Instant::now(),
+                now: clock::now(),
             }
         }
 

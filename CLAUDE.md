@@ -97,6 +97,10 @@ uma ADR própria decida o contrário.
   on ae** (no `ae` or `ae-*` crate, at any depth): the editor's
   buffers, history and permissions come in through the host. CI checks
   it (`.github/scripts/check-ashilla-independence.py`).
+- **The time is read in one place, `ae_history::clock`** (`now`,
+  `system_now`, `now_unix`), so a test can set it (`SetClock`).
+  `clippy.toml` refuses `Instant::now` and `SystemTime::now` anywhere
+  else; `ashilla`, which knows nothing of ae, is exempt.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of

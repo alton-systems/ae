@@ -8,6 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use ae_history::clock;
 use ae_keys::{CatalogEntry, Key, KeyCode, PendingHint};
 use ae_translations::tr;
 
@@ -30,7 +31,7 @@ pub(crate) const HINT_KEY_COLOR: Color = Color::Yellow;
 pub(crate) const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
-    draw_at(frame, app, std::time::Instant::now());
+    draw_at(frame, app, clock::now());
 }
 
 /// [`draw`], with "now" given: what the notifications' time runs
@@ -3782,7 +3783,7 @@ mod tests {
     #[test]
     fn tela_com_seletor_de_arquivos_com_busca() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let dir = tempfile::tempdir().expect("diretório temporário");
         std::fs::write(dir.path().join("widget.rs"), "").unwrap();
@@ -3795,10 +3796,10 @@ mod tests {
         );
         app.handle_key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL));
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = clock::now() + Duration::from_secs(10);
         while app.file_selector_is_scanning() {
             app.poll_file_selector();
-            assert!(Instant::now() < deadline, "varredura não terminou a tempo");
+            assert!(clock::now() < deadline, "varredura não terminou a tempo");
             std::thread::sleep(Duration::from_millis(2));
         }
         for c in "widget".chars() {

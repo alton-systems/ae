@@ -39,10 +39,11 @@ impl Checks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ae_history::clock;
 
     #[test]
     fn checks_keep_their_interval_while_a_border_drains() {
-        let start = Instant::now();
+        let start = clock::now();
         let mut now = start;
         let mut checks = Checks::every(Duration::from_secs(3), now);
         let mut checked = Vec::new();
@@ -57,7 +58,7 @@ mod tests {
 
     #[test]
     fn with_nothing_to_draw_it_wakes_only_to_check() {
-        let now = Instant::now();
+        let now = clock::now();
         let checks = Checks::every(Duration::from_secs(3), now);
         assert_eq!(checks.wait([], now), Duration::from_secs(3));
         let later = now + Duration::from_secs(5);

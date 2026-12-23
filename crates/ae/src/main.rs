@@ -32,8 +32,9 @@ mod wrap;
 
 use std::io::{self, Write as _};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use ae_history::clock;
 use ae_keys::{KeySystem, KeySystemFiles, Layout, ModalState};
 use ae_text::{Document, OpenError};
 use ae_translations::tr;
@@ -649,7 +650,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
     // imprime um aviso direto no stderr — o que corrompe a tela do TUI,
     // já que stderr continua ligado ao terminal.
     let mut clipboard = arboard::Clipboard::new().ok();
-    let mut checks = pace::Checks::every(EXTERNAL_CHANGE_CHECK_INTERVAL, Instant::now());
+    let mut checks = pace::Checks::every(EXTERNAL_CHANGE_CHECK_INTERVAL, clock::now());
 
     loop {
         execute!(io::stdout(), cursor_style_for(app))?;
@@ -665,7 +666,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
         // A replace preview on a large buffer waits for the keys to
         // stop (docs/decisions/0017-search-and-replace.md §9) — poll
         // at its own short interval so it shows up right after.
-        let now = Instant::now();
+        let now = clock::now();
         let sooner = [
             app.replace_preview_pending()
                 .then_some(replace::DEBOUNCE_DELAY),
@@ -690,11 +691,11 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             }
             app.poll_file_selector();
         }
-        if checks.due(Instant::now()) {
+        if checks.due(clock::now()) {
             app.check_external_changes();
             app.check_review_live_update();
             app.refresh_start_screen();
-            app.check_agents(Instant::now());
+            app.check_agents(clock::now());
         }
 
         send_to_desktop(app);

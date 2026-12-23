@@ -28,6 +28,7 @@ mod agent_events;
 mod atomic;
 mod author;
 mod checkpoint;
+pub mod clock;
 mod error;
 mod evidence;
 mod hook_pending;
@@ -57,6 +58,7 @@ pub use checkpoint::{
     diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
     read_object, session_start_exists, text_hunks, text_hunks_within,
 };
+pub use clock::now_unix;
 pub use error::HistoryError;
 pub use evidence::Evidence;
 pub use hook_pending::{
@@ -64,7 +66,7 @@ pub use hook_pending::{
 };
 pub use journal::{
     GroupedChange, HOOK_EDIT, Journal, JournalEntry, file_history, journal_path, new_group_id,
-    now_unix, read_entries,
+    read_entries,
 };
 pub use last_save::{
     LastSave, get_last_save, list as list_last_saves, record_last_save, remove as remove_last_save,

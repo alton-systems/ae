@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use ae_history::clock;
 use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
@@ -24,7 +25,7 @@ pub(super) const REVIEW: &str = "review";
 const SHORTEST_DRAIN: Duration = Duration::from_millis(50);
 
 /// The time of day a message carries.
-pub(super) fn clock() -> String {
+pub(super) fn time_of_day() -> String {
     if cfg!(test) {
         return "14:31".to_string(); // the snapshots show it
     }
@@ -38,7 +39,7 @@ pub(super) fn about_disk(document: &Document) -> String {
 
 impl App {
     pub(crate) fn notify(&mut self, notice: Notice) {
-        self.notices.notify(notice, clock(), Instant::now());
+        self.notices.notify(notice, time_of_day(), clock::now());
     }
 
     /// The options about notifications changed.
@@ -79,7 +80,7 @@ impl App {
     /// `>dnd`: on until it runs again. With a time (`30m`), on for that
     /// long, whether it was on or not.
     pub(super) fn do_not_disturb(&mut self, time: &str) {
-        let now = Instant::now();
+        let now = clock::now();
         let time = time.trim();
         if time.is_empty() && self.notices.is_quiet() {
             self.notices.end_quiet(now);
@@ -191,8 +192,7 @@ mod tests {
     }
 
     fn tell(app: &mut App, notice: Notice, clock: &str) {
-        app.notices
-            .notify(notice, clock.to_string(), Instant::now());
+        app.notices.notify(notice, clock.to_string(), clock::now());
     }
 
     fn agent() -> Notice {
@@ -216,7 +216,7 @@ mod tests {
 • 14:30  biji         alarm  Call the dentist
 "
         );
-        assert_eq!(app.notices.on_screen(9, Instant::now()).0.len(), 0);
+        assert_eq!(app.notices.on_screen(9, clock::now()).0.len(), 0);
 
         tell(&mut app, Notice::info("disk", "a\nb\n"), "14:33");
         press(&mut app, "*>");
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn dnd_with_or_without_a_time_by_either_name() {
         let quiet = |app: &App, after: u64| {
-            let later = Instant::now() + Duration::from_secs(after);
+            let later = clock::now() + Duration::from_secs(after);
             app.notices.is_quiet_at(later)
         };
         let mut toggled = app();
@@ -306,7 +306,7 @@ mod tests {
         press(&mut app, ">dnd\n");
         tell(&mut app, Notice::info("biji", "x"), "14:32");
         tell(&mut app, Notice::info("disk", "y"), "14:32");
-        let later = Instant::now() + Duration::from_secs(50);
+        let later = clock::now() + Duration::from_secs(50);
         assert_eq!(app.notices.on_screen(9, later).0.len(), 1);
     }
 
@@ -325,7 +325,7 @@ mod tests {
     }
 
     fn on_screen(app: &App) -> Vec<(Kind, String)> {
-        let (shown, _) = app.notices.on_screen(9, Instant::now());
+        let (shown, _) = app.notices.on_screen(9, clock::now());
         let notices = shown.iter().map(|shown| &shown.message.notice);
         notices
             .map(|n| (n.kind, format!("{}: {}", n.source, n.text)))
