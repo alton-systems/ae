@@ -13,6 +13,9 @@ mod hooks_install;
 mod key_encoding_tests;
 mod list;
 mod logging;
+// Each part is used from the commit that needs it.
+#[allow(dead_code)]
+mod notices;
 mod packages;
 mod palette;
 mod rename;
