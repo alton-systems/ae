@@ -747,6 +747,42 @@ mod tests {
     }
 
     #[test]
+    fn scratch_opens_in_the_scratchpad_but_not_at_startup() {
+        for at_start in [true, false] {
+            let mut app = app(&[]);
+            app.config.scratch_at_start = at_start;
+            app.start_with_scratch();
+            assert_eq!(on_screen(&app), ["[no name]"]);
+            assert!(app.arrangement.floating.is_empty());
+            let listed = app
+                .buffers
+                .iter()
+                .any(|b| app.display_name(b) == "*scratch*");
+            assert_eq!(listed, at_start);
+
+            app.run_command("scratch");
+            assert_eq!(on_screen(&app), ["[no name]", "*scratch*"]);
+            assert_eq!(size(&app), (60, 60));
+            // On the line after the comment, ready to type.
+            assert_eq!(app.document().cursor_position(app.cursor()).line, 1);
+            app.press_keys("RET ( + SPC 1 SPC 2 ) M-SPC , ,");
+            assert_eq!(app.status_message(), Some("3"));
+            app.press_keys("# s");
+            assert_eq!(on_screen(&app), ["[no name]"]);
+            app.run_command("scratch");
+            assert!(app.document().full_text().ends_with("(+ 1 2)"));
+        }
+
+        // Chosen from the list, it opens where you are: no rule runs.
+        let mut app = app(&[]);
+        app.start_with_scratch();
+        choose(&mut app, "*scratch*");
+        assert_eq!(on_screen(&app), ["*scratch*"]);
+        app.run_command("scratch");
+        assert_eq!(on_screen(&app), ["*scratch*"], "already on screen");
+    }
+
+    #[test]
     fn a_split_from_a_floating_window_divides_the_one_you_came_from() {
         let mut app = app(&[]);
         with_rules(
