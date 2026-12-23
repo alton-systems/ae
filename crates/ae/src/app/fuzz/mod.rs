@@ -368,6 +368,7 @@ fn run_seed(root: &Path, seed: u64, report: &mut Report) {
         broken: last,
     };
     report.found.insert(what, found);
+    write_report(root, report);
 }
 
 /// Ends the process when a step never does, leaving the run as it was:
@@ -390,7 +391,9 @@ fn watchdog(root: PathBuf) {
 }
 
 fn leave(root: &Path, watched: &Watched, broken: Broken) {
-    let mut report = Report::default();
+    // With what this worker found before.
+    let before = fs::read_to_string(root.join("report.json")).unwrap_or_default();
+    let mut report: Report = serde_json::from_str(&before).unwrap_or_default();
     let found = Found {
         times: 1,
         from: watched.from.clone(),
