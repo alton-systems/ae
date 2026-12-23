@@ -4,12 +4,9 @@
 //! choose (`* b`, `Alt+b`, `Ctrl+o`) never does.
 
 use ae_config::{BufferKind, Edge, FloatSize, RulePlace, SplitSide, WindowRule};
-use ae_text::Cursors;
 
 use super::{App, BufferUid};
-use crate::window::{
-    Axis, FloatKind, Floating, Placed, Placement, SideWindow, View, Window, WindowId,
-};
+use crate::window::{Axis, FloatKind, Floating, Placed, Placement, SideWindow, Window, WindowId};
 
 /// What [`App::open_buffer`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,10 +220,10 @@ impl App {
         }
         if let Some(index) = self.buffer_index_by_uid(had) {
             self.choose_window_buffer(window, index);
-        }
-        if let Some(window) = self.windows.get_mut(window) {
-            window.placed = None;
-            window.set_view(view);
+            if let Some(window) = self.windows.get_mut(window) {
+                window.placed = None;
+                window.set_view(view.inside(&self.buffers[index].document));
+            }
         }
         if self.shows_intro(window) {
             self.show_start_screen();
@@ -282,9 +279,13 @@ impl App {
     /// rule took from it has nothing left to give back but where it was.
     pub(super) fn settle_borrowed_windows(&mut self) {
         for (_, window) in self.windows.iter_mut() {
-            let shown = self.buffers.get(window.buffer).map(|buffer| buffer.uid);
+            let Some(shown) = self.buffers.get(window.buffer) else {
+                continue;
+            };
             let view = match window.placed.as_ref().map(|placed| &placed.how) {
-                Some(Placement::Reused(had, view)) if shown == Some(*had) => view.clone(),
+                Some(Placement::Reused(had, view)) if shown.uid == *had => {
+                    view.clone().inside(&shown.document)
+                }
                 _ => continue,
             };
             window.placed = None;
@@ -349,11 +350,7 @@ impl App {
     fn open_floating(&mut self, index: usize, size: FloatSize, scratchpad: bool) -> WindowId {
         let buffer = &self.buffers[index];
         let mut window = Window::new(index);
-        window.set_view(View {
-            cursors: Cursors::single(buffer.cursor_to_resume()),
-            scroll: buffer.last_scroll,
-            scroll_left: buffer.last_scroll_left,
-        });
+        window.set_view(buffer.view_to_resume());
         window.placed = Some(Placed {
             share: None,
             origin: self.active_window,

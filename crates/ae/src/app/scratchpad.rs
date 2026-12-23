@@ -94,6 +94,8 @@ impl App {
         self.windows.remove(held);
         self.focus_back(back);
         self.switch_active_window_to(index);
+        // Switching reads the file again if it changed on disk.
+        let view = view.inside(&self.buffers[self.active_buffer_index()].document);
         if let Some(window) = self.windows.get_mut(self.active_window) {
             window.set_view(view);
         }
@@ -835,5 +837,61 @@ mod tests {
         app.run_command("help");
         app.run_command("close-buffer");
         assert_eq!(on_screen(&app), ["[no name]", "[no name]"]);
+    }
+
+    /// Every way back to a place kept in a buffer, after its file got
+    /// empty on disk, seen by ae before or only on the way.
+    #[test]
+    fn a_kept_place_is_inside_a_text_that_got_shorter() {
+        let ways = [
+            ("# S", "# ! S"),
+            ("# S", "# s"),
+            ("* >", "M-b"),
+            ("> s p o n s o r RET", "# q q"),
+            ("> s p o n s o r RET", "> c l o s e - b u f f e r RET"),
+            ("SPC f z", "ESC"),
+            ("> s e a r c h SPC z", "ESC"),
+            ("SPC r z", "ESC"),
+            ("| f z", "ESC"),
+        ];
+        for name in ["a.rs", "a.txt"] {
+            for (away, back) in ways {
+                for noticed in [false, true] {
+                    let case = format!("{name}, {away}, {back}, noticed: {noticed}");
+                    let dir = tempfile::tempdir().unwrap();
+                    let path = dir.path().join(name);
+                    let text: String = (1..=60).map(|n| format!("line {n}\n")).collect();
+                    std::fs::write(&path, text).unwrap();
+                    let document = Document::open(&path).unwrap();
+                    let mut app = App::with_layout(document, Layout::Qwerty);
+                    let backend = ratatui::backend::TestBackend::new(100, 30);
+                    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+                    let mut draw = |app: &mut App| {
+                        terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+                    };
+                    draw(&mut app);
+                    app.press_keys("K");
+                    draw(&mut app);
+                    app.press_keys(away);
+                    draw(&mut app);
+                    std::fs::write(&path, "").unwrap();
+                    if noticed {
+                        app.check_external_changes();
+                    }
+                    app.press_keys(back);
+                    let window = app.windows.get(app.active_window).unwrap();
+                    let document = &app.buffers[window.buffer].document;
+                    let view = window.view();
+                    assert_eq!(
+                        view.cursors,
+                        view.clone().inside(document).cursors,
+                        "{case}"
+                    );
+                    draw(&mut app);
+                    app.check_external_changes();
+                    draw(&mut app);
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,14 @@
+# no-panic (seed 1798055558629)
+#   ae/src/app.rs 5668: called `Result::unwrap()` on an `Err` value: Char index out of bounds: char index 8, Rope/RopeSlice char length 0
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":"k"}
+{"key":"#"}
+{"key":"S"}
+{"key":"c"}
+{"key":"c"}
+{"key":"SPC"}
+{"disk":{"file":"a.txt","text":""}}
+{"key":">"}
+{"key":"#"}
+{"key":"!"}
+{"key":"S"}
