@@ -5,8 +5,6 @@ expression: "render_to_string(&mut app, width, 14)"
 1                                                                     
                                                                       
                                                                       
-                                                                      
-                                                                      
 [V] [no name]                                                      1:1
 ? #  explain keys: windows                                            
 ! not                                                                 
@@ -14,5 +12,7 @@ expression: "render_to_string(&mut app, width, 14)"
 - shrink this window                                                  
 / flip this split between side-by-side and stacked                    
 = equalize window sizes                                               
+S send this buffer to the scratchpad                                  
 enter zoom this window (fullscreen)                                   
-q close a window
+q close a window                                                      
+s show or hide the scratchpad

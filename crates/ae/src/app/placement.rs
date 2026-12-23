@@ -220,6 +220,18 @@ impl App {
         self.set_active_window(target);
     }
 
+    /// Whether closing `window` gives back a buffer a rule took from it,
+    /// which is still open.
+    pub(super) fn gives_a_buffer_back(&self, window: WindowId) -> bool {
+        self.windows
+            .get(window)
+            .and_then(|window| window.placed.as_ref())
+            .is_some_and(|placed| match placed.how {
+                Placement::Reused(had, _) => self.buffer_index_by_uid(had).is_some(),
+                Placement::Created => false,
+            })
+    }
+
     /// Whether closing the review may remove its window: not one of
     /// yours that it only borrowed.
     pub(super) fn is_borrowed(&self, window: WindowId) -> bool {

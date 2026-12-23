@@ -108,6 +108,15 @@ keys = ["o"]
 name = "save"
 keys = ["s"]
 in = ["system"]
+# After "#", "s" is the scratchpad, and Shift goes into it (SPEC.md §5.8).
+[[radical]]
+name = "scratchpad"
+keys = ["s"]
+in = ["windows", "windows-not"]
+[[radical]]
+name = "into-scratchpad"
+keys = ["S"]
+in = ["windows", "windows-not"]
 [[radical]]
 name = "new"
 keys = ["n"]

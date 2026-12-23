@@ -61,6 +61,7 @@ commands = [
     "focus-window-7", "focus-window-8", "focus-window-9",
     "only-window", "equalize-windows", "zoom-window", "toggle-split-axis",
     "grow-window", "shrink-window",
+    "scratchpad-show", "scratchpad-send", "scratchpad-return",
     "resize-shrink-width", "resize-grow-width",
     "resize-grow-height", "resize-shrink-height",
     "toggle-wrap",

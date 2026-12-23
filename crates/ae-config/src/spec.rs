@@ -139,6 +139,22 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_auto_switch,
         },
+        // The size of a floating window, in percent of the windows'
+        // area (docs/decisions/
+        // 0026-placement-notifications-scratchpad.md §4) — about
+        // whoever is using the editor, not the project.
+        OptionSpec {
+            name: "scratchpad_width",
+            default: OptionValue::Int(60),
+            project_allowed: false,
+            parse: parse_floating_size,
+        },
+        OptionSpec {
+            name: "scratchpad_height",
+            default: OptionValue::Int(60),
+            project_allowed: false,
+            parse: parse_floating_size,
+        },
     ]
 }
 
@@ -182,6 +198,10 @@ fn parse_tab_width(item: &Item) -> Result<OptionValue, OptionProblem> {
 
 fn parse_notification_seconds(item: &Item) -> Result<OptionValue, OptionProblem> {
     parse_int(item, 1, 60)
+}
+
+fn parse_floating_size(item: &Item) -> Result<OptionValue, OptionProblem> {
+    parse_int(item, 20, 100)
 }
 
 fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, OptionProblem> {

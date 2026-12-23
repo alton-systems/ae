@@ -677,6 +677,38 @@ impl Arrangement {
         }
     }
 
+    /// Hides `window`, one of the scratchpad's: it goes to the end of
+    /// the line.
+    pub fn hide(&mut self, window: WindowId) {
+        if let Some(floating) = self.floating_mut(window) {
+            floating.kind = FloatKind::Scratchpad { shown: false };
+        }
+        self.raise(window);
+    }
+
+    /// `window`, a floating one, goes to the scratchpad, hidden: it is
+    /// the next to show.
+    pub fn send_to_scratchpad(&mut self, window: WindowId) {
+        self.hide(window);
+        if let Some(at) = self.floating.iter().position(|f| f.window == window) {
+            let floating = self.floating.remove(at);
+            self.floating.insert(0, floating);
+        }
+    }
+
+    /// The scratchpad's window that waits first in the line.
+    pub fn next_in_scratchpad(&self) -> Option<WindowId> {
+        self.hidden_ids().next()
+    }
+
+    /// The scratchpad's hidden windows, the next to show first.
+    pub fn hidden_ids(&self) -> impl Iterator<Item = WindowId> {
+        self.floating
+            .iter()
+            .filter(|floating| !floating.is_shown())
+            .map(|floating| floating.window)
+    }
+
     /// Focus went from `from` to `window`: if that is a floating one,
     /// closing or hiding it will go back to `from`. Not when `from` was
     /// itself reached from it, or the two would only lead to each other.

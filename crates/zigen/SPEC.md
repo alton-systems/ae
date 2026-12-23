@@ -464,6 +464,9 @@ amendment):
 | `# =` | equalize every window's size | `=` |
 | `# /` | flip the axis of the split that directly holds the active window (side by side ↔ stacked) | `/` is split |
 | `# +` / `# -` | grow / shrink the active window | more, less |
+| `# s` | show or hide the **s**cratchpad (below); with several buffers there, the next one each time | used all the time, so one key after `#` |
+| `# S` | send this window's buffer to the scratchpad | Shift takes `s` further (§3): not a look at it, but into it |
+| `# ! S` | bring the scratchpad's buffer back to a window | `!` before the action: not send |
 
 `# +` and `# -` **re-arm** the prefix, as `| k` does (§5.12):
 `# + + +` grows three steps. The first key after `#` sees the whole
@@ -490,6 +493,47 @@ A rule can also put a buffer in a **side column**, on the left or right
 edge. It has a number and `Alt+j`/`Alt+;` reach it, like any window, but
 it isn't one of the splits: `/` and a direction, `# /`, `# +`, `# -` and
 `# q !` don't work from it, and say so.
+
+**The scratchpad** holds buffers outside the layout, for a note or
+`*scratch*` beside the code
+(docs/decisions/0026-placement-notifications-scratchpad.md §4). Each has
+a window of its own that floats over the others, centred, and waits
+hidden with its cursors and scroll:
+
+- `# s` shows it, and goes to it. From another window it goes back to
+  the one on screen; from the scratchpad itself, it hides it, and focus
+  goes back to the window you came from. With several buffers, the one
+  just hidden goes to the end of the line, so the next `# s` shows the
+  next one. One at a time is on screen; `* #` lists them all, and
+  `Enter` there shows that one.
+- `# S` sends the active window's buffer there, hidden; the window
+  stays, with the buffer it showed before. It is the next one `# s`
+  shows. The review can't go there: hiding it would leave its session
+  undecided.
+- `# ! S` brings the buffer, seen as it is, to the window you came from,
+  and takes it out of the scratchpad.
+
+It stays on screen, dimmed, when the focus leaves it. The buffer stays
+open while hidden, in `* b`, with `# s` in the keys' column. `# q q`
+takes it out of the scratchpad, and it stays open; closing the buffer
+closes its window there too.
+
+**From a floating window** (the scratchpad's, or one a rule made
+`float`), which isn't in the layout:
+
+| Keys | What they do |
+|---|---|
+| `Alt+j` `;` `k` `l` | go to the nearest window that way, from the centre of the box; with none that way, back to the window you came from. It stays on screen |
+| `# q j` `;` `k` `l` | close the window that way, by the same measure |
+| `# 1`–`# 9`, `# q 1`–`9` | floating windows on screen are numbered after the others |
+| `# Enter` | zooms it, as any window |
+| `# =` | equalizes the splits, as always |
+| `/` and a direction, `# /`, `# q !` | refused, with a message |
+
+No direction leads to a floating window: `# s` or its number does.
+`# q !` from another window closes the floating windows a rule opened,
+and hides the scratchpad without emptying it. On a screen under 60
+columns or 15 rows, a floating window takes the whole windows' area.
 
 Right after `#`, every window shows its number, the same one `# q`
 shows (below); `# 2` goes there. A lone window shows none: there is
@@ -591,7 +635,7 @@ also tmux's default prefix, so inside tmux it never reached ae):
   `[+]` marks unsaved changes; special buffers are dimmed. With more
   than one window, a buffer on screen shows the keys that go to its
   window, by the number `#` puts on it: `# 2`, or `# 1 # 3` for one in
-  two windows.
+  two windows. One hidden in the scratchpad shows `# s`.
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
@@ -1144,7 +1188,7 @@ listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 | `* >` | `list-messages` | the messages: what the echo area showed and the notifications (§5.18), in the read-only `*messages*` buffer, newest first, in the window along the bottom | `>` is that area's prompt |
 | `* h` | `list-hunks` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
 | `* b` | `list-buffers` | the open buffers (§5.8), with the keys that go to the ones on screen: `# 2` | **b**uffer, as in `Alt+b` |
-| `* #` | `list-windows` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
+| `* #` | `list-windows` | the open windows, by number (§5.8), then the ones hidden in the scratchpad; `Enter` goes to one | `#` is windows |
 | `* *` | `list-lists` | the lists: every other key of this table; `Enter` opens one | `*` is list |
 
 **Names.** Every list's command is `list-` and what it lists, and the
@@ -1338,15 +1382,6 @@ desktop, in Kitty (docs/config.md, "Desktop notifications").
 | `* .` | the command history (planned 21/12/2026): the commands that ran, yours and an agent's, with author and effect; `Enter` runs one again. `.` is repeat, so `* .` reads as "the list of what can be repeated". Not in the keymap yet, and not to be used for anything else |
 | `Alt+1` … `Alt+9` | workspaces (a later feature); the bare digits after `#` and `# q` are windows and never collide with these |
 | `# ! q` | reopen the last closed window: not close (§3). Unlike the rest of this table it is in the keymap, `{ reserved = "reopen-window" }` in `[prefixes.windows-not]`, so the hint after `# !` and `? # ! q` show it, marked reserved |
-
-**Accepted, not in the keymap yet** (docs/decisions/0026-placement-notifications-scratchpad.md).
-Pressing these does nothing yet:
-
-| Keys | What they will do |
-|---|---|
-| `# s` | show or hide the scratchpad; with several buffers there, the next one each time |
-| `# S` | send the active window's buffer to the scratchpad |
-| `# ! S` | bring the scratchpad's buffer back to a window: not send (§3) |
 
 ## 7. O que não está implementado, e por quê
 

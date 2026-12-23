@@ -274,7 +274,8 @@ l = "split-above"
 # "#" in [visual], "M-#" in [universal]: the window itself (SPEC.md
 # §5.8). Grow and shrink re-arm the prefix. A digit goes to the window
 # showing that number: the same numbers as "# q", below. "!" before
-# the action is not: "# ! q", not close, is reopen.
+# the action is not: "# ! q", not close, is reopen, and "# ! S", not
+# send, brings the scratchpad's buffer back.
 [prefixes.windows]
 1 = "focus-window-1"
 2 = "focus-window-2"
@@ -292,6 +293,8 @@ q = { prefix = "close" }
 "/" = "toggle-split-axis"
 "+" = "grow-window"
 "-" = "shrink-window"
+s = "scratchpad-show"
+S = "scratchpad-send"
 
 # "# q": q again closes this window; the same direction radicals close
 # the neighbour that way, focus staying put; a digit closes the window
@@ -319,6 +322,7 @@ l = "close-window-up"
 # yet: the key is held for it.
 [prefixes.windows-not]
 q = { reserved = "reopen-window" }
+S = "scratchpad-return"
 
 [objects.word]
 j = "word-backward"
