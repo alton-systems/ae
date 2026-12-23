@@ -145,7 +145,8 @@ window you came from.
 **Closing** what a rule opened undoes it. `# q q` (or `Esc` in the
 review) removes a window the rule created, whatever it shows by then,
 and goes back to the window you came from. A window the rule reused
-(`here`) gives back the buffer it had, with its cursor and scroll, and
+(`here`) gives back the buffer it had, with the cursor and scroll this window
+had in it when the rule took it (another window may have moved since), and
 stays; `# q q` again is an ordinary close. From one read-only page to
 the next, what comes back is what you had before the first.
 

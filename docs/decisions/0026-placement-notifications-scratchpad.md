@@ -5,7 +5,8 @@
 Accepted (2026-12-22). It is written to be implemented in three parts:
 §2 (where things open), §3 (notifications), §4 (the scratchpad).
 
-§2 is implemented. §3 and §4 aren't yet.
+§2 and §3 are implemented, with the changes in the amendment at the end.
+§4 isn't yet.
 
 ## Context
 
@@ -801,3 +802,20 @@ Kitty, and reopening a closed window (`# ! q`, still reserved).
   and guesses when a turn ended.
 - "On screen", "in the layout" and "open" are now three different
   things for a window, and code has to say which one it means.
+
+## Amendment (2026-12-23, decided while implementing §3)
+
+- **`SessionEnd` is installed too**, so `ae hooks` covers eight events,
+  not seven. It records when a session ends, for pruning
+  (docs/decisions/0005-historico-com-autoria.md, amendment of the same
+  date).
+- **An interruption isn't always silent.** The event says who made it.
+  When it was you, ae says nothing, as §3 has it; when it was another
+  session or a hook, an info says "claude-code was stopped by another
+  session" or "by a hook"
+  (docs/decisions/0009-integracao-por-observacao.md, amendment of the
+  same date).
+- **A window a rule reused remembers where it was** (§2, "Closing what a
+  rule opened"): its cursors and scroll from the moment the rule took
+  it, following the text as it is edited. Before, it came back at the
+  buffer's last position, which could be another window's.

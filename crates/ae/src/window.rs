@@ -73,8 +73,16 @@ pub struct Placed {
 pub enum Placement {
     /// Closing removes the window.
     Created,
-    /// Closing gives this buffer back.
-    Reused(crate::app::BufferUid),
+    /// Closing gives this buffer back, seen as it was.
+    Reused(crate::app::BufferUid, View),
+}
+
+/// Where a window was in its buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub cursors: Cursors,
+    pub scroll: crate::wrap::ScrollAnchor,
+    pub scroll_left: usize,
 }
 
 impl Window {
@@ -87,6 +95,29 @@ impl Window {
             scroll_left: 0,
             previous_buffer: None,
             placed: None,
+        }
+    }
+
+    pub fn view(&self) -> View {
+        View {
+            cursors: self.cursors.clone(),
+            scroll: self.scroll,
+            scroll_left: self.scroll_left,
+        }
+    }
+
+    pub fn set_view(&mut self, view: View) {
+        self.cursors = view.cursors;
+        self.scroll = view.scroll;
+        self.scroll_left = view.scroll_left;
+    }
+
+    /// The cursors this window will give back in the buffer `uid`, which
+    /// a rule took from it: they follow the text meanwhile.
+    pub fn kept_cursors(&mut self, uid: crate::app::BufferUid) -> Option<&mut Cursors> {
+        match &mut self.placed.as_mut()?.how {
+            Placement::Reused(had, view) if *had == uid => Some(&mut view.cursors),
+            _ => None,
         }
     }
 }

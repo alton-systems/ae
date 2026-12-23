@@ -1860,7 +1860,11 @@ impl App {
         changes: &[ae_text::TextChange],
         skip: Option<crate::window::WindowId>,
     ) {
+        let uid = self.buffers[buffer].uid;
         for (id, window) in self.windows.iter_mut() {
+            if let Some(kept) = window.kept_cursors(uid) {
+                kept.after_changes(changes);
+            }
             if window.buffer != buffer || Some(id) == skip {
                 continue;
             }
@@ -1897,7 +1901,11 @@ impl App {
     /// code already did before `Cursor` existed as its own type.
     fn clamp_windows_on_buffer(&mut self, buffer: usize) {
         let len = self.buffers[buffer].document.len_chars();
+        let uid = self.buffers[buffer].uid;
         for (_, window) in self.windows.iter_mut() {
+            if let Some(kept) = window.kept_cursors(uid) {
+                kept.clamp(len);
+            }
             if window.buffer != buffer {
                 continue;
             }
