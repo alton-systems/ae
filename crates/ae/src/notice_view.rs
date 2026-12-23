@@ -430,6 +430,20 @@ mod tests {
     }
 
     #[test]
+    fn do_not_disturb_shows_only_in_the_status_line() {
+        let mut screen = Screen::new();
+        screen.alarm();
+        screen.agent();
+        screen.app.notices.start_quiet(None, screen.now);
+        screen.alarm();
+        insta::assert_snapshot!(screen.draw(60, 15));
+        screen.app.notices.end_quiet(screen.now);
+        let after = screen.draw(60, 15);
+        assert_eq!(after.matches("Call the dentist").count(), 2, "{after}");
+        assert!(!after.contains("claude-code"), "infos aren't replayed");
+    }
+
+    #[test]
     fn at_any_size_it_draws_and_stays_in_its_half() {
         let mut screen = Screen::new();
         screen.alarm();

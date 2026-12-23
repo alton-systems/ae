@@ -423,6 +423,12 @@ impl Notices {
         self.quiet.is_some()
     }
 
+    #[cfg(test)]
+    pub fn is_quiet_at(&self, now: Instant) -> bool {
+        self.quiet
+            .is_some_and(|quiet| quiet.until.is_none_or(|until| now < until))
+    }
+
     /// How many alarms do not disturb holds.
     pub fn held(&self) -> usize {
         self.live

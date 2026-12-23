@@ -458,9 +458,9 @@ previous-buffer = "switch-buffer"
 
 # Apelidos pra linha de comando (docs/decisions/0013-linha-de-
 # comando.md) — apelido → nome real de uma ação, verbo, unidade ou
-# comando de sistema já existente. Vazio por padrão: nenhum apelido
-# vem embutido, só o que o usuário definir no próprio keymap.toml. Um
-# apelido é um sinônimo pra buscar e digitar — nunca substitui o nome
+# comando de sistema já existente. Os do usuário, no próprio
+# keymap.toml, somam-se a estes. Um apelido é um sinônimo pra buscar e digitar — nunca substitui o nome
 # que a paleta mostra (ela mostra os dois, "nome · apelido"), e o
 # nome dele não pode coincidir com um nome de comando que já existe.
 [aliases]
+dnd = "do-not-disturb"

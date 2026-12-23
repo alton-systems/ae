@@ -1,0 +1,18 @@
+---
+source: crates/ae/src/notice_view.rs
+expression: "screen.draw(60, 15)"
+---
+ 1 line 01 of the text of the text of the text of the text o
+ 2 line 02 of the text of the text of the text of the text o
+ 3 line 03 of the text of the text of the text of the text o
+ 4 line 04 of the text of the text of the text of the text o
+ 5 line 05 of the text of the text of the text of the text o
+ 6 line 06 of the text of the text of the text of the text o
+ 7 line 07 of the text of the text of the text of the text o
+ 8 line 08 of the text of the text of the text of the text o
+ 9 line 09 of the text of the text of the text of the text o
+10 line 10 of the text of the text of the text of the text o
+11 line 11 of the text of the text of the text of the text o
+12 line 12 of the text of the text of the text of the text o
+13 line 13 of the text of the text of the text of the text o
+[V] [no name] [+]                                   ◐ 2  1:1

@@ -358,6 +358,7 @@ pub enum OptionProblem {
     ExpectedInt,
     IntOutOfRange { value: i64, min: i64, max: i64 },
     ExpectedString,
+    ExpectedStringList,
     UnknownKeyboardLayout { value: String },
     UnknownWrapValue { value: String },
     UnknownLanguage { value: String },
@@ -370,6 +371,7 @@ impl OptionProblem {
             OptionProblem::ExpectedInt => "config-error-expected-int",
             OptionProblem::IntOutOfRange { .. } => "config-error-int-out-of-range",
             OptionProblem::ExpectedString => "config-error-expected-string",
+            OptionProblem::ExpectedStringList => "config-error-expected-string-list",
             OptionProblem::UnknownKeyboardLayout { .. } => "config-error-unknown-keyboard-layout",
             OptionProblem::UnknownWrapValue { .. } => "config-error-unknown-wrap-value",
             OptionProblem::UnknownLanguage { .. } => "config-error-unknown-language",
@@ -385,7 +387,7 @@ impl OptionProblem {
                 ("min", (*min).into()),
                 ("max", (*max).into()),
             ],
-            OptionProblem::ExpectedString => vec![],
+            OptionProblem::ExpectedString | OptionProblem::ExpectedStringList => vec![],
             OptionProblem::UnknownKeyboardLayout { value } => {
                 vec![("value", value.clone().into())]
             }
@@ -407,6 +409,7 @@ impl fmt::Display for OptionProblem {
                 write!(f, "expected a number between {min} and {max}, got {value}")
             }
             OptionProblem::ExpectedString => write!(f, "expected a string"),
+            OptionProblem::ExpectedStringList => write!(f, "expected a list of strings"),
             OptionProblem::UnknownKeyboardLayout { value } => write!(
                 f,
                 "unknown keyboard layout {value:?} — use \"qwerty\" or \"qwerty-abnt\""
@@ -738,6 +741,7 @@ mod tests {
                 max: 16,
             },
             OptionProblem::ExpectedString,
+            OptionProblem::ExpectedStringList,
             OptionProblem::UnknownKeyboardLayout {
                 value: "x".to_string(),
             },
@@ -754,6 +758,7 @@ mod tests {
                 | OptionProblem::ExpectedInt
                 | OptionProblem::IntOutOfRange { .. }
                 | OptionProblem::ExpectedString
+                | OptionProblem::ExpectedStringList
                 | OptionProblem::UnknownKeyboardLayout { .. }
                 | OptionProblem::UnknownWrapValue { .. }
                 | OptionProblem::UnknownLanguage { .. } => {}

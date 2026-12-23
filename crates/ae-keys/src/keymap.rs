@@ -1417,6 +1417,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "list-lists" => SystemAction::ListLists,
         "list-windows" => SystemAction::ListWindows,
         "dismiss-notifications" => SystemAction::DismissNotifications,
+        "do-not-disturb" => SystemAction::DoNotDisturb,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -2117,7 +2118,7 @@ z = "move-right"
         );
     }
 
-    // `zigen::KEYMAP` já termina com `[aliases]` (vazia) — acrescentar
+    // `zigen::KEYMAP` já termina com `[aliases]` — acrescentar
     // linhas direto no fim do fonte preenche essa mesma tabela, sem
     // reabrir a seção (TOML recusa declarar `[aliases]` duas vezes).
     fn default_toml_com_alias(alias: &str, alvo: &str) -> String {
@@ -2171,9 +2172,12 @@ z = "move-right"
         // is gone, not an alias.
         assert_eq!(keymap.resolve_alias("switch-buffer"), "switch-buffer");
         let catalog = keymap.catalog(ModalState::Visual, &english_catalog());
-        assert!(
-            catalog.iter().all(|entry| entry.aliases.is_empty()),
-            "never shown"
+        let aliased = catalog.iter().filter(|entry| !entry.aliases.is_empty());
+        let shown: Vec<_> = aliased.map(|e| (e.name.as_str(), &e.aliases)).collect();
+        assert_eq!(
+            shown,
+            [("do-not-disturb", &vec!["dnd".to_string()])],
+            "a former name is never shown, an alias is"
         );
         assert!(
             catalog

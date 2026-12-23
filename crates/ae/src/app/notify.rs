@@ -33,7 +33,8 @@ impl App {
     /// The options about notifications changed.
     pub(super) fn configure_notices(&mut self) {
         let time = Duration::from_secs(self.config.notification_seconds);
-        self.notices.configure(time, Vec::new());
+        self.notices
+            .configure(time, self.config.notification_allow.clone());
     }
 
     /// `! >`.
@@ -41,6 +42,43 @@ impl App {
         if !self.notices.dismiss() {
             self.set_status_message(tr!(self.catalog, "notice-none"));
         }
+    }
+
+    /// `>dnd`: on until it runs again. With a time (`30m`), on for that
+    /// long, whether it was on or not.
+    pub(super) fn do_not_disturb(&mut self, time: &str) {
+        let now = Instant::now();
+        let time = time.trim();
+        if time.is_empty() && self.notices.is_quiet() {
+            self.notices.end_quiet(now);
+            self.set_status_message(tr!(self.catalog, "notice-quiet-off"));
+            return;
+        }
+        let key = self.command_key_label("list-messages");
+        let message = match ae_commands::parse_duration(time) {
+            Some(length) => {
+                // An end too far for the clock is no end.
+                self.notices.start_quiet(now.checked_add(length), now);
+                tr!(self.catalog, "notice-quiet-for", "time" => time, "key" => key)
+            }
+            None => {
+                self.notices.start_quiet(None, now);
+                tr!(self.catalog, "notice-quiet-on", "key" => key)
+            }
+        };
+        self.set_status_message(message);
+    }
+
+    /// The status line's mark while do not disturb is on, with how many
+    /// alarms it holds.
+    pub(crate) fn quiet_label(&self) -> Option<String> {
+        if !self.notices.is_quiet() {
+            return None;
+        }
+        Some(match self.notices.held() {
+            0 => "◐".to_string(),
+            held => format!("◐ {held}"),
+        })
     }
 
     /// `*messages*`: every message, newest first, one under another in
@@ -182,5 +220,61 @@ mod tests {
             press(&mut app, keys);
             assert!(app.message_history()[0].read, "{keys}");
         }
+    }
+
+    #[test]
+    fn dnd_with_or_without_a_time_by_either_name() {
+        let quiet = |app: &App, after: u64| {
+            let later = Instant::now() + Duration::from_secs(after);
+            app.notices.is_quiet_at(later)
+        };
+        let mut toggled = app();
+        press(&mut toggled, ">dnd\n");
+        assert!(toggled.command_line.is_none(), "runs at once");
+        assert!(quiet(&toggled, 1_000_000), "until it runs again");
+        press(&mut toggled, ">do-not-disturb\n");
+        assert!(!toggled.notices.is_quiet());
+
+        for typed in [">dnd 30m\n", ">do-not-disturb 30m\n"] {
+            let mut timed = app();
+            press(&mut timed, typed);
+            assert!(quiet(&timed, 1_790) && !quiet(&timed, 1_800), "{typed}");
+            press(&mut timed, ">dnd 1h\n");
+            assert!(quiet(&timed, 3_590), "a new end, not off");
+        }
+
+        let mut wrong = app();
+        press(&mut wrong, ">dnd soon\n");
+        assert!(wrong.command_line.is_some(), "still there to fix");
+        assert!(!wrong.notices.is_quiet());
+    }
+
+    #[test]
+    fn your_aliases_keep_the_built_in_one() {
+        let mut app = app();
+        let keymap = "[aliases]\nw = \"save\"\n";
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("keymap.toml"), keymap).unwrap();
+        let system = zigen::KEYMAP;
+        let loaded = ae_config::load(Some(dir.path()), None, Some(system)).unwrap();
+        app.modal.set_keymap(loaded.keymap.unwrap());
+        assert_eq!(app.modal.resolve_command_alias("w"), "save");
+        assert_eq!(app.modal.resolve_command_alias("dnd"), "do-not-disturb");
+    }
+
+    #[test]
+    fn the_allow_list_and_the_time_come_from_the_options() {
+        let mut app = app();
+        let config = ae_config::Config {
+            notification_seconds: 60,
+            notification_allow: vec!["biji".to_string()],
+            ..Default::default()
+        };
+        app.attach_config(config, None, None);
+        press(&mut app, ">dnd\n");
+        tell(&mut app, Notice::info("biji", "x"), "14:32");
+        tell(&mut app, Notice::info("disk", "y"), "14:32");
+        let later = Instant::now() + Duration::from_secs(50);
+        assert_eq!(app.notices.on_screen(9, later).0.len(), 1);
     }
 }

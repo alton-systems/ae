@@ -51,8 +51,7 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                                                                                                                                                          
-                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 127/127 ─╮                                   
+                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 128/128 ─╮                                   
                                    │ »   type to filter                                                                               │                                   
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │  movement                                                                                        │                                   
@@ -186,6 +185,7 @@ expression: rendered
                                    │  explain a command                                                                      ? space  │                                   
                                    │  quit the editor                                                                         ctrl+q  │                                   
                                    │  the manual of the keys                                                                      f1  │                                   
+                                   │  do not disturb  ·  dnd                                                        > do-not-disturb  │                                   
                                    │  evaluate the selection                                                    > evaluate-selection  │                                   
                                    │  show the start screen                                                                  > intro  │                                   
                                    │  how to support ae                                                                    > sponsor  │                                   

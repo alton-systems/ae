@@ -69,6 +69,16 @@ const COMMAND_LINE_ARG_SPECS: &[(&str, &[ArgSpec])] = &[
             optional: true,
         }],
     ),
+    // docs/decisions/0026-placement-notifications-scratchpad.md §3:
+    // how long; alone, it toggles.
+    (
+        "do-not-disturb",
+        &[ArgSpec {
+            name: "arg-name-time",
+            kind: ArgKind::Duration,
+            optional: true,
+        }],
+    ),
 ];
 
 /// A assinatura de `name`, se ele pedir argumento nesta etapa —
@@ -79,6 +89,17 @@ pub fn command_line_spec(name: &str) -> Option<&'static [ArgSpec]> {
         .iter()
         .find(|(candidate, _)| *candidate == name)
         .map(|(_, specs)| *specs)
+}
+
+/// Whether typing `name` alone and `Enter` asks for its argument first.
+/// An optional time doesn't: `>dnd` runs at once. `replace`'s argument
+/// is optional too, and there it opens its prompt.
+pub fn asks_for_arguments(name: &str) -> bool {
+    command_line_spec(name).is_some_and(|specs| {
+        specs
+            .iter()
+            .any(|spec| !spec.optional || spec.kind != ArgKind::Duration)
+    })
 }
 
 /// Como exibir o tipo de um `ArgKind` na assinatura — texto curto,
@@ -92,6 +113,7 @@ fn arg_kind_label(catalog: &ae_translations::Catalog, kind: ArgKind) -> String {
         ArgKind::Checkpoint => tr!(catalog, "arg-kind-checkpoint"),
         ArgKind::Number => tr!(catalog, "arg-kind-number"),
         ArgKind::FreeText => tr!(catalog, "arg-kind-free-text"),
+        ArgKind::Duration => tr!(catalog, "arg-kind-duration"),
         ArgKind::Enum(_) => tr!(catalog, "arg-kind-enum"),
     }
 }
@@ -174,7 +196,7 @@ impl CommandArgs {
         )
     }
 
-    /// Só `ArgKind::Number` valida aqui — a única cuja falha não
+    /// Só `ArgKind::Number` (and `Duration`) valida aqui — cuja falha não
     /// deveria fechar a UI (docs/decisions/0013-linha-de-comando.md,
     /// item 1: "um erro de argumento aparece ali mesmo, sem fechar").
     /// `FreeText`/`Checkpoint` sempre passam (a recusa de nome vazio
@@ -186,6 +208,11 @@ impl CommandArgs {
         let spec = self.spec()?.first()?;
         if spec.kind == ArgKind::Number && self.arg_input.trim().parse::<usize>().is_err() {
             Some(tr!(catalog, "goto-invalid-line-number"))
+        } else if spec.kind == ArgKind::Duration
+            && !self.arg_input.trim().is_empty()
+            && ae_commands::parse_duration(&self.arg_input).is_none()
+        {
+            Some(tr!(catalog, "invalid-duration", "typed" => self.arg_input.trim()))
         } else {
             None
         }

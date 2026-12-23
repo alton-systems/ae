@@ -234,12 +234,15 @@ pub enum SystemAction {
     /// `! >`: puts away the notifications on the screen (docs/
     /// decisions/0026-placement-notifications-scratchpad.md §3).
     DismissNotifications,
+    /// Palette and command line only, no key: nothing pops up until
+    /// it runs again, or for as long as its argument says.
+    DoNotDisturb,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 22] = [
+    pub(crate) const ALL: [SystemAction; 23] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -262,6 +265,7 @@ impl SystemAction {
         SystemAction::ListLists,
         SystemAction::ListWindows,
         SystemAction::DismissNotifications,
+        SystemAction::DoNotDisturb,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -290,6 +294,7 @@ impl SystemAction {
             SystemAction::ListLists => "list-lists",
             SystemAction::ListWindows => "list-windows",
             SystemAction::DismissNotifications => "dismiss-notifications",
+            SystemAction::DoNotDisturb => "do-not-disturb",
         }
     }
 }
@@ -2410,13 +2415,14 @@ mod tests {
                 | SystemAction::HelpCommand
                 | SystemAction::ListLists
                 | SystemAction::ListWindows
-                | SystemAction::DismissNotifications => {}
+                | SystemAction::DismissNotifications
+                | SystemAction::DoNotDisturb => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 22);
+        assert_eq!(SystemAction::ALL.len(), 23);
     }
 
     /// Guards against a new `Action` variant silently missing from

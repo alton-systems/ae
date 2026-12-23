@@ -75,6 +75,8 @@ pub struct Config {
     /// How long an info notification stays, in seconds
     /// (docs/decisions/0026-placement-notifications-scratchpad.md §3).
     pub notification_seconds: u64,
+    /// The sources that get through `do-not-disturb`.
+    pub notification_allow: Vec<String>,
     /// Your `[[window_rule]]`s, in the order you wrote them
     /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
     /// They go before [`crate::builtin_window_rules`].
@@ -124,6 +126,11 @@ impl Config {
 
         let notification_seconds = get("notification_seconds").as_int().unwrap_or(5) as u64;
 
+        let notification_allow = get("notification_allow")
+            .as_list()
+            .unwrap_or_default()
+            .to_vec();
+
         Config {
             keyboard_layout,
             tab_width,
@@ -136,6 +143,7 @@ impl Config {
             start_screen,
             scratch_at_start,
             notification_seconds,
+            notification_allow,
             window_rules: Vec::new(),
         }
     }

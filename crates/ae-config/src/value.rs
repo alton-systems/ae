@@ -6,6 +6,7 @@ pub enum OptionValue {
     Bool(bool),
     Int(i64),
     Str(String),
+    List(Vec<String>),
 }
 
 impl OptionValue {
@@ -19,6 +20,13 @@ impl OptionValue {
     pub(crate) fn as_int(&self) -> Option<i64> {
         match self {
             OptionValue::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_list(&self) -> Option<&[String]> {
+        match self {
+            OptionValue::List(value) => Some(value),
             _ => None,
         }
     }
