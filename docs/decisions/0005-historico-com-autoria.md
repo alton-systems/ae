@@ -681,17 +681,19 @@ edited, or its hooks told something). Nothing calls the pruning yet.
 
 ## Amendment (2026-12-23, pruning is on)
 
-An agent's session start now prunes the history, with the limits §5 has
+An agent's session start now has the history pruned, with the limits §5 has
 (20 automatic checkpoints, 500 MiB) and everything the two amendments
 above keep.
 
-- **When.** At most once a day per project, in the hook's process, once
-  the session has its checkpoint
+- **When.** At most once a day per project. Once the session has its
+  checkpoint, the hook starts `ae history prune` on its own and returns
   (docs/decisions/0009-integracao-por-observacao.md, amendment of the
-  same date). `last_prune.json` says when the last one started and what
-  it freed; one that was stopped counts, and the next goes on from
-  there. `ae history prune` does it now, whatever the day. A project
-  where no agent works is only pruned by hand.
+  same date): neither the agent nor the editor waits. `last_prune.json`
+  says when the last one started and what it freed. The hook writes the
+  start before starting it, so two sessions at once start one, and one
+  that fails or is stopped counts: the next goes on from there. By hand
+  the command prunes whatever the day. A project where no agent works is
+  only pruned by hand.
 - **One at a time.** `.prune.lock` is locked while one runs, and a
   second one skips. The system frees it with the process.
 - **The editor doesn't wait.** Everyone who writes takes the history's

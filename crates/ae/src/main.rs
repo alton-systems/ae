@@ -291,12 +291,22 @@ fn run_hooks_command() -> io::Result<()> {
 }
 
 fn run_history_command() -> io::Result<()> {
-    let catalog = start_command();
     let args: Vec<String> = std::env::args().skip(2).collect();
+    let catalog = if args.first().is_some_and(|arg| arg == "prune") {
+        // A hook may have started it, with nobody to read the notices:
+        // they are kept, as in `run_hook`.
+        let renamed = rename::migrate(rename::Scope::State);
+        let _ = logging::init();
+        log_notices(&renamed);
+        rename::keep_for_later(renamed);
+        cli_catalog()
+    } else {
+        start_command()
+    };
     history_cli::run(&catalog, args)
 }
 
-/// What every command-line command does first: moves what the rename
+/// What a command-line command does first: moves what the rename
 /// left behind, opens the log, resolves the catalog, and says on
 /// stderr what was moved.
 fn start_command() -> ae_translations::Catalog {

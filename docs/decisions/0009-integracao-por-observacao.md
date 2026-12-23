@@ -536,11 +536,9 @@ five more:
 
 ## Amendment (2026-12-23, a session start prunes)
 
-`session-start` prunes the project's history, at most once a day, after
-the session has its checkpoint
+If the day's pruning of the project's history is due, `session-start`
+starts `ae history prune`, once the session has its checkpoint
 (docs/decisions/0005-historico-com-autoria.md, amendment of the same
-date). It is the one exception to §5's 500 ms: that day the agent may
-wait up to 5 seconds, after which the pruning is stopped where it is and
-the next day's goes on. The rest of §5 holds: exit code 0, nothing on
-stdout, whatever happens. If the hook's own work didn't end in its 500
-ms, it doesn't prune.
+date). It is a process of its own, in its own process group and with
+none of the hook's pipes, and the hook doesn't wait for it: §5 holds as
+it is.

@@ -398,9 +398,7 @@ mod tests {
             let you = Author::User;
             ae_history::create_checkpoint(&desk.history(), "cp", you, ts, true, &[]).unwrap();
         }
-        let payload = serde_json::json!({ "session_id": "s", "cwd": desk.project.path() });
-        let prune = || crate::hook::prune_project(&payload.to_string(), desk.state.path());
-        assert!(prune().unwrap().is_some());
+        ae_history::prune(&desk.history()).unwrap();
         assert_eq!(desk.shown(), [], "nothing on the screen");
         desk.check();
 

@@ -1,4 +1,5 @@
-//! `ae history prune`: the pruning a session start does once a day, now
+//! `ae history prune`: prunes the history now. A session start runs it
+//! too, once a day, with nobody reading what it says
 //! (docs/decisions/0005-historico-com-autoria.md, amendment of
 //! 2026-12-23, pruning is on).
 //!
