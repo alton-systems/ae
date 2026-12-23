@@ -5,11 +5,18 @@
 
 use std::time::{Duration, Instant};
 
+use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
 
-use super::App;
+use super::{App, history_key};
 use crate::notices::{Kind, Notice};
+
+/// Sources, as shown.
+pub(crate) const DISK: &str = "disk";
+pub(crate) const CONFIG: &str = "config";
+pub(crate) const INIT: &str = "init.ashl";
+const REVIEW: &str = "review";
 
 /// The shortest wait for a border to drain: with a second or two to
 /// leave, a column goes faster than anyone sees.
@@ -23,9 +30,12 @@ pub(super) fn clock() -> String {
     ae_history::format_clock(ae_history::now_unix())
 }
 
+/// The notification about `document`'s file changing on the disk.
+pub(super) fn about_disk(document: &Document) -> String {
+    format!("disk {}", history_key(document))
+}
+
 impl App {
-    // Nothing notifies yet: the next commits do.
-    #[allow(dead_code)]
     pub(crate) fn notify(&mut self, notice: Notice) {
         self.notices.notify(notice, clock(), Instant::now());
     }
@@ -35,6 +45,27 @@ impl App {
         let time = Duration::from_secs(self.config.notification_seconds);
         self.notices
             .configure(time, self.config.notification_allow.clone());
+    }
+
+    /// The open review changed by itself, by `delta` hunks. While the
+    /// notification is there, they add up in it.
+    pub(super) fn notify_review_update(&mut self, delta: i64) {
+        if !self.notices.is_live(REVIEW) {
+            self.review_update = 0;
+        }
+        self.review_update += delta;
+        if self.review_update == 0 {
+            self.notices.withdraw(REVIEW);
+            return;
+        }
+        let sign = if self.review_update > 0 { "+" } else { "-" };
+        let text = tr!(
+            self.catalog,
+            "review-live-update",
+            "sign" => sign,
+            "count" => self.review_update.unsigned_abs()
+        );
+        self.notify(Notice::info(REVIEW, text).about(REVIEW));
     }
 
     /// `! >`.
@@ -276,5 +307,91 @@ mod tests {
         tell(&mut app, Notice::info("disk", "y"), "14:32");
         let later = Instant::now() + Duration::from_secs(50);
         assert_eq!(app.notices.on_screen(9, later).0.len(), 1);
+    }
+
+    /// A file open in ae, and the way to change it from outside.
+    fn app_on_file(dir: &std::path::Path) -> (App, impl Fn(&str)) {
+        let path = dir.join("notes.txt");
+        std::fs::write(&path, "original").unwrap();
+        let document = Document::open(path.to_str().unwrap()).unwrap();
+        let app = App::with_layout(document, Layout::Qwerty);
+        let outside = move |text: &str| std::fs::write(&path, text).unwrap();
+        (app, outside)
+    }
+
+    fn ctrl(app: &mut App, key: char) {
+        app.handle_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+    }
+
+    fn on_screen(app: &App) -> Vec<(Kind, String)> {
+        let (shown, _) = app.notices.on_screen(9, Instant::now());
+        let notices = shown.iter().map(|shown| &shown.message.notice);
+        notices
+            .map(|n| (n.kind, format!("{}: {}", n.source, n.text)))
+            .collect()
+    }
+
+    #[test]
+    fn a_file_changed_outside_with_unsaved_edits_is_an_alarm_until_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, outside) = app_on_file(dir.path());
+        press(&mut app, "\nmine ");
+        app.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::ALT));
+        outside("theirs");
+        app.check_external_changes();
+        assert_eq!(app.status_message(), None);
+        let alarm = on_screen(&app);
+        assert_eq!(alarm.len(), 1);
+        assert_eq!(alarm[0].0, Kind::Alarm);
+        assert!(alarm[0].1.contains("notes.txt changed on disk, and you"));
+
+        ctrl(&mut app, 'r');
+        assert!(app.status_message().unwrap().contains("ctrl+r again"));
+        assert_eq!(on_screen(&app), alarm, "it only asked");
+        ctrl(&mut app, 'r');
+        assert_eq!(text(&app), "theirs");
+        assert!(on_screen(&app).is_empty());
+    }
+
+    #[test]
+    fn saving_over_a_change_outside_asks_in_the_echo_area_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, outside) = app_on_file(dir.path());
+        press(&mut app, "\nmine ");
+        outside("theirs");
+        ctrl(&mut app, 's');
+        assert!(app.status_message().unwrap().contains("ctrl+s again"));
+        assert!(on_screen(&app).is_empty());
+        ctrl(&mut app, 's');
+        assert_eq!(app.status_message(), Some("Saved."));
+
+        // Told before the save, the alarm is over once it is done.
+        press(&mut app, "more ");
+        outside("theirs again");
+        app.check_external_changes();
+        assert_eq!(on_screen(&app).len(), 1);
+        ctrl(&mut app, 's');
+        assert_eq!(on_screen(&app).len(), 1, "it only asked");
+        ctrl(&mut app, 's');
+        assert!(on_screen(&app).is_empty());
+    }
+
+    #[test]
+    fn answers_that_never_reached_the_messages_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = app_on_file(dir.path());
+        app.attach_project(
+            ae_history::ProjectId::discover(dir.path()).unwrap(),
+            dir.path().join("state"),
+        );
+        press(&mut app, "@=");
+        press(&mut app, "@zno\n");
+        let said: Vec<&str> = app
+            .message_history()
+            .iter()
+            .map(|message| message.notice.text.as_str())
+            .collect();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert_eq!(app.status_message(), Some(said[1]));
     }
 }

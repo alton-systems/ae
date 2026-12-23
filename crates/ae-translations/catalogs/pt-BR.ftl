@@ -316,8 +316,8 @@ buffer-reload-confirm = { $name } tem alterações não salvas — { $reload } d
 buffer-reload-ok = Recarregado.
 buffer-reload-already-synced = Já estava sincronizado com o disco.
 buffer-reload-error = Erro ao recarregar: { $error }
-buffer-external-change-pending = { $file } mudou no disco — { $reload } recarrega
-buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado automaticamente
+buffer-external-change-pending = { $file } mudou no disco, e você tem edições não salvas nele
+buffer-external-change-auto-reloaded = { $file } mudou no disco e foi recarregado
 buffer-external-change-reload-failed = { $file } mudou no disco, mas não foi possível recarregar: { $error }
 buffer-undo-none = Nada para desfazer.
 buffer-undo-to-saved-none = Nada para desfazer até o último salvamento.
@@ -607,10 +607,8 @@ history-prune-keys-removed = { $count ->
 # (docs/decisions/0016-i18n.md §2) — isto aqui é só a moldura ao
 # redor.
 check-config-valid = Configuração válida.
-config-warnings-prefix = Aviso(s) na configuração — { $details }
 config-invalid-using-default = Configuração inválida, usando o padrão — { $details }
 key-system-emergency = Teclas de emergência: enter escreve, esc para, p paleta, > linha de comando, ctrl+s salva, ctrl+q sai — o sistema de teclas não carregou: { $details }
-catalog-warnings-prefix = Aviso(s) no catálogo de interface — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,
 # docs/decisions/0024-the-name.md) — each told once.

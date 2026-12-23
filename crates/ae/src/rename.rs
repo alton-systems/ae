@@ -74,13 +74,6 @@ impl Notice {
     }
 }
 
-/// All of `notices` on one line (the echo area has only one), `None`
-/// when there are none.
-pub fn text(catalog: &Catalog, notices: &[Notice]) -> Option<String> {
-    let texts: Vec<String> = notices.iter().map(|notice| notice.text(catalog)).collect();
-    (!texts.is_empty()).then(|| texts.join(" · "))
-}
-
 /// `path` with the home directory as `~`.
 fn shown(path: &Path) -> String {
     match std::env::var_os("HOME").map(|home| path.strip_prefix(home).map(Path::to_path_buf)) {
@@ -346,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn several_notices_fit_one_line() {
+    fn each_notice_names_what_it_is_about() {
         let notices = [
             Notice::Moved {
                 old: "/s/nas".into(),
@@ -357,9 +350,8 @@ mod tests {
                 new: "AE_X".into(),
             },
         ];
-        let line = text(&catalog(), &notices).unwrap();
-        assert!(!line.contains('\n'), "{line}");
-        assert!(line.contains("/s/ae") && line.contains("AE_X"), "{line}");
-        assert_eq!(text(&catalog(), &[]), None);
+        let [moved, variable] = notices.map(|notice| notice.text(&catalog()));
+        assert!(moved.contains("/s/ae"), "{moved}");
+        assert!(variable.contains("AE_X"), "{variable}");
     }
 }

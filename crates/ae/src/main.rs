@@ -52,7 +52,8 @@ use ratatui::crossterm::terminal::{
     supports_keyboard_enhancement,
 };
 
-use app::{App, SharedJournal};
+use app::{App, CONFIG, SharedJournal};
+use notices::Notice;
 
 type Backend = CrosstermBackend<io::Stdout>;
 
@@ -197,9 +198,23 @@ async fn main() -> io::Result<()> {
         },
     );
 
-    let startup_message = config_result
-        .as_ref()
-        .and_then(|result| startup_config_message(&catalog, result));
+    let mut startup = Vec::new();
+    startup.extend(
+        rename::take_untold(renamed)
+            .iter()
+            .map(|told| Notice::info("rename", told.text(&catalog))),
+    );
+    startup.extend(
+        catalog_warnings
+            .iter()
+            .map(|warning| Notice::info("catalog", warning.to_string())),
+    );
+    if let Some(result) = &config_result {
+        startup.extend(config_notices(&catalog, result));
+    }
+    startup.extend(
+        emergency_message(&catalog, &key_system).map(|message| Notice::alarm("keys", message)),
+    );
     let (config, theme, keymap) = match config_result {
         None | Some(Err(_)) => (
             ae_config::Config::default(),
@@ -208,17 +223,6 @@ async fn main() -> io::Result<()> {
         ),
         Some(Ok(loaded)) => (loaded.config, loaded.theme, loaded.keymap),
     };
-    let startup_message = merge_catalog_warnings(&catalog, startup_message, &catalog_warnings);
-    let startup_message = match (emergency_message(&catalog, &key_system), startup_message) {
-        (Some(emergency), Some(message)) => Some(format!("{emergency} · {message}")),
-        (emergency, message) => emergency.or(message),
-    };
-    let renamed = rename::text(&catalog, &rename::take_untold(renamed));
-    let startup_message = match (renamed, startup_message) {
-        (Some(renamed), Some(message)) => Some(format!("{renamed} · {message}")),
-        (renamed, message) => renamed.or(message),
-    };
-
     let layout = keyboard_layout(config.keyboard_layout);
     let start_screen = wants_start_screen(file_argument().is_some(), &config);
     let mut app = App::new(open_document_from_args()?, layout, key_system);
@@ -236,8 +240,8 @@ async fn main() -> io::Result<()> {
     if let Some((project, state_home)) = project {
         app.attach_project(project, state_home);
     }
-    if let Some(message) = startup_message {
-        app.show_startup_message(message);
+    for notice in startup {
+        app.notify(notice);
     }
     // After the project is attached, so the start screen's live line
     // can read the history (docs/keys.md, "Start screen").
@@ -394,40 +398,32 @@ fn emergency_message(catalog: &ae_translations::Catalog, key_system: &KeySystem)
     Some(tr!(catalog, "key-system-emergency", "details" => details))
 }
 
-/// The startup echo-area message for `config_result`
-/// (`ae_config::load`'s own return type), translated through
-/// `catalog` — `None` when there's nothing to say (`Ok` with no
-/// warnings). Same catalog-based rendering as `ae --check-config`
-/// (docs/decisions/0016-i18n.md §2), not `ConfigError`'s own
-/// English-only `Display`.
-fn startup_config_message(
+/// What to tell at startup about `config_result` (`ae_config::load`'s
+/// own return type): one alarm if it was refused, since ae runs on other
+/// settings than yours, or an info for each warning. Same catalog-based
+/// rendering as `ae --check-config` (docs/decisions/0016-i18n.md §2),
+/// not `ConfigError`'s own English-only `Display`.
+fn config_notices(
     catalog: &ae_translations::Catalog,
     config_result: &Result<ae_config::Loaded, Vec<ae_config::ConfigError>>,
-) -> Option<String> {
+) -> Vec<Notice> {
+    let render = |error| config_render::render_config_error(catalog, error);
     match config_result {
-        Ok(loaded) => (!loaded.warnings.is_empty()).then(|| {
-            tr!(
+        Ok(loaded) => loaded
+            .warnings
+            .iter()
+            .map(|warning| Notice::info(CONFIG, render(warning)))
+            .collect(),
+        Err(errors) => {
+            let details: Vec<String> = errors.iter().map(render).collect();
+            let message = tr!(
                 catalog,
-                "config-warnings-prefix",
-                "details" => on_one_line(catalog, &loaded.warnings)
-            )
-        }),
-        Err(errors) => Some(tr!(
-            catalog,
-            "config-invalid-using-default",
-            "details" => on_one_line(catalog, errors)
-        )),
+                "config-invalid-using-default",
+                "details" => details.join("\n")
+            );
+            vec![Notice::alarm(CONFIG, message).about(CONFIG)]
+        }
     }
-}
-
-/// The errors or warnings, for the echo area: one line, " · " between
-/// them (`ae --check-config` gives one a line).
-fn on_one_line(catalog: &ae_translations::Catalog, errors: &[ae_config::ConfigError]) -> String {
-    errors
-        .iter()
-        .map(|error| config_render::render_config_error(catalog, error))
-        .collect::<Vec<_>>()
-        .join(" · ")
 }
 
 /// Resolves and loads the interface catalog (docs/decisions/0016-
@@ -451,35 +447,6 @@ fn load_catalog(
         ae_translations::env_language(lc_all.as_deref(), lc_messages.as_deref(), lang.as_deref());
     let catalog_language = ae_translations::resolve_language(language, env_language);
     ae_translations::Catalog::load(catalog_language, override_dir)
-}
-
-/// Folds `Catalog::load`'s warnings (a broken
-/// `~/.config/ae/i18n/<language>.ftl`, docs/decisions/0016-i18n.md)
-/// into the same startup message `config.toml`/`theme.toml`'s own
-/// warnings already produce — one echo-area message, not two
-/// overwriting each other (`App::show_startup_message` just
-/// replaces `status_message`, it doesn't append).
-fn merge_catalog_warnings(
-    catalog: &ae_translations::Catalog,
-    startup_message: Option<String>,
-    catalog_warnings: &[ae_translations::CatalogWarning],
-) -> Option<String> {
-    if catalog_warnings.is_empty() {
-        return startup_message;
-    }
-    let catalog_message = tr!(
-        catalog,
-        "catalog-warnings-prefix",
-        "details" => catalog_warnings
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    Some(match startup_message {
-        Some(existing) => format!("{existing}\n{catalog_message}"),
-        None => catalog_message,
-    })
 }
 
 /// `ae --mcp`: sobe o servidor MCP (`ae-mcp`) sobre stdio — nunca
@@ -873,6 +840,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::notices::Kind;
 
     #[test]
     fn try_flush_history_desiste_sem_travar_se_o_lock_estiver_ocupado() {
@@ -889,43 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_catalog_warnings_appends_without_dropping_the_existing_message() {
-        let (catalog, warnings) = load_catalog(Some("en"), None);
-        assert!(warnings.is_empty());
-
-        assert_eq!(merge_catalog_warnings(&catalog, None, &[]), None);
-
-        let existing_text = "Config warning(s) — ...";
-        let existing = Some(existing_text.to_string());
-        assert_eq!(
-            merge_catalog_warnings(&catalog, existing.clone(), &[]),
-            existing,
-            "no catalog warnings: the existing message passes through unchanged"
-        );
-
-        let warning = ae_translations::CatalogWarning {
-            file: std::path::PathBuf::from("/home/alguem/.config/ae/i18n/en.ftl"),
-            message: "expected a token".to_string(),
-        };
-        let merged =
-            merge_catalog_warnings(&catalog, None, std::slice::from_ref(&warning)).unwrap();
-        assert!(merged.contains("en.ftl"));
-        assert!(merged.contains("expected a token"));
-
-        let merged_with_existing = merge_catalog_warnings(&catalog, existing, &[warning]).unwrap();
-        assert!(
-            merged_with_existing.contains(existing_text),
-            "the existing message must still be present, not replaced: {merged_with_existing}"
-        );
-        assert!(merged_with_existing.contains("en.ftl"));
-    }
-
-    /// With a pt-BR catalog, both halves of the startup message — a
-    /// fatal error and a non-fatal warning — show the translated
-    /// Portuguese text, not `ConfigError`'s own English-only
-    /// `Display` (docs/decisions/0016-i18n.md §2).
-    #[test]
-    fn several_config_warnings_share_one_line() {
+    fn each_config_warning_is_an_info_and_the_errors_are_one_alarm() {
         let (catalog, _) = load_catalog(Some("en"), None);
         let renamed = |old: &str, new: &str| {
             ae_config::ConfigError::new(
@@ -936,13 +868,20 @@ mod tests {
                 },
             )
         };
-        let message = on_one_line(&catalog, &[renamed("a", "b"), renamed("c", "d")]);
-        assert!(!message.contains('\n'), "{message}");
-        assert_eq!(message.matches(" · ").count(), 1, "{message}");
+        let both = || vec![renamed("a", "b"), renamed("c", "d")];
+        let kinds = |notices: Vec<Notice>| -> Vec<Kind> {
+            assert!(notices.iter().all(|notice| notice.source == "config"));
+            notices.iter().map(|notice| notice.kind).collect()
+        };
+        let mut loaded = ae_config::load(None, None, load_key_system().keymap_source()).unwrap();
+        loaded.warnings = both();
+        let warned = config_notices(&catalog, &Ok(loaded));
+        assert_eq!(kinds(warned), [Kind::Info, Kind::Info]);
+        assert_eq!(kinds(config_notices(&catalog, &Err(both()))), [Kind::Alarm]);
     }
 
     #[test]
-    fn startup_config_message_with_a_pt_br_catalog_is_in_portuguese() {
+    fn config_notices_with_a_pt_br_catalog_are_in_portuguese() {
         let (catalog, warnings) = load_catalog(Some("pt-BR"), None);
         assert!(warnings.is_empty());
 
@@ -953,7 +892,7 @@ mod tests {
                     key: "tabwidth".to_string(),
                 },
             )]);
-        let message = startup_config_message(&catalog, &fatal).expect("erro deveria ter mensagem");
+        let message = config_notices(&catalog, &fatal).remove(0).text;
         assert!(message.contains("Configuração inválida"), "{message:?}");
         assert!(
             message.contains("chave desconhecida: tabwidth"),
@@ -977,9 +916,7 @@ mod tests {
                 user_theme_path: None,
                 project_config_path: None,
             });
-        let message =
-            startup_config_message(&catalog, &with_warning).expect("aviso deveria ter mensagem");
-        assert!(message.contains("Aviso(s) na configuração"), "{message:?}");
+        let message = config_notices(&catalog, &with_warning).remove(0).text;
         assert!(message.contains("cor reservada pra estado"), "{message:?}");
     }
 
