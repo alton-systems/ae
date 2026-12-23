@@ -231,12 +231,15 @@ pub enum SystemAction {
     ListLists,
     /// `* #`: the open windows; choosing one goes to it.
     ListWindows,
+    /// `! >`: puts away the notifications on the screen (docs/
+    /// decisions/0026-placement-notifications-scratchpad.md §3).
+    DismissNotifications,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 21] = [
+    pub(crate) const ALL: [SystemAction; 22] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -258,11 +261,12 @@ impl SystemAction {
         SystemAction::HelpCommand,
         SystemAction::ListLists,
         SystemAction::ListWindows,
+        SystemAction::DismissNotifications,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
     /// do catálogo de interface, docs/decisions/0016-i18n.md §2).
-    pub(crate) fn command_name(&self) -> &'static str {
+    pub fn command_name(&self) -> &'static str {
         match self {
             SystemAction::Save => "save",
             SystemAction::Quit => "quit",
@@ -285,6 +289,7 @@ impl SystemAction {
             SystemAction::HelpCommand => "help-command",
             SystemAction::ListLists => "list-lists",
             SystemAction::ListWindows => "list-windows",
+            SystemAction::DismissNotifications => "dismiss-notifications",
         }
     }
 }
@@ -2056,6 +2061,14 @@ impl Machine {
                 };
                 self.pending = None;
                 match binding {
+                    // "! >" is fine in the review, "! u" isn't: the
+                    // prefix opens, and each key is refused by name.
+                    Some(binding)
+                        if self.state == ModalState::Review
+                            && self.keymap.blocked_in_review(&binding) =>
+                    {
+                        vec![Action::ReviewActionBlocked]
+                    }
                     Some(binding) => {
                         let repeats = rearms && matches!(binding, Binding::Action(_));
                         let actions = self.run_binding(binding);
@@ -2396,13 +2409,14 @@ mod tests {
                 | SystemAction::Help
                 | SystemAction::HelpCommand
                 | SystemAction::ListLists
-                | SystemAction::ListWindows => {}
+                | SystemAction::ListWindows
+                | SystemAction::DismissNotifications => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 21);
+        assert_eq!(SystemAction::ALL.len(), 22);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -3041,8 +3055,14 @@ mod tests {
             press(&mut machine, "ESC");
             machine.enter_review();
         }
-        // Scrolling is fine.
+        // Scrolling is fine, and so are the notifications, which share
+        // "!" with redo.
         assert_eq!(press(&mut machine, "p k"), vec![Action::HalfPageDown]);
+        assert_eq!(press(&mut machine, "! u"), [Action::ReviewActionBlocked]);
+        assert_eq!(
+            press(&mut machine, "! >"),
+            [Action::System(SystemAction::DismissNotifications)]
+        );
     }
 
     #[test]

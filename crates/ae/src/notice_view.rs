@@ -309,7 +309,7 @@ mod tests {
         fn agent(&mut self) {
             let text = "4 files changed, 6 hunks";
             let notice = Notice::info("claude-code", text).by_ai();
-            self.notify(notice.action("list-hunks"), "14:32");
+            self.notify(notice.action("review-open"), "14:32");
         }
 
         fn alarm(&mut self) {
@@ -415,7 +415,7 @@ mod tests {
             assert!(!drawn.contains('╭'));
             drawn.lines().last().unwrap().to_string()
         };
-        let agent = "claude-code: 4 files changed, 6 hunks · * h";
+        let agent = "claude-code: 4 files changed, 6 hunks · @ h";
         assert_eq!(last(&mut screen), agent);
         screen.app.set_status_message("Saved.");
         assert_eq!(last(&mut screen), "Saved.");
