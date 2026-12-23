@@ -1,0 +1,14 @@
+# journal-authors-known (seed 1798061080802)
+#   " wrote <" is in the journal as an edit by None (external-change)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"two","does":{"refused-edit":"a.txt"}}}
+{"agent":{"session":"two","does":{"begin-edit":{"file":"a.txt","text":""}}}}
+{"agent":{"session":"two","does":"end-edit"}}
+{"open-and-close":"help"}
+{"disk":{"file":"a.txt","text":"o"}}
+{"wait":144000000}
+{"wait":1000}
+{"key":"C-s"}
+{"key":"C-s"}
+{"agent":{"session":"two","does":{"begin-edit":{"file":"a.txt","text":" wrote <"}}}}
+{"wait":9966}
