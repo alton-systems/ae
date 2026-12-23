@@ -268,7 +268,6 @@ config-error-window-rule-no-buffer-or-kind = window_rule: missing buffer or kind
 config-error-window-rule-missing-open = window_rule: missing open
 config-error-window-rule-missing-edge = window_rule: open = "side" needs edge, "left" or "right"
 config-error-window-rule-unused-field = window_rule: open = "{ $open }" has no use for { $field }
-config-error-window-rule-not-available-yet = window_rule: open = "{ $open }" is not available yet
 config-error-window-rule-review-in-scratchpad = window_rule: the review can't go to the scratchpad
 config-error-window-rule-never-matches = window_rule: this rule never matches — the one on line { $line } already takes its buffers
 

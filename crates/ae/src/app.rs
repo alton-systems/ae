@@ -14846,6 +14846,68 @@ mod tests {
         );
     }
 
+    /// Closes the review of [`app_with_review_open`] and gives it this
+    /// rule, for the next time it opens.
+    fn with_review_rule(app: &mut App, open: &str) {
+        app.press_keys("ESC");
+        let source = format!("[[window_rule]]\nbuffer = \"*review*\"\nopen = \"{open}\"\n");
+        let parsed = ae_config::parse_window_rules("config.toml".as_ref(), &source);
+        app.config.window_rules = parsed.expect("a valid rule").rules;
+    }
+
+    #[test]
+    fn a_floating_review_goes_to_the_window_it_was_opened_from() {
+        let (mut app, code, path, _project, _state) = app_with_review_open();
+        with_review_rule(&mut app, "float");
+        app.press_keys("/ ;");
+        let origin = app.active_window;
+        app.press_keys("@ h");
+        let review = app.active_window;
+        assert!(app.arrangement.floating(review).is_some());
+        assert_eq!(app.modal.state(), ModalState::Review);
+
+        move_cursor_to_hunk(&mut app, 0);
+        app.press_keys("g h");
+        let file = |app: &App, id| app.buffer_display_name_for_window(id);
+        assert_eq!(file(&app, origin), path.to_string_lossy());
+        assert_eq!(app.active_window, review, "the review keeps the focus");
+
+        // That window is gone: the first of the splits.
+        app.close_window_by_id(origin);
+        app.press_keys("g h");
+        assert_eq!(file(&app, code), path.to_string_lossy());
+        assert_eq!(app.windows.len(), 2);
+
+        app.press_keys("ESC");
+        assert!(app.review.is_none());
+        assert!(app.arrangement.floating.is_empty());
+        assert_eq!(app.active_window, code);
+    }
+
+    #[test]
+    fn the_review_never_goes_to_the_scratchpad() {
+        let (mut app, code, _path, _project, _state) = app_with_review_open();
+        let before = app.arrangement.clone();
+        app.press_keys("# S");
+        let refused = app.catalog.get("scratchpad-review-refused");
+        assert_eq!(app.status_message(), Some(refused.as_str()));
+        assert_eq!(app.arrangement, before);
+        assert!(app.review.is_some());
+
+        // Nor by opening where you are, when that is the scratchpad.
+        with_review_rule(&mut app, "here");
+        app.run_command("help");
+        app.press_keys("# S # s");
+        assert_ne!(app.active_window, code);
+        app.press_keys("@ h");
+        assert_eq!(app.active_window, code);
+        assert!(app.is_review_buffer_for_window(code));
+        assert_eq!(app.modal.state(), ModalState::Review);
+        app.press_keys("# s ESC # 1");
+        assert_eq!(app.active_window, code);
+        assert!(app.review.is_some(), "Esc in the note is only Esc");
+    }
+
     // docs/decisions/0015-windows.md §5 (PR 2) — review in its own split.
 
     /// Minimal fixture for the tests below: one AI edit to `a.txt`,

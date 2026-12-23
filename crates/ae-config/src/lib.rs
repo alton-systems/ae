@@ -23,6 +23,6 @@ pub use loader::{Loaded, load};
 pub use paths::{config_home, project_config_path, user_config_dir};
 pub use theme::{RESERVED_STATE_COLORS, STATE_SCOPES, Style, Theme};
 pub use window_rules::{
-    BufferKind, Edge, ParsedRules, RulePlace, RuleTarget, SplitSide, WindowRule,
+    BufferKind, Edge, FloatSize, ParsedRules, RulePlace, RuleTarget, SplitSide, WindowRule,
     builtin_window_rules, parse_window_rules,
 };

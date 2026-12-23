@@ -253,7 +253,6 @@ config-error-window-rule-no-buffer-or-kind = window_rule: falta buffer ou kind
 config-error-window-rule-missing-open = window_rule: falta open
 config-error-window-rule-missing-edge = window_rule: open = "side" precisa de edge, "left" ou "right"
 config-error-window-rule-unused-field = window_rule: open = "{ $open }" não usa { $field }
-config-error-window-rule-not-available-yet = window_rule: open = "{ $open }" ainda não está disponível
 config-error-window-rule-review-in-scratchpad = window_rule: a revisão não pode ir para o scratchpad
 config-error-window-rule-never-matches = window_rule: esta regra nunca vale — a da linha { $line } já pega os buffers dela
 

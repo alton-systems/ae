@@ -280,11 +280,6 @@ source = "p.ashl"
                 "buffer = \"*outline*\"\nopen = \"flaot\"".into(),
                 "package.toml:11:8",
             ),
-            (
-                open,
-                "buffer = \"*outline*\"\nopen = \"float\"".into(),
-                "not available yet",
-            ),
         ] {
             let err = manifest(effects, &rule).unwrap_err();
             assert!(err.contains(said), "{rule}: {err}");

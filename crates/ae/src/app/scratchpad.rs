@@ -202,7 +202,6 @@ mod tests {
     use ratatui::layout::Rect;
 
     use super::*;
-    use crate::window::Direction;
 
     const SCREEN: Rect = Rect::new(0, 0, 100, 30);
 
@@ -647,12 +646,133 @@ mod tests {
         assert_eq!(active(&app), "[no name]");
     }
 
+    /// Gives `app` these `[[window_rule]]`s: a buffer and what its rule
+    /// says.
+    fn with_rules(app: &mut App, rules: &[(&str, &str)]) {
+        let source: String = rules
+            .iter()
+            .map(|(buffer, rest)| format!("[[window_rule]]\nbuffer = \"{buffer}\"\n{rest}\n"))
+            .collect();
+        let parsed = ae_config::parse_window_rules("config.toml".as_ref(), &source);
+        app.config.window_rules = parsed.expect("valid window rules").rules;
+    }
+
+    fn size(app: &App) -> (u8, u8) {
+        let floating = app.arrangement.floating(app.active_window);
+        floating.map(|f| (f.width, f.height)).expect("it floats")
+    }
+
     #[test]
-    fn a_direction_from_one_floating_window_to_none_goes_back() {
-        let mut app = app(&["one"]);
-        send(&mut app, "*one*");
+    fn a_rule_opens_a_buffer_over_the_layout_until_it_closes() {
+        let mut app = app(&[]);
+        with_rules(&mut app, &[("*help*", "open = \"float\"\nwidth = 70")]);
+        app.press_keys("/ ;");
+        let (before, you) = (app.arrangement.clone(), app.active_window);
+        app.run_command("help");
+        assert_eq!(on_screen(&app), ["[no name]", "[no name]", "*help*"]);
+        assert_eq!(app.arrangement.tree, before.tree);
+        assert_eq!(size(&app), (70, 60), "the options' height");
+
+        // Already on screen: focused, not opened again.
+        app.press_keys("# 1");
+        app.run_command("help");
+        assert_eq!(on_screen(&app).len(), 3);
+        assert_eq!(active(&app), "*help*");
+        // It isn't the scratchpad's.
+        app.press_keys("# 2 # s");
+        assert_eq!(app.active_window, you);
+
+        app.press_keys("# 3 # q q");
+        assert_eq!(app.arrangement, before);
+        assert_eq!(app.active_window, you);
+        app.run_command("help");
+        app.press_keys("# 1 # q !");
+        assert_eq!(on_screen(&app), ["[no name]"]);
+        assert_eq!(app.windows.len(), 1);
+    }
+
+    #[test]
+    fn a_floating_window_sent_to_the_scratchpad_goes_there_itself() {
+        let mut app = app(&[]);
+        with_rules(&mut app, &[("*help*", "open = \"float\"\nwidth = 70")]);
+        app.run_command("help");
+        let window = app.active_window;
+        app.press_keys("k k # S");
+        assert_eq!(on_screen(&app), ["[no name]"]);
         app.press_keys("# s");
-        app.focus_window(Direction::Up);
-        assert_eq!(active(&app), "[no name]");
+        assert_eq!(app.active_window, window);
+        assert_eq!(size(&app), (70, 60));
+    }
+
+    #[test]
+    fn a_rule_sends_a_buffer_to_the_scratchpad_and_shows_it() {
+        let mut app = app(&["one"]);
+        with_rules(
+            &mut app,
+            &[
+                ("*help*", "open = \"scratchpad\"\nheight = 80"),
+                ("*sponsor*", "open = \"scratchpad\""),
+            ],
+        );
+        let text = app.active_window;
+        app.run_command("help");
+        assert_eq!(on_screen(&app), ["[no name]", "*help*"]);
+        assert_eq!(size(&app), (60, 80));
+        // The next one takes its place on screen, and hiding still goes
+        // back to your window.
+        app.run_command("sponsor");
+        assert_eq!(on_screen(&app), ["[no name]", "*sponsor*"]);
+        app.press_keys("# s");
+        assert_eq!(app.active_window, text);
+        app.press_keys("# s");
+        assert_eq!(active(&app), "*help*");
+        app.press_keys("# s");
+
+        // Asked for by name, it shows there, not the next in the line.
+        app.run_command("help");
+        assert_eq!(on_screen(&app), ["[no name]", "*help*"]);
+        assert_eq!(app.arrangement.floating.len(), 2);
+    }
+
+    #[test]
+    fn a_buffer_the_scratchpad_holds_opens_there_whatever_its_rule() {
+        let mut app = app(&[]);
+        with_rules(&mut app, &[("*help*", "open = \"below\"")]);
+        app.run_command("help");
+        app.press_keys("# S");
+        app.run_command("help");
+        let window = app.active_window;
+        assert!(app.arrangement.floating(window).is_some());
+        assert_eq!(active(&app), "*help*");
+    }
+
+    #[test]
+    fn a_split_from_a_floating_window_divides_the_one_you_came_from() {
+        let mut app = app(&[]);
+        with_rules(
+            &mut app,
+            &[
+                ("*help*", "open = \"float\""),
+                ("*sponsor*", "open = \"below\""),
+            ],
+        );
+        app.press_keys("/ ;");
+        let right = app.active_window;
+        app.run_command("help");
+        let floating = app.active_window;
+        app.run_command("sponsor");
+        let below = app.active_window;
+        assert_eq!(app.arrangement.tree.sibling(right), Some(below));
+        app.press_keys("# q q");
+        assert_eq!(app.active_window, floating, "back where you came from");
+    }
+
+    #[test]
+    fn closing_the_buffer_of_a_rules_float_gives_the_window_another() {
+        let mut app = app(&[]);
+        with_rules(&mut app, &[("*help*", "open = \"float\"")]);
+        app.run_command("help");
+        app.run_command("close-buffer");
+        assert_eq!(on_screen(&app), ["[no name]", "[no name]"]);
     }
 }

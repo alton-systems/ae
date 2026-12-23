@@ -3,10 +3,13 @@
 //! Every such buffer goes through [`App::open_buffer`]; a buffer you
 //! choose (`* b`, `Alt+b`, `Ctrl+o`) never does.
 
-use ae_config::{BufferKind, Edge, RulePlace, SplitSide, WindowRule};
+use ae_config::{BufferKind, Edge, FloatSize, RulePlace, SplitSide, WindowRule};
+use ae_text::Cursors;
 
 use super::{App, BufferUid};
-use crate::window::{Axis, Placed, Placement, SideWindow, Window, WindowId};
+use crate::window::{
+    Axis, FloatKind, Floating, Placed, Placement, SideWindow, View, Window, WindowId,
+};
 
 /// What [`App::open_buffer`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,25 +27,30 @@ const MIN_SPLIT_ROWS: u16 = 5;
 
 impl App {
     /// Shows the buffer `uid`, which a command opened. A window that
-    /// already shows it comes first; otherwise the first rule that
-    /// matches says where it goes, and with none, the active window.
+    /// already shows it comes first, then the scratchpad, if it is
+    /// there; otherwise the first rule that matches says where it goes,
+    /// and with none, the active window.
     /// `None` if there is no such buffer.
     pub(super) fn open_buffer(&mut self, uid: BufferUid) -> Option<Opened> {
         let index = self.buffer_index_by_uid(uid)?;
-        let origin = self.active_window;
+        let mut origin = self.active_window;
         let rule = self.window_rule_for(index);
         let (place, mut focus) = match rule {
             Some(rule) => (rule.place, rule.focus),
             None => (RulePlace::Here, true),
         };
-        let window = match self.window_showing(index) {
-            Some(window) => {
+        let window = match (self.window_showing(index), self.in_scratchpad(index)) {
+            (Some(window), _) => {
                 if focus {
                     self.come_from_here(window);
                 }
                 window
             }
-            None => {
+            (None, Some(held)) => {
+                self.show_in_scratchpad(held);
+                held
+            }
+            (None, None) => {
                 let placed = match place {
                     RulePlace::Here => None,
                     RulePlace::Split { side, size, share } => {
@@ -52,9 +60,19 @@ impl App {
                         }
                     }
                     RulePlace::Side { edge, columns } => self.open_in_side(index, edge, columns),
+                    RulePlace::Float(size) => Some(self.open_floating(index, size, false)),
+                    RulePlace::Scratchpad(size) => Some(self.open_floating(index, size, true)),
                 };
                 placed.unwrap_or_else(|| {
                     focus = true;
+                    // The review never goes to the scratchpad.
+                    let here = self.arrangement.floating(self.active_window);
+                    if self.buffers[index].kind == Some(BufferKind::Review)
+                        && here.is_some_and(Floating::in_scratchpad)
+                    {
+                        origin = self.window_to_split();
+                        self.set_active_window(origin);
+                    }
                     self.open_here(uid)
                 })
             }
@@ -305,6 +323,39 @@ impl App {
             Edge::Right => SplitSide::Right,
         };
         self.open_in_split(index, side, 50, None)
+    }
+
+    /// A window of its own for the buffer, over the others: until it
+    /// closes, or in the scratchpad.
+    fn open_floating(&mut self, index: usize, size: FloatSize, scratchpad: bool) -> WindowId {
+        let buffer = &self.buffers[index];
+        let mut window = Window::new(index);
+        window.set_view(View {
+            cursors: Cursors::single(buffer.last_cursor),
+            scroll: buffer.last_scroll,
+            scroll_left: buffer.last_scroll_left,
+        });
+        window.placed = Some(Placed {
+            share: None,
+            origin: self.active_window,
+            how: Placement::Created,
+        });
+        let window = self.windows.insert(window);
+        self.arrangement.floating.push(Floating {
+            window,
+            width: size.width.unwrap_or(self.config.scratchpad_width),
+            height: size.height.unwrap_or(self.config.scratchpad_height),
+            origin: self.active_window,
+            kind: if scratchpad {
+                FloatKind::Scratchpad { shown: false }
+            } else {
+                FloatKind::Rule
+            },
+        });
+        if scratchpad {
+            self.show_in_scratchpad(window);
+        }
+        window
     }
 
     /// The window a rule's split divides: the active one or, from a side
