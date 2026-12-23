@@ -92,6 +92,16 @@ dependência fora dessa lista não passa o CI; discuta antes de abrir o
 PR se precisar de uma licença que não está lá (ex.: AGPL — ver
 `docs/decisions/0012-licenca-gpl.md`, "o que não é automático").
 
+## New state goes into the fuzzer
+
+The fuzzer (`docs/fuzzing.md`) does random things to the whole App and
+checks what must always be true. It only finds bugs in what it knows
+about, so whatever gives ae something new to be in or to react to goes
+into its actions and invariants in the same pull request: a kind of
+input, a place for windows, a mode, an agent event, a list, a kind of
+notification, or any other new state. A bug it finds is committed with
+its regression file.
+
 ## O resto do fluxo
 
 Ver `CLAUDE.md` pelas regras de trabalho deste repositório — uma
