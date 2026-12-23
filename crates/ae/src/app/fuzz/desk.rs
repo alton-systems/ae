@@ -361,6 +361,11 @@ impl Desk {
         }
     }
 
+    /// How many edits have a record from before them.
+    fn pending(&self) -> usize {
+        ae_history::count_pending(&self.history_dir()).unwrap()
+    }
+
     fn edit_id(&mut self) -> String {
         self.edits += 1;
         format!("edit {}", self.edits)
@@ -368,9 +373,16 @@ impl Desk {
 
     fn begin_edit(&mut self, session: &str, file: &str, text: &str) {
         let id = self.edit_id();
+        let pending = self.pending();
         self.tool_hook("pre-tool-use", session, &id, file);
+        let recorded = self.pending() > pending;
         let path = self.project().join(file);
         self.writers.wrote(&path, Some(text), Some(session));
+        // The file wasn't text: with no record from before the edit nothing
+        // proves whose it is (ADR 0009 §5), and ae waits for no hook.
+        if !recorded {
+            self.writers.may_be(text, None);
+        }
         self.write_over_begun(file, text);
         self.write(file, text.as_bytes());
         self.begun.push(Begun {
@@ -386,13 +398,12 @@ impl Desk {
         let Begun {
             session, id, file, ..
         } = edit;
-        let pending = || ae_history::count_pending(&self.history_dir()).unwrap();
-        let before = pending();
+        let before = self.pending();
         self.tool_hook("post-tool-use", &session, &id, &file);
         // Without the record from before the edit nothing proves whose it
         // is (ADR 0009 §5): the history was deleted meanwhile, or a day
         // went by.
-        if pending() == before {
+        if self.pending() == before {
             self.writers.anyone_wrote(&self.project().join(&file));
         }
     }
