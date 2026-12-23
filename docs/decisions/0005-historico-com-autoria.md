@@ -647,3 +647,12 @@ does:
 - **Originals are kept.** §4 restores a file first touched after a
   checkpoint from its original, but the collection of orphan objects
   (§5) only looked at the checkpoints, so it deleted that text.
+- **Over the size limit, only as many checkpoints go as it takes.** The
+  orphan objects were collected once, at the end, so removing a
+  checkpoint seemed to free nothing and every automatic one went. They
+  are now collected after each removal, before measuring again.
+- **The current agent session's checkpoint never goes**, whatever the
+  count or the size: the review of what the agent is doing starts from
+  it. Nothing records that a session ended, so "current" is the last
+  session to start and the last one to change a file, which differ when
+  an older session is resumed or two run at once.

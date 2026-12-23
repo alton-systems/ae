@@ -140,10 +140,10 @@ pub struct CreatedCheckpoint {
 pub struct PruneReport {
     pub removed_checkpoints: Vec<String>,
     pub removed_objects: usize,
-    /// `true` se o limite de tamanho total ainda estava excedido
-    /// depois de remover todos os automáticos — nenhum nomeado é
-    /// removido só por pressão de espaço (docs/decisions/0005 §5).
-    pub stopped_due_to_named_only: bool,
+    /// The total size is still over the limit with every checkpoint
+    /// that may go gone: only named ones and the current session's are
+    /// left (docs/decisions/0005 §5).
+    pub still_over_limit: bool,
 }
 
 pub(crate) fn objects_dir(history_dir: &Path) -> PathBuf {
@@ -764,45 +764,43 @@ pub fn prune_with_limits(
     let mut manifests = list(history_dir)?;
     let mut removed_checkpoints = Vec::new();
 
+    let current = current_session_checkpoints(history_dir, &manifests)?;
+    let removable = |m: &CheckpointManifest| m.automatic && !current.contains(&m.id);
+
     // 1. Retenção por quantidade: os automáticos mais antigos, além
     //    dos `max_automatic` mais recentes, são os primeiros candidatos.
-    let automatic_indices: Vec<usize> = manifests
+    let automatic = manifests.iter().filter(|m| m.automatic).count();
+    let excess: Vec<String> = manifests
         .iter()
-        .enumerate()
-        .filter(|(_, m)| m.automatic)
-        .map(|(i, _)| i)
+        .filter(|m| removable(m))
+        .take(automatic.saturating_sub(max_automatic))
+        .map(|m| m.id.clone())
         .collect();
-    if automatic_indices.len() > max_automatic {
-        let excess = automatic_indices.len() - max_automatic;
-        for &idx in &automatic_indices[..excess] {
-            removed_checkpoints.push(manifests[idx].id.clone());
-        }
-    }
-    remove_checkpoints(history_dir, &mut manifests, &removed_checkpoints)?;
+    remove_checkpoints(history_dir, &mut manifests, &excess)?;
+    removed_checkpoints.extend(excess);
 
     // 2. Limite de tamanho total: enquanto exceder, remove o
-    //    automático mais antigo restante; para e avisa se só
-    //    restarem nomeados.
-    let mut stopped_due_to_named_only = false;
-    loop {
-        if dir_size(history_dir)? <= max_total_bytes {
-            break;
-        }
-        let Some(idx) = manifests.iter().position(|m| m.automatic) else {
-            stopped_due_to_named_only = true;
+    //    automático mais antigo restante; para e avisa se não sobrar
+    //    nenhum que possa sair. The objects nothing references go
+    //    before each measure: a checkpoint's own size is almost all in
+    //    them, so without that removing one seems to free nothing.
+    let mut removed_objects = garbage_collect_objects(history_dir, &manifests)?;
+    let mut still_over_limit = false;
+    while dir_size(history_dir)? > max_total_bytes {
+        let Some(id) = manifests
+            .iter()
+            .find(|m| removable(m))
+            .map(|m| m.id.clone())
+        else {
+            still_over_limit = true;
             break;
         };
-        let id = manifests[idx].id.clone();
         remove_checkpoints(history_dir, &mut manifests, std::slice::from_ref(&id))?;
         removed_checkpoints.push(id);
+        removed_objects += garbage_collect_objects(history_dir, &manifests)?;
     }
 
-    // 3. Objetos órfãos: nada referenciado por nenhum manifesto
-    //    sobrevivente. A file's last save and its original count as
-    //    references too.
-    let removed_objects = garbage_collect_objects(history_dir, &manifests)?;
-
-    // 4. Journal e journal de permissões: só entradas mais novas que
+    // 3. Journal e journal de permissões: só entradas mais novas que
     //    o checkpoint mais antigo ainda vivo (nomeado ou automático) —
     //    mesma regra de corte pros dois.
     if let Some(oldest) = manifests.iter().map(|m| m.created_at).min() {
@@ -813,8 +811,33 @@ pub fn prune_with_limits(
     Ok(PruneReport {
         removed_checkpoints,
         removed_objects,
-        stopped_due_to_named_only,
+        still_over_limit,
     })
+}
+
+/// The checkpoints of the agent sessions that may still be going on,
+/// which pruning never removes: a review of the session starts from
+/// there. Nothing records that a session ended, so these are the last
+/// one to start and the last one to change a file (an older session
+/// resumed, or two at once).
+fn current_session_checkpoints(
+    history_dir: &Path,
+    manifests: &[CheckpointManifest],
+) -> io::Result<HashSet<String>> {
+    let last_started = manifests.iter().rev().find(|m| m.is_session_start());
+    let entries = read_entries(&journal_path(history_dir))?;
+    let last_author = entries
+        .iter()
+        .rev()
+        .map(|entry| &entry.author)
+        .find(|author| matches!(author, Author::Ai { .. }));
+    let last_active =
+        last_author.and_then(|author| manifests.iter().find(|m| m.is_session_start_of(author)));
+    Ok(last_started
+        .into_iter()
+        .chain(last_active)
+        .map(|m| m.id.clone())
+        .collect())
 }
 
 fn remove_checkpoints(
@@ -1298,7 +1321,7 @@ mod tests {
 
         let report = prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, 1).unwrap();
 
-        assert!(report.stopped_due_to_named_only);
+        assert!(report.still_over_limit);
         assert_eq!(
             list(dir.path()).unwrap().len(),
             1,
@@ -1374,6 +1397,50 @@ mod tests {
 
         let kept = |text: &str| read_object(dir.path(), &hash_bytes(text.as_bytes())).is_ok();
         assert_eq!([kept("a1"), kept("a2"), kept("b1")], [false, true, true]);
+    }
+
+    #[test]
+    fn pruning_by_size_removes_only_as_many_checkpoints_as_it_takes() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, letter) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+            let files = [file("a.txt", &letter.repeat(100_000))];
+            automatic_checkpoint_com_conteudo(dir.path(), letter, 100 + i as u64, &files);
+        }
+
+        let report = prune_with_limits(dir.path(), 20, 350_000).unwrap();
+
+        assert_eq!(report.removed_checkpoints, ["100-a", "101-b"]);
+        assert!(!report.still_over_limit);
+    }
+
+    #[test]
+    fn pruning_never_removes_the_current_sessions_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let resumed = session("claude-code", "resumed");
+        for (author, now) in [
+            (resumed.clone(), 100),
+            (session("claude-code", "over"), 200),
+            (session("claude-code", "latest"), 300),
+        ] {
+            let files = one_file(&format!("text at {now}"));
+            create_session_start(dir.path(), author, now, &files).unwrap();
+        }
+        automatic_checkpoint(dir.path(), "newer", 400);
+        let mut journal = Journal::open(dir.path()).unwrap();
+        journal
+            .record(500, resumed, "edit", "/p/a.txt", 0, 0, "", "x")
+            .unwrap();
+        journal.flush(500).unwrap();
+
+        let report = prune_with_limits(dir.path(), 0, 1).unwrap();
+
+        let left: Vec<u64> = list(dir.path())
+            .unwrap()
+            .iter()
+            .map(|m| m.created_at)
+            .collect();
+        assert_eq!(left, [100, 300]);
+        assert!(report.still_over_limit);
     }
 
     #[test]
