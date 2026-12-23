@@ -513,6 +513,10 @@ pub struct Arrangement {
     /// The columns on the screen's edges, outside the splits.
     pub left: Option<SideWindow>,
     pub right: Option<SideWindow>,
+    /// The windows over all of these; the last is on top. The hidden
+    /// ones of the scratchpad are here too, and their order is the
+    /// line they wait in: the first is the next to show.
+    pub floating: Vec<Floating>,
 }
 
 /// A column on an edge, as tall as the windows' area.
@@ -520,6 +524,49 @@ pub struct Arrangement {
 pub struct SideWindow {
     pub window: WindowId,
     pub columns: u16,
+}
+
+/// A window over the others, outside the splits
+/// (docs/decisions/0026-placement-notifications-scratchpad.md §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Floating {
+    pub window: WindowId,
+    /// Its size, in percent of the windows' area.
+    pub width: u8,
+    pub height: u8,
+    /// Where focus goes when it closes or hides.
+    pub origin: WindowId,
+    pub kind: FloatKind,
+}
+
+#[allow(dead_code)] // Until something opens one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatKind {
+    /// Opened by a rule: on screen until it closes.
+    Rule,
+    /// In the scratchpad, where it can also be hidden.
+    Scratchpad { shown: bool },
+}
+
+impl Floating {
+    pub fn is_shown(&self) -> bool {
+        self.kind != FloatKind::Scratchpad { shown: false }
+    }
+
+    /// Its box, centred within `area`; all of it on a `small` screen.
+    fn rect(&self, area: Rect, small: bool) -> Rect {
+        if small {
+            return area;
+        }
+        let part = |of: u16, percent: u8| (u32::from(of) * u32::from(percent) / 100) as u16;
+        let (width, height) = (part(area.width, self.width), part(area.height, self.height));
+        Rect {
+            x: area.x + (area.width - width) / 2,
+            y: area.y + (area.height - height) / 2,
+            width,
+            height,
+        }
+    }
 }
 
 /// The least the splits keep for a side column to open, and to keep its
@@ -544,11 +591,21 @@ impl Arrangement {
             tree: WindowTree::leaf(window),
             left: None,
             right: None,
+            floating: Vec::new(),
         }
     }
 
-    /// Every window in the layout, as `tiled_rects` lists them.
+    /// Every window on screen: the ones in the layout, then the
+    /// floating ones from the bottom up. Never a hidden one.
     pub fn window_ids(&self) -> Vec<WindowId> {
+        let mut ids = self.tiled_ids();
+        let shown = self.floating.iter().filter(|floating| floating.is_shown());
+        ids.extend(shown.map(|floating| floating.window));
+        ids
+    }
+
+    /// Every window in the layout, as `tiled_rects` lists them.
+    pub fn tiled_ids(&self) -> Vec<WindowId> {
         let side = |side: &Option<SideWindow>| side.map(|side| side.window);
         side(&self.left)
             .into_iter()
@@ -595,7 +652,35 @@ impl Arrangement {
                 return true;
             }
         }
+        if self.floating(window).is_some() {
+            self.floating.retain(|floating| floating.window != window);
+            return true;
+        }
         self.tree.remove(window)
+    }
+
+    /// `window` as a floating one, hidden or not. `None` if it is in the
+    /// layout.
+    pub fn floating(&self, window: WindowId) -> Option<&Floating> {
+        self.floating.iter().find(|f| f.window == window)
+    }
+
+    /// The floating windows on screen, with their boxes within `area`,
+    /// from the bottom up.
+    pub fn floating_rects(&self, area: Rect, small: bool) -> Vec<(WindowId, Rect)> {
+        self.floating
+            .iter()
+            .filter(|floating| floating.is_shown())
+            .map(|floating| (floating.window, floating.rect(area, small)))
+            .collect()
+    }
+
+    /// Every window on screen with its place within `area`.
+    #[allow(dead_code)] // Until the windows' numbers use it.
+    pub fn visible_rects(&self, area: Rect, small: bool) -> Vec<(WindowId, Rect)> {
+        let mut rects = self.tiled_rects(area);
+        rects.extend(self.floating_rects(area, small));
+        rects
     }
 
     /// Every window in the layout, sides included, with its place
@@ -985,6 +1070,41 @@ mod tests {
     fn toggle_split_axis_of_the_only_window_is_a_no_op() {
         let mut tree = WindowTree::leaf(WindowId(0));
         assert!(!tree.toggle_split_axis(WindowId(0)));
+    }
+
+    fn floating(window: u64, kind: FloatKind) -> Floating {
+        Floating {
+            window: WindowId(window),
+            width: 60,
+            height: 50,
+            origin: WindowId(0),
+            kind,
+        }
+    }
+
+    #[test]
+    fn a_floating_window_is_centred_over_a_layout_it_changes_nothing_in() {
+        let area = Rect::new(0, 1, 100, 30);
+        let mut arrangement = Arrangement::only(WindowId(0));
+        let before = arrangement.tiled_rects(area);
+        arrangement.floating.push(floating(5, FloatKind::Rule));
+        let hidden = FloatKind::Scratchpad { shown: false };
+        arrangement.floating.push(floating(6, hidden));
+
+        assert_eq!(arrangement.tiled_rects(area), before);
+        let boxed = (WindowId(5), Rect::new(20, 8, 60, 15));
+        assert_eq!(arrangement.floating_rects(area, false), [boxed]);
+        assert_eq!(
+            arrangement.visible_rects(area, true),
+            [(WindowId(0), area), (WindowId(5), area)],
+            "a small screen gives it everything"
+        );
+        assert_eq!(arrangement.window_ids(), [WindowId(0), WindowId(5)]);
+
+        assert!(!arrangement.remove(WindowId(0)), "still the last split");
+        assert!(arrangement.remove(WindowId(5)));
+        assert!(arrangement.remove(WindowId(6)), "hidden ones close too");
+        assert_eq!(arrangement, Arrangement::only(WindowId(0)));
     }
 
     fn side(window: u64, columns: u16) -> Option<SideWindow> {
