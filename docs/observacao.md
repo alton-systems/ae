@@ -213,12 +213,12 @@ desta etapa.
 
 ## Pruning
 
-Once a day at most, a `SessionStart` also prunes the project's history:
+Once a day at most, a `SessionStart` also starts `ae history prune`:
 of the automatic checkpoints it leaves the 20 newest, and fewer if they
 take over 500 MiB; never a named one, nor that of a session still open.
 Texts nothing uses any more go with them, and the journal's entries from
 before the oldest checkpoint, except what you had typed and not saved.
-The agent waits for it, 5 seconds at most.
+It runs on its own; the agent doesn't wait for it.
 
 ae says it in one line of `* >`, already read, if it was open. To prune
 now, run `ae history prune` in the project.

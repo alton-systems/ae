@@ -8,12 +8,20 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ae_history::{Author, Evidence};
 use serde_json::{Value, json};
 
+/// Already pruned today: a session start leaves no process running after
+/// the test.
 fn history_dir_for(project_dir: &Path, state_home: &Path) -> PathBuf {
+    let history_dir = unpruned_history_dir_for(project_dir, state_home);
+    assert!(ae_history::claim_daily_prune(&history_dir, ae_history::now_unix()).unwrap());
+    history_dir
+}
+
+fn unpruned_history_dir_for(project_dir: &Path, state_home: &Path) -> PathBuf {
     let canonical = project_dir.canonicalize().expect("canonicalizar projeto");
     let project = ae_history::ProjectId::discover(&canonical).expect("descobrir projeto");
     project
@@ -154,33 +162,84 @@ fn automatic_checkpoints(history_dir: &Path, count: u64) {
     }
 }
 
+/// Tries `done` until it gives something, for 10 seconds.
+fn wait_for<T>(what: &str, done: impl Fn() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(value) = done() {
+            return value;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn start_session(project_dir: &Path, state_home: &Path, session: &str) {
+    let payload = json!({ "session_id": session, "cwd": project_dir });
+    let run = run_hook("session-start", project_dir, state_home, &payload);
+    assert!(run.status.success());
+    assert_eq!(run.stdout, "");
+}
+
 #[test]
-fn a_session_start_prunes_the_history_once_a_day_and_says_nothing() {
+fn a_session_start_has_the_history_pruned_once_a_day() {
     let project_dir = tempfile::tempdir().expect("temp directory");
     let state_home = tempfile::tempdir().expect("temp directory");
-    let history_dir = history_dir_for(project_dir.path(), state_home.path());
-    let hook = |event: &str, session: &str| {
-        let payload = json!({ "session_id": session, "cwd": project_dir.path() });
-        let run = run_hook(event, project_dir.path(), state_home.path(), &payload);
-        assert!(run.status.success());
-        assert_eq!(run.stdout, "");
-    };
+    let history_dir = unpruned_history_dir_for(project_dir.path(), state_home.path());
+    let start = |session| start_session(project_dir.path(), state_home.path(), session);
     let count = || ae_history::list_checkpoints(&history_dir).unwrap().len();
     let most = ae_history::MAX_AUTOMATIC_CHECKPOINTS;
 
     automatic_checkpoints(&history_dir, 30);
-    hook("stop", "s1");
-    assert_eq!(count(), 30, "only when a session starts");
-    hook("session-start", "s1");
+    start("s1");
+    let report = wait_for("pruning", || ae_history::last_prune(&history_dir)?.report);
+    assert_eq!(report.removed_checkpoints.len(), 11);
     assert_eq!(count(), most);
     let kept = ae_history::list_checkpoints(&history_dir).unwrap();
     assert_eq!(kept.last().unwrap().author, ai("s1"), "the session's own");
-    let last = ae_history::last_prune(&history_dir).expect("its record");
-    assert_eq!(last.report.unwrap().removed_checkpoints.len(), 11);
 
+    let first = ae_history::last_prune(&history_dir);
     automatic_checkpoints(&history_dir, 5);
-    hook("session-start", "s2");
-    assert_eq!(count(), most + 5, "not twice in a day");
+    start("s2");
+    assert_eq!(ae_history::last_prune(&history_dir), first, "none started");
+    assert_eq!(count(), most + 5);
+}
+
+/// The pruning is held at the journal, a pipe nobody writes to: the hook
+/// is done, its pipes closed, while it still runs.
+#[cfg(unix)]
+#[test]
+fn a_session_start_returns_without_waiting_for_the_pruning() {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let project_dir = tempfile::tempdir().expect("temp directory");
+    let state_home = tempfile::tempdir().expect("temp directory");
+    let history_dir = unpruned_history_dir_for(project_dir.path(), state_home.path());
+    let journal = ae_history::journal_path(&history_dir);
+    let made = Command::new("mkfifo").arg(&journal).status().unwrap();
+    assert!(made.success());
+
+    // Reads the hook's stdout and stderr to the end, as Claude Code does.
+    start_session(project_dir.path(), state_home.path(), "s1");
+    let is_done = || ae_history::last_prune(&history_dir).unwrap().report;
+    assert_eq!(is_done(), None, "claimed, and not done");
+    // Had it waited, it would have run out of its 500 ms, and say so.
+    let log = std::fs::read_to_string(state_home.path().join("ae/ae.log")).unwrap();
+    assert!(!log.contains("budget_ms"), "{log}");
+
+    // Opens only once the pruning is there, reading.
+    let writer = wait_for("pruning at the journal", || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&journal)
+            .ok()
+    });
+    assert_eq!(is_done(), None, "still running");
+    std::fs::remove_file(&journal).unwrap();
+    std::fs::write(&journal, "").unwrap();
+    drop(writer);
+    wait_for("end of the pruning", is_done);
 }
 
 /// The agent opened twice in a row with nothing changed in between (two

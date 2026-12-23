@@ -138,6 +138,12 @@ fn a_hook_moves_the_history_and_the_next_command_says_so() {
         "a hook doesn't read the configuration, so it doesn't move it"
     );
 
+    // A hook may run this one too, with nobody reading.
+    let prune = home.run(&["history", "prune"]);
+    assert!(prune.status.success());
+    assert_eq!(stderr(&prune), "");
+    assert!(exists(&home.path("project/.nas")));
+
     let next = stderr(&home.run(&["--check-config"]));
     assert!(next.contains("~/state/nas to ~/state/ae"), "{next}");
 }

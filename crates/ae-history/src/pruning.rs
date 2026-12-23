@@ -37,29 +37,10 @@ fn record_path(history_dir: &Path) -> PathBuf {
 /// Prunes with the usual limits. `None` when another pruning is running:
 /// it does the same work.
 pub fn prune(history_dir: &Path) -> io::Result<Option<PruneReport>> {
-    prune_if(history_dir, crate::now_unix(), |_| true)
-}
-
-/// [`prune`], unless one started less than a day before `now`. One that
-/// was stopped counts: the next goes on from there, a day later.
-pub fn prune_daily(history_dir: &Path, now: u64) -> io::Result<Option<PruneReport>> {
-    prune_if(history_dir, now, |last| {
-        // Later than now: the clock went back.
-        last.is_none_or(|last| last > now || now - last >= EVERY)
-    })
-}
-
-fn prune_if(
-    history_dir: &Path,
-    now: u64,
-    is_due: impl FnOnce(Option<u64>) -> bool,
-) -> io::Result<Option<PruneReport>> {
     let Some(_lock) = lock(history_dir)? else {
         return Ok(None);
     };
-    if !is_due(last_prune(history_dir).map(|last| last.started_at)) {
-        return Ok(None);
-    }
+    let now = crate::now_unix();
     let mut record = LastPrune {
         started_at: now,
         report: None,
@@ -74,6 +55,27 @@ fn prune_if(
     record.report = Some(report.clone());
     write_record(history_dir, &record)?;
     Ok(Some(report))
+}
+
+/// Whether the day's pruning is due: none started less than a day before
+/// `now`, and none is running. `true` makes it the caller's to start, so
+/// of two that ask at once only one does. One that then fails or is
+/// stopped counts: the next is a day later.
+pub fn claim_daily_prune(history_dir: &Path, now: u64) -> io::Result<bool> {
+    let Some(_lock) = lock(history_dir)? else {
+        return Ok(false);
+    };
+    let last = last_prune(history_dir).map(|last| last.started_at);
+    // Later than now: the clock went back.
+    let is_due = last.is_none_or(|last| last > now || now - last >= EVERY);
+    if is_due {
+        let record = LastPrune {
+            started_at: now,
+            report: None,
+        };
+        write_record(history_dir, &record)?;
+    }
+    Ok(is_due)
 }
 
 fn write_record(history_dir: &Path, record: &LastPrune) -> io::Result<()> {
@@ -128,30 +130,38 @@ mod tests {
     }
 
     #[test]
-    fn it_runs_at_most_once_a_day() {
+    fn it_is_due_at_most_once_a_day() {
         let dir = tempfile::tempdir().unwrap();
         let start = 1_000_000;
-        let runs = |now| prune_daily(dir.path(), now).unwrap().is_some();
-        assert!(runs(start), "never before");
-        assert!(!runs(start));
-        assert!(!runs(start + EVERY - 1));
-        assert!(runs(start + EVERY));
-        assert!(runs(start), "the clock went back");
-        assert!(!runs(start + 1));
+        let is_due = |now| claim_daily_prune(dir.path(), now).unwrap();
+        assert!(is_due(start), "never before");
+        assert!(!is_due(start), "someone else's already");
+        assert!(!is_due(start + EVERY - 1));
+        assert!(is_due(start + EVERY));
+        assert!(is_due(start), "the clock went back");
+        assert!(!is_due(start + 1));
 
         fs::write(record_path(dir.path()), "{").unwrap();
-        assert!(runs(start + 1), "nothing says when the last one was");
+        assert!(is_due(start + 1), "nothing says when the last one was");
     }
 
     #[test]
-    fn one_that_was_stopped_waits_for_the_next_day_too() {
+    fn it_isnt_due_while_one_runs_nor_right_after_one_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let running = lock(dir.path()).unwrap();
+        assert!(!claim_daily_prune(dir.path(), 1_000_000).unwrap());
+        drop(running);
+        prune(dir.path()).unwrap().expect("it runs");
+        assert!(!claim_daily_prune(dir.path(), crate::now_unix()).unwrap());
+    }
+
+    #[test]
+    fn one_that_failed_waits_for_the_next_day_too() {
         let dir = tempfile::tempdir().unwrap();
         // The journal's first line isn't one: pruning can't go on.
         fs::write(crate::journal_path(dir.path()), "broken\nbroken\n").unwrap();
-        assert!(prune_daily(dir.path(), 1_000_000).is_err());
-        let last = last_prune(dir.path()).unwrap();
-        assert_eq!((last.started_at, last.report), (1_000_000, None));
-        assert_eq!(prune_daily(dir.path(), 1_000_001).unwrap(), None);
-        assert!(prune_daily(dir.path(), 1_000_000 + EVERY).is_err());
+        assert!(prune(dir.path()).is_err());
+        assert_eq!(last_prune(dir.path()).unwrap().report, None);
+        assert!(!claim_daily_prune(dir.path(), crate::now_unix()).unwrap());
     }
 }

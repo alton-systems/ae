@@ -8,6 +8,7 @@
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -32,11 +33,6 @@ const WATCHED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// processos do ae (`ae`, `ae --mcp`, ou outra chamada de
 /// `ae hook`) no mesmo projeto.
 const LOCK_BUDGET: Duration = Duration::from_millis(500);
-
-/// How long the pruning of the history may keep the agent waiting, at
-/// most once a day, when a session starts. One that needs longer is
-/// stopped and goes on the next day.
-const PRUNE_BUDGET: Duration = Duration::from_secs(5);
 
 /// How long finding what changed outside may take of that: past the
 /// budget, the agent's own edit would go unrecorded.
@@ -66,21 +62,18 @@ pub fn run(event: &str) -> io::Result<()> {
         }
     };
 
-    let starts_session = (event == "session-start").then(|| input.clone());
     let event_owned = event.to_string();
     let outcome = with_time_budget(LOCK_BUDGET, move || {
         let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
-        dispatch(&event_owned, &input, &state_home)
+        dispatch(&event_owned, &input, &state_home)?;
+        if event_owned == "session-start" {
+            prune_if_due(&input, &state_home)?;
+        }
+        Ok::<(), String>(())
     });
 
     match outcome {
-        // Only then: while the hook's own work goes on, it needs the
-        // history more.
-        Some(Ok(())) => {
-            if let Some(input) = starts_session {
-                prune_history(input);
-            }
-        }
+        Some(Ok(())) => {}
         Some(Err(err)) => tracing::warn!(error = %err, event, "ae hook: não concluído"),
         None => tracing::warn!(
             event,
@@ -96,33 +89,38 @@ pub fn run(event: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Prunes the history of the session's project, if it wasn't today
+/// Starts `ae history prune` on the session's project, if the day's
+/// pruning is due, and doesn't wait for it
 /// (docs/decisions/0005-historico-com-autoria.md, amendment of
-/// 2026-12-23, pruning is on). Here and not in the editor, which would
-/// have to wait for it.
-fn prune_history(input: String) {
-    let outcome = with_time_budget(PRUNE_BUDGET, move || {
-        let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
-        prune_project(&input, &state_home)
-    });
-    match outcome {
-        Some(Ok(Some(report))) => tracing::info!(?report, "ae hook: history pruned"),
-        Some(Ok(None)) => {}
-        Some(Err(err)) => tracing::warn!(error = %err, "ae hook: the history wasn't pruned"),
-        None => tracing::warn!("ae hook: out of time pruning the history; it goes on tomorrow"),
-    }
-}
-
-pub(crate) fn prune_project(
-    input: &str,
-    state_home: &Path,
-) -> Result<Option<ae_history::PruneReport>, String> {
+/// 2026-12-23, pruning is on).
+fn prune_if_due(input: &str, state_home: &Path) -> Result<(), String> {
     let payload: SessionStartPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
     let history_dir = project
         .ensure_history_dir(state_home)
         .map_err(|e| e.to_string())?;
-    ae_history::prune_daily(&history_dir, ae_history::now_unix()).map_err(|e| e.to_string())
+    let is_due = ae_history::claim_daily_prune(&history_dir, ae_history::now_unix())
+        .map_err(|e| e.to_string())?;
+    if is_due {
+        spawn_prune(project.root()).map_err(|e| format!("the history wasn't pruned: {e}"))?;
+    }
+    Ok(())
+}
+
+/// On its own: none of the hook's pipes, which Claude Code reads until
+/// they close, and out of its process group, so that what stops the hook
+/// or the agent doesn't stop it.
+fn spawn_prune(root: &Path) -> io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["history", "prune"])
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command.spawn().map(drop)
 }
 
 fn read_stdin() -> io::Result<String> {
