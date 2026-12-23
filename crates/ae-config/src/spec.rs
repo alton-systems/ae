@@ -75,7 +75,7 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             name: "wrap",
             default: OptionValue::Str("auto".to_string()),
             project_allowed: false,
-            parse: parse_wrap,
+            parse: parse_auto_switch,
         },
         // Qual catálogo de interface usar (docs/decisions/0016-i18n.md)
         // — sobre quem está editando, não sobre o projeto, mesma razão
@@ -133,6 +133,12 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_string_list,
         },
+        OptionSpec {
+            name: "desktop_notifications",
+            default: OptionValue::Str("auto".to_string()),
+            project_allowed: false,
+            parse: parse_auto_switch,
+        },
     ]
 }
 
@@ -188,9 +194,9 @@ fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, OptionProblem> {
     Ok(OptionValue::Str(value.to_string()))
 }
 
-fn parse_wrap(item: &Item) -> Result<OptionValue, OptionProblem> {
+fn parse_auto_switch(item: &Item) -> Result<OptionValue, OptionProblem> {
     let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
-    if crate::config::WrapOption::from_name(value).is_none() {
+    if crate::config::AutoSwitch::from_name(value).is_none() {
         return Err(OptionProblem::UnknownWrapValue {
             value: value.to_string(),
         });

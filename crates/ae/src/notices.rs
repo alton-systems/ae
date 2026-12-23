@@ -8,6 +8,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::desktop::Desktop;
+
 /// How many messages the record keeps; past it the oldest goes.
 const RECORD_LIMIT: usize = 1000;
 
@@ -140,6 +142,10 @@ pub struct Notices {
     /// Whether the terminal has the focus. Until it says otherwise, it
     /// does.
     focused: bool,
+    /// What the desktop is still to be told.
+    pending_desktop: Vec<Desktop>,
+    /// The notifications it was told to show, by id.
+    on_desktop: Vec<u64>,
     next_id: u64,
     /// `notification_seconds`.
     info_time: Duration,
@@ -154,6 +160,8 @@ impl Default for Notices {
             live: Vec::new(),
             quiet: None,
             focused: true,
+            pending_desktop: Vec::new(),
+            on_desktop: Vec::new(),
             next_id: 1,
             info_time: Duration::from_secs(5),
             allow: Vec::new(),
@@ -244,6 +252,35 @@ impl Notices {
             (None, Some(live)) => self.live.push(live),
             (None, None) => {}
         }
+        if shows {
+            self.tell_desktop(id);
+        }
+    }
+
+    /// The notification `id` goes to the desktop too, if ae is out of
+    /// focus.
+    fn tell_desktop(&mut self, id: u64) {
+        if self.focused {
+            return;
+        }
+        let Some(notice) = self.message(id).map(|m| &m.notice) else {
+            return;
+        };
+        let show = Desktop::Show {
+            id,
+            title: notice.source.clone(),
+            body: notice.text.clone(),
+            alarm: notice.kind == Kind::Alarm,
+        };
+        self.pending_desktop.push(show);
+        if !self.on_desktop.contains(&id) {
+            self.on_desktop.push(id);
+        }
+    }
+
+    /// What to tell the desktop since the last time.
+    pub fn take_desktop(&mut self) -> Vec<Desktop> {
+        std::mem::take(&mut self.pending_desktop)
     }
 
     /// The message `id` now says `notice`, and is the newest.
@@ -281,7 +318,21 @@ impl Notices {
         if let Some(Quiet { until: Some(until) }) = self.quiet
             && now >= until
         {
-            self.quiet = None;
+            self.stop_holding();
+        }
+    }
+
+    /// Do not disturb is over: the alarms it held show.
+    fn stop_holding(&mut self) {
+        let held: Vec<u64> = self
+            .live
+            .iter()
+            .map(|live| live.id)
+            .filter(|id| !self.is_showing(*id))
+            .collect();
+        self.quiet = None;
+        for id in held {
+            self.tell_desktop(id);
         }
     }
 
@@ -401,6 +452,10 @@ impl Notices {
                 message.read = true;
                 let id = message.id;
                 self.live.retain(|live| live.id != id);
+                if self.on_desktop.contains(&id) {
+                    self.on_desktop.retain(|shown| *shown != id);
+                    self.pending_desktop.push(Desktop::Close { id });
+                }
             }
         }
     }
@@ -423,7 +478,7 @@ impl Notices {
     /// Turns it off: the alarms it held show.
     pub fn end_quiet(&mut self, now: Instant) {
         self.tick(now);
-        self.quiet = None;
+        self.stop_holding();
     }
 
     pub fn is_quiet(&self) -> bool {
@@ -706,5 +761,59 @@ mod tests {
         assert_eq!(desk.notices.record().len(), RECORD_LIMIT);
         assert_eq!(desk.shown(), ["alarm"]);
         assert!(desk.unread() == ["alarm"], "an echo is always read");
+    }
+
+    /// What the desktop was told, in short.
+    fn desktop(desk: &mut Desk) -> Vec<String> {
+        let told = desk.notices.take_desktop().into_iter();
+        told.map(|change| match change {
+            Desktop::Show { id, body, .. } => format!("{id} {body}"),
+            Desktop::Close { id } => format!("{id} closes"),
+        })
+        .collect()
+    }
+
+    #[test]
+    fn the_desktop_hears_only_while_out_of_focus() {
+        let mut desk = Desk::new();
+        desk.info("in focus until told otherwise");
+        assert_eq!(desktop(&mut desk), [""; 0]);
+        desk.notices.set_focused(false, desk.now);
+        desk.alarm("two");
+        desk.notify(Notice::info("disk", "three").about("x"));
+        desk.notify(Notice::info("disk", "three again").about("x"));
+        assert_eq!(desktop(&mut desk), ["2 two", "3 three", "3 three again"]);
+        desk.notices.set_focused(true, desk.now);
+        desk.info("four");
+        assert_eq!(desktop(&mut desk), [""; 0]);
+        desk.notices.dismiss();
+        assert_eq!(desktop(&mut desk), ["2 closes", "3 closes"]);
+        desk.notices.see_all();
+        assert_eq!(desktop(&mut desk), [""; 0]);
+    }
+
+    #[test]
+    fn what_ends_while_out_of_focus_leaves_the_desktop() {
+        let mut desk = Desk::new();
+        desk.notices.set_focused(false, desk.now);
+        desk.notify(Notice::alarm("claude-code", "waiting").about("s"));
+        desk.notices.withdraw("s");
+        assert_eq!(desktop(&mut desk), ["1 waiting", "1 closes"]);
+    }
+
+    #[test]
+    fn do_not_disturb_keeps_the_desktop_quiet_too() {
+        let mut desk = Desk::new();
+        desk.notices
+            .configure(Duration::from_secs(5), vec!["biji".to_string()]);
+        desk.notices.set_focused(false, desk.now);
+        let until = desk.now + Duration::from_secs(60);
+        desk.notices.start_quiet(Some(until), desk.now);
+        desk.info("one");
+        desk.notify(Notice::alarm("disk", "two"));
+        desk.alarm("three, allowed");
+        assert_eq!(desktop(&mut desk), ["3 three, allowed"]);
+        desk.wait(60_000);
+        assert_eq!(desktop(&mut desk), ["2 two"], "the alarm it held");
     }
 }

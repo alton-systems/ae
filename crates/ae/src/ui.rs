@@ -3210,7 +3210,7 @@ mod tests {
         }
         app.attach_config(
             ae_config::Config {
-                wrap: ae_config::WrapOption::On,
+                wrap: ae_config::AutoSwitch::On,
                 ..ae_config::Config::default()
             },
             None,
@@ -3369,7 +3369,7 @@ mod tests {
         let mut app = App::with_layout(Document::open(&path).expect("abrir a.rs"), Layout::Qwerty);
         app.attach_config(
             ae_config::Config {
-                wrap: ae_config::WrapOption::On,
+                wrap: ae_config::AutoSwitch::On,
                 ..ae_config::Config::default()
             },
             None,

@@ -6,25 +6,21 @@ use crate::spec;
 use crate::value::OptionValue;
 use crate::window_rules::WindowRule;
 
-/// Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) —
-/// `Auto` decide pela extensão do arquivo (ligada em `.md`/`.txt`,
-/// desligada no resto, `ae` quem sabe as extensões); `On`/`Off`
-/// forçam um dos dois lados, em qualquer arquivo. Uma tecla no
-/// próprio buffer (`toggle-wrap`, §4 da ADR) ainda pode ligar/
-/// desligar por cima disto, só pra sessão atual.
+/// The value of an option that is on, off, or decided by ae: what
+/// `Auto` looks at is each option's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WrapOption {
+pub enum AutoSwitch {
     Auto,
     On,
     Off,
 }
 
-impl WrapOption {
-    pub(crate) fn from_name(name: &str) -> Option<WrapOption> {
+impl AutoSwitch {
+    pub(crate) fn from_name(name: &str) -> Option<AutoSwitch> {
         match name {
-            "auto" => Some(WrapOption::Auto),
-            "on" => Some(WrapOption::On),
-            "off" => Some(WrapOption::Off),
+            "auto" => Some(AutoSwitch::Auto),
+            "on" => Some(AutoSwitch::On),
+            "off" => Some(AutoSwitch::Off),
             _ => None,
         }
     }
@@ -47,8 +43,12 @@ pub struct Config {
     /// — `ae_syntax::Highlighter::new` recebe isto como `enabled`.
     pub syntax: bool,
     /// Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md)
-    /// — ver [`WrapOption`].
-    pub wrap: WrapOption,
+    /// — `Auto` decide pela extensão do arquivo (ligada em `.md`/`.txt`,
+    /// desligada no resto, `ae` quem sabe as extensões); `On`/`Off`
+    /// forçam um dos dois lados, em qualquer arquivo. Uma tecla no
+    /// próprio buffer (`toggle-wrap`, §4 da ADR) ainda pode ligar/
+    /// desligar por cima disto, só pra sessão atual.
+    pub wrap: AutoSwitch,
     /// O catálogo de interface escolhido explicitamente em
     /// `config.toml` (docs/decisions/0016-i18n.md), sempre um dos
     /// nomes de `ae_translations::supported_languages()` — `parse_language`
@@ -77,6 +77,9 @@ pub struct Config {
     pub notification_seconds: u64,
     /// The sources that get through `do-not-disturb`.
     pub notification_allow: Vec<String>,
+    /// Whether notifications go to the desktop while the terminal is
+    /// out of focus. `Auto`: in Kitty.
+    pub desktop_notifications: AutoSwitch,
     /// Your `[[window_rule]]`s, in the order you wrote them
     /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
     /// They go before [`crate::builtin_window_rules`].
@@ -112,10 +115,14 @@ impl Config {
         let indent_with_spaces = get("indent_with_spaces").as_bool().unwrap_or(false);
         let line_numbers = get("line_numbers").as_bool().unwrap_or(true);
         let syntax = get("syntax").as_bool().unwrap_or(true);
-        let wrap = get("wrap")
-            .as_str()
-            .and_then(WrapOption::from_name)
-            .unwrap_or(WrapOption::Auto);
+        let auto_switch = |name: &str| {
+            get(name)
+                .as_str()
+                .and_then(AutoSwitch::from_name)
+                .unwrap_or(AutoSwitch::Auto)
+        };
+        let wrap = auto_switch("wrap");
+        let desktop_notifications = auto_switch("desktop_notifications");
         let language = get("language")
             .as_str()
             .filter(|value| !value.is_empty())
@@ -144,6 +151,7 @@ impl Config {
             scratch_at_start,
             notification_seconds,
             notification_allow,
+            desktop_notifications,
             window_rules: Vec::new(),
         }
     }
@@ -155,17 +163,17 @@ mod tests {
 
     #[test]
     fn padrao_sem_nenhum_arquivo_e_wrap_auto() {
-        assert_eq!(Config::default().wrap, WrapOption::Auto);
+        assert_eq!(Config::default().wrap, AutoSwitch::Auto);
     }
 
     #[test]
     fn from_values_resolve_on_e_off() {
         let mut values = HashMap::new();
         values.insert("wrap".to_string(), OptionValue::Str("on".to_string()));
-        assert_eq!(Config::from_values(&values).wrap, WrapOption::On);
+        assert_eq!(Config::from_values(&values).wrap, AutoSwitch::On);
 
         values.insert("wrap".to_string(), OptionValue::Str("off".to_string()));
-        assert_eq!(Config::from_values(&values).wrap, WrapOption::Off);
+        assert_eq!(Config::from_values(&values).wrap, AutoSwitch::Off);
     }
 
     #[test]

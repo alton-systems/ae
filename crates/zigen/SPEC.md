@@ -401,8 +401,8 @@ fez.
 `Ctrl+r` também resolve uma mudança externa detectada (o arquivo
 mudou no disco desde a última leitura/escrita do ae — `git
 checkout`, um formatador rodando fora do ae, outro programa editando
-o mesmo arquivo): o ae avisa na echo area (regra 8), sem recarregar
-sozinho, e `Ctrl+r` é quem recarrega de propósito. `Ctrl+s` nunca
+o mesmo arquivo). A buffer with no edits of yours reloads by itself. With
+them, a notification says so (§5.18), and `Ctrl+r` é quem recarrega de propósito. `Ctrl+s` nunca
 sobrescreve uma mudança externa sem perguntar — pede a mesma
 confirmação (repetir a tecla) de `Ctrl+q`. Ver
 docs/decisions/0005-historico-com-autoria.md §1.
@@ -1320,6 +1320,9 @@ the session. While it is on, the active window's status line shows `◐`,
 with how many alarms it holds: `◐ 2`. They show when it ends; infos that
 passed don't. The `notification_allow` option (docs/config.md) lists who
 gets through anyway.
+
+While the terminal is out of focus, a notification also goes to the
+desktop, in Kitty (docs/config.md, "Desktop notifications").
 
 ## 6. Teclas reservadas (não implementadas)
 

@@ -76,10 +76,11 @@ de qualquer valor ser aplicado:
 | `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. |
 | `notification_seconds` | integer, 1 to 60 | `5` | no | How long an info notification stays on the screen, in seconds (an alarm stays until you see it) |
 | `notification_allow` | list of strings | `[]` | no | The sources whose notifications get through `do-not-disturb` (alias `dnd`), as their title shows them: `["claude-code", "disk"]` |
+| `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether notifications also go to the desktop while the terminal is out of focus. `"auto"`: when ae runs in Kitty. See "Desktop notifications" below. |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows`, `start_screen`, `scratch_at_start`,
-`notification_seconds`, `notification_allow` e `[[window_rule]]` não valem em
+`notification_seconds`, `notification_allow`, `desktop_notifications` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
@@ -151,6 +152,31 @@ the next, what comes back is what you had before the first.
 Once you choose another buffer in such a window, it is yours: no rule
 replaces what you put there.
 
+### Desktop notifications
+
+While the terminal is out of focus, what ae notifies also goes to the
+desktop, through Kitty's own notifications (OSC 99). Clicking one goes
+to ae's window, and seeing it in ae closes it on the desktop.
+`do-not-disturb` silences both.
+
+`"auto"` looks for `KITTY_WINDOW_ID`. Inside tmux that variable comes
+from where the tmux server started, and over SSH it doesn't come at all:
+`"on"` and `"off"` settle it.
+
+**Inside tmux** (3.3 or later) it needs this in `tmux.conf`:
+
+```tmux
+set -g allow-passthrough on
+set -g focus-events on     # then detach and attach again
+```
+
+Without `focus-events`, ae never learns that it lost the focus, and
+sends nothing. With `allow-passthrough on`, tmux passes a notification
+on only while ae's pane is visible: from a tmux window you aren't looking
+at it is dropped, and ae can't tell. `set -g allow-passthrough all`
+covers that case, and lets any program in a hidden pane write to the
+terminal in the same way.
+
 ### Accepted options, not implemented yet
 
 Accepted in
@@ -160,7 +186,6 @@ error. None will be allowed in `.ae/config.toml`.
 
 | Option | Type | Default | What it will do |
 |---|---|---|---|
-| `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | Whether notifications go to the desktop while the terminal is out of focus (Kitty) |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | The scratchpad's size, in percent of the windows' area |
 
 So are two places a window rule can name, `open = "float"` and
