@@ -448,4 +448,31 @@ mod tests {
             "chave fora da raiz: nunca tocada, nem jogada na lixeira"
         );
     }
+
+    #[test]
+    fn after_pruning_a_file_first_touched_later_still_goes_back_to_its_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Path::new("/p");
+        let before = checkpoint::create(dir.path(), "before", Author::User, 100, false, &[])
+            .unwrap()
+            .manifest;
+        originals::ensure_tracked(dir.path(), "/p/a.txt", Some(b"original")).unwrap();
+        checkpoint::prune(dir.path()).unwrap();
+
+        let changed = HashMap::from([("/p/a.txt".to_string(), "changed".to_string())]);
+        let mut target = FakeTarget(changed);
+        let report = restore(
+            dir.path(),
+            root,
+            &before,
+            Author::User,
+            200,
+            "pre",
+            &mut target,
+        )
+        .unwrap();
+
+        assert_eq!(report.restored, ["/p/a.txt"]);
+        assert_eq!(target.0["/p/a.txt"], "original");
+    }
 }

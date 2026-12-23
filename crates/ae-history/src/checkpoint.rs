@@ -798,7 +798,8 @@ pub fn prune_with_limits(
     }
 
     // 3. Objetos órfãos: nada referenciado por nenhum manifesto
-    //    sobrevivente. A file's last save counts as a reference too.
+    //    sobrevivente. A file's last save and its original count as
+    //    references too.
     let removed_objects = garbage_collect_objects(history_dir, &manifests)?;
 
     // 4. Journal e journal de permissões: só entradas mais novas que
@@ -840,10 +841,14 @@ fn garbage_collect_objects(
 ) -> io::Result<usize> {
     // One record per file, so only its latest save.
     let last_saves = crate::last_save::list(history_dir)?;
+    // What a file goes back to when restoring a checkpoint from before
+    // ae first saw it.
+    let originals = crate::originals::list(history_dir)?;
     let referenced: HashSet<&str> = surviving
         .iter()
         .flat_map(|m| m.files.iter().filter_map(|f| f.content_hash.as_deref()))
         .chain(last_saves.iter().map(|save| save.hash.as_str()))
+        .chain(originals.iter().filter_map(|o| o.content_hash.as_deref()))
         .collect();
 
     let objects = objects_dir(history_dir);
