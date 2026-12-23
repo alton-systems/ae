@@ -678,3 +678,45 @@ many run at once. One that was resumed after ending is going on again.
 A crash or a `kill` runs no hook, and other agents have none: such a
 session counts for 24 hours after the last sign of it (it started, it
 edited, or its hooks told something). Nothing calls the pruning yet.
+
+## Amendment (2026-12-23, pruning is on)
+
+An agent's session start now prunes the history, with the limits §5 has
+(20 automatic checkpoints, 500 MiB) and everything the two amendments
+above keep.
+
+- **When.** At most once a day per project, in the hook's process, once
+  the session has its checkpoint
+  (docs/decisions/0009-integracao-por-observacao.md, amendment of the
+  same date). `last_prune.json` says when the last one started and what
+  it freed; one that was stopped counts, and the next goes on from
+  there. `ae history prune` does it now, whatever the day. A project
+  where no agent works is only pruned by hand.
+- **One at a time.** `.prune.lock` is locked while one runs, and a
+  second one skips. The system frees it with the process.
+- **The editor doesn't wait.** Everyone who writes takes the history's
+  lock (`.lock`), and pruning held it from start to end. It now takes it
+  only for what can't be split: to list and remove checkpoints, to
+  delete objects a few at a time, and to put a new journal in place of
+  the old one.
+- **A log is rewritten whole or not at all.** The journal and the
+  permission log were cut in place. They are now written beside, synced
+  and renamed over, and the directory synced. So the journal can be
+  another file from one moment to the next, and an open `Journal` opens
+  it for each write instead of holding it. An ae from before this holds
+  the old one, and what is typed in it after a pruning isn't journaled:
+  close it when you update.
+- **The journal keeps a little more than §5 says.** What you typed and
+  didn't save before a checkpoint is a change in a review from it
+  (docs/decisions/0008-modo-de-revisao.md, text not saved yet), so each
+  file keeps its entries from its last save before the oldest checkpoint
+  on. When that was isn't recorded, and pruning has no buffer to walk
+  back from. It takes the earliest place it can have been: after the
+  last edit read from the disk (an agent's or an external one), and
+  where the entries that follow still apply to the checkpoint's text.
+  That can be a few entries too many, never one too few: whatever the
+  review would find is there.
+- **It is silent.** ae adds one line to `* >`, already read, with what
+  went ("history pruned: 112 MiB freed, 5 old checkpoints gone"), and
+  whether it is still over the limit, which §5 said to warn about. No
+  line when nothing went, and none for a pruning from before ae opened.
