@@ -147,6 +147,42 @@ fn sessao_completa_gera_autoria_confirmada_e_um_checkpoint_de_sessao() {
     assert_eq!(ae_history::list_checkpoints(&history_dir).unwrap().len(), 1);
 }
 
+/// Checkpoints 101 to 100 + `count`, automatic.
+fn automatic_checkpoints(history_dir: &Path, count: u64) {
+    for ts in 101..=100 + count {
+        ae_history::create_checkpoint(history_dir, "cp", Author::User, ts, true, &[]).unwrap();
+    }
+}
+
+#[test]
+fn a_session_start_prunes_the_history_once_a_day_and_says_nothing() {
+    let project_dir = tempfile::tempdir().expect("temp directory");
+    let state_home = tempfile::tempdir().expect("temp directory");
+    let history_dir = history_dir_for(project_dir.path(), state_home.path());
+    let hook = |event: &str, session: &str| {
+        let payload = json!({ "session_id": session, "cwd": project_dir.path() });
+        let run = run_hook(event, project_dir.path(), state_home.path(), &payload);
+        assert!(run.status.success());
+        assert_eq!(run.stdout, "");
+    };
+    let count = || ae_history::list_checkpoints(&history_dir).unwrap().len();
+    let most = ae_history::MAX_AUTOMATIC_CHECKPOINTS;
+
+    automatic_checkpoints(&history_dir, 30);
+    hook("stop", "s1");
+    assert_eq!(count(), 30, "only when a session starts");
+    hook("session-start", "s1");
+    assert_eq!(count(), most);
+    let kept = ae_history::list_checkpoints(&history_dir).unwrap();
+    assert_eq!(kept.last().unwrap().author, ai("s1"), "the session's own");
+    let last = ae_history::last_prune(&history_dir).expect("its record");
+    assert_eq!(last.report.unwrap().removed_checkpoints.len(), 11);
+
+    automatic_checkpoints(&history_dir, 5);
+    hook("session-start", "s2");
+    assert_eq!(count(), most + 5, "not twice in a day");
+}
+
 /// The agent opened twice in a row with nothing changed in between (two
 /// accounts sharing the project's hooks): two sessions, one checkpoint.
 /// The second session then edits and is compacted, which fires
