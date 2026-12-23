@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Quem é responsável por uma transação journalada. A IA de verdade só
 /// chega na fase 3 do roadmap; até lá, `Ai` só aparece em teste, com um
 /// autor simulado — o campo já nasce pronto pra isso.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Author {
     /// A pessoa editando direto.

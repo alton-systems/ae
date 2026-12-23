@@ -206,7 +206,9 @@ desta etapa.
 - **`Notification`**, only of the types that wait for an answer (the
   matcher above): "claude-code is waiting for you", until the same
   session goes on.
-- **`SessionEnd`**: the session ended.
+- **`SessionEnd`**: the session ended. Until then, pruning never takes
+  the session's checkpoint; a session that died without it counts as
+  open for 24 hours more. (Nothing calls the pruning yet.)
 
 ## `agent_events.jsonl`
 

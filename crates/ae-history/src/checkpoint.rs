@@ -5,7 +5,7 @@
 //! mesmo um tocado por primeira vez depois dele —
 //! docs/decisions/0005-historico-com-autoria.md §4 e §5.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::agent_events::AgentEventKind;
 use crate::author::Author;
 use crate::journal::{journal_path, read_entries};
 
@@ -760,7 +761,12 @@ fn lines_with_endings(text: &str) -> Vec<&str> {
 /// Poda com os limites padrão (`MAX_AUTOMATIC_CHECKPOINTS`,
 /// `MAX_TOTAL_SIZE_BYTES`) — ver [`prune_with_limits`].
 pub fn prune(history_dir: &Path) -> io::Result<PruneReport> {
-    prune_with_limits(history_dir, MAX_AUTOMATIC_CHECKPOINTS, MAX_TOTAL_SIZE_BYTES)
+    prune_with_limits(
+        history_dir,
+        MAX_AUTOMATIC_CHECKPOINTS,
+        MAX_TOTAL_SIZE_BYTES,
+        crate::now_unix(),
+    )
 }
 
 /// Poda por dois limites, nunca removendo um checkpoint nomeado —
@@ -771,6 +777,7 @@ pub fn prune_with_limits(
     history_dir: &Path,
     max_automatic: usize,
     max_total_bytes: u64,
+    now: u64,
 ) -> io::Result<PruneReport> {
     // Mesma trava de `create` — podar enquanto outro processo cria
     // um checkpoint poderia remover objetos que o outro acabou de
@@ -780,7 +787,7 @@ pub fn prune_with_limits(
     let mut manifests = list(history_dir)?;
     let mut removed_checkpoints = Vec::new();
 
-    let current = current_session_checkpoints(history_dir, &manifests)?;
+    let current = open_session_checkpoints(history_dir, &manifests, now)?;
     let removable = |m: &CheckpointManifest| m.automatic && !current.contains(&m.id);
 
     // 1. Retenção por quantidade: os automáticos mais antigos, além
@@ -835,27 +842,55 @@ pub fn prune_with_limits(
     })
 }
 
-/// The checkpoints of the agent sessions that may still be going on,
-/// which pruning never removes: a review of the session starts from
-/// there. Nothing records that a session ended, so these are the last
-/// one to start and the last one to change a file (an older session
-/// resumed, or two at once).
-fn current_session_checkpoints(
+/// How long a session that never said it ended counts as going on after
+/// the last sign of it: it crashed, was killed, or its agent doesn't
+/// tell.
+const SESSION_LIMIT: u64 = crate::agent_events::KEPT_FOR;
+
+/// The checkpoints of the agent sessions still going on, which pruning
+/// never removes: a review of the session starts from there. A session
+/// ends when it says so (`SessionEnd`), and again if it was resumed in
+/// between; without that, [`SESSION_LIMIT`] after it last started,
+/// edited or did anything its hooks tell.
+fn open_session_checkpoints(
     history_dir: &Path,
     manifests: &[CheckpointManifest],
+    now: u64,
 ) -> io::Result<HashSet<String>> {
-    let last_started = manifests.iter().rev().find(|m| m.is_session_start());
-    let entries = read_entries(&journal_path(history_dir))?;
-    let last_author = entries
-        .iter()
-        .rev()
-        .map(|entry| &entry.author)
-        .find(|author| matches!(author, Author::Ai { .. }));
-    let last_active =
-        last_author.and_then(|author| manifests.iter().find(|m| m.is_session_start_of(author)));
-    Ok(last_started
+    let mut last_sign: HashMap<Author, u64> = HashMap::new();
+    let mut sign = |session: Author, ts: u64| {
+        let last = last_sign.entry(session).or_default();
+        *last = ts.max(*last);
+    };
+    for manifest in manifests.iter().filter(|m| m.is_session_start()) {
+        sign(manifest.author.clone(), manifest.created_at);
+    }
+    for entry in read_entries(&journal_path(history_dir))? {
+        if matches!(entry.author, Author::Ai { .. }) {
+            sign(entry.author, entry.ts_end);
+        }
+    }
+    let mut ended: HashSet<Author> = HashSet::new();
+    for event in crate::agent_events::read_agent_events(history_dir)? {
+        let session = Author::Ai {
+            agent: event.agent,
+            session: event.session,
+        };
+        if event.event == AgentEventKind::SessionEnd {
+            ended.insert(session.clone());
+        } else {
+            ended.remove(&session);
+        }
+        sign(session, event.ts);
+    }
+    let open: Vec<Author> = last_sign
         .into_iter()
-        .chain(last_active)
+        .filter(|(session, ts)| !ended.contains(session) && now.saturating_sub(*ts) < SESSION_LIMIT)
+        .map(|(session, _)| session)
+        .collect();
+    Ok(manifests
+        .iter()
+        .filter(|m| open.iter().any(|session| m.is_session_start_of(session)))
         .map(|m| m.id.clone())
         .collect())
 }
@@ -1015,6 +1050,9 @@ pub(crate) fn age_objects(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Long after everything the tests do.
+    const NOW: u64 = 1_000_000_000;
     use crate::journal::Journal;
 
     fn file(path: &str, content: &str) -> (String, Vec<u8>) {
@@ -1318,7 +1356,7 @@ mod tests {
             automatic_checkpoint(dir.path(), &format!("auto-{i}"), 1000 + i);
         }
 
-        let report = prune_with_limits(dir.path(), 20, MAX_TOTAL_SIZE_BYTES).unwrap();
+        let report = prune_with_limits(dir.path(), 20, MAX_TOTAL_SIZE_BYTES, NOW).unwrap();
 
         assert_eq!(report.removed_checkpoints.len(), 5);
         let remaining = list(dir.path()).unwrap();
@@ -1337,7 +1375,7 @@ mod tests {
             automatic_checkpoint(dir.path(), &format!("auto-{i}"), 1000 + i);
         }
 
-        prune_with_limits(dir.path(), 20, MAX_TOTAL_SIZE_BYTES).unwrap();
+        prune_with_limits(dir.path(), 20, MAX_TOTAL_SIZE_BYTES, NOW).unwrap();
 
         let remaining = list(dir.path()).unwrap();
         assert!(remaining.iter().any(|m| m.name == "importante"));
@@ -1354,7 +1392,7 @@ mod tests {
         // cada checkpoint tem ~100 bytes de conteúdo (deduplicado, então só
         // 1 objeto de ~100 bytes no total) mais o manifesto; um limite de
         // 1 byte força a poda por tamanho a agir.
-        let report = prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, 1).unwrap();
+        let report = prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, 1, NOW).unwrap();
 
         let remaining = list(dir.path()).unwrap();
         assert!(
@@ -1385,7 +1423,7 @@ mod tests {
         let conteudo = [file("a.txt", &"x".repeat(100))];
         named_checkpoint_com_conteudo(dir.path(), "nomeado", 100, &conteudo);
 
-        let report = prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, 1).unwrap();
+        let report = prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, 1, NOW).unwrap();
 
         assert!(report.still_over_limit);
         assert_eq!(
@@ -1422,7 +1460,7 @@ mod tests {
         );
 
         age_objects(dir.path());
-        prune_with_limits(dir.path(), 1, MAX_TOTAL_SIZE_BYTES).unwrap();
+        prune_with_limits(dir.path(), 1, MAX_TOTAL_SIZE_BYTES, NOW).unwrap();
 
         let objects: Vec<String> = fs::read_dir(dir.path().join("objects"))
             .unwrap()
@@ -1479,7 +1517,7 @@ mod tests {
         // Unused but recent: stays, and costs no checkpoint its place.
         store_object(dir.path(), &[b'z'; 100_000]).unwrap();
 
-        let report = prune_with_limits(dir.path(), 20, 350_000).unwrap();
+        let report = prune_with_limits(dir.path(), 20, 350_000, NOW).unwrap();
 
         assert_eq!(report.removed_checkpoints, ["100-a", "101-b"]);
         assert_eq!(report.removed_objects, 2);
@@ -1528,34 +1566,91 @@ mod tests {
         assert_eq!(collected.removed, 1);
     }
 
+    /// What is left after pruning all that can go, by its time.
+    fn left_after_pruning(history_dir: &Path, now: u64) -> Vec<u64> {
+        let report = prune_with_limits(history_dir, 0, 1, now).unwrap();
+        let left = list(history_dir).unwrap();
+        assert_eq!(report.still_over_limit, !left.is_empty());
+        left.iter().map(|m| m.created_at).collect()
+    }
+
+    fn tell(history_dir: &Path, ts: u64, name: &str, event: AgentEventKind) {
+        let event = crate::AgentEvent {
+            ts,
+            agent: "claude-code".to_string(),
+            session: name.to_string(),
+            event,
+            error: None,
+            by: None,
+        };
+        crate::append_agent_event(history_dir, &event).unwrap();
+    }
+
+    fn started(history_dir: &Path, name: &str, now: u64) {
+        let files = one_file(&format!("text at {now}"));
+        create_session_start(history_dir, session("claude-code", name), now, &files).unwrap();
+        tell(history_dir, now, name, AgentEventKind::SessionStart);
+    }
+
     #[test]
-    fn pruning_never_removes_the_current_sessions_checkpoint() {
+    fn pruning_keeps_the_checkpoint_of_every_session_still_going_on() {
         let dir = tempfile::tempdir().unwrap();
-        let resumed = session("claude-code", "resumed");
-        for (author, now) in [
-            (resumed.clone(), 100),
-            (session("claude-code", "over"), 200),
-            (session("claude-code", "latest"), 300),
-        ] {
-            let files = one_file(&format!("text at {now}"));
-            create_session_start(dir.path(), author, now, &files).unwrap();
+        for (name, now) in [("one", 100), ("over", 200), ("two", 300), ("back", 400)] {
+            started(dir.path(), name, now);
         }
-        automatic_checkpoint(dir.path(), "newer", 400);
+        automatic_checkpoint(dir.path(), "newer", 500);
+        tell(dir.path(), 600, "over", AgentEventKind::SessionEnd);
+        tell(dir.path(), 610, "back", AgentEventKind::SessionEnd);
+        tell(dir.path(), 620, "back", AgentEventKind::SessionStart);
+        // Nothing tells a turn ended from a session ended but its name.
+        tell(dir.path(), 630, "two", AgentEventKind::Stop);
+
+        assert_eq!(left_after_pruning(dir.path(), 700), [100, 300, 400]);
+        tell(dir.path(), 710, "two", AgentEventKind::SessionEnd);
+        assert_eq!(left_after_pruning(dir.path(), 720), [100, 400]);
+    }
+
+    #[test]
+    fn a_session_that_never_ended_counts_for_a_day_after_its_last_sign() {
+        let dir = tempfile::tempdir().unwrap();
+        started(dir.path(), "died", 100);
+        started(dir.path(), "edits", 200);
+        started(dir.path(), "asks", 300);
+        // An agent without the hooks: only its checkpoint and its edits.
+        let files = one_file("another text");
+        let quiet = session("another", "a");
+        create_session_start(dir.path(), quiet, 400, &files).unwrap();
         let mut journal = Journal::open(dir.path()).unwrap();
+        let edits = session("claude-code", "edits");
         journal
-            .record(500, resumed, "edit", "/p/a.txt", 0, 0, "", "x")
+            .record(1_000, edits, "edit", "/p/a.txt", 0, 0, "", "x")
             .unwrap();
-        journal.flush(500).unwrap();
+        journal.flush(1_000).unwrap();
+        tell(dir.path(), 2_000, "asks", AgentEventKind::Notification);
 
-        let report = prune_with_limits(dir.path(), 0, 1).unwrap();
+        let after = |ts| SESSION_LIMIT + ts;
+        assert_eq!(
+            left_after_pruning(dir.path(), after(99)),
+            [100, 200, 300, 400]
+        );
+        assert_eq!(left_after_pruning(dir.path(), after(100)), [200, 300, 400]);
+        assert_eq!(left_after_pruning(dir.path(), after(999)), [200, 300]);
+        assert_eq!(left_after_pruning(dir.path(), after(1_000)), [300]);
+        assert_eq!(left_after_pruning(dir.path(), after(2_000)), [0; 0]);
+    }
 
-        let left: Vec<u64> = list(dir.path())
-            .unwrap()
-            .iter()
-            .map(|m| m.created_at)
-            .collect();
-        assert_eq!(left, [100, 300]);
-        assert!(report.still_over_limit);
+    #[test]
+    fn a_shared_checkpoint_stays_while_any_of_its_sessions_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, now) in [("first", 100), ("second", 200)] {
+            let author = session("claude-code", name);
+            create_session_start(dir.path(), author, now, &one_file("same")).unwrap();
+            tell(dir.path(), now, name, AgentEventKind::SessionStart);
+        }
+        tell(dir.path(), 300, "first", AgentEventKind::SessionEnd);
+        assert_eq!(left_after_pruning(dir.path(), 400), [100]);
+        tell(dir.path(), 500, "second", AgentEventKind::SessionEnd);
+        assert_eq!(left_after_pruning(dir.path(), 600), [0; 0]);
     }
 
     #[test]
@@ -1569,7 +1664,13 @@ mod tests {
 
         automatic_checkpoint(dir.path(), "cp", 100);
 
-        prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, MAX_TOTAL_SIZE_BYTES).unwrap();
+        prune_with_limits(
+            dir.path(),
+            MAX_AUTOMATIC_CHECKPOINTS,
+            MAX_TOTAL_SIZE_BYTES,
+            NOW,
+        )
+        .unwrap();
 
         let entries = read_entries(&journal_path(dir.path())).unwrap();
         assert_eq!(entries.len(), 1);
@@ -1598,7 +1699,13 @@ mod tests {
 
         automatic_checkpoint(dir.path(), "cp", 100);
 
-        prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, MAX_TOTAL_SIZE_BYTES).unwrap();
+        prune_with_limits(
+            dir.path(),
+            MAX_AUTOMATIC_CHECKPOINTS,
+            MAX_TOTAL_SIZE_BYTES,
+            NOW,
+        )
+        .unwrap();
 
         let entries = crate::permissions::read_decisions(dir.path()).unwrap();
         assert_eq!(entries.len(), 1);
@@ -1610,8 +1717,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         automatic_checkpoint(dir.path(), "cp", 100);
 
-        prune_with_limits(dir.path(), MAX_AUTOMATIC_CHECKPOINTS, MAX_TOTAL_SIZE_BYTES)
-            .expect("podar sem permissions_log.jsonl nenhum não deveria falhar");
+        prune_with_limits(
+            dir.path(),
+            MAX_AUTOMATIC_CHECKPOINTS,
+            MAX_TOTAL_SIZE_BYTES,
+            NOW,
+        )
+        .expect("podar sem permissions_log.jsonl nenhum não deveria falhar");
     }
 
     #[test]
