@@ -85,6 +85,17 @@ pub struct View {
     pub scroll_left: usize,
 }
 
+impl View {
+    /// The same place, inside `document` as it is now: it may have got
+    /// shorter since the view was kept.
+    pub fn inside(mut self, document: &ae_text::Document) -> Self {
+        self.cursors.clamp(document.len_chars());
+        let last_line = document.len_lines().saturating_sub(1);
+        self.scroll.line = self.scroll.line.min(last_line);
+        self
+    }
+}
+
 impl Window {
     pub fn new(buffer: BufferId) -> Self {
         Self {

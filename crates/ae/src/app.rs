@@ -239,6 +239,17 @@ impl Buffer {
         cursor
     }
 
+    /// The whole view a window that starts to show it takes: that cursor,
+    /// and the scroll that went with it.
+    fn view_to_resume(&self) -> crate::window::View {
+        crate::window::View {
+            cursors: ae_text::Cursors::single(self.cursor_to_resume()),
+            scroll: self.last_scroll,
+            scroll_left: self.last_scroll_left,
+        }
+        .inside(&self.document)
+    }
+
     fn new(document: Document) -> Self {
         let (highlighter, highlighted_source, highlighter_revision) = highlighter_for(&document);
         Self {
@@ -1324,25 +1335,14 @@ impl App {
         self.buffers[old_buffer].last_scroll = old_scroll;
         self.buffers[old_buffer].last_scroll_left = old_scroll_left;
 
-        let new_buffer_state = &self.buffers[new_buffer];
-        let (new_cursor, new_scroll, new_scroll_left) = (
-            new_buffer_state.cursor_to_resume(),
-            new_buffer_state.last_scroll,
-            new_buffer_state.last_scroll_left,
-        );
+        let new_view = self.buffers[new_buffer].view_to_resume();
         let old_uid = self.buffers[old_buffer].uid;
         self.buffers[new_buffer].last_used = next_stamp();
         if let Some(window) = self.windows.get_mut(window_id) {
             window.previous_buffer = Some(old_uid);
             window.buffer = new_buffer;
-            window.cursors.set_single(new_cursor);
             window.session_group = None;
-            window.scroll = new_scroll;
-            window.scroll_left = new_scroll_left;
-            // The text may have got shorter while no window showed it.
-            window
-                .cursors
-                .clamp(self.buffers[new_buffer].document.len_chars());
+            window.set_view(new_view);
         }
     }
 
@@ -5587,15 +5587,12 @@ impl App {
                             .and_then(|uid| self.buffer_index_by_uid(uid))
                     })
                     .unwrap_or(last);
-                let b = &self.buffers[target];
-                let (cursor, scroll, scroll_left) =
-                    (b.cursor_to_resume(), b.last_scroll, b.last_scroll_left);
+                let view = self.buffers[target].view_to_resume();
                 self.buffers[target].last_used = next_stamp();
                 let window = self.windows.get_mut(id).expect("checked above");
                 window.buffer = target;
-                window.cursors.set_single(cursor);
                 window.session_group = None;
-                (window.scroll, window.scroll_left) = (scroll, scroll_left);
+                window.set_view(view);
             } else if window.buffer > removed
                 && let Some(window) = self.windows.get_mut(id)
             {
@@ -7748,17 +7745,12 @@ impl App {
             // Same index-shift reasoning as `close_buffer` — removing
             // a buffer shifts every later index down by one.
             let fallback = self.buffers.len() - 1;
-            let fallback_view = {
-                let b = &self.buffers[fallback];
-                (b.cursor_to_resume(), b.last_scroll, b.last_scroll_left)
-            };
+            let fallback_view = self.buffers[fallback].view_to_resume();
             for (_, window) in self.windows.iter_mut() {
                 if window.buffer == session.buffer_index {
                     window.buffer = fallback;
-                    let (cursor, scroll, scroll_left) = fallback_view;
-                    window.cursors.set_single(cursor);
                     window.session_group = None;
-                    (window.scroll, window.scroll_left) = (scroll, scroll_left);
+                    window.set_view(fallback_view.clone());
                 } else if window.buffer > session.buffer_index {
                     window.buffer -= 1;
                 }
