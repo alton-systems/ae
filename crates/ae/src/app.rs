@@ -664,6 +664,9 @@ pub struct App {
     /// window or opening review all zoom out first, as that method's
     /// own callers already do for their own reasons.
     pub zoomed: Option<crate::window::WindowId>,
+    /// The screen last drawn on has no room for a box: a floating
+    /// window takes the whole windows' area.
+    pub(crate) small_screen: bool,
     pub modal: Machine,
     /// What `modal` runs on, kept for the reload of `keymap.toml`.
     key_system: KeySystem,
@@ -898,6 +901,7 @@ impl App {
             active_window: window_id,
             last_tree_window: window_id,
             zoomed: None,
+            small_screen: false,
             modal: Machine::new(&key_system, layout),
             key_system,
             should_quit: false,
