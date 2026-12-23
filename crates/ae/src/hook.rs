@@ -33,6 +33,11 @@ const WATCHED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// `ae hook`) no mesmo projeto.
 const LOCK_BUDGET: Duration = Duration::from_millis(500);
 
+/// How long the pruning of the history may keep the agent waiting, at
+/// most once a day, when a session starts. One that needs longer is
+/// stopped and goes on the next day.
+const PRUNE_BUDGET: Duration = Duration::from_secs(5);
+
 /// How long finding what changed outside may take of that: past the
 /// budget, the agent's own edit would go unrecorded.
 const DIFF_LIMIT: Duration = Duration::from_millis(100);
@@ -61,6 +66,7 @@ pub fn run(event: &str) -> io::Result<()> {
         }
     };
 
+    let starts_session = (event == "session-start").then(|| input.clone());
     let event_owned = event.to_string();
     let outcome = with_time_budget(LOCK_BUDGET, move || {
         let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
@@ -68,7 +74,13 @@ pub fn run(event: &str) -> io::Result<()> {
     });
 
     match outcome {
-        Some(Ok(())) => {}
+        // Only then: while the hook's own work goes on, it needs the
+        // history more.
+        Some(Ok(())) => {
+            if let Some(input) = starts_session {
+                prune_history(input);
+            }
+        }
         Some(Err(err)) => tracing::warn!(error = %err, event, "ae hook: não concluído"),
         None => tracing::warn!(
             event,
@@ -82,6 +94,35 @@ pub fn run(event: &str) -> io::Result<()> {
         "ae hook: concluído"
     );
     Ok(())
+}
+
+/// Prunes the history of the session's project, if it wasn't today
+/// (docs/decisions/0005-historico-com-autoria.md, amendment of
+/// 2026-12-23, pruning is on). Here and not in the editor, which would
+/// have to wait for it.
+fn prune_history(input: String) {
+    let outcome = with_time_budget(PRUNE_BUDGET, move || {
+        let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
+        prune_project(&input, &state_home)
+    });
+    match outcome {
+        Some(Ok(Some(report))) => tracing::info!(?report, "ae hook: history pruned"),
+        Some(Ok(None)) => {}
+        Some(Err(err)) => tracing::warn!(error = %err, "ae hook: the history wasn't pruned"),
+        None => tracing::warn!("ae hook: out of time pruning the history; it goes on tomorrow"),
+    }
+}
+
+pub(crate) fn prune_project(
+    input: &str,
+    state_home: &Path,
+) -> Result<Option<ae_history::PruneReport>, String> {
+    let payload: SessionStartPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
+    let history_dir = project
+        .ensure_history_dir(state_home)
+        .map_err(|e| e.to_string())?;
+    ae_history::prune_daily(&history_dir, ae_history::now_unix()).map_err(|e| e.to_string())
 }
 
 fn read_stdin() -> io::Result<String> {

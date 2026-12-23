@@ -83,7 +83,7 @@ pub use permissions::{
     record_decision as record_permission_decision,
 };
 pub use project::{ProjectId, delete_project_history, state_home};
-pub use pruning::prune;
+pub use pruning::{LastPrune, last_prune, prune, prune_daily};
 pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{
     HunkOrigin, JournalGroupSummary, ReviewDecision, ReviewLogEntry, ReviewMark, attribute_hunk,
