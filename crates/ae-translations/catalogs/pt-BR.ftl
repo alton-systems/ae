@@ -873,3 +873,28 @@ notice-quiet-on = Não perturbe ligado. As mensagens vão para { $key }.
 notice-quiet-for = Não perturbe por { $time }. As mensagens vão para { $key }.
 notice-quiet-off = Não perturbe desligado.
 invalid-duration = Não é um tempo: "{ $typed }". Digite como 30m, 90s ou 1h30m.
+# An agent's turn, as its hooks tell (app/agents.rs). The two parts of
+# "4 files changed, 6 hunks".
+agent-files-changed = { $count ->
+    [one] 1 arquivo alterado
+   *[other] { $count } arquivos alterados
+}
+agent-hunks = { $count ->
+    [one] 1 trecho
+   *[other] { $count } trechos
+}
+agent-waiting = { $agent } está esperando você
+agent-stopped-on-error = { $agent } parou: { $error }
+hooks-newer-events = o ae pode avisar quando o claude-code termina, para ou espera você: rode ae hooks install
+# The kinds of error Claude Code tells (StopFailure's "error").
+agent-error-rate-limit = limite de uso
+agent-error-authentication-failed = falha na autenticação
+agent-error-oauth-org-not-allowed = organização não permitida
+agent-error-account-on-hold = conta suspensa
+agent-error-billing-error = erro de cobrança
+agent-error-invalid-request = pedido inválido
+agent-error-model-not-found = modelo não encontrado
+agent-error-server-error = erro no servidor
+agent-error-max-output-tokens = limite de saída atingido
+agent-error-cloud-credential-error = erro na credencial da nuvem
+agent-error-unknown = erro desconhecido

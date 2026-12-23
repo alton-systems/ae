@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use ae_history::{Author, ProjectId};
+use ae_history::{AgentEvent, AgentEventKind, Author, ProjectId};
 use serde::Deserialize;
 
 /// O nome do agente que os três subcomandos gravam como `Author::Ai`
@@ -118,12 +118,105 @@ fn with_time_budget<T: Send + 'static>(
 }
 
 pub(crate) fn dispatch(event: &str, input: &str, state_home: &Path) -> Result<(), String> {
-    match event {
-        "session-start" => session_start(input, state_home),
-        "pre-tool-use" => pre_tool_use(input, state_home),
-        "post-tool-use" => post_tool_use(input, state_home),
-        other => Err(format!("evento desconhecido: {other}")),
+    let kind = match event {
+        "session-start" => AgentEventKind::SessionStart,
+        "session-end" => AgentEventKind::SessionEnd,
+        "pre-tool-use" => AgentEventKind::PreToolUse,
+        "post-tool-use" => AgentEventKind::PostToolUse,
+        "stop" => AgentEventKind::Stop,
+        "stop-failure" => AgentEventKind::StopFailure,
+        "interrupt" => AgentEventKind::Interrupt,
+        "notification" => AgentEventKind::Notification,
+        other => return Err(format!("evento desconhecido: {other}")),
+    };
+    match kind {
+        // Told first: the checkpoint may take all the time there is.
+        AgentEventKind::SessionStart => {
+            let told = record_event(kind, input, state_home);
+            session_start(input, state_home).and(told)
+        }
+        AgentEventKind::PreToolUse => {
+            let told = record_event(kind, input, state_home);
+            pre_tool_use(input, state_home).and(told)
+        }
+        // Told last: who hears of the edit finds it in the journal.
+        AgentEventKind::PostToolUse => {
+            let recorded = post_tool_use(input, state_home);
+            record_event(kind, input, state_home)?;
+            recorded
+        }
+        _ => record_event(kind, input, state_home),
     }
+}
+
+/// The notifications of the agent's that mean it waits for you; the
+/// others (a login that worked) don't. Also the hook's matcher
+/// (`hooks_install::EVENTS`).
+pub(crate) const WAITING: [&str; 5] = [
+    "permission_prompt",
+    "idle_prompt",
+    "elicitation_dialog",
+    "elicitation_url_dialog",
+    "agent_needs_input",
+];
+
+/// The part of an event ae keeps. The rest of it (`message`,
+/// `error_details`, `last_assistant_message`) isn't even read.
+#[derive(Deserialize)]
+struct EventPayload {
+    session_id: String,
+    cwd: String,
+    /// `StopFailure`: the kind of error.
+    error: Option<String>,
+    /// `Interrupt`: who made it. (`SessionStart` has a `source` too,
+    /// about something else.)
+    source: Option<String>,
+    notification_type: Option<String>,
+}
+
+/// Appends the event to `agent_events.jsonl`, for ae to notify (ADR
+/// 0009, amendment of 2026-12-23).
+fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<(), String> {
+    let payload: EventPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let is_waiting = |kind: &String| WAITING.contains(&kind.as_str());
+    if kind == AgentEventKind::Notification
+        && !payload.notification_type.as_ref().is_some_and(is_waiting)
+    {
+        return Ok(());
+    }
+    let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
+    let history_dir = project
+        .ensure_history_dir(state_home)
+        .map_err(|e| e.to_string())?;
+    let now = ae_history::now_unix();
+    if kind == AgentEventKind::SessionStart {
+        let _ = ae_history::drop_old_agent_events(&history_dir, now);
+    }
+    let event = AgentEvent {
+        ts: now,
+        agent: AGENT.to_string(),
+        session: payload.session_id,
+        event: kind,
+        error: payload
+            .error
+            .filter(|_| kind == AgentEventKind::StopFailure)
+            .map(only_a_name),
+        by: payload
+            .source
+            .filter(|_| kind == AgentEventKind::Interrupt)
+            .map(only_a_name),
+    };
+    ae_history::append_agent_event(&history_dir, &event).map_err(|e| e.to_string())
+}
+
+/// `name` if it is a word like `rate_limit`. Anything longer would be
+/// text, which is never kept.
+fn only_a_name(name: String) -> String {
+    let is_name = (1..=40).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if is_name { name } else { "unknown".to_string() }
 }
 
 #[derive(Deserialize)]

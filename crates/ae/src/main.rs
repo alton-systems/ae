@@ -199,6 +199,12 @@ async fn main() -> io::Result<()> {
     );
 
     let mut startup = Vec::new();
+    if let Some((project, _)) = &project
+        && hooks_install::lacks_newer_events(&hooks_install::installed_events(project.root()))
+        && told::first_time(&format!("newer-hooks-{}", project.hash()))
+    {
+        startup.push(Notice::info("hooks", tr!(catalog, "hooks-newer-events")));
+    }
     startup.extend(
         rename::take_untold(renamed)
             .iter()
@@ -677,6 +683,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.check_external_changes();
             app.check_review_live_update();
             app.refresh_start_screen();
+            app.check_agents(Instant::now());
         }
 
         if let Some(text) = app.pending_clipboard_write.take() {

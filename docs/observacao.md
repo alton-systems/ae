@@ -6,7 +6,7 @@ documento é só como configurar o que já existe e como conferir que
 está funcionando, não as razões por trás.
 
 **Nesta etapa (PR 2 de 2)**: só o Claude Code tem adaptador, só os
-três eventos abaixo, e só os níveis de certeza "confirmada" e
+eventos abaixo, e só os níveis de certeza "confirmada" e
 "desconhecida" (ADR 0009 §4 — "inferida" fica para depois).
 
 ## Instalando com `ae hooks install`
@@ -16,9 +16,8 @@ ae hooks install
 ```
 
 Descobre a raiz do projeto (a mesma lógica de `ProjectId::discover`
-usada pelo resto do ae) e grava os três eventos abaixo — sempre
-juntos, nunca um sem o outro (ver "por que os três juntos" mais
-abaixo) — em `.claude/settings.local.json` (pessoal, fora do
+usada pelo resto do ae) e grava os eventos abaixo — sempre
+juntos, nunca um sem o outro (o motivo está mais abaixo) — em `.claude/settings.local.json` (pessoal, fora do
 Git — o padrão). O comando gravado usa o caminho absoluto do binário
 atual (`std::env::current_exe`, canonicalizado), nunca só `ae` —
 não depende do `PATH` de quem rodar o hook depois. O caminho é
@@ -40,7 +39,7 @@ espaço; instalações antigas (sem aspas) continuam reconhecidas, e
 
 A escrita é sempre um merge, nunca uma sobrescrita — qualquer outro
 hook, `permissions`, ou o que mais já estiver no arquivo continua lá.
-Rodar `install` de novo é idempotente (não duplica nada); se os três
+Rodar `install` de novo é idempotente (não duplica nada); se os
 hooks já existirem apontando pra outro caminho de binário (a máquina
 mudou, ou o binário foi movido), `install` atualiza o caminho gravado
 em vez de acrescentar uma segunda entrada. Se o `matcher` do grupo que
@@ -48,6 +47,12 @@ já tem a entrada do ae divergir do esperado, `install` também o
 corrige — só nesse grupo, nunca no de outra ferramenta, mesmo que
 compartilhe o mesmo evento. Um JSON já inválido no arquivo nunca é
 tocado — o comando explica o erro e sai com código diferente de zero.
+
+Installed before 2026-12-23, only `SessionStart`, `PreToolUse` and
+`PostToolUse` are there: run `ae hooks install` again to add the others.
+ae says so once per project, and `ae hooks status` lists what is
+missing. Until then ae takes 30 seconds without a new edit for the end
+of a turn, and can't tell when the agent stops on an error or waits.
 
 Entries that still call `nas hook`, from before the editor was renamed
 (`docs/decisions/0024-the-name.md`), show as outdated in `status`.
@@ -91,7 +96,7 @@ Descubra o caminho absoluto do binário instalado nesta máquina:
 which ae
 ```
 
-E grave os três eventos **juntos** em `.claude/settings.local.json`
+E grave os eventos **juntos** em `.claude/settings.local.json`
 (crie o arquivo se ainda não existir), substituindo
 `/caminho/para/ae` pelo que `which ae` imprimiu:
 
@@ -120,12 +125,48 @@ E grave os três eventos **juntos** em `.claude/settings.local.json`
           { "type": "command", "command": "/caminho/para/ae hook post-tool-use" }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook stop" }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook stop-failure" }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook interrupt" }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook notification" }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook session-end" }
+        ]
+      }
     ]
   }
 }
 ```
 
-**Instale os três juntos, nunca só `PostToolUse` sozinho** — sem o
+**Instale todos juntos, nunca só `PostToolUse` sozinho** — sem o
 `PreToolUse` correspondente, toda edição do agente perde o "antes"
 que confirma a autoria e cai para desconhecida (ADR 0009 §5).
 
@@ -154,6 +195,27 @@ desta etapa.
   essa prova (ADR 0009 §4). `NotebookEdit` manda o arquivo em
   `tool_input.notebook_path`, não `tool_input.file_path` como as
   outras três — o hook aceita os dois nomes.
+- **`Stop`**: the turn ended. If it edited files, ae notifies: "4 files
+  changed, 6 hunks · @ h", with the hunks of those files still to
+  review.
+- **`StopFailure`**: the turn ended on an API error: "claude-code
+  stopped: rate limit", which stays until the same session does
+  something else. Its edits count in the next turn's notification.
+- **`Interrupt`** (Claude Code 2.1.335 and later): the turn was stopped.
+  You did it, so ae says nothing.
+- **`Notification`**, only of the types that wait for an answer (the
+  matcher above): "claude-code is waiting for you", until the same
+  session goes on.
+- **`SessionEnd`**: the session ended.
+
+## `agent_events.jsonl`
+
+Each of these events is a line in `agent_events.jsonl`, in the
+project's history folder: when, which agent, which session, which event,
+and for an error its kind (`rate_limit`). **Nothing that was said is
+kept**: no message, no error details, no text of the agent's. ae reads
+the file every 3 seconds, and tells only what came after it opened.
+`SessionStart` drops what is older than a day.
 
 ## Chave de histórico: caminho canônico
 

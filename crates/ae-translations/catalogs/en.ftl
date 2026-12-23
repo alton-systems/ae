@@ -898,3 +898,28 @@ notice-quiet-on = Do not disturb is on. Messages go to { $key }.
 notice-quiet-for = Do not disturb for { $time }. Messages go to { $key }.
 notice-quiet-off = Do not disturb is off.
 invalid-duration = Not a time: "{ $typed }". Type it like 30m, 90s or 1h30m.
+# An agent's turn, as its hooks tell (app/agents.rs). The two parts of
+# "4 files changed, 6 hunks".
+agent-files-changed = { $count ->
+    [one] 1 file changed
+   *[other] { $count } files changed
+}
+agent-hunks = { $count ->
+    [one] 1 hunk
+   *[other] { $count } hunks
+}
+agent-waiting = { $agent } is waiting for you
+agent-stopped-on-error = { $agent } stopped: { $error }
+hooks-newer-events = ae can tell when claude-code finishes, stops or waits for you: run ae hooks install
+# The kinds of error Claude Code tells (StopFailure's "error").
+agent-error-rate-limit = rate limit
+agent-error-authentication-failed = authentication failed
+agent-error-oauth-org-not-allowed = organization not allowed
+agent-error-account-on-hold = account on hold
+agent-error-billing-error = billing error
+agent-error-invalid-request = invalid request
+agent-error-model-not-found = model not found
+agent-error-server-error = server error
+agent-error-max-output-tokens = output limit reached
+agent-error-cloud-credential-error = cloud credential error
+agent-error-unknown = unknown error
