@@ -520,7 +520,7 @@ open = "right"
         app.config.window_rules.clear();
         app.press_keys("# q q");
         app.run_command("scratch");
-        assert_eq!(app.windows.len(), 2, "the built-in rule: here");
+        assert!(app.arrangement.floating(app.active_window).is_some());
     }
 
     #[test]

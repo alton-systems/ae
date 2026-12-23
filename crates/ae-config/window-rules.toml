@@ -7,9 +7,10 @@ buffer = "*review*"
 open = "right"
 size = 50
 
+# Only when >scratch opens it: at startup it is just in the buffer list.
 [[window_rule]]
 buffer = "*scratch*"
-open = "here"
+open = "scratchpad"
 
 # One window along the bottom for what ae says at length. These three
 # share it, and only the messages, which you asked for, take the focus.
