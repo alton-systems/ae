@@ -12218,6 +12218,46 @@ mod tests {
         assert_eq!(hunks[0].authors, [Author::User]);
     }
 
+    /// The oldest checkpoint left is the session's, and what you typed is
+    /// from before it: pruning must not take it.
+    #[test]
+    fn what_you_typed_and_didnt_save_keeps_your_name_after_a_prune() {
+        let project = tempfile::tempdir().unwrap();
+        let state_home = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let path = root.join("a.txt");
+        fs::write(&path, "line\n").unwrap();
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        let history_dir = attached_full_history(&mut app, &root, state_home.path());
+
+        for code in [KeyCode::Enter, KeyCode::Right, KeyCode::Backspace] {
+            app.handle_key(key(code));
+        }
+        app.handle_key(alt_key(KeyCode::Char(' ')));
+        app.run_command("save");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "ine\n");
+        type_text(&mut app, "yours ");
+        app.flush_history();
+        let typed = ae_history::now_unix();
+        while ae_history::now_unix() <= typed {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let session = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s1".to_string(),
+        };
+        crate::hook::create_session_checkpoint(&history_dir, &root, session).unwrap();
+        let before = journal_entries(&history_dir).len();
+        ae_history::prune(&history_dir).unwrap();
+        let after = journal_entries(&history_dir);
+        assert!(after.len() < before, "what was saved goes: {after:?}");
+
+        app.press_keys("M-@ h");
+        let hunks = &app.review.as_ref().expect("the review is open").hunks;
+        assert_eq!(hunks[0].after, "yours ine\n");
+        assert_eq!(hunks[0].authors, [Author::User]);
+    }
+
     #[test]
     fn autoria_mista_quando_usuario_edita_por_cima_da_ia() {
         let project_dir = tempfile::tempdir().expect("diretório temporário");

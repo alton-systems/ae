@@ -314,6 +314,93 @@ fn last_save_before(
     (text == saved).then_some(0)
 }
 
+/// How many of `entries`, one file's from before a checkpoint, in order,
+/// are surely from before the last save that precedes it: what pruning
+/// may drop and [`entries_since_last_save`] still answer the same.
+///
+/// Pruning has no buffer to walk back from, so it can't tell which save
+/// it was. It can tell where it can't have been:
+///
+/// - not before an entry read from the disk, which was there already;
+/// - the entries after it have to apply to `checkpoint_text`, what the
+///   save left on the disk.
+///
+/// This is the earliest place left, never later than the one the review
+/// finds.
+pub(crate) fn surely_saved(entries: &[JournalEntry], checkpoint_text: &str) -> usize {
+    let on_disk = entries
+        .iter()
+        .rposition(JournalEntry::was_read_from_disk)
+        .map_or(0, |last| last + 1);
+    let since: Vec<usize> = (on_disk..entries.len()).collect();
+    let is_agents = |index: &usize| matches!(entries[*index].author, Author::Ai { .. });
+    let earliest = earliest_save(entries, &since, checkpoint_text);
+    if !since.iter().any(is_agents) {
+        return earliest;
+    }
+    // The review's second try is without them.
+    let yours: Vec<usize> = since
+        .into_iter()
+        .filter(|index| !is_agents(index))
+        .collect();
+    earliest.min(earliest_save(entries, &yours, checkpoint_text))
+}
+
+/// The first of `indexes` from which on they all apply to `saved`, or
+/// how many `entries` there are if not even the last one does.
+///
+/// Going back from the last one, `needs` is what the text before an
+/// entry must have for it and those after it to apply: where, and which
+/// characters.
+fn earliest_save(entries: &[JournalEntry], indexes: &[usize], saved: &str) -> usize {
+    let saved: Vec<char> = saved.chars().collect();
+    let texts: Vec<(Vec<char>, Vec<char>)> = indexes
+        .iter()
+        .map(|&index| &entries[index])
+        .map(|entry| {
+            (
+                entry.removed.chars().collect(),
+                entry.inserted.chars().collect(),
+            )
+        })
+        .collect();
+    let mut needs: Vec<(usize, &[char])> = Vec::new();
+    let mut needed_len = 0;
+    let mut earliest = entries.len();
+    for (&index, (removed, inserted)) in indexes.iter().zip(&texts).rev() {
+        let from = entries[index].from;
+        let end = from + inserted.len();
+        let mut before = Vec::with_capacity(needs.len() + 1);
+        for (start, text) in needs {
+            let ahead = from.saturating_sub(start).min(text.len());
+            let within = end.saturating_sub(start).min(text.len());
+            if within > ahead
+                && text[ahead..within] != inserted[start + ahead - from..][..within - ahead]
+            {
+                return earliest;
+            }
+            if ahead > 0 {
+                before.push((start, &text[..ahead]));
+            }
+            if within < text.len() {
+                let start = start + within - inserted.len() + removed.len();
+                before.push((start, &text[within..]));
+            }
+        }
+        if !removed.is_empty() {
+            before.push((from, removed));
+        }
+        needs = before;
+        needed_len = (needed_len.max(end) - inserted.len() + removed.len()).max(from);
+        let has =
+            |(start, text): &(usize, &[char])| saved.get(*start..start + text.len()) == Some(*text);
+        if saved.len() >= needed_len && needs.iter().rev().all(has) {
+            earliest = index;
+        }
+    }
+    earliest
+}
+
 /// Who wrote what is at `range` after `entries`, one file's, in order.
 pub fn origin_in(entries: Vec<JournalEntry>, range: (usize, usize)) -> HunkOrigin {
     // Intervalos (início, fim, autor, grupo), em coordenadas que
@@ -762,6 +849,109 @@ mod tests {
         let dir = journal(&[(20, Author::User, 0, "", "yours")]);
         assert!(since_last_save(&dir, "other", "yours").is_empty());
         assert!(since_last_save(&dir, "", "changed").is_empty());
+    }
+
+    fn edit(author: Author, from: usize, removed: &str, inserted: &str) -> JournalEntry {
+        JournalEntry {
+            ts_start: 10,
+            ts_end: 10,
+            evidence: crate::Evidence::for_author(&author),
+            author,
+            command: "edit".to_string(),
+            file: "f".to_string(),
+            from,
+            to: from + removed.chars().count(),
+            removed: removed.to_string(),
+            inserted: inserted.to_string(),
+            group: None,
+        }
+    }
+
+    #[test]
+    fn what_is_surely_saved_ends_where_the_rest_applies_to_the_saved_text() {
+        let you = |from, removed, inserted| edit(Author::User, from, removed, inserted);
+        // "one" -> "two", "two" -> "three", then " four" and "é" after it.
+        let edits = [
+            you(0, "one", "two"),
+            you(0, "two", "three"),
+            you(5, "", " four"),
+            you(10, "", "é"),
+        ];
+        assert_eq!(surely_saved(&edits, "one"), 0);
+        assert_eq!(surely_saved(&edits, "two"), 1);
+        assert_eq!(surely_saved(&edits, "three"), 2);
+        // All of it saved, but it could be " four" twice: it stays.
+        assert_eq!(surely_saved(&edits, "three fouré"), 2);
+        assert_eq!(surely_saved(&edits, "a"), 4, "none applies");
+        assert_eq!(surely_saved(&[], "a"), 0);
+    }
+
+    #[test]
+    fn an_agents_edit_your_buffer_never_had_doesnt_hide_yours_from_pruning() {
+        let edits = [
+            edit(Author::User, 0, "a", "b"),
+            edit(Author::User, 1, "", "yours"),
+            edit(ai("s1"), 0, "b", "agent"),
+            edit(Author::User, 1, "y", "Y"),
+        ];
+        assert_eq!(surely_saved(&edits, "b"), 1);
+    }
+
+    #[test]
+    fn what_was_read_from_the_disk_is_saved_and_so_is_all_before_it() {
+        let hook = JournalEntry {
+            command: crate::HOOK_EDIT.to_string(),
+            ..edit(ai("s1"), 0, "", "agent ")
+        };
+        let external = edit(Author::External, 0, "", "pull ");
+        for on_disk in [hook, external] {
+            let edits = [
+                edit(Author::User, 0, "", "a "),
+                on_disk,
+                edit(Author::User, 0, "", "b "),
+            ];
+            assert_eq!(surely_saved(&edits, "text"), 2);
+        }
+    }
+
+    /// Against the review itself: whatever the edits and whichever save,
+    /// it finds the same entries with what pruning may drop gone.
+    #[test]
+    fn dropping_what_is_surely_saved_never_changes_what_the_review_finds() {
+        // A small generator, the same numbers every time.
+        let mut state = 7u64;
+        let mut below = |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        let mut dropped = 0;
+        for _ in 0..5_000 {
+            let mut texts = vec!["abab".chars().collect::<Vec<char>>()];
+            let mut edits = Vec::new();
+            for _ in 0..1 + below(8) {
+                let mut text = texts.last().unwrap().clone();
+                let from = below(text.len() + 1);
+                let to = from + below((text.len() - from).min(2) + 1);
+                let inserted: String = (0..below(3)).map(|_| ['a', 'b'][below(2)]).collect();
+                let removed: String = text.splice(from..to, inserted.chars()).collect();
+                edits.push(edit(Author::User, from, &removed, &inserted));
+                texts.push(text);
+            }
+            let saved: String = texts[below(texts.len())].iter().collect();
+            let current: String = texts.last().unwrap().iter().collect();
+
+            let gone = surely_saved(&edits, &saved);
+            let found = |edits: &[JournalEntry]| {
+                let start = last_save_before(edits, 20, &saved, &current);
+                start.map(|start| edits[start..].to_vec())
+            };
+            assert!(found(&edits).is_some());
+            assert_eq!(found(&edits[gone..]), found(&edits), "{saved:?} {edits:?}");
+            dropped += gone;
+        }
+        assert!(dropped > 1_000, "{dropped}");
     }
 
     #[test]

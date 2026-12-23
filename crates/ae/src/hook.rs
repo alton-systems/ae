@@ -507,7 +507,7 @@ fn record_confirmed_edit(
     record_diff(
         history_dir,
         author,
-        "hook-edit",
+        ae_history::HOOK_EDIT,
         file,
         &before_text,
         current_text,
