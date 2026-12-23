@@ -52,7 +52,7 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 126/126 ─╮                                   
+                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 127/127 ─╮                                   
                                    │ »   type to filter                                                                               │                                   
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │  movement                                                                                        │                                   
@@ -176,6 +176,7 @@ expression: rendered
                                    │  ! delete project history                                                                   @ z  │                                   
                                    │  go to the current hunk                                                                     g h  │                                   
                                    │  system                                                                                          │                                   
+                                   │  dismiss notifications                                                                      ! >  │                                   
                                    │  the lists                                                                                  * *  │                                   
                                    │  command palette                                                                        * space  │                                   
                                    │  evaluate the expression at the cursor                                                      , ,  │                                   
@@ -191,7 +192,6 @@ expression: rendered
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │ enter run   ↑↓ move   tab name                                                         esc close │                                   
                                    ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                                   
-                                                                                                                                                                          
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           

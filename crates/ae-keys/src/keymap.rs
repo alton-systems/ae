@@ -377,7 +377,7 @@ impl Keymap {
     /// (docs/decisions/0018-multiple-selections.md §2) — `paste`, the
     /// other edits ([`Action::is_edit`]), and a prefix whose every
     /// binding is one of these (the `|` prefix).
-    fn blocked_in_review(&self, binding: &Binding) -> bool {
+    pub(crate) fn blocked_in_review(&self, binding: &Binding) -> bool {
         match binding {
             Binding::Verb(_) | Binding::Repeat => true,
             Binding::Action(action) => {
@@ -1416,6 +1416,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "help-command" => SystemAction::HelpCommand,
         "list-lists" => SystemAction::ListLists,
         "list-windows" => SystemAction::ListWindows,
+        "dismiss-notifications" => SystemAction::DismissNotifications,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }

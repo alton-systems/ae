@@ -2200,6 +2200,8 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.window_id == self.active_window)
             && matches!(action, SystemAction::OpenFile | SystemAction::CloseBuffer);
+        self.notices.command_ran(action.command_name(), None);
+
         if ends_review_from_active_window || (self.review.is_some() && action == SystemAction::Quit)
         {
             self.end_review_session();
@@ -2244,6 +2246,7 @@ impl App {
             SystemAction::HelpCommand => self.open_palette_for(PalettePurpose::Explain),
             SystemAction::ListLists => self.open_list_of_lists(),
             SystemAction::ListWindows => self.open_window_list(),
+            SystemAction::DismissNotifications => self.dismiss_notifications(),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -8140,14 +8143,8 @@ impl App {
             self.set_status_message(tr!(self.catalog, "message-history-empty"));
             return;
         }
-        let mut text = self
-            .message_history()
-            .iter()
-            .rev()
-            .map(|message| message.notice.text.clone())
-            .collect::<Vec<_>>()
-            .join("\n");
-        text.push('\n');
+        let text = self.messages_text();
+        self.notices.see_all();
         self.open_special_buffer(MESSAGES, &text);
     }
 

@@ -72,7 +72,8 @@ fn of_system(action: SystemAction) -> Effect {
         | SystemAction::Help
         | SystemAction::HelpCommand
         | SystemAction::ListLists
-        | SystemAction::ListWindows => Effect::Pure,
+        | SystemAction::ListWindows
+        | SystemAction::DismissNotifications => Effect::Pure,
     }
 }
 

@@ -204,10 +204,12 @@ k = "file-forward"
 l = "file-backward"
 
 # "!" in [visual]: not, before an action, so the opposite of the undo
-# keys (SPEC.md §5.2).
+# keys (SPEC.md §5.2). "! >" is not messages: ">" is their area, as in
+# "* >" (SPEC.md §5.18).
 [prefixes.opposite]
 u = "redo"
 U = "redo-all"
+">" = "dismiss-notifications"
 
 # "-" in [visual] (SPEC.md §5.2): the current line, or the lines a
 # selection touches.

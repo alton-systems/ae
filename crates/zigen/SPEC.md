@@ -169,7 +169,7 @@ mean elsewhere. Each keeps its meaning inside every prefix:
 | `-` | the line | `- k`, `- Enter`, `d -`, `g -`, `/ -`, `@ -` |
 | `p` | the page, what fits on the screen | `p k`, `P k` (§5.1) |
 | `*` | a list | `* Space`, `* b`, … (§5.15) |
-| `!` | not (§3): before an action, its opposite; in the target position, all but this one | `! u`, `! U` (§5.2), `# ! q` (reserved, §6); `# q !` (§5.8), `\| !` (§5.12) |
+| `!` | not (§3): before an action, its opposite; in the target position, all but this one | `! u`, `! U` (§5.2), `! >` (§5.18), `# ! q` (reserved, §6); `# q !` (§5.8), `\| !` (§5.12) |
 | `#` | windows (a screen cut into panes) | §5.8 |
 | `/` | split | §5.8, `\| /` |
 | `\|` | cursors and selections | §5.12 |
@@ -251,6 +251,7 @@ area says so. They aren't objects: `d Tab` is nothing.
 | `U` | undo back to the last save (or load) | acts at once | |
 | `! u` | redo the last edit undone | acts at once | |
 | `! U` | redo everything undone | acts at once | |
+| `! >` | dismiss the notifications (§5.18): not messages, `>` being their area as in `* >` | acts at once | |
 | `- k` / `- l` | move the line down / up | the current line | the lines the selection touches |
 | `- Enter` / `- Shift+Enter` | open a new line below / above, and enter Insert | acts at once | |
 | `.` | repetir | repete o último **composto que alterou o texto** (ex.: `d w ;`) na posição atual do cursor | |
@@ -1139,7 +1140,7 @@ listed. It lives in `[prefixes.list]`, in Visual and Review; `Alt+*`
 |---|---|---|---|
 | `* Space` | `list-commands` | every command: the palette (§5.9) | `Space` is command |
 | `* @` | `list-checkpoints` | the checkpoints, newest first: `Enter` compares the selected one with now, as text to read; `Alt+Enter` restores it (as `@ r`: it asks first over unsaved changes, and the restore is in the history, so it can be undone) | `@` is time |
-| `* >` | `list-messages` | the messages the echo area showed, in the read-only `*messages*` buffer, newest first, in the window along the bottom | `>` is that area's prompt |
+| `* >` | `list-messages` | the messages: what the echo area showed and the notifications (§5.18), in the read-only `*messages*` buffer, newest first, in the window along the bottom | `>` is that area's prompt |
 | `* h` | `list-hunks` | the same checkpoints, to review from: `Enter` opens the review (§5.10) | `h` is the changed hunk |
 | `* b` | `list-buffers` | the open buffers (§5.8), with the keys that go to the ones on screen: `# 2` | **b**uffer, as in `Alt+b` |
 | `* #` | `list-windows` | the open windows, by number (§5.8); `Enter` goes to one | `#` is windows |
@@ -1292,6 +1293,25 @@ message.
 the object "parentheses" for the reserved `i`/`o` objects (§6),
 `d i (`.
 
+### 5.18 Notifications
+
+docs/decisions/0026-placement-notifications-scratchpad.md §3. The answer
+to a key goes to the echo area (rule 8). What happened on its own is a
+**notification**: a box in the top-right corner, with who says it, when,
+and the key that acts on it. It has no focus and takes no key: the key it
+shows is a normal command, which works with or without it.
+
+An **info** leaves by itself, on the time its bottom border shows. An
+**alarm** (`▲`) stays until seen: its command ran, `* >` was opened, or
+`! >` dismissed it. When the cursor is under the notifications, they move
+to the bottom-right corner. On a terminal too small for boxes, one is a
+line in the echo area, while that has nothing else to say.
+
+| Keys | Command | What it does |
+|---|---|---|
+| `* >` | `list-messages` | every message and notification, with its time, source and kind; `•` marks what you hadn't seen |
+| `! >` | `dismiss-notifications` | puts away what is on the screen |
+
 ## 6. Teclas reservadas (não implementadas)
 
 | Teclas | Reservadas para |
@@ -1315,7 +1335,6 @@ Pressing these does nothing yet:
 | `# s` | show or hide the scratchpad; with several buffers there, the next one each time |
 | `# S` | send the active window's buffer to the scratchpad |
 | `# ! S` | bring the scratchpad's buffer back to a window: not send (§3) |
-| `! >` | dismiss the notifications: not messages (`>` is their area, as in `* >`) |
 
 ## 7. O que não está implementado, e por quê
 

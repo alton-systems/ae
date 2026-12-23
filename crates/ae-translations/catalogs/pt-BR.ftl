@@ -120,6 +120,7 @@ command-desc-history-delete = apagar histórico do projeto
 command-desc-list-messages = histórico de mensagens
 command-desc-review-open = revisar a sessão de IA mais recente
 command-desc-list-hunks = revisar — escolher o checkpoint
+command-desc-dismiss-notifications = dispensar notificações
 command-desc-sponsor = como apoiar o ae
 command-desc-intro = mostrar a tela inicial
 command-desc-review = revisão
@@ -860,3 +861,8 @@ review-preview-hunk = { $file } · trecho { $number }/{ $of }
 # Notifications (docs/decisions/0026-placement-notifications-scratchpad.md
 # §3). Under the last one, when more don't fit; $key opens the messages.
 notice-more = +{ $count } · { $key }
+notice-none = Nenhuma notificação para dispensar.
+# A message's kind, a column of *messages* ("* >").
+notice-kind-echo = eco
+notice-kind-info = info
+notice-kind-alarm = alarme

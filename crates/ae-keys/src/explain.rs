@@ -115,6 +115,8 @@ fn next(keymap: &Keymap, state: ModalState, pending: Option<&Pending>, asked: As
             .prefixes
             .get(name)
             .and_then(|bindings| bindings.get(&key))
+            // As `Machine::resolve_pending` refuses it.
+            .filter(|binding| state != ModalState::Review || !keymap.blocked_in_review(binding))
             .map_or(Outcome::Nothing, leads_to),
         Some(Pending::Verb(verb)) => {
             if let Some(object) = keymap.plain_object(&key) {
