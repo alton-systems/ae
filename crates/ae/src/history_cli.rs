@@ -1,3 +1,7 @@
+//! `ae history prune`: the pruning a session start does once a day, now
+//! (docs/decisions/0005-historico-com-autoria.md, amendment of
+//! 2026-12-23, pruning is on).
+//!
 //! `ae history prune-keys`: lista (e remove, com confirmação) as
 //! entradas de `originals/`/`last_saves/` cuja chave não é mais
 //! válida pra este projeto (`ae_history::validate_project_key`) —
@@ -25,6 +29,7 @@ pub fn run(catalog: &ae_translations::Catalog, args: Vec<String>) -> io::Result<
     };
 
     match subcommand.as_str() {
+        "prune" => prune(catalog, iter),
         "prune-keys" => prune_keys(catalog, iter),
         other => {
             eprintln!(
@@ -38,7 +43,65 @@ pub fn run(catalog: &ae_translations::Catalog, args: Vec<String>) -> io::Result<
 }
 
 fn print_usage(catalog: &ae_translations::Catalog) {
+    eprintln!("{}", tr!(catalog, "history-prune-usage"));
     eprintln!("{}", tr!(catalog, "history-prune-keys-usage"));
+}
+
+fn prune(
+    catalog: &ae_translations::Catalog,
+    mut args: impl Iterator<Item = String>,
+) -> io::Result<()> {
+    if let Some(option) = args.next() {
+        eprintln!(
+            "{}",
+            tr!(catalog, "history-prune-unknown-option", "name" => option)
+        );
+        print_usage(catalog);
+        return Err(io::Error::other("unknown option"));
+    }
+    let project = ae_history::ProjectId::discover(&std::env::current_dir()?)?;
+    let history_dir = project.ensure_history_dir(&ae_history::state_home()?)?;
+    let said = match ae_history::prune(&history_dir)? {
+        Some(report) => {
+            pruned_text(catalog, &report).unwrap_or_else(|| tr!(catalog, "history-pruned-nothing"))
+        }
+        None => tr!(catalog, "history-prune-running"),
+    };
+    println!("{said}");
+    Ok(())
+}
+
+/// What a pruning freed, in one line; `None` when there is nothing to
+/// say.
+pub(crate) fn pruned_text(
+    catalog: &ae_translations::Catalog,
+    report: &ae_history::PruneReport,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    if report.freed_bytes > 0 {
+        let size = size_text(report.freed_bytes);
+        parts.push(tr!(catalog, "history-pruned", "size" => size));
+    }
+    let checkpoints = report.removed_checkpoints.len();
+    if checkpoints > 0 {
+        parts.push(tr!(catalog, "history-pruned-checkpoints", "count" => checkpoints));
+    }
+    if report.still_over_limit {
+        let limit = size_text(ae_history::MAX_TOTAL_SIZE_BYTES);
+        parts.push(tr!(catalog, "history-still-over-limit", "limit" => limit));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// Whole MiB, or KiB below one.
+fn size_text(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    if bytes >= MIB {
+        format!("{} MiB", (bytes + MIB / 2) / MIB)
+    } else {
+        format!("{} KiB", bytes.div_ceil(KIB))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -206,6 +269,31 @@ mod tests {
 
     fn test_catalog() -> ae_translations::Catalog {
         ae_translations::Catalog::load("en", None).0
+    }
+
+    #[test]
+    fn what_a_pruning_freed_is_one_line() {
+        let report = |freed_bytes, checkpoints: usize, still_over_limit| ae_history::PruneReport {
+            removed_checkpoints: vec!["cp".to_string(); checkpoints],
+            freed_bytes,
+            still_over_limit,
+            ..Default::default()
+        };
+        let text = |report| pruned_text(&test_catalog(), &report);
+        assert_eq!(text(report(0, 0, false)), None);
+        assert_eq!(
+            text(report(1, 0, false)).unwrap(),
+            "history pruned: 1 KiB freed"
+        );
+        assert_eq!(
+            text(report(116_972_025, 5, false)).unwrap(),
+            "history pruned: 112 MiB freed, 5 old checkpoints gone"
+        );
+        assert_eq!(
+            text(report(2048, 1, true)).unwrap(),
+            "history pruned: 2 KiB freed, 1 old checkpoint gone, still over 500 MiB: \
+             only named checkpoints and those of open sessions are left"
+        );
     }
 
     #[test]
