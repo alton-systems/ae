@@ -845,3 +845,12 @@ What §4 left open, and how it was filled in:
   window goes only with its own buffer.
 - **The review with `open = "here"`**, opened from the scratchpad, opens
   in the split you came from.
+
+## Amendment (2026-12-23, closing a page opened over the scratchpad)
+
+One window of the scratchpad shows at a time, so a page that opens there
+hides the one on screen. **Closing the page shows that one again**, as a
+reused window gets its buffer back (§2, "Closing what a rule opened"),
+and focus goes to it if it had the focus then. Only while the page is
+still the one that took its place: once you hide the page, send it, or
+choose another buffer for its window, closing brings nothing back.

@@ -27,7 +27,7 @@ dropped before `Enter`.
 | `window-tree-valid` | every window exists, in one place, on an open buffer; one scratchpad window for each buffer, one on screen |
 | `active-window-shown` | the active window is on screen, and not behind a zoomed one |
 | `floating-inside-screen` | every floating window has room and is inside the windows' area |
-| `closing-restores-layout` | opening a page and closing its window leaves the layout, the focus, the buffers and the cursors as they were |
+| `closing-restores-layout` | opening a page and closing its window leaves the layout, what the scratchpad shows, the focus, the buffers and the cursors as they were |
 | `notifications-change-nothing` | the same run without notifications does the same |
 | `journal-authors-known` | every edit is by you, an extension, the agent's session that wrote it, or nobody ae knows if something else did |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |

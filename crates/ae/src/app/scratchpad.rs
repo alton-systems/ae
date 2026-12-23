@@ -7,7 +7,7 @@ use ae_config::BufferKind;
 use ae_translations::tr;
 
 use super::{App, BufferUid, INTRO};
-use crate::window::{FloatKind, Floating, Window, WindowId};
+use crate::window::{Covered, FloatKind, Floating, Window, WindowId};
 
 const HIDDEN: FloatKind = FloatKind::Scratchpad { shown: false };
 const SHOWN: FloatKind = FloatKind::Scratchpad { shown: true };
@@ -59,6 +59,7 @@ impl App {
                 height: self.config.scratchpad_height,
                 origin: window,
                 kind: HIDDEN,
+                over: None,
             });
             self.arrangement.send_to_scratchpad(sent);
             self.show_what_it_had(window, self.buffers[index].uid);
@@ -140,9 +141,53 @@ impl App {
         }
         if let Some(floating) = self.arrangement.floating_mut(window) {
             floating.kind = SHOWN;
+            floating.over = None;
         }
         self.arrangement.came_from(window, from);
         self.set_active_window(window);
+    }
+
+    /// [`Self::show_in_scratchpad`] for a page a command opened: closing
+    /// it shows again the window it took the place of.
+    pub(super) fn open_in_scratchpad(&mut self, window: WindowId) {
+        let shown = self.shown_in_scratchpad().filter(|shown| *shown != window);
+        let over = shown.map(|shown| Covered {
+            window: shown,
+            had_focus: shown == self.active_window,
+        });
+        self.show_in_scratchpad(window);
+        if let Some(floating) = self.arrangement.floating_mut(window) {
+            floating.over = over;
+        }
+    }
+
+    /// The scratchpad's window that closing `window` shows again. Asked
+    /// before it closes.
+    pub(super) fn covered_by(&self, window: WindowId) -> Option<Covered> {
+        let page = self.arrangement.floating(window)?;
+        page.over.filter(|_| page.is_shown())
+    }
+
+    /// The page over `covered` closed: shows that window again, if it is
+    /// still there. Where the page's focus goes: to it if it had the focus
+    /// then, else `back`.
+    pub(super) fn uncover_or(
+        &mut self,
+        covered: Option<Covered>,
+        back: Option<WindowId>,
+    ) -> Option<WindowId> {
+        let Some(covered) = covered else {
+            return back;
+        };
+        let Some(floating) = self.arrangement.floating_mut(covered.window) else {
+            return back;
+        };
+        floating.kind = SHOWN;
+        if covered.had_focus {
+            Some(covered.window)
+        } else {
+            back
+        }
     }
 
     /// Hides `window`, which has the focus: it goes to the end of the
@@ -893,5 +938,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// ae with `*one*` on screen in the scratchpad, and `*help*` opened
+    /// there by a rule, over it, from `*one*` or from the splits.
+    fn a_page_over(from_the_splits: bool) -> (App, WindowId, WindowId) {
+        let mut app = app(&["one"]);
+        with_rules(&mut app, &[("*help*", "open = \"scratchpad\"")]);
+        let text = app.active_window;
+        send(&mut app, "*one*");
+        app.press_keys("# s");
+        app.press_keys("j j");
+        let one = app.active_window;
+        if from_the_splits {
+            app.press_keys("# 1");
+        }
+        command(&mut app, "help");
+        assert_eq!(on_screen(&app), ["[no name]", "*help*"]);
+        (app, text, one)
+    }
+
+    #[test]
+    fn closing_a_page_shows_again_what_it_took_the_place_of() {
+        for from_the_splits in [false, true] {
+            for close in ["# q q", ">close-buffer"] {
+                let (mut app, text, one) = a_page_over(from_the_splits);
+                match close.strip_prefix('>') {
+                    Some(name) => command(&mut app, name),
+                    None => app.press_keys(close),
+                }
+                let case = format!("{close}, from the splits: {from_the_splits}");
+                assert_eq!(on_screen(&app), ["[no name]", "*one*"], "{case}");
+                let back = if from_the_splits { text } else { one };
+                assert_eq!(app.active_window, back, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_you_hid_or_changed_brings_nothing_back() {
+        // Hidden and shown again, it is only the next in the line.
+        let (mut app, ..) = a_page_over(false);
+        app.press_keys("# s");
+        assert_eq!(on_screen(&app), ["[no name]"]);
+        app.press_keys("# s");
+        app.press_keys("# s");
+        app.press_keys("# s");
+        assert_eq!(active(&app), "*help*");
+        app.press_keys("# q q");
+        assert_eq!(on_screen(&app), ["[no name]"]);
+
+        // With a buffer you chose, the window is yours.
+        let (mut app, ..) = a_page_over(false);
+        app.special_buffer("two", "two");
+        choose(&mut app, "*two*");
+        app.press_keys("# q q");
+        assert_eq!(on_screen(&app), ["[no name]"]);
     }
 }

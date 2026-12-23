@@ -548,6 +548,16 @@ pub struct Floating {
     /// Where focus goes when it closes or hides.
     pub origin: WindowId,
     pub kind: FloatKind,
+    /// The scratchpad's window it opened over, which closing it shows
+    /// again.
+    pub over: Option<Covered>,
+}
+
+/// A window of the scratchpad that a page took the place of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Covered {
+    pub window: WindowId,
+    pub had_focus: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1235,6 +1245,7 @@ mod tests {
             height: 50,
             origin: WindowId(0),
             kind,
+            over: None,
         }
     }
 

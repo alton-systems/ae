@@ -1,0 +1,12 @@
+# closing-restores-layout (seed 1798059348099)
+#   the scratchpad's window on screen was Some(WindowId(1)) and is None
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":"#"}
+{"key":"S"}
+{"key":"-"}
+{"key":"M-SPC"}
+{"key":"C-o"}
+{"key":"RET"}
+{"key":"#"}
+{"key":"s"}
+{"open-and-close":"scratch"}

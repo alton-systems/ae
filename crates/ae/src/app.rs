@@ -1298,6 +1298,9 @@ impl App {
             && window.buffer != index
         {
             window.placed = None;
+            if let Some(floating) = self.arrangement.floating_mut(window_id) {
+                floating.over = None;
+            }
         }
         // The scratchpad has one window for each buffer.
         let there = self.arrangement.floating(window_id);
@@ -1477,6 +1480,7 @@ impl App {
             }
             return;
         }
+        let covered = self.covered_by(closing);
         let back = self.focus_after(closing);
         if !self.arrangement.remove(closing) {
             let only = self.arrangement.window_ids().len() == 1;
@@ -1492,6 +1496,7 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.window_id == closing);
         self.windows.remove(closing);
+        let back = self.uncover_or(covered, back);
         if closing == self.active_window {
             self.focus_back(back);
         } else {
@@ -5563,12 +5568,14 @@ impl App {
         let last = self.buffers.len() - 1;
         let window_ids: Vec<_> = self.windows.iter_mut().map(|(id, _)| id).collect();
         let mut focus_lost = None;
+        let mut uncovered = None;
         for id in window_ids {
             // Its window in the scratchpad goes with it, unless a rule
             // only borrowed that window (docs/decisions/
             // 0026-placement-notifications-scratchpad.md §4).
             if self.buffer_index_for(id) == removed && self.is_scratchpads_own(id) {
                 let back = self.focus_after(id);
+                uncovered = uncovered.or(self.covered_by(id));
                 self.arrangement.remove(id);
                 self.windows.remove(id);
                 if id == self.active_window {
@@ -5600,7 +5607,8 @@ impl App {
             }
         }
         self.settle_borrowed_windows();
-        if let Some(back) = focus_lost {
+        let back = self.uncover_or(uncovered, focus_lost.flatten());
+        if focus_lost.is_some() {
             self.focus_back(back);
         }
         if intro.is_some() {
