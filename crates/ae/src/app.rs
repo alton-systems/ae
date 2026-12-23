@@ -5835,6 +5835,8 @@ impl App {
     fn save_buffer(&mut self, index: usize) -> io::Result<bool> {
         let saved = self.buffers[index].document.save()?;
         if saved {
+            // What it waited for is written over: a later change is another.
+            self.buffers[index].hook_wait = None;
             self.record_last_save(&self.buffers[index].document);
             let about = notify::about_disk(&self.buffers[index].document);
             self.notices.withdraw_alarm(&about);
@@ -5894,6 +5896,7 @@ impl App {
         let buffer = self.active_buffer_index();
         match self.document_mut().reload() {
             Ok(Some(change)) => {
+                self.buffers[buffer].hook_wait = None;
                 self.clamp_windows_on_buffer(buffer);
                 self.journal_record_for(
                     file,
@@ -11819,6 +11822,22 @@ mod tests {
                 ("THREE\n", &[agent]),
             ]
         );
+    }
+
+    /// After a wait you ended yourself, the next edit has its own.
+    #[test]
+    fn saving_or_reloading_ends_the_wait() {
+        for end in ['s', 'r'] {
+            let mut desk = AgentDesk::new();
+            desk.hook("pre-tool-use", "refused");
+            fs::write(&desk.path, "somebody else\n").unwrap();
+            desk.check_after(0);
+            assert!(desk.app.buffers[0].hook_wait.is_some());
+            for _ in 0..2 {
+                desk.app.handle_key(ctrl_key(KeyCode::Char(end)));
+            }
+            assert_eq!(desk.app.buffers[0].hook_wait, None, "Ctrl+{end}");
+        }
     }
 
     /// ae on a file of a project with history, at a time of its own, and
