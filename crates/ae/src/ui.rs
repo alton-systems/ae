@@ -76,12 +76,17 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
     let echo_area = rows[1];
 
     app.set_last_window_area(windows_area);
+    app.small_screen = list::is_small(root);
 
+    // The layers, from the bottom: the layout (or the zoomed window),
+    // the floating windows, the echo area, a list, the notifications.
+    //
     // While zoomed (docs/decisions/0015-windows.md, i3 amendment),
     // the active window alone fills `windows_area` and no separator
     // is drawn — `app.arrangement` itself is never touched, so unzooming
     // just goes back to drawing it normally.
-    let leaves = match app.zoomed {
+    let small = app.small_screen;
+    let mut drawn = match app.zoomed {
         Some(zoomed) => vec![(zoomed, windows_area)],
         None => {
             for separator in app.arrangement.separator_rects(windows_area) {
@@ -90,105 +95,25 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
             app.arrangement.tiled_rects(windows_area)
         }
     };
-    let drawn_windows = leaves.clone();
-
-    // The active window's content area, its rows, and — when the
-    // replace preview composed its rows (`composed_preview_rows`) —
-    // where the cursor falls among those instead.
-    #[allow(clippy::type_complexity)]
-    let mut active_content: Option<(
-        Rect,
-        Vec<crate::wrap::VisualRow>,
-        Option<Option<(usize, usize)>>,
-    )> = None;
-
-    for (window_id, window_area) in leaves {
-        let is_active = window_id == app.active_window;
-        // Text/syntax/gutter dimming follows the config option
-        // (docs/decisions/0015-windows.md, active-window-style
-        // amendment); the status line's own dark bar, in
-        // `draw_status`, does not — it stays the only signal when
-        // the option is off.
-        let dim = !is_active && app.config().dim_inactive_windows;
-
-        // A linha de status desta janela fica embaixo do seu próprio
-        // conteúdo — não há mais uma status_area global.
-        let panes =
-            Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(window_area);
-        let text_area = panes[0];
-        let status_area = panes[1];
-
-        // ADR 0007-configuracao-em-camadas.md, Parte 2: `line_numbers`
-        // desliga a régua — largura zero, todo o resto do layout segue
-        // igual, só sem a coluna.
-        let gutter_width = if app.config().line_numbers {
-            number_width(app.document_for_window(window_id).len_lines().max(1)) + 1
-        } else {
-            0
-        };
-        let cols =
-            Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
-                .split(text_area);
-        let gutter_area = cols[0];
-        let content_area = cols[1];
-
-        app.ensure_cursor_visible_for_window(
-            window_id,
-            content_area.width as usize,
-            content_area.height as usize,
-        );
-
-        // Uma lista só de linhas visuais, base de régua/conteúdo/cursor
-        // — os três têm que concordar sobre onde cada linha lógica cai
-        // na tela, nunca quebrar a mesma linha duas vezes com
-        // resultado diferente no mesmo frame (docs/decisions/0011-
-        // quebra-de-linha.md) — agora por janela, não só a ativa.
-        let visual_rows = app.visible_visual_rows_for_window(
-            window_id,
-            content_area.width as usize,
-            content_area.height as usize,
-        );
-
-        let composed = draw_content(frame, content_area, app, window_id, &visual_rows, dim);
-        if app.config().line_numbers {
-            let gutter_rows: Vec<(usize, bool)> = match &composed {
-                Some(composed) => composed.gutter.clone(),
-                None => visual_rows
-                    .iter()
-                    .map(|row| (row.logical_line, row.segment.is_first))
-                    .collect(),
-            };
-            draw_gutter(
-                frame,
-                gutter_area,
-                gutter_width,
-                &gutter_rows,
-                app.theme(),
-                dim,
-            );
+    let mut active_content = None;
+    for (window_id, area) in &drawn {
+        let content = draw_window(frame, app, *window_id, *area);
+        if *window_id == app.active_window {
+            active_content = Some(content);
         }
-        draw_status(frame, status_area, app, window_id, is_active);
-
-        // *intro*: the start screen, drawn over its empty buffer in
-        // whichever window shows it (docs/keys.md §5.13).
-        if app.shows_intro(window_id) && app.document_for_window(window_id).len_chars() == 0 {
-            let pending = app
-                .start_screen
-                .as_ref()
-                .and_then(|screen| screen.pending.as_ref());
-            let tilde_area = if app.config().line_numbers {
-                gutter_area
-            } else {
-                content_area
-            };
-            draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1);
-            crate::start_screen::draw(frame, content_area, app, pending);
+    }
+    // A zoomed floating window has the whole area, with none over it.
+    let floating = match app.zoomed {
+        Some(zoomed) if app.arrangement.floating(zoomed).is_some() => Vec::new(),
+        _ => app.arrangement.floating_rects(windows_area, small),
+    };
+    for (window_id, outer) in floating {
+        let inner = draw_floating_box(frame, app, window_id, outer, small);
+        let content = draw_window(frame, app, window_id, inner);
+        if window_id == app.active_window {
+            active_content = Some(content);
         }
-
-        if is_active {
-            let composed_cursor = composed.map(|composed| composed.cursor);
-            active_content = Some((content_area, visual_rows, composed_cursor));
-        }
+        drawn.push((window_id, outer));
     }
 
     draw_echo_area(frame, echo_area, &echo_lines);
@@ -196,7 +121,7 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
     // A lone window has no other to pick by number: no label over its
     // text (it used to clear a box in the middle of the start screen).
     if !list_open && app.modal.pending_window_labels() && app.arrangement.window_ids().len() > 1 {
-        draw_window_labels(frame, app, &drawn_windows);
+        draw_window_labels(frame, app, &drawn);
     }
 
     let cursor = if list_open {
@@ -207,17 +132,24 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
         Some(replace_cursor(echo_area, app))
     } else if app.prompt.is_some() {
         prompt_cursor(echo_area, app)
-    } else if let Some((content_area, visual_rows, composed_cursor)) = active_content {
+    } else if let Some(content) = active_content {
         // O terminal só tem um cursor de verdade — fica sempre na
         // janela ativa (docs/decisions/0015-windows.md §4).
-        match composed_cursor {
+        let content_area = content.area;
+        let cursor = match content.composed_cursor {
             Some(Some((col, row))) if col < content_area.width as usize => Some(Position {
                 x: content_area.x + col as u16,
                 y: content_area.y + row as u16,
             }),
             Some(_) => None,
-            None => text_cursor(content_area, app, &visual_rows),
-        }
+            None => text_cursor(content_area, app, &content.rows),
+        };
+        // Not over a floating window that covers it.
+        let above = drawn
+            .iter()
+            .skip_while(|(id, _)| *id != app.active_window)
+            .skip(1);
+        cursor.filter(|cursor| !above.into_iter().any(|(_, area)| area.contains(*cursor)))
     } else {
         None
     };
@@ -226,6 +158,145 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
     }
     // Last, over everything, and out of the cursor's way.
     crate::notice_view::draw(frame, windows_area, app, cursor, now);
+}
+
+/// Where a window's text was drawn, and what of it.
+struct WindowContent {
+    area: Rect,
+    rows: Vec<crate::wrap::VisualRow>,
+    /// Where the cursor falls among the rows the replace preview
+    /// composed (`composed_preview_rows`), when it did.
+    composed_cursor: Option<Option<(usize, usize)>>,
+}
+
+/// One window in `window_area`, whichever layer it is on: its text, the
+/// line numbers, and its status line under them.
+fn draw_window(
+    frame: &mut Frame,
+    app: &mut App,
+    window_id: crate::window::WindowId,
+    window_area: Rect,
+) -> WindowContent {
+    let is_active = window_id == app.active_window;
+    // Text/syntax/gutter dimming follows the config option
+    // (docs/decisions/0015-windows.md, active-window-style
+    // amendment); the status line's own dark bar, in
+    // `draw_status`, does not — it stays the only signal when
+    // the option is off.
+    let dim = !is_active && app.config().dim_inactive_windows;
+
+    // A linha de status desta janela fica embaixo do seu próprio
+    // conteúdo — não há mais uma status_area global.
+    let panes = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(window_area);
+    let text_area = panes[0];
+    let status_area = panes[1];
+
+    // ADR 0007-configuracao-em-camadas.md, Parte 2: `line_numbers`
+    // desliga a régua — largura zero, todo o resto do layout segue
+    // igual, só sem a coluna.
+    let gutter_width = if app.config().line_numbers {
+        number_width(app.document_for_window(window_id).len_lines().max(1)) + 1
+    } else {
+        0
+    };
+    let cols = Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
+        .split(text_area);
+    let gutter_area = cols[0];
+    let content_area = cols[1];
+
+    app.ensure_cursor_visible_for_window(
+        window_id,
+        content_area.width as usize,
+        content_area.height as usize,
+    );
+
+    // Uma lista só de linhas visuais, base de régua/conteúdo/cursor
+    // — os três têm que concordar sobre onde cada linha lógica cai
+    // na tela, nunca quebrar a mesma linha duas vezes com
+    // resultado diferente no mesmo frame (docs/decisions/0011-
+    // quebra-de-linha.md) — agora por janela, não só a ativa.
+    let visual_rows = app.visible_visual_rows_for_window(
+        window_id,
+        content_area.width as usize,
+        content_area.height as usize,
+    );
+
+    let composed = draw_content(frame, content_area, app, window_id, &visual_rows, dim);
+    if app.config().line_numbers {
+        let gutter_rows: Vec<(usize, bool)> = match &composed {
+            Some(composed) => composed.gutter.clone(),
+            None => visual_rows
+                .iter()
+                .map(|row| (row.logical_line, row.segment.is_first))
+                .collect(),
+        };
+        draw_gutter(
+            frame,
+            gutter_area,
+            gutter_width,
+            &gutter_rows,
+            app.theme(),
+            dim,
+        );
+    }
+    draw_status(frame, status_area, app, window_id, is_active);
+
+    // *intro*: the start screen, drawn over its empty buffer in
+    // whichever window shows it (docs/keys.md §5.13).
+    if app.shows_intro(window_id) && app.document_for_window(window_id).len_chars() == 0 {
+        let pending = app
+            .start_screen
+            .as_ref()
+            .and_then(|screen| screen.pending.as_ref());
+        let tilde_area = if app.config().line_numbers {
+            gutter_area
+        } else {
+            content_area
+        };
+        draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1);
+        crate::start_screen::draw(frame, content_area, app, pending);
+    }
+
+    WindowContent {
+        area: content_area,
+        rows: visual_rows,
+        composed_cursor: composed.map(|composed| composed.cursor),
+    }
+}
+
+/// A floating window's box (docs/decisions/
+/// 0026-placement-notifications-scratchpad.md §4), with its buffer's
+/// name on top: the lists' own, dimmed like the window while it isn't
+/// the active one. Returns what is left inside. A `small` screen has no
+/// room for a box.
+fn draw_floating_box(
+    frame: &mut Frame,
+    app: &App,
+    window_id: crate::window::WindowId,
+    outer: Rect,
+    small: bool,
+) -> Rect {
+    frame.render_widget(ratatui::widgets::Clear, outer);
+    if small || outer.width < 3 || outer.height < 3 {
+        return outer;
+    }
+    let colours = list::Palette::new(app.theme());
+    let dim = window_id != app.active_window && app.config().dim_inactive_windows;
+    let style = |style: Style| if dim { dim_style(style) } else { style };
+    let buffer = frame.buffer_mut();
+    buffer.set_style(outer, colours.base);
+    list::draw_border(buffer, outer, style(colours.border));
+    let room = outer.width.saturating_sub(6);
+    let name = app.buffer_display_name_for_window(window_id);
+    let title = format!(" {} ", truncate_left(&name, usize::from(room)));
+    let title_style = style(colours.title);
+    list::put(buffer, outer.x + 2, outer.y, &title, room + 2, title_style);
+    Rect {
+        x: outer.x + 1,
+        y: outer.y + 1,
+        width: outer.width - 2,
+        height: outer.height - 2,
+    }
 }
 
 /// A linha vertical fina entre duas janelas lado a lado
@@ -2248,17 +2319,59 @@ const LABEL_DIGITS: [[&str; 5]; 10] = [
     ["###", "# #", "###", "  #", "###"],
 ];
 
+/// A window's label: the 6×5 digit plus one cell of margin on every
+/// side.
+const LABEL_BOX: (u16, u16) = (8, 7);
+
+/// The largest part of `area` that nothing in `above` covers, one the
+/// label's box fits in before any other. `None` if they cover all of it.
+fn largest_uncovered(area: Rect, above: impl Iterator<Item = Rect>) -> Option<Rect> {
+    let mut free = vec![area];
+    for cover in above {
+        free = free
+            .into_iter()
+            .flat_map(|area| {
+                let hidden = area.intersection(cover);
+                if hidden.is_empty() {
+                    return vec![area];
+                }
+                let across = |y, bottom: u16| Rect::new(area.x, y, area.width, bottom - y);
+                let down = |x, right: u16| Rect::new(x, area.y, right - x, area.height);
+                vec![
+                    across(area.y, hidden.y),
+                    across(hidden.bottom(), area.bottom()),
+                    down(area.x, hidden.x),
+                    down(hidden.right(), area.right()),
+                ]
+            })
+            .filter(|part| !part.is_empty())
+            .collect();
+    }
+    let (width, height) = LABEL_BOX;
+    let fits = |part: &Rect| part.width >= width && part.height >= height;
+    // The first of two alike: `max_by_key` alone gives the last.
+    free.into_iter()
+        .rev()
+        .max_by_key(|part| (fits(part), part.area()))
+}
+
 /// While a prefix that closes windows by number is pending (the close
 /// prefix, docs/keys.md §5.8), each drawn window shows its number large
 /// in its centre, on a cleared box, like tmux's display-panes. Only with
 /// more than one window: alone, there is nothing to pick. Numbers
 /// come from `App::window_label_order`, so they don't depend on what
 /// is drawn: zoomed, the one window still shows its own number. A
-/// window too small for the big digit gets a one-cell label.
+/// window too small for the big digit gets a one-cell label. `drawn` goes
+/// from the bottom layer up: a window partly under a floating one has
+/// its number in the largest part that shows.
 fn draw_window_labels(frame: &mut Frame, app: &App, drawn: &[(crate::window::WindowId, Rect)]) {
     let order = app.window_label_order();
     let style = Style::default().add_modifier(Modifier::BOLD);
-    for (window_id, area) in drawn {
+    for (layer, (window_id, area)) in drawn.iter().enumerate() {
+        let above = drawn[layer + 1..].iter().map(|(_, area)| *area);
+        let Some(area) = largest_uncovered(*area, above) else {
+            continue;
+        };
         let Some(index) = order.iter().position(|(id, _)| id == window_id) else {
             continue;
         };
@@ -2266,8 +2379,7 @@ fn draw_window_labels(frame: &mut Frame, app: &App, drawn: &[(crate::window::Win
         if number > 9 {
             continue;
         }
-        // Box: the 6×5 glyph plus one cell of margin on every side.
-        let (box_width, box_height) = (8u16, 7u16);
+        let (box_width, box_height) = LABEL_BOX;
         if area.width < box_width || area.height < box_height {
             let cell = Rect {
                 x: area.x + area.width.saturating_sub(1) / 2,
@@ -4566,5 +4678,22 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         insta::assert_snapshot!(rendered);
+    }
+
+    #[test]
+    fn the_largest_uncovered_part_is_beside_a_centred_box() {
+        let area = Rect::new(0, 0, 100, 30);
+        let part = |covers: &[Rect]| largest_uncovered(area, covers.iter().copied());
+        assert_eq!(part(&[]), Some(area));
+        assert_eq!(
+            part(&[Rect::new(20, 6, 60, 18)]),
+            Some(Rect::new(0, 0, 20, 30)),
+            "the whole height at its left, not the strip above it"
+        );
+        assert_eq!(
+            part(&[Rect::new(10, 0, 90, 30), Rect::new(0, 0, 10, 15)]),
+            Some(Rect::new(0, 15, 10, 15))
+        );
+        assert_eq!(part(&[area]), None);
     }
 }
