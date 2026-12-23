@@ -163,11 +163,19 @@ impl App {
             && let Some(view) = view
             && let Some(shown) = self.windows.get_mut(window)
         {
-            shown.placed = before.or(Some(Placed {
-                share: None,
-                origin: window,
-                how: Placement::Reused(had, view),
-            }));
+            let back_to_it = before.as_ref().is_some_and(
+                |placed| matches!(&placed.how, Placement::Reused(had, _) if *had == uid),
+            );
+            // It shows again the buffer it had: nothing to give back.
+            shown.placed = if back_to_it {
+                None
+            } else {
+                before.or(Some(Placed {
+                    share: None,
+                    origin: window,
+                    how: Placement::Reused(had, view),
+                }))
+            };
         }
         window
     }
