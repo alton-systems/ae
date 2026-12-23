@@ -564,6 +564,7 @@ comes.
   change isn't the edit's.
 - **Saving doesn't wait.** ae asks before writing over the change, as
   for any other. If you go on, it is journaled as external first, so
-  that its text can be found.
+  that its text can be found, and the hook that comes after leaves your
+  save as yours.
 - **The hook takes the pending record last**, after the journal and the
   last save, so there is no moment with neither.
