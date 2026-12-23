@@ -152,6 +152,12 @@ impl Desk {
         if self.muted {
             self.app.notices.forget_live();
         }
+        // The one answer about the notifications themselves: on a small
+        // screen its row changes what there is room for.
+        let none = self.app.catalog.get("notice-none");
+        if self.app.status_message() == Some(none.as_str()) {
+            self.app.status_message = None;
+        }
     }
 
     fn act(&mut self, action: &Action) -> Result<(), Broken> {
@@ -292,7 +298,12 @@ impl Desk {
                     self.end_edit(edit);
                 }
             }
-            AgentStep::BeginEdit { file, text } => self.begin_edit(session, file, text),
+            AgentStep::BeginEdit { file, text } => {
+                self.begin_edit(session, file, text);
+                // If ae reads the file before the hook after the edit, it
+                // can't know yet whose it is.
+                self.writers.anyone_wrote(&self.project().join(file));
+            }
             AgentStep::EndEdit => {
                 if !self.begun.is_empty() {
                     let edit = self.begun.remove(0);
