@@ -718,6 +718,15 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            HOOK_WAIT_ENDS,
+            Box::new(|desk| {
+                desk.app.buffers[0].hook_wait = Some(crate::app::HookWait {
+                    since: ae_history::clock::now() - Duration::from_secs(60),
+                    last_save: None,
+                });
+            }),
+        ),
+        (
             HISTORY_READABLE,
             Box::new(|desk| {
                 append(ae_history::journal_path(&desk.history_dir()), "{\"ts\n");

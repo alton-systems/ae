@@ -62,7 +62,8 @@ pub use clock::now_unix;
 pub use error::HistoryError;
 pub use evidence::Evidence;
 pub use hook_pending::{
-    PendingEdit, count_pending, purge_stale_pending, record_pending, take_pending,
+    PendingEdit, count_pending, is_pending, purge_stale_pending, read_pending, record_pending,
+    take_pending,
 };
 pub use journal::{
     GroupedChange, HOOK_EDIT, Journal, JournalEntry, file_history, journal_path, new_group_id,

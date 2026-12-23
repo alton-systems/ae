@@ -29,7 +29,8 @@ dropped before `Enter`.
 | `floating-inside-screen` | every floating window has room and is inside the windows' area |
 | `closing-restores-layout` | opening a page and closing its window leaves the layout, what the scratchpad shows, the focus, the buffers and the cursors as they were |
 | `notifications-change-nothing` | the same run without notifications does the same |
-| `journal-authors-known` | every edit is by you, an extension, the agent's session that wrote it, or nobody ae knows if something else did |
+| `journal-authors-known` | every edit is by you, an extension, the agent's session that wrote it, or nobody ae knows if something else did, or if the agent's hook took more than 10 seconds |
+| `hook-wait-ends` | ae never waits for an agent's hook longer than that, plus the 3 seconds between two checks of the disk |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
 | `same-run-twice` | about the fuzzer: two runs of one case are the same |
 

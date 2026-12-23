@@ -490,6 +490,31 @@ impl Document {
         }))
     }
 
+    /// What the file has now, if [`Self::check_external_change`] would
+    /// say it changed; nothing is taken note of. Empty for a file that is
+    /// gone.
+    pub fn changed_on_disk(&self) -> io::Result<Option<String>> {
+        let Some(path) = &self.path else {
+            return Ok(None);
+        };
+        let metadata = match fs::metadata(path) {
+            Ok(metadata) => Some(metadata),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err),
+        };
+        let mtime = metadata.as_ref().and_then(|m| m.modified().ok());
+        let len = metadata.as_ref().map(|m| m.len());
+        if mtime == self.disk_mtime && len == self.disk_len {
+            return Ok(None);
+        }
+        let content = match metadata {
+            Some(_) => fs::read_to_string(path)?,
+            None => String::new(),
+        };
+        let known = self.disk_snapshot.as_deref().unwrap_or_default();
+        Ok((content != known).then_some(content))
+    }
+
     /// Recarrega o buffer com o conteúdo atual do disco, descartando
     /// qualquer edição local não salva — a resposta a uma mudança
     /// externa detectada (ou simplesmente "sei que mudei isto fora do

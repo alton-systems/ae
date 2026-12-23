@@ -499,35 +499,55 @@ fn post_tool_use(input: &str, state_home: &Path) -> Result<(), String> {
     // Só conta como par se o `tool_use_id` **e** o arquivo baterem —
     // defensivo contra um `tool_use_id` reaproveitado por engano pra
     // outro arquivo (não deveria acontecer, ADR 0009 §5).
-    let pending = ae_history::take_pending(&history_dir, &payload.tool_use_id)
-        .map_err(|e| e.to_string())?
-        .filter(|p| p.file == file);
+    let pending =
+        ae_history::read_pending(&history_dir, &payload.tool_use_id).map_err(|e| e.to_string())?;
+    let recorded = record_edit(
+        &history_dir,
+        &file,
+        &current,
+        current_text,
+        pending,
+        &payload,
+    );
+    // Last, whatever happened: until then ae waits for whose the edit is.
+    ae_history::take_pending(&history_dir, &payload.tool_use_id).map_err(|e| e.to_string())?;
+    recorded
+}
 
-    let author = match pending {
+/// Journals the edit that left `current` in `file`, and whose it is.
+fn record_edit(
+    history_dir: &Path,
+    file: &str,
+    current: &[u8],
+    current_text: &str,
+    pending: Option<ae_history::PendingEdit>,
+    payload: &ToolUsePayload,
+) -> Result<(), String> {
+    let author = match pending.filter(|pending| pending.file == file) {
         // Nothing changed: the last save is still whose it was.
-        Some(pending) if pending.content_hash == ae_history::hash_content(&current) => {
+        Some(pending) if pending.content_hash == ae_history::hash_content(current) => {
             return Ok(());
         }
         Some(pending) => {
             record_confirmed_edit(
-                &history_dir,
-                &file,
+                history_dir,
+                file,
                 &pending,
                 current_text,
                 &payload.session_id,
             )?;
             Author::Ai {
                 agent: AGENT.to_string(),
-                session: payload.session_id,
+                session: payload.session_id.clone(),
             }
         }
         None => {
-            record_unpaired_edit(&history_dir, &file, current_text)?;
+            record_unpaired_edit(history_dir, file, current_text)?;
             Author::External
         }
     };
 
-    ae_history::record_last_save(&history_dir, &file, &current, author).map_err(|e| e.to_string())
+    ae_history::record_last_save(history_dir, file, current, author).map_err(|e| e.to_string())
 }
 
 fn record_confirmed_edit(

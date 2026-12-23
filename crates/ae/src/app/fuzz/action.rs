@@ -80,6 +80,8 @@ pub enum AgentStep {
     },
     /// The hook after the oldest edit begun.
     EndEdit,
+    /// The hook before, and nothing more: you refused the edit.
+    RefusedEdit(String),
     Stop,
     StopFailure,
     Notification,

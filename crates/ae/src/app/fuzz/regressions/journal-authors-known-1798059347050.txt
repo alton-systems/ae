@@ -1,0 +1,5 @@
+# journal-authors-known (seed 1798059347050)
+#   " wrote <" is in the journal as an edit by None (external-change)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":{"begin-edit":{"file":"a.txt","text":" wrote <"}}}}
+{"wait":7167}

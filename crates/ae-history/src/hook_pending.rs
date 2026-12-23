@@ -67,6 +67,30 @@ pub fn record_pending(
     crate::atomic::write_atomic(&entry_path(history_dir, tool_use_id), toml.as_bytes())
 }
 
+/// The record of `tool_use_id`, left where it is: the hook after the edit
+/// takes it only once the history knows whose the edit is
+/// ([`is_pending`]).
+pub fn read_pending(history_dir: &Path, tool_use_id: &str) -> io::Result<Option<PendingEdit>> {
+    match fs::read_to_string(entry_path(history_dir, tool_use_id)) {
+        Ok(content) => toml::from_str(&content)
+            .map(Some)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+/// Whether `content`, now in `file`, may be an agent's edit whose hook
+/// after hasn't run: one is pending there, from another content. The same
+/// content was there before that edit, so it isn't its.
+pub fn is_pending(history_dir: &Path, file: &str, content: &[u8]) -> io::Result<bool> {
+    let hash = crate::checkpoint::hash_content(content);
+    let pending = list(history_dir)?;
+    Ok(pending
+        .iter()
+        .any(|edit| edit.file == file && edit.content_hash != hash))
+}
+
 /// Lê e remove (consome) o registro pendente de `tool_use_id`, se
 /// existir. Its text stays readable for a while with nothing pointing to
 /// it any more: pruning spares an object just freshened.
@@ -129,7 +153,8 @@ pub fn purge_stale_pending(history_dir: &Path, now: u64, max_age_secs: u64) -> i
 }
 
 /// Every edit still pending. Pruning keeps their texts, so a record it
-/// can't read is an error, not a text nobody needs.
+/// can't read is an error, not a text nobody needs; one taken meanwhile
+/// is only not pending any more.
 pub(crate) fn list(history_dir: &Path) -> io::Result<Vec<PendingEdit>> {
     let entries = match fs::read_dir(pending_dir(history_dir)) {
         Ok(entries) => entries,
@@ -142,8 +167,13 @@ pub(crate) fn list(history_dir: &Path) -> io::Result<Vec<PendingEdit>> {
         if path.extension().and_then(|ext| ext.to_str()) != Some("toml") {
             continue;
         }
-        let parsed = toml::from_str(&fs::read_to_string(path)?)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
+        let parsed =
+            toml::from_str(&text).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
         out.push(parsed);
     }
     Ok(out)
@@ -170,6 +200,26 @@ pub fn count_pending(history_dir: &Path) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_content_is_pending_until_its_edit_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending =
+            |file: &str, content: &str| is_pending(dir.path(), file, content.as_bytes()).unwrap();
+        assert!(!pending("a.txt", "new"), "nothing recorded yet");
+
+        record_pending(dir.path(), "tool-1", "a.txt", b"old").unwrap();
+        assert!(pending("a.txt", "new"));
+        assert!(!pending("a.txt", "old"), "there before the edit");
+        assert!(!pending("b.txt", "new"));
+
+        read_pending(dir.path(), "tool-1")
+            .unwrap()
+            .expect("a record");
+        assert!(pending("a.txt", "new"), "reading takes nothing");
+        take_pending(dir.path(), "tool-1").unwrap();
+        assert!(!pending("a.txt", "new"));
+    }
 
     #[test]
     fn grava_e_consome_uma_vez_so() {
