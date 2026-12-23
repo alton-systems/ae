@@ -369,11 +369,10 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
             .as_ref()
             .map(|prompt| (&prompt.search, &prompt.replacement)),
     );
-    // The one answer that is about the notifications themselves.
-    let none = app.catalog.get("notice-none");
     // Without the name of a temporary file, which is never the same.
-    let says = app.status_message().filter(|message| *message != none);
-    let says = says.map(|message| message.split(" at path ").next());
+    let says = app
+        .status_message()
+        .map(|message| message.split(" at path ").next());
     Some(vec![
         ("the texts", format!("{texts:?}")),
         ("the windows", format!("{windows:?}")),
