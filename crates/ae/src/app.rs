@@ -1382,13 +1382,18 @@ impl App {
     }
 
     /// Refuses, with a message, what only makes sense for one of the
-    /// splits when the active window is a side column. `true` when it
-    /// refused.
+    /// splits when the active window is a side column or a floating one.
+    /// `true` when it refused.
     fn refuse_outside_the_splits(&mut self) -> bool {
         if self.arrangement.in_tree(self.active_window) {
             return false;
         }
-        self.set_status_message(tr!(self.catalog, "window-not-a-split"));
+        let floats = self.arrangement.floating(self.active_window).is_some();
+        self.set_status_message(if floats {
+            tr!(self.catalog, "window-floating-not-a-split")
+        } else {
+            tr!(self.catalog, "window-not-a-split")
+        });
         true
     }
 
@@ -1470,6 +1475,7 @@ impl App {
     fn close_neighbour_window(&mut self, direction: crate::window::Direction) {
         match self.arrangement.focus_in_direction(
             self.last_window_area,
+            self.small_screen,
             self.active_window,
             direction,
         ) {
@@ -1512,11 +1518,17 @@ impl App {
     /// Every window with the area it was last drawn in, in label order:
     /// left to right, top to bottom (by the top-left corner — the order
     /// is the layout's alone, so it is the same each time the close
-    /// prefix opens). Window `n` in the labels is entry `n - 1`.
+    /// prefix opens), then the floating ones on screen, oldest first,
+    /// whichever is on top. Window `n` in the labels is entry `n - 1`.
     pub fn window_label_order(&self) -> Vec<(crate::window::WindowId, ratatui::layout::Rect)> {
-        let mut leaves = self.arrangement.tiled_rects(self.last_window_area);
-        leaves.sort_by_key(|(_, rect)| (rect.y, rect.x));
-        leaves
+        let mut windows = self
+            .arrangement
+            .visible_rects(self.last_window_area, self.small_screen);
+        windows.sort_by_key(|(id, rect)| match self.arrangement.floating(*id) {
+            None => (false, rect.y, rect.x, *id),
+            Some(_) => (true, 0, 0, *id),
+        });
+        windows
     }
 
     /// `# q !` — keeps only the active window, closing every other
@@ -1524,7 +1536,7 @@ impl App {
     /// window is one of the ones being closed (review is open, but
     /// some other window is active), this ends the review session —
     /// same reasoning as `close_window` (docs/decisions/0015-windows.md
-    /// §5, PR 2).
+    /// §5, PR 2). The scratchpad isn't emptied, only hidden.
     fn only_this_window(&mut self) {
         if self.refuse_outside_the_splits() {
             return;
@@ -1534,12 +1546,18 @@ impl App {
             .review
             .as_ref()
             .is_some_and(|session| session.window_id != active);
+        let mut scratchpad = self.arrangement.floating.clone();
+        scratchpad.retain(|floating| floating.in_scratchpad());
+        for floating in &mut scratchpad {
+            floating.kind = crate::window::FloatKind::Scratchpad { shown: false };
+        }
         for id in self.arrangement.window_ids() {
-            if id != active {
+            if id != active && !scratchpad.iter().any(|floating| floating.window == id) {
                 self.windows.remove(id);
             }
         }
         self.arrangement = crate::window::Arrangement::only(active);
+        self.arrangement.floating = scratchpad;
         // The only window left isn't a rule's to remove or to use again.
         if !self.is_borrowed(active)
             && let Some(window) = self.windows.get_mut(active)
@@ -1621,13 +1639,21 @@ impl App {
     /// window, or nothing that way in an irregular layout) — the
     /// Alt-direction key doing nothing is itself the feedback, same
     /// as any other movement key already at an edge.
+    ///
+    /// From a floating window a direction always leaves it, without
+    /// closing it: with no window that way, back to the one you came
+    /// from (docs/decisions/0026-placement-notifications-scratchpad.md
+    /// §4).
     fn focus_window(&mut self, direction: crate::window::Direction) {
         if let Some(target) = self.arrangement.focus_in_direction(
             self.last_window_area,
+            self.small_screen,
             self.active_window,
             direction,
         ) {
             self.set_active_window(target);
+        } else if let Some(floating) = self.arrangement.floating(self.active_window) {
+            self.focus_back(Some(floating.origin));
         }
     }
 
@@ -1643,9 +1669,15 @@ impl App {
     /// the window they care about, so there's no need to repeat the
     /// clear at each call site.
     fn set_active_window(&mut self, window_id: crate::window::WindowId) {
-        if self.arrangement.in_tree(self.active_window) {
-            self.last_tree_window = self.active_window;
+        let from = self.active_window;
+        if self.arrangement.in_tree(from) {
+            self.last_tree_window = from;
         }
+        // Not from one that just closed or hid.
+        if from != window_id && self.arrangement.window_ids().contains(&from) {
+            self.arrangement.came_from(window_id, from);
+        }
+        self.arrangement.raise(window_id);
         self.active_window = window_id;
         if let Some(window) = self.windows.get(window_id)
             && let Some(buffer) = self.buffers.get_mut(window.buffer)
@@ -3607,11 +3639,12 @@ impl App {
         }
         // One part to a line, wrapped to the window it will open under,
         // less the line numbers.
+        let under = self.window_to_split();
         let window = self
             .arrangement
             .tiled_rects(self.last_window_area)
             .into_iter()
-            .find(|(id, _)| *id == self.active_window)
+            .find(|(id, _)| *id == under)
             .map_or(screen, |(_, rect)| usize::from(rect.width));
         let width = window.saturating_sub(4).max(10);
         let mut text = String::new();

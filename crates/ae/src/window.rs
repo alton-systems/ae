@@ -549,6 +549,10 @@ pub enum FloatKind {
 }
 
 impl Floating {
+    pub fn in_scratchpad(&self) -> bool {
+        matches!(self.kind, FloatKind::Scratchpad { .. })
+    }
+
     pub fn is_shown(&self) -> bool {
         self.kind != FloatKind::Scratchpad { shown: false }
     }
@@ -665,6 +669,34 @@ impl Arrangement {
         self.floating.iter().find(|f| f.window == window)
     }
 
+    /// Puts `window`, a floating one, over the others.
+    pub fn raise(&mut self, window: WindowId) {
+        if let Some(at) = self.floating.iter().position(|f| f.window == window) {
+            let floating = self.floating.remove(at);
+            self.floating.push(floating);
+        }
+    }
+
+    /// Focus went from `from` to `window`: if that is a floating one,
+    /// closing or hiding it will go back to `from`. Not when `from` was
+    /// itself reached from it, or the two would only lead to each other.
+    pub fn came_from(&mut self, window: WindowId, from: WindowId) {
+        let mut before = Some(from);
+        while let Some(id) = before {
+            if id == window {
+                return;
+            }
+            before = self.floating(id).map(|floating| floating.origin);
+        }
+        if let Some(floating) = self.floating_mut(window) {
+            floating.origin = from;
+        }
+    }
+
+    pub fn floating_mut(&mut self, window: WindowId) -> Option<&mut Floating> {
+        self.floating.iter_mut().find(|f| f.window == window)
+    }
+
     /// The floating windows on screen, with their boxes within `area`,
     /// from the bottom up.
     pub fn floating_rects(&self, area: Rect, small: bool) -> Vec<(WindowId, Rect)> {
@@ -676,7 +708,6 @@ impl Arrangement {
     }
 
     /// Every window on screen with its place within `area`.
-    #[allow(dead_code)] // Until the windows' numbers use it.
     pub fn visible_rects(&self, area: Rect, small: bool) -> Vec<(WindowId, Rect)> {
         let mut rects = self.tiled_rects(area);
         rects.extend(self.floating_rects(area, small));
@@ -747,13 +778,21 @@ impl Arrangement {
     /// the perpendicular axis (so a window only reachable diagonally
     /// doesn't count); among those, the closest one wins. `None` if
     /// there's nothing that way, or `from` isn't in the layout at all.
+    ///
+    /// From a floating window, the nearest one in the layout that way,
+    /// measured from the centre of its box
+    /// ([`nearest_from_centre`]). None ever leads to a floating one.
     pub fn focus_in_direction(
         &self,
         area: Rect,
+        small: bool,
         from: WindowId,
         direction: Direction,
     ) -> Option<WindowId> {
         let windows = self.tiled_rects(area);
+        if let Some(floating) = self.floating(from) {
+            return nearest_from_centre(floating.rect(area, small), &windows, direction);
+        }
         let from_rect = windows.iter().find(|(id, _)| *id == from)?.1;
         windows
             .iter()
@@ -772,6 +811,58 @@ fn first_leaf(tree: &WindowTree) -> WindowId {
         WindowTree::Leaf(id) => *id,
         WindowTree::Split { first, .. } => first_leaf(first),
     }
+}
+
+/// The window of `tiled` nearest to the centre of `boxed` in
+/// `direction`. A box covers the windows under it, so what counts is
+/// where each window's own centre is: the one the box's centre falls in
+/// can be on either side. A window centred along with the box is
+/// neither way.
+fn nearest_from_centre(
+    boxed: Rect,
+    tiled: &[(WindowId, Rect)],
+    direction: Direction,
+) -> Option<WindowId> {
+    // Twice the centre, to keep to whole numbers.
+    let centre = |rect: Rect| {
+        let twice = |start: u16, length: u16| 2 * i32::from(start) + i32::from(length);
+        (twice(rect.x, rect.width), twice(rect.y, rect.height))
+    };
+    let from = centre(boxed);
+    let to = |rect: Rect| {
+        let (x, y) = centre(rect);
+        (x - from.0, y - from.1)
+    };
+    let is_that_way = |rect: Rect| {
+        let (x, y) = to(rect);
+        let along = match direction {
+            Direction::Left => -x,
+            Direction::Right => x,
+            Direction::Up => -y,
+            Direction::Down => y,
+        };
+        // Centring in whole cells can be half a cell off.
+        along > 1
+    };
+    // From the box's centre to the window's nearest edge, then to its
+    // centre.
+    let how_far = |rect: Rect| {
+        let outside = |at: i32, start: u16, end: u16| {
+            (2 * i32::from(start) - at)
+                .max(at - 2 * i32::from(end))
+                .max(0)
+        };
+        let (x, y) = to(rect);
+        (
+            outside(from.0, rect.x, rect.right()) + outside(from.1, rect.y, rect.bottom()),
+            x.abs() + y.abs(),
+        )
+    };
+    tiled
+        .iter()
+        .filter(|(_, rect)| is_that_way(*rect))
+        .min_by_key(|(_, rect)| how_far(*rect))
+        .map(|(id, _)| *id)
 }
 
 /// Whether `candidate` lies in `direction` from `from`, close enough
@@ -1187,10 +1278,100 @@ mod tests {
         arrangement.right = side(9, 30);
         let area = Rect::new(0, 0, 100, 20);
         for from in [0, 1] {
-            let to = arrangement.focus_in_direction(area, WindowId(from), Direction::Right);
+            let to = arrangement.focus_in_direction(area, false, WindowId(from), Direction::Right);
             assert_eq!(to, Some(WindowId(9)));
         }
-        let back = arrangement.focus_in_direction(area, WindowId(9), Direction::Left);
+        let back = arrangement.focus_in_direction(area, false, WindowId(9), Direction::Left);
         assert!(back.is_some_and(|id| arrangement.in_tree(id)));
+    }
+
+    /// Where left, right, down and up lead from a box over `arrangement`,
+    /// on a 100x30 area and on one odd both ways.
+    fn ways_out(arrangement: &Arrangement) -> [Option<u64>; 4] {
+        let mut arrangement = arrangement.clone();
+        arrangement.floating.push(floating(50, FloatKind::Rule));
+        let ways = |width, height, small| {
+            let area = Rect::new(0, 0, width, height);
+            [
+                Direction::Left,
+                Direction::Right,
+                Direction::Down,
+                Direction::Up,
+            ]
+            .map(|direction| {
+                arrangement
+                    .focus_in_direction(area, small, WindowId(50), direction)
+                    .map(|id| id.0)
+            })
+        };
+        let found = ways(100, 30, false);
+        assert_eq!(ways(101, 31, false), found);
+        assert_eq!(ways(59, 14, true), found);
+        found
+    }
+
+    #[test]
+    fn a_direction_from_a_floating_window_is_measured_from_its_centre() {
+        // One window: it is under the box, not to any side of it.
+        let mut arrangement = Arrangement::only(WindowId(0));
+        assert_eq!(ways_out(&arrangement), [None; 4]);
+
+        // Two, side by side: 0 | 1.
+        let tree = &mut arrangement.tree;
+        tree.split(WindowId(0), Axis::Horizontal, WindowId(1), false, 0.5);
+        assert_eq!(ways_out(&arrangement), [Some(0), Some(1), None, None]);
+
+        // The box's centre is inside the wide one, and it is still the
+        // one on the left.
+        for _ in 0..4 {
+            arrangement.tree.resize(WindowId(0), true);
+        }
+        assert_eq!(ways_out(&arrangement), [Some(0), Some(1), None, None]);
+
+        // An L: 0 | (1 / 2).
+        arrangement.tree.equalize();
+        let tree = &mut arrangement.tree;
+        tree.split(WindowId(1), Axis::Vertical, WindowId(2), false, 0.5);
+        let [left, right, down, up] = ways_out(&arrangement);
+        assert_eq!([left, down, up], [Some(0), Some(2), Some(1)]);
+        assert!(matches!(right, Some(1 | 2)));
+
+        // Stacked, then a column on the edge.
+        let mut arrangement = Arrangement::only(WindowId(0));
+        let tree = &mut arrangement.tree;
+        tree.split(WindowId(0), Axis::Vertical, WindowId(1), false, 0.5);
+        assert_eq!(ways_out(&arrangement), [None, None, Some(1), Some(0)]);
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement.right = side(9, 20);
+        assert_eq!(ways_out(&arrangement), [Some(0), Some(9), None, None]);
+    }
+
+    #[test]
+    fn a_direction_never_leads_to_a_floating_window() {
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement.floating.push(floating(5, FloatKind::Rule));
+        let area = Rect::new(0, 0, 100, 30);
+        for direction in [
+            Direction::Left,
+            Direction::Right,
+            Direction::Down,
+            Direction::Up,
+        ] {
+            let to = arrangement.focus_in_direction(area, false, WindowId(0), direction);
+            assert_eq!(to, None);
+        }
+    }
+
+    #[test]
+    fn two_floating_windows_never_only_lead_to_each_other() {
+        let mut arrangement = Arrangement::only(WindowId(0));
+        arrangement.floating.push(floating(5, FloatKind::Rule));
+        arrangement.floating.push(floating(6, FloatKind::Rule));
+        let origin =
+            |arrangement: &Arrangement, id| arrangement.floating(WindowId(id)).map(|f| f.origin.0);
+        arrangement.came_from(WindowId(6), WindowId(5));
+        arrangement.came_from(WindowId(5), WindowId(6));
+        assert_eq!(origin(&arrangement, 6), Some(5));
+        assert_eq!(origin(&arrangement, 5), Some(0), "as before");
     }
 }
