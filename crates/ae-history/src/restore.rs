@@ -458,7 +458,7 @@ mod tests {
             .manifest;
         originals::ensure_tracked(dir.path(), "/p/a.txt", Some(b"original")).unwrap();
         checkpoint::age_objects(dir.path());
-        checkpoint::prune(dir.path()).unwrap();
+        crate::prune(dir.path()).unwrap();
 
         let changed = HashMap::from([("/p/a.txt".to_string(), "changed".to_string())]);
         let mut target = FakeTarget(changed);

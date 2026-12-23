@@ -19,6 +19,7 @@ use crate::agent_events::AgentEventKind;
 use crate::atomic::rewrite_log;
 use crate::author::Author;
 use crate::journal::{JournalEntry, journal_path, parse_lines, read_entries};
+use crate::lock::HistoryLock;
 use crate::review::surely_saved;
 
 /// Arquivos maiores que isto não entram em `objects/` — mesmo
@@ -143,11 +144,14 @@ pub struct CreatedCheckpoint {
     pub excluded: Vec<ExcludedFile>,
 }
 
-/// O que uma poda removeu — pra uma futura mensagem de status.
-#[derive(Debug, Clone, Default)]
+/// O que uma poda removeu.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruneReport {
     pub removed_checkpoints: Vec<String>,
     pub removed_objects: usize,
+    /// Checkpoints, objects, and lines of the journal and of the
+    /// permission log.
+    pub freed_bytes: u64,
     /// The total size is still over the limit with every checkpoint
     /// that may go gone: only named ones and the current session's are
     /// left (docs/decisions/0005 §5).
@@ -246,7 +250,7 @@ pub fn create(
     // Travada do início ao fim: dois processos criando um checkpoint
     // ao mesmo tempo (ADR 0006, revisão da etapa 3c) nunca intercalam
     // a escrita dos objetos com a do manifesto um do outro.
-    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    let _lock = HistoryLock::acquire(history_dir)?;
     create_locked(history_dir, name, author, now, automatic, None, files)
 }
 
@@ -260,7 +264,7 @@ pub(crate) fn create_before_restoring(
     restored_id: &str,
     files: &[(String, Vec<u8>)],
 ) -> io::Result<CreatedCheckpoint> {
-    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    let _lock = HistoryLock::acquire(history_dir)?;
     let restored_id = Some(restored_id.to_string());
     create_locked(history_dir, name, author, now, true, restored_id, files)
 }
@@ -294,7 +298,7 @@ pub fn create_session_start(
     let Author::Ai { agent, .. } = &author else {
         return Ok(None);
     };
-    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    let _lock = HistoryLock::acquire(history_dir)?;
 
     let manifests = list(history_dir)?;
     if manifests.iter().any(|c| c.is_session_start_of(&author)) {
@@ -438,7 +442,12 @@ pub fn list(history_dir: &Path) -> io::Result<Vec<CheckpointManifest>> {
     };
     for entry in entries {
         let manifest_path = entry?.path().join("manifest.toml");
-        let content = fs::read_to_string(&manifest_path)?;
+        let content = match fs::read_to_string(&manifest_path) {
+            Ok(content) => content,
+            // Half removed by pruning, or not written yet.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
         let manifest: CheckpointManifest = toml::from_str(&content)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
         manifests.push(manifest);
@@ -760,49 +769,30 @@ fn lines_with_endings(text: &str) -> Vec<&str> {
     result
 }
 
-/// Poda com os limites padrão (`MAX_AUTOMATIC_CHECKPOINTS`,
-/// `MAX_TOTAL_SIZE_BYTES`) — ver [`prune_with_limits`].
-pub fn prune(history_dir: &Path) -> io::Result<PruneReport> {
-    prune_with_limits(
-        history_dir,
-        MAX_AUTOMATIC_CHECKPOINTS,
-        MAX_TOTAL_SIZE_BYTES,
-        crate::now_unix(),
-    )
-}
-
 /// Poda por dois limites, nunca removendo um checkpoint nomeado —
 /// docs/decisions/0005 §5. Limites explícitos (em vez de usar sempre
 /// as constantes) pra ficar testável sem precisar de 500 MiB de
 /// verdade em disco.
-pub fn prune_with_limits(
+///
+/// The caller sees that only one runs at a time (`crate::pruning`).
+/// Everyone who writes to the history waits for its lock, the editor
+/// too, so each step takes it only for what can't be split, and looks
+/// again at what may have changed in between. Stopping at any point
+/// leaves a history that works, and the next pruning goes on.
+pub(crate) fn prune_with_limits(
     history_dir: &Path,
     max_automatic: usize,
     max_total_bytes: u64,
     now: u64,
 ) -> io::Result<PruneReport> {
-    // Mesma trava de `create` — podar enquanto outro processo cria
-    // um checkpoint poderia remover objetos que o outro acabou de
-    // referenciar (ADR 0006, revisão da etapa 3c).
-    let lock = crate::lock::HistoryLock::acquire(history_dir)?;
-
-    let mut manifests = list(history_dir)?;
-    let mut removed_checkpoints = Vec::new();
-
-    let current = open_session_checkpoints(history_dir, &manifests, now)?;
-    let removable = |m: &CheckpointManifest| m.automatic && !current.contains(&m.id);
+    let mut report = PruneReport::default();
+    let edits = last_edits_of_sessions(history_dir)?;
 
     // 1. Retenção por quantidade: os automáticos mais antigos, além
     //    dos `max_automatic` mais recentes, são os primeiros candidatos.
-    let automatic = manifests.iter().filter(|m| m.automatic).count();
-    let excess: Vec<String> = manifests
-        .iter()
-        .filter(|m| removable(m))
-        .take(automatic.saturating_sub(max_automatic))
-        .map(|m| m.id.clone())
-        .collect();
-    remove_checkpoints(history_dir, &mut manifests, &excess)?;
-    removed_checkpoints.extend(excess);
+    remove_oldest_automatic(history_dir, &edits, now, &mut report, |automatic| {
+        automatic.saturating_sub(max_automatic)
+    })?;
 
     // 2. Limite de tamanho total: enquanto exceder, remove o
     //    automático mais antigo restante; para e avisa se não sobrar
@@ -811,39 +801,66 @@ pub fn prune_with_limits(
     //    them, so without that removing one seems to free nothing.
     //    The ones kept only by the grace period don't count: they are
     //    not what any checkpoint holds, and will go on their own.
-    let mut collected = garbage_collect_objects(history_dir, &manifests)?;
-    let mut removed_objects = collected.removed;
-    let mut still_over_limit = false;
-    while dir_size(history_dir)?.saturating_sub(collected.unused_bytes_kept) > max_total_bytes {
-        let Some(id) = manifests
-            .iter()
-            .find(|m| removable(m))
-            .map(|m| m.id.clone())
-        else {
-            still_over_limit = true;
-            break;
+    loop {
+        let in_use = {
+            let _lock = HistoryLock::acquire(history_dir)?;
+            objects_in_use(history_dir, &list(history_dir)?)?
         };
-        remove_checkpoints(history_dir, &mut manifests, std::slice::from_ref(&id))?;
-        removed_checkpoints.push(id);
-        collected = garbage_collect_objects(history_dir, &manifests)?;
-        removed_objects += collected.removed;
+        let collected = remove_unused_objects(history_dir, &in_use)?;
+        report.removed_objects += collected.removed;
+        report.freed_bytes += collected.removed_bytes;
+        let size = dir_size(history_dir)?.saturating_sub(collected.unused_bytes_kept);
+        if size <= max_total_bytes {
+            break;
+        }
+        if remove_oldest_automatic(history_dir, &edits, now, &mut report, |_| 1)? == 0 {
+            report.still_over_limit = true;
+            break;
+        }
     }
 
     // 3. Journal e journal de permissões: só entradas mais novas que
     //    o checkpoint mais antigo ainda vivo (nomeado ou automático),
-    //    and in the journal what a review from it needs. Without the lock:
-    //    `rewrite_log` takes it when it needs it.
-    drop(lock);
-    if let Some(oldest) = manifests.iter().min_by_key(|m| m.created_at) {
-        prune_journal(history_dir, oldest)?;
-        prune_permissions_log(history_dir, oldest.created_at)?;
+    //    and in the journal what a review from it needs.
+    let checkpoints = {
+        let _lock = HistoryLock::acquire(history_dir)?;
+        list(history_dir)?
+    };
+    if let Some(oldest) = checkpoints.iter().min_by_key(|m| m.created_at) {
+        report.freed_bytes += prune_journal(history_dir, oldest)?;
+        report.freed_bytes += prune_permissions_log(history_dir, oldest.created_at)?;
     }
+    Ok(report)
+}
 
-    Ok(PruneReport {
-        removed_checkpoints,
-        removed_objects,
-        still_over_limit,
-    })
+/// Removes the oldest automatic checkpoints that may go, as many as
+/// `how_many` says of the automatic ones there are; returns how many
+/// went. Listed and removed with one lock: a session that starts now may
+/// make the last one's checkpoint its own.
+fn remove_oldest_automatic(
+    history_dir: &Path,
+    edits: &HashMap<Author, u64>,
+    now: u64,
+    report: &mut PruneReport,
+    how_many: impl FnOnce(usize) -> usize,
+) -> io::Result<usize> {
+    let _lock = HistoryLock::acquire(history_dir)?;
+    let manifests = list(history_dir)?;
+    let current = open_session_checkpoints(history_dir, &manifests, edits, now)?;
+    let automatic = manifests.iter().filter(|m| m.automatic);
+    let how_many = how_many(automatic.clone().count());
+    let mut removed = 0;
+    for manifest in automatic
+        .filter(|m| !current.contains(&m.id))
+        .take(how_many)
+    {
+        let dir = checkpoints_dir(history_dir).join(&manifest.id);
+        report.freed_bytes += size_of(&dir)?;
+        fs::remove_dir_all(&dir)?;
+        report.removed_checkpoints.push(manifest.id.clone());
+        removed += 1;
+    }
+    Ok(removed)
 }
 
 /// How long a session that never said it ended counts as going on after
@@ -859,20 +876,16 @@ const SESSION_LIMIT: u64 = crate::agent_events::KEPT_FOR;
 fn open_session_checkpoints(
     history_dir: &Path,
     manifests: &[CheckpointManifest],
+    edits: &HashMap<Author, u64>,
     now: u64,
 ) -> io::Result<HashSet<String>> {
-    let mut last_sign: HashMap<Author, u64> = HashMap::new();
+    let mut last_sign = edits.clone();
     let mut sign = |session: Author, ts: u64| {
         let last = last_sign.entry(session).or_default();
         *last = ts.max(*last);
     };
     for manifest in manifests.iter().filter(|m| m.is_session_start()) {
         sign(manifest.author.clone(), manifest.created_at);
-    }
-    for entry in read_entries(&journal_path(history_dir))? {
-        if matches!(entry.author, Author::Ai { .. }) {
-            sign(entry.author, entry.ts_end);
-        }
     }
     let mut ended: HashSet<Author> = HashSet::new();
     for event in crate::agent_events::read_agent_events(history_dir)? {
@@ -899,37 +912,25 @@ fn open_session_checkpoints(
         .collect())
 }
 
-fn remove_checkpoints(
-    history_dir: &Path,
-    manifests: &mut Vec<CheckpointManifest>,
-    ids: &[String],
-) -> io::Result<()> {
-    let to_remove: HashSet<&String> = ids.iter().collect();
-    manifests.retain(|m| !to_remove.contains(&m.id));
-    for id in ids {
-        let dir = checkpoints_dir(history_dir).join(id);
-        match fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err),
+/// When each agent session last edited, for [`open_session_checkpoints`]:
+/// apart because reading the whole journal takes too long for a lock.
+fn last_edits_of_sessions(history_dir: &Path) -> io::Result<HashMap<Author, u64>> {
+    let mut last = HashMap::new();
+    for entry in read_entries(&journal_path(history_dir))? {
+        if matches!(entry.author, Author::Ai { .. }) {
+            let ts = last.entry(entry.author).or_default();
+            *ts = entry.ts_end.max(*ts);
         }
     }
-    Ok(())
+    Ok(last)
 }
 
 #[derive(Debug, Default)]
 struct Collected {
     removed: usize,
+    removed_bytes: u64,
     /// The size of the unused objects still in their grace period.
     unused_bytes_kept: u64,
-}
-
-fn garbage_collect_objects(
-    history_dir: &Path,
-    surviving: &[CheckpointManifest],
-) -> io::Result<Collected> {
-    let in_use = objects_in_use(history_dir, surviving)?;
-    remove_unused_objects(history_dir, &in_use)
 }
 
 /// The hash of every object something in the history points to.
@@ -954,6 +955,9 @@ fn objects_in_use(
         .collect())
 }
 
+/// How many objects are deleted with one lock.
+const REMOVED_AT_ONCE: usize = 64;
+
 /// Deletes the objects not `in_use`, except the ones stored less than
 /// [`UNUSED_OBJECT_GRACE`] ago: `in_use` may be from before they were.
 fn remove_unused_objects(history_dir: &Path, in_use: &HashSet<String>) -> io::Result<Collected> {
@@ -964,25 +968,50 @@ fn remove_unused_objects(history_dir: &Path, in_use: &HashSet<String>) -> io::Re
     };
 
     let mut collected = Collected::default();
+    let mut expired = Vec::new();
     for entry in entries {
         let entry = entry?;
         if in_use.contains(entry.file_name().to_string_lossy().as_ref()) {
             continue;
         }
-        let metadata = entry.metadata()?;
-        // An error is a time in the future: a clock that went back.
-        let expired = metadata
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age >= UNUSED_OBJECT_GRACE);
-        if expired {
-            fs::remove_file(entry.path())?;
-            collected.removed += 1;
-        } else {
-            collected.unused_bytes_kept += metadata.len();
+        match expired_size(&entry.path())? {
+            Ok(_) => expired.push(entry.path()),
+            Err(kept) => collected.unused_bytes_kept += kept,
+        }
+    }
+    for paths in expired.chunks(REMOVED_AT_ONCE) {
+        let _lock = HistoryLock::acquire(history_dir)?;
+        for path in paths {
+            // Again: it may have been stored since, and be in use.
+            match expired_size(path)? {
+                Ok(size) => {
+                    fs::remove_file(path)?;
+                    collected.removed += 1;
+                    collected.removed_bytes += size;
+                }
+                Err(kept) => collected.unused_bytes_kept += kept,
+            }
         }
     }
     Ok(collected)
+}
+
+/// The size of an unused object: `Ok` if its grace period is over, `Err`
+/// if it stays.
+fn expired_size(object: &Path) -> io::Result<Result<u64, u64>> {
+    let metadata = match fs::metadata(object) {
+        Ok(metadata) => metadata,
+        // A temporary file that got its name.
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Err(0)),
+        Err(err) => return Err(err),
+    };
+    // An error is a time in the future: a clock that went back.
+    let expired = metadata
+        .modified()?
+        .elapsed()
+        .is_ok_and(|age| age >= UNUSED_OBJECT_GRACE);
+    let size = metadata.len();
+    Ok(if expired { Ok(size) } else { Err(size) })
 }
 
 /// Keeps the entries since `oldest`, and each file's from its last save
@@ -1064,25 +1093,28 @@ fn prune_permissions_log(history_dir: &Path, cutoff: u64) -> io::Result<u64> {
 }
 
 fn dir_size(history_dir: &Path) -> io::Result<u64> {
-    fn walk(dir: &Path) -> io::Result<u64> {
-        let entries = match fs::read_dir(dir) {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+    Ok(size_of(&objects_dir(history_dir))? + size_of(&checkpoints_dir(history_dir))?)
+}
+
+/// The size of a directory and all that is in it. What goes away while
+/// it is measured counts as nothing.
+fn size_of(dir: &Path) -> io::Result<u64> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let mut total = 0u64;
+    for entry in entries {
+        let entry = entry?;
+        total += match entry.metadata() {
+            Ok(metadata) if metadata.is_dir() => size_of(&entry.path())?,
+            Ok(metadata) => metadata.len(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
             Err(err) => return Err(err),
         };
-        let mut total = 0u64;
-        for entry in entries {
-            let entry = entry?;
-            let metadata = entry.metadata()?;
-            total += if metadata.is_dir() {
-                walk(&entry.path())?
-            } else {
-                metadata.len()
-            };
-        }
-        Ok(total)
     }
-    Ok(walk(&objects_dir(history_dir))? + walk(&checkpoints_dir(history_dir))?)
+    Ok(total)
 }
 
 /// Makes every object look stored two hours ago, past the grace
@@ -1544,7 +1576,7 @@ mod tests {
                 .unwrap();
         }
         age_objects(dir.path());
-        prune(dir.path()).unwrap();
+        crate::prune(dir.path()).unwrap();
 
         let kept = |text: &str| read_object(dir.path(), &hash_bytes(text.as_bytes())).is_ok();
         assert_eq!([kept("a1"), kept("a2"), kept("b1")], [false, true, true]);
@@ -1575,12 +1607,12 @@ mod tests {
         crate::record_pending(dir.path(), "tool-1", "/p/a.txt", b"before").unwrap();
         age_objects(dir.path());
 
-        prune(dir.path()).unwrap();
+        crate::prune(dir.path()).unwrap();
 
         let pending = crate::take_pending(dir.path(), "tool-1").unwrap().unwrap();
         // Taken, nothing points to the text any more, and the hook has
         // yet to read it.
-        prune(dir.path()).unwrap();
+        crate::prune(dir.path()).unwrap();
         assert_eq!(
             read_object(dir.path(), &pending.content_hash).unwrap(),
             b"before"
@@ -1609,6 +1641,28 @@ mod tests {
             [true, true, false]
         );
         assert_eq!(collected.removed, 1);
+    }
+
+    #[test]
+    fn a_checkpoint_removed_halfway_doesnt_hide_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        automatic_checkpoint(dir.path(), "whole", 200);
+        fs::create_dir_all(checkpoints_dir(dir.path()).join("100-half")).unwrap();
+        assert_eq!(list(dir.path()).unwrap().len(), 1);
+        assert_eq!(left_after_pruning(dir.path(), NOW), [0; 0]);
+    }
+
+    #[test]
+    fn pruning_tells_how_much_it_freed() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [file("a", &"x".repeat(1000))];
+        automatic_checkpoint_com_conteudo(dir.path(), "old", 100, &files);
+        automatic_checkpoint(dir.path(), "new", 200);
+        age_objects(dir.path());
+        let before = dir_size(dir.path()).unwrap();
+        let report = prune_with_limits(dir.path(), 1, MAX_TOTAL_SIZE_BYTES, NOW).unwrap();
+        assert!(report.freed_bytes > 1000);
+        assert_eq!(report.freed_bytes, before - dir_size(dir.path()).unwrap());
     }
 
     /// What is left after pruning all that can go, by its time.
