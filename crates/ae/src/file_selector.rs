@@ -17,8 +17,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use ae_history::clock;
 use ignore::WalkBuilder;
 use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Matcher, Utf32Str};
@@ -335,7 +336,7 @@ fn spawn_scan(root: PathBuf) -> Receiver<Vec<PathBuf>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut batch = Vec::new();
-        let mut last_flush = Instant::now();
+        let mut last_flush = clock::now();
         let walker = WalkBuilder::new(&root)
             .filter_entry(|entry| !matches!(entry.file_name().to_str(), Some(".git" | "target")))
             .sort_by_file_name(|a, b| a.cmp(b))
@@ -362,11 +363,13 @@ fn spawn_scan(root: PathBuf) -> Receiver<Vec<PathBuf>> {
                 continue;
             };
             batch.push(relative.to_path_buf());
-            if batch.len() >= SCAN_BATCH_SIZE || last_flush.elapsed() >= SCAN_FLUSH_INTERVAL {
+            if batch.len() >= SCAN_BATCH_SIZE
+                || clock::now().duration_since(last_flush) >= SCAN_FLUSH_INTERVAL
+            {
                 if tx.send(std::mem::take(&mut batch)).is_err() {
                     return; // ninguém mais está ouvindo — seletor fechado
                 }
-                last_flush = Instant::now();
+                last_flush = clock::now();
             }
         }
         if !batch.is_empty() {
@@ -387,10 +390,10 @@ mod tests {
     /// evita um teste pendurado pra sempre se algo quebrar a thread de
     /// varredura.
     fn wait_for_scan(selector: &mut FileSelector) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = clock::now() + Duration::from_secs(10);
         while selector.is_scanning() {
             selector.poll_scan();
-            assert!(Instant::now() < deadline, "varredura não terminou a tempo");
+            assert!(clock::now() < deadline, "varredura não terminou a tempo");
             thread::sleep(Duration::from_millis(2));
         }
     }

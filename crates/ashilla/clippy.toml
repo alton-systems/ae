@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: MPL-2.0
+# Here instead of the workspace's own, which is about ae's clock: this
+# crate knows nothing of ae.

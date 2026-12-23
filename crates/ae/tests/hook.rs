@@ -8,8 +8,9 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use ae_history::clock;
 use ae_history::{Author, Evidence};
 use serde_json::{Value, json};
 
@@ -164,12 +165,15 @@ fn automatic_checkpoints(history_dir: &Path, count: u64) {
 
 /// Tries `done` until it gives something, for 10 seconds.
 fn wait_for<T>(what: &str, done: impl Fn() -> Option<T>) -> T {
-    let start = Instant::now();
+    let start = clock::now();
     loop {
         if let Some(value) = done() {
             return value;
         }
-        assert!(start.elapsed() < Duration::from_secs(10), "no {what}");
+        assert!(
+            clock::now().duration_since(start) < Duration::from_secs(10),
+            "no {what}"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }

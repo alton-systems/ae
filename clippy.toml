@@ -1,0 +1,8 @@
+# ae reads the time only through `ae_history::clock`, so that a test can
+# say what time it is.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "use ae_history::clock::now" },
+    { path = "std::time::Instant::elapsed", reason = "use ae_history::clock::now" },
+    { path = "std::time::SystemTime::now", reason = "use ae_history::clock::system_now" },
+    { path = "std::time::SystemTime::elapsed", reason = "use ae_history::clock::system_now" },
+]

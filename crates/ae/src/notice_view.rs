@@ -272,6 +272,7 @@ pub(crate) fn line(app: &App, width: usize, now: Instant) -> Option<Line<'static
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ae_history::clock;
     use std::time::Duration;
 
     use ae_keys::Layout;
@@ -298,7 +299,7 @@ mod tests {
             }
             Screen {
                 app: App::with_layout(document, Layout::Qwerty),
-                now: Instant::now(),
+                now: clock::now(),
             }
         }
 

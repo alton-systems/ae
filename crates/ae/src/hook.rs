@@ -10,8 +10,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use ae_history::clock;
 use ae_history::{AgentEvent, AgentEventKind, Author, ProjectId};
 use serde::Deserialize;
 
@@ -53,7 +54,7 @@ const STALE_PENDING_AFTER_SECS: u64 = 24 * 60 * 60;
 /// projeto não identificado, trava ocupada, E/S) só vai pro log de
 /// arquivo; nada no stdout, código de saída sempre 0.
 pub fn run(event: &str) -> io::Result<()> {
-    let start = Instant::now();
+    let start = clock::now();
     let input = match read_stdin() {
         Ok(input) => input,
         Err(err) => {
@@ -83,7 +84,7 @@ pub fn run(event: &str) -> io::Result<()> {
     }
     tracing::debug!(
         event,
-        elapsed_ms = start.elapsed().as_millis(),
+        elapsed_ms = clock::now().duration_since(start).as_millis(),
         "ae hook: concluído"
     );
     Ok(())

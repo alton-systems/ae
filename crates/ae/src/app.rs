@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use ae_config::BufferKind;
+use ae_history::clock;
 use ae_history::{Author, CheckpointManifest, FileChange, Journal, ProjectId, format_timestamp};
 use ae_keys::{
     Action, Key, KeyCode as AeKeyCode, KeySystem, Layout, Machine, ModalState, Object,
@@ -2059,9 +2060,9 @@ impl App {
     /// area mostre uma versão cortada).
     pub(crate) fn set_status_message(&mut self, message: impl Into<String>) {
         let message = message.into();
-        self.notices.echo(message.clone(), notify::clock());
+        self.notices.echo(message.clone(), notify::time_of_day());
         self.status_message = Some(message);
-        self.status_message_set_at = Some(Instant::now());
+        self.status_message_set_at = Some(clock::now());
     }
 
     /// Limpa a mensagem da echo area se já se passou
@@ -2070,7 +2071,7 @@ impl App {
     /// mesmo sem nenhuma tecla ser apertada nesse intervalo (docs/keys.md
     /// regra 8: "somem depois de alguns segundos").
     pub fn expire_status_message_if_needed(&mut self) {
-        self.expire_status_message_at(Instant::now());
+        self.expire_status_message_at(clock::now());
     }
 
     /// A lógica de verdade de `expire_status_message_if_needed`,
@@ -4684,7 +4685,7 @@ impl App {
             return;
         };
         preview.show_replacement = show_replacement;
-        preview.set_query(query, &self.buffers[buffer].document, Instant::now());
+        preview.set_query(query, &self.buffers[buffer].document, clock::now());
         self.follow_current_match();
     }
 
@@ -4706,7 +4707,7 @@ impl App {
         let Some(buffer) = self.windows.get(preview.window).map(|w| w.buffer) else {
             return;
         };
-        if preview.poll(&self.buffers[buffer].document, Instant::now()) {
+        if preview.poll(&self.buffers[buffer].document, clock::now()) {
             self.follow_current_match();
         }
     }
@@ -5042,7 +5043,7 @@ impl App {
         let document = &self.buffers[buffer].document;
         let query = prompt.query();
         preview.show_replacement = true;
-        preview.set_query(query.clone(), document, Instant::now());
+        preview.set_query(query.clone(), document, clock::now());
         if query.pattern.is_empty() {
             return;
         }
@@ -5864,14 +5865,14 @@ impl App {
     /// `git checkout` acontecerem enquanto o usuário estava noutra
     /// janela (docs/decisions/0005 §1).
     pub fn handle_focus_gained(&mut self) {
-        self.notices.set_focused(true, Instant::now());
+        self.notices.set_focused(true, clock::now());
         self.check_external_changes();
     }
 
     /// The terminal lost the focus: from now on, what ae says also goes
     /// to the desktop.
     pub fn handle_focus_lost(&mut self) {
-        self.notices.set_focused(false, Instant::now());
+        self.notices.set_focused(false, clock::now());
     }
 
     /// A conferência de verdade pra um buffer: `stat`, e só lê o
@@ -10263,10 +10264,10 @@ mod tests {
     /// `file_selector::tests::wait_for_scan`, mas por fora do módulo
     /// (só os métodos públicos de `FileSelector`, via `App`).
     fn wait_for_file_selector_scan(app: &mut App) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = clock::now() + Duration::from_secs(10);
         while app.file_selector_is_scanning() {
             app.poll_file_selector();
-            assert!(Instant::now() < deadline, "varredura não terminou a tempo");
+            assert!(clock::now() < deadline, "varredura não terminou a tempo");
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -13484,14 +13485,14 @@ mod tests {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.set_status_message("ola");
 
-        app.expire_status_message_at(Instant::now() + STATUS_MESSAGE_LIFETIME / 2);
+        app.expire_status_message_at(clock::now() + STATUS_MESSAGE_LIFETIME / 2);
         assert_eq!(
             app.status_message(),
             Some("ola"),
             "não deveria ter expirado ainda"
         );
 
-        app.expire_status_message_at(Instant::now() + STATUS_MESSAGE_LIFETIME);
+        app.expire_status_message_at(clock::now() + STATUS_MESSAGE_LIFETIME);
         assert_eq!(app.status_message(), None, "deveria ter expirado");
     }
 
@@ -16960,12 +16961,12 @@ mod tests {
         let active = app.active_window;
         app.windows.get_mut(active).unwrap().cursors = ae_text::Cursors::from_ranges(ranges, 0);
         app.handle_key(key(KeyCode::Enter));
-        let started = Instant::now();
+        let started = clock::now();
         for c in "abcdefghij".chars() {
             app.handle_key(key(KeyCode::Char(c)));
             app.sync_highlighters();
         }
-        let per_key = started.elapsed() / 10;
+        let per_key = clock::now().duration_since(started) / 10;
         assert_eq!(app.cursors().len(), count);
         assert!(
             app.document().full_text() == "let abcdefghijvalue = 1;\n".repeat(count),
@@ -17007,14 +17008,14 @@ mod tests {
         let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
         let mut times = Vec::new();
         let mut time = |label: &'static str, app: &mut App, keys: &[KeyEvent]| {
-            let started = Instant::now();
+            let started = clock::now();
             for &event in keys {
                 app.handle_key(event);
                 // What a render reads after each key.
                 let _ = app.replace_status();
             }
             app.sync_highlighters();
-            times.push((label, started.elapsed()));
+            times.push((label, clock::now().duration_since(started)));
             assert_eq!(app.cursors().len(), count, "{label}");
         };
         // On "value": every occurrence.
@@ -19266,10 +19267,10 @@ mod tests {
                 }],
                 0,
             );
-            let first = std::time::Instant::now();
+            let first = clock::now();
             app.apply_action(Action::MoveLineDown);
-            let first = first.elapsed();
-            let start = std::time::Instant::now();
+            let first = clock::now().duration_since(first);
+            let start = clock::now();
             for i in 0..runs {
                 app.apply_action(if i % 2 == 0 {
                     Action::MoveLineUp
@@ -19277,7 +19278,7 @@ mod tests {
                     Action::MoveLineDown
                 });
             }
-            let each = start.elapsed() / runs as u32;
+            let each = clock::now().duration_since(start) / runs as u32;
             assert_eq!(app.document().len_lines(), lines + 1);
             eprintln!("BENCH {lines} lines: first {first:?}, then {each:?} each");
         }
