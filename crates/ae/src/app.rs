@@ -5620,6 +5620,9 @@ impl App {
         // quebra evita que uma linha precise disso (item 5 do
         // roadmap da etapa 0011-quebra-de-linha).
         window.scroll_left = 0;
+        // An edit may have left fewer lines than it was scrolled by.
+        let last_line = document.len_lines().saturating_sub(1);
+        window.scroll.line = window.scroll.line.min(last_line);
 
         let position = document.cursor_position(window.cursors.primary_ref());
         let cursor_global = window.cursors.primary().position;
