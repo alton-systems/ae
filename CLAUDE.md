@@ -104,8 +104,10 @@ uma ADR própria decida o contrário.
 - **The fuzzer (`docs/fuzzing.md`)** runs the whole App at random and
   checks named invariants after every step; `cargo test` does a short
   pass and replays `crates/ae/src/app/fuzz/regressions/`. A bug it finds
-  is committed with its regression file. A new kind of input or a new
-  place for windows goes into its actions and invariants too.
+  is committed with its regression file. Whatever gives ae something new
+  to be in or to react to goes into its actions and invariants in the
+  same pull request: a kind of input, a place for windows, a mode, an
+  agent event, a list, a kind of notification, or any other new state.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
@@ -175,6 +177,9 @@ beyond the core is meant to become a package. From now on:
   repository gets retranslated just to match.
 - Before every commit, check the diff for new Portuguese comments or
   test names.
+- **Never build in `/tmp`, nor write large files there**: on the
+  author's machine it lives in RAM (16 GB in all), and filling it kills
+  other programs. Use `target/`, or a folder under the project.
 - Every commit is signed off (`git commit -s`, the DCO in
   `CONTRIBUTING.md`). CI refuses a pull request with one that isn't
   (`.github/scripts/check-signoff.py`).
