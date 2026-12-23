@@ -507,16 +507,21 @@ five more:
 | --- | --- | --- |
 | `Stop` | `stop` | the turn ended |
 | `StopFailure` | `stop-failure` | it ended on an API error, of this kind |
-| `Interrupt` | `interrupt` | it was stopped |
+| `Interrupt` | `interrupt` | it was stopped, and by whom |
 | `Notification` | `notification` | the agent waits for an answer (only the types that do) |
 | `SessionEnd` | `session-end` | the session ended |
 
 - **Every event is a line in `agent_events.jsonl`**, in the project's
   history folder, the three older ones included: a session that edits
   again is no longer stopped or waiting. A line is the time, the agent,
-  the session, the event, and the kind of an error. The hook's input
+  the session, the event, the kind of an error, and who interrupted. The hook's input
   also has the agent's last message and the error's details: they are
   not read, and a kind that isn't a single word is kept as `unknown`.
+- **Who interrupted decides what ae says.** `Interrupt`'s `source` is
+  `user`, `session` (Claude in another session) or `system` (a hook, a
+  plugin, a permission check or a service). You know when it was you, so
+  ae is silent, as when the source is missing; otherwise it notifies,
+  "claude-code was stopped by another session" or "by a hook".
 - **`SessionEnd` is for pruning**, not for the screen: a session that
   started and hasn't ended keeps its checkpoint
   (docs/decisions/0005-historico-com-autoria.md, amendment of the same

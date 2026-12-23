@@ -202,7 +202,8 @@ desta etapa.
   stopped: rate limit", which stays until the same session does
   something else. Its edits count in the next turn's notification.
 - **`Interrupt`** (Claude Code 2.1.335 and later): the turn was stopped.
-  You did it, so ae says nothing.
+  If you did it, ae says nothing; if another session or a hook did,
+  "claude-code was stopped by a hook".
 - **`Notification`**, only of the types that wait for an answer (the
   matcher above): "claude-code is waiting for you", until the same
   session goes on.
@@ -214,7 +215,8 @@ desta etapa.
 
 Each of these events is a line in `agent_events.jsonl`, in the
 project's history folder: when, which agent, which session, which event,
-and for an error its kind (`rate_limit`). **Nothing that was said is
+for an error its kind (`rate_limit`), and for an interruption who made
+it (`user`, `session` or `system`). **Nothing that was said is
 kept**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
 `SessionStart` drops what is older than a day.

@@ -910,6 +910,11 @@ agent-hunks = { $count ->
 }
 agent-waiting = { $agent } is waiting for you
 agent-stopped-on-error = { $agent } stopped: { $error }
+# Someone other than you interrupted it: a session of the agent, or a
+# hook (also a plugin, a permission check or a service).
+agent-stopped-by = { $agent } was stopped by { $who }
+agent-stopped-by-session = another session
+agent-stopped-by-hook = a hook
 hooks-newer-events = ae can tell when claude-code finishes, stops or waits for you: run ae hooks install
 # The kinds of error Claude Code tells (StopFailure's "error").
 agent-error-rate-limit = rate limit
