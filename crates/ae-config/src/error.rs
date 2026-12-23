@@ -459,9 +459,6 @@ pub enum WindowRuleProblem {
         field: String,
         open: String,
     },
-    NotAvailableYet {
-        open: String,
-    },
     ReviewInScratchpad,
     /// The rule on `line` already takes these buffers. A warning.
     NeverMatches {
@@ -481,9 +478,6 @@ impl WindowRuleProblem {
             WindowRuleProblem::MissingOpen => "config-error-window-rule-missing-open",
             WindowRuleProblem::MissingEdge => "config-error-window-rule-missing-edge",
             WindowRuleProblem::UnusedField { .. } => "config-error-window-rule-unused-field",
-            WindowRuleProblem::NotAvailableYet { .. } => {
-                "config-error-window-rule-not-available-yet"
-            }
             WindowRuleProblem::ReviewInScratchpad => {
                 "config-error-window-rule-review-in-scratchpad"
             }
@@ -508,7 +502,6 @@ impl WindowRuleProblem {
                 ("field", field.clone().into()),
                 ("open", open.clone().into()),
             ],
-            WindowRuleProblem::NotAvailableYet { open } => vec![("open", open.clone().into())],
             WindowRuleProblem::NeverMatches { line } => vec![("line", line.to_string().into())],
             WindowRuleProblem::ExpectedTables
             | WindowRuleProblem::BufferAndKind
@@ -555,9 +548,6 @@ impl fmt::Display for WindowRuleProblem {
             }
             WindowRuleProblem::UnusedField { field, open } => {
                 write!(f, "window_rule: open = {open:?} has no use for {field}")
-            }
-            WindowRuleProblem::NotAvailableYet { open } => {
-                write!(f, "window_rule: open = {open:?} is not available yet")
             }
             WindowRuleProblem::ReviewInScratchpad => {
                 write!(f, "window_rule: the review can't go to the scratchpad")
@@ -797,7 +787,6 @@ mod tests {
                 field: x(),
                 open: x(),
             },
-            WindowRuleProblem::NotAvailableYet { open: x() },
             WindowRuleProblem::ReviewInScratchpad,
             WindowRuleProblem::NeverMatches { line: 1 },
         ];
@@ -812,7 +801,6 @@ mod tests {
                 | WindowRuleProblem::MissingOpen
                 | WindowRuleProblem::MissingEdge
                 | WindowRuleProblem::UnusedField { .. }
-                | WindowRuleProblem::NotAvailableYet { .. }
                 | WindowRuleProblem::ReviewInScratchpad
                 | WindowRuleProblem::NeverMatches { .. } => {}
             }

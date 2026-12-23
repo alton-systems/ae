@@ -96,14 +96,14 @@ fn check(config: &str) -> std::process::Output {
 fn window_rules_are_checked_with_file_line_and_column() {
     let bad = check(
         "tab_width = 2\n\n[[window_rule]]\nbuffer = \"*review*\"\nopen = \"rigt\"\n\n\
-         [[window_rule]]\nkind = \"package\"\nopen = \"float\"\n",
+         [[window_rule]]\nkind = \"package\"\nopen = \"float\"\nwidth = 10\n",
     );
     assert!(!bad.status.success());
     let stderr = String::from_utf8_lossy(&bad.stderr);
     for said in [
         "config.toml:5:8: window_rule.open: unknown value rigt",
         "did you mean right?",
-        "config.toml:9:8: window_rule: open = \"float\" is not available yet",
+        "config.toml:10:9: window_rule.width: expected a number between 20 and 100, got 10",
     ] {
         assert!(stderr.contains(said), "{said}: {stderr}");
     }

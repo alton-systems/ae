@@ -106,6 +106,18 @@ pub enum RulePlace {
     },
     /// In a column of its own on the screen's edge, outside the splits.
     Side { edge: Edge, columns: u16 },
+    /// Over the others, until it closes.
+    Float(FloatSize),
+    /// In the scratchpad, shown.
+    Scratchpad(FloatSize),
+}
+
+/// A floating window's size, in percent of the windows' area. `None`:
+/// the options `scratchpad_width` and `scratchpad_height`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FloatSize {
+    pub width: Option<u8>,
+    pub height: Option<u8>,
 }
 
 /// One rule: these buffers open there.
@@ -352,8 +364,11 @@ impl Reader<'_> {
 
         let size = self.number(field("size"), 10, 90, header, &mut errors);
         let columns = self.number(field("columns"), 10, 200, header, &mut errors);
-        self.number(field("width"), 20, 100, header, &mut errors);
-        self.number(field("height"), 20, 100, header, &mut errors);
+        let mut percent = |name| self.number(field(name), 20, 100, header, &mut errors);
+        let floating = FloatSize {
+            width: percent("width").map(|width| width as u8),
+            height: percent("height").map(|height| height as u8),
+        };
         let edge = field("edge")
             .and_then(|(name, item)| self.one_of(name, item, header, EDGES, &mut errors));
         let share = field("share")
@@ -383,25 +398,18 @@ impl Reader<'_> {
                     columns: columns.unwrap_or(40) as u16,
                 })
             }
-            // Part 4 of ADR 0026. The review never goes to the
-            // scratchpad, so waiting for it would be in vain.
-            Some(open @ (Open::Float | Open::Scratchpad)) => {
+            Some(Open::Float) => Some(RulePlace::Float(floating)),
+            Some(Open::Scratchpad) => {
+                // Hiding the review would leave its session undecided.
                 let review = [
                     RuleTarget::Buffer("*review*".to_string()),
                     RuleTarget::Kind(BufferKind::Review),
                 ];
-                let problem = if open == Open::Scratchpad
-                    && target.as_ref().is_some_and(|t| review.contains(t))
-                {
-                    WindowRuleProblem::ReviewInScratchpad
-                } else {
-                    WindowRuleProblem::NotAvailableYet {
-                        open: name_of(OPENS, open).to_string(),
-                    }
-                };
-                let offset = table.get("open").map_or(header, |i| item_start(i, header));
-                errors.push(self.rule_error(offset, problem));
-                None
+                if target.as_ref().is_some_and(|t| review.contains(t)) {
+                    let offset = table.get("open").map_or(header, |i| item_start(i, header));
+                    errors.push(self.rule_error(offset, WindowRuleProblem::ReviewInScratchpad));
+                }
+                Some(RulePlace::Scratchpad(floating))
             }
             None => None,
         };
@@ -747,12 +755,20 @@ open = "here"
                 ":2:10: window_rule.buffer: expected a string",
             ),
             (
-                r#"buffer = "*help*"; open = "float"; width = 70; height = 50"#,
-                r#":3:8: window_rule: open = "float" is not available yet"#,
+                r#"buffer = "*help*"; open = "float"; width = 19"#,
+                ":4:9: window_rule.width: expected a number between 20 and 100, got 19",
             ),
             (
-                r#"buffer = "*scratch*"; open = "scratchpad""#,
-                r#":3:8: window_rule: open = "scratchpad" is not available yet"#,
+                r#"buffer = "*help*"; open = "scratchpad"; height = 101"#,
+                ":4:10: window_rule.height: expected a number between 20 and 100, got 101",
+            ),
+            (
+                r#"buffer = "*help*"; open = "float"; size = 30"#,
+                r#":4:1: window_rule: open = "float" has no use for size"#,
+            ),
+            (
+                r#"buffer = "*help*"; open = "scratchpad"; focus = false"#,
+                r#":4:1: window_rule: open = "scratchpad" has no use for focus"#,
             ),
             (
                 r#"buffer = "*review*"; open = "scratchpad""#,
@@ -768,6 +784,35 @@ open = "here"
             assert_eq!(found.len(), 1, "{fields}: {found:?}");
             assert!(found[0].contains(said), "{fields}: {}", found[0]);
         }
+    }
+
+    #[test]
+    fn a_floating_place_has_a_size_of_its_own_or_none() {
+        let places: Vec<RulePlace> = rules(
+            r#"
+[[window_rule]]
+buffer = "*review*"
+open = "float"
+width = 70
+height = 50
+
+[[window_rule]]
+buffer = "*help*"
+open = "scratchpad"
+height = 100
+"#,
+        )
+        .into_iter()
+        .map(|rule| rule.place)
+        .collect();
+        let size = |width, height| FloatSize { width, height };
+        assert_eq!(
+            places,
+            [
+                RulePlace::Float(size(Some(70), Some(50))),
+                RulePlace::Scratchpad(size(None, Some(100))),
+            ]
+        );
     }
 
     #[test]

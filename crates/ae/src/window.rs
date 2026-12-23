@@ -539,7 +539,6 @@ pub struct Floating {
     pub kind: FloatKind,
 }
 
-#[allow(dead_code)] // Until something opens one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FloatKind {
     /// Opened by a rule: on screen until it closes.
