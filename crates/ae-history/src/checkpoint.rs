@@ -716,7 +716,8 @@ pub struct TextHunk {
 /// cabeçalho, não precisa do contexto que um diff unificado de
 /// terminal usaria).
 pub fn text_hunks(old: &str, new: &str) -> Vec<TextHunk> {
-    hunks_of(old, new, &similar::TextDiff::from_lines(old, new))
+    let (old, new) = (lines_with_endings(old), lines_with_endings(new));
+    hunks_of(&old, &new, &similar::TextDiff::from_slices(&old, &new))
 }
 
 /// [`text_hunks`] for who can't wait: once `limit` has passed, what is
@@ -724,29 +725,41 @@ pub fn text_hunks(old: &str, new: &str) -> Vec<TextHunk> {
 /// `new`. A long file with every line changed takes over a minute
 /// otherwise.
 pub fn text_hunks_within(old: &str, new: &str, limit: Duration) -> Vec<TextHunk> {
+    let (old, new) = (lines_with_endings(old), lines_with_endings(new));
     let diff = similar::TextDiff::configure()
         .timeout(limit)
-        .diff_lines(old, new);
-    hunks_of(old, new, &diff)
+        .diff_slices(&old, &new);
+    hunks_of(&old, &new, &diff)
 }
 
-fn hunks_of<'a>(old: &str, new: &str, diff: &similar::TextDiff<'a, 'a, 'a, str>) -> Vec<TextHunk> {
-    let old_lines = lines_with_endings(old);
-    let new_lines = lines_with_endings(new);
-    diff.grouped_ops(0)
-        .into_iter()
-        .filter(|group| !group.is_empty())
-        .map(|group| {
-            let old_range = group[0].old_range().start..group[group.len() - 1].old_range().end;
-            let new_range = group[0].new_range().start..group[group.len() - 1].new_range().end;
-            TextHunk {
-                old_start_line: old_range.start + 1,
-                old_text: old_lines[old_range].concat(),
-                new_start_line: new_range.start + 1,
-                new_text: new_lines[new_range].concat(),
-            }
-        })
-        .collect()
+/// Each run of changes in `diff`. Only the lengths in its operations are
+/// used: after `similar` joins neighbouring ones, where they say a side
+/// they don't touch is can be wrong.
+fn hunks_of(
+    old: &[&str],
+    new: &[&str],
+    diff: &similar::TextDiff<'_, '_, '_, str>,
+) -> Vec<TextHunk> {
+    let mut hunks = Vec::new();
+    let (mut old_at, mut new_at) = (0, 0);
+    for run in diff.ops().chunk_by(|a, b| is_change(a) == is_change(b)) {
+        let old_end = old_at + run.iter().map(|op| op.old_range().len()).sum::<usize>();
+        let new_end = new_at + run.iter().map(|op| op.new_range().len()).sum::<usize>();
+        if is_change(&run[0]) {
+            hunks.push(TextHunk {
+                old_start_line: old_at + 1,
+                old_text: old[old_at..old_end].concat(),
+                new_start_line: new_at + 1,
+                new_text: new[new_at..new_end].concat(),
+            });
+        }
+        (old_at, new_at) = (old_end, new_end);
+    }
+    hunks
+}
+
+fn is_change(op: &similar::DiffOp) -> bool {
+    op.tag() != similar::DiffTag::Equal
 }
 
 /// Como `str::lines`, mas preservando a quebra de linha em cada item
@@ -1549,6 +1562,38 @@ mod tests {
             1,
             "só o objeto do checkpoint sobrevivente deveria restar"
         );
+    }
+
+    /// Every pair of texts of up to four lines, of three different ones:
+    /// one of them is "a\r", which is not the end of a line here.
+    #[test]
+    fn hunks_always_turn_the_old_text_into_the_new() {
+        let mut texts = vec![String::new()];
+        for _ in 0..4 {
+            let longer = texts
+                .iter()
+                .flat_map(|text| ["\n", "a\rb\n", "c\n"].map(|line| format!("{text}{line}")));
+            let longer: Vec<_> = longer.chain(texts.clone()).collect();
+            texts = longer;
+            texts.sort();
+            texts.dedup();
+        }
+        assert_eq!(texts.len(), 1 + 3 + 9 + 27 + 81);
+        for old in &texts {
+            for new in &texts {
+                let mut lines = lines_with_endings(old);
+                let hunks = text_hunks(old, new);
+                for hunk in hunks.iter().rev() {
+                    let from = hunk.old_start_line - 1;
+                    let removed = lines_with_endings(&hunk.old_text);
+                    assert_eq!(lines[from..from + removed.len()], removed);
+                    lines.splice(from..from + removed.len(), [hunk.new_text.as_str()]);
+                    let before = &lines_with_endings(new)[..hunk.new_start_line - 1];
+                    assert_eq!(before.len() + 1, hunk.new_start_line);
+                }
+                assert_eq!(lines.concat(), *new, "from {old:?}");
+            }
+        }
     }
 
     #[test]
