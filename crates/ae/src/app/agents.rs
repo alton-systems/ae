@@ -7,10 +7,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-use ae_history::{AgentEvent, AgentEventKind, Author};
+use ae_history::{AgentEvent, AgentEventKind, Author, LastPrune};
 use ae_translations::tr;
 
 use super::{App, notify};
+use crate::history_cli::pruned_text;
 use crate::notices::Notice;
 
 /// Without the `Stop` hook, a session that edited and then didn't for
@@ -27,6 +28,8 @@ pub(super) struct Agents {
     editing: HashMap<String, (Instant, AgentEvent)>,
     /// Up to when a session's edits were told without a `Stop`.
     told_until: HashMap<String, u64>,
+    /// The last pruning of the history, which a session start does.
+    pruned: Option<LastPrune>,
     /// The events of the hooks installed for a project.
     installed: fn(&Path) -> Vec<&'static str>,
 }
@@ -38,6 +41,7 @@ impl Default for Agents {
             stat: None,
             editing: HashMap::new(),
             told_until: HashMap::new(),
+            pruned: None,
             installed: crate::hooks_install::installed_events,
         }
     }
@@ -59,6 +63,7 @@ impl App {
         if let Some(history_dir) = self.history_dir() {
             self.agents.stat = stat_of(&history_dir);
             self.agents.seen = ae_history::read_agent_events(&history_dir).unwrap_or_default();
+            self.agents.pruned = ae_history::last_prune(&history_dir);
         }
     }
 
@@ -80,6 +85,21 @@ impl App {
             }
         }
         self.tell_agents_gone_quiet(&history_dir, now);
+        self.note_pruning(&history_dir);
+    }
+
+    /// The history was pruned: only a line in `* >`, nothing to see to.
+    fn note_pruning(&mut self, history_dir: &Path) {
+        let last = ae_history::last_prune(history_dir);
+        if last == self.agents.pruned {
+            return;
+        }
+        let report = last.as_ref().and_then(|last| last.report.as_ref());
+        let text = report.and_then(|report| pruned_text(&self.catalog, report));
+        if let Some(text) = text {
+            self.notices.note(notify::HISTORY, text, notify::clock());
+        }
+        self.agents.pruned = last;
     }
 
     fn agent_did(&mut self, history_dir: &Path, index: usize, now: Instant) {
@@ -369,6 +389,45 @@ mod tests {
         ae_history::drop_old_agent_events(&desk.history(), u64::MAX).unwrap();
         desk.plain_hook("stop", "s");
         assert_eq!(desk.shown(), [info("2 files changed, 2 hunks · @ h")]);
+    }
+
+    #[test]
+    fn a_pruning_is_one_line_already_read_and_no_notification() {
+        let mut desk = Desk::new();
+        for ts in 0..23 {
+            let you = Author::User;
+            ae_history::create_checkpoint(&desk.history(), "cp", you, ts, true, &[]).unwrap();
+        }
+        let payload = serde_json::json!({ "session_id": "s", "cwd": desk.project.path() });
+        let prune = || crate::hook::prune_project(&payload.to_string(), desk.state.path());
+        assert!(prune().unwrap().is_some());
+        assert_eq!(desk.shown(), [], "nothing on the screen");
+        desk.check();
+
+        let [line] = desk.app.message_history() else {
+            panic!("one line: {:?}", desk.app.message_history());
+        };
+        assert!(line.read);
+        assert_eq!(
+            (line.notice.source.as_str(), line.notice.kind),
+            ("history", Kind::Info)
+        );
+        let text = &line.notice.text;
+        assert!(text.starts_with("history pruned: "), "{text}");
+        assert!(text.ends_with(" freed, 3 old checkpoints gone"), "{text}");
+    }
+
+    #[test]
+    fn a_pruning_from_before_ae_opened_isnt_told() {
+        let mut desk = Desk::new();
+        for ts in 0..23 {
+            let you = Author::User;
+            ae_history::create_checkpoint(&desk.history(), "cp", you, ts, true, &[]).unwrap();
+        }
+        ae_history::prune(&desk.history()).unwrap();
+        desk.app.start_watching_agents();
+        desk.check();
+        assert_eq!(desk.app.message_history(), []);
     }
 
     #[test]
