@@ -118,6 +118,15 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_bool,
         },
+        // Notifications (docs/decisions/
+        // 0026-placement-notifications-scratchpad.md §3) — about
+        // whoever is using the editor, not the project.
+        OptionSpec {
+            name: "notification_seconds",
+            default: OptionValue::Int(5),
+            project_allowed: false,
+            parse: parse_notification_seconds,
+        },
     ]
 }
 
@@ -135,16 +144,20 @@ fn parse_bool(item: &Item) -> Result<OptionValue, OptionProblem> {
         .ok_or(OptionProblem::ExpectedBool)
 }
 
-fn parse_tab_width(item: &Item) -> Result<OptionValue, OptionProblem> {
+fn parse_int(item: &Item, min: i64, max: i64) -> Result<OptionValue, OptionProblem> {
     let value = item.as_integer().ok_or(OptionProblem::ExpectedInt)?;
-    if !(1..=16).contains(&value) {
-        return Err(OptionProblem::IntOutOfRange {
-            value,
-            min: 1,
-            max: 16,
-        });
+    if !(min..=max).contains(&value) {
+        return Err(OptionProblem::IntOutOfRange { value, min, max });
     }
     Ok(OptionValue::Int(value))
+}
+
+fn parse_tab_width(item: &Item) -> Result<OptionValue, OptionProblem> {
+    parse_int(item, 1, 16)
+}
+
+fn parse_notification_seconds(item: &Item) -> Result<OptionValue, OptionProblem> {
+    parse_int(item, 1, 60)
 }
 
 fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, OptionProblem> {

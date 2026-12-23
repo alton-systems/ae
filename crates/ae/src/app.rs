@@ -20,11 +20,13 @@ use ae_text::{Document, OpenError, RegionObject};
 use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+mod notify;
 mod placement;
 
 use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
 use crate::file_selector::FileSelector;
 use crate::list::{CheckpointPicker, CheckpointPurpose, ListItem, ListKind, ListTarget, PickList};
+use crate::notices::{Message, Notices};
 use crate::palette::{Palette, PaletteMode, PalettePurpose};
 use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
@@ -62,10 +64,6 @@ pub type SharedJournal = Arc<Mutex<Option<Journal>>>;
 /// conta própria — docs/keys.md regra 8. A outra forma de sumir é a
 /// tecla seguinte, qualquer uma (ver `App::handle_key`).
 const STATUS_MESSAGE_LIFETIME: Duration = Duration::from_secs(4);
-
-/// Quantas mensagens o histórico consultável guarda, mais antiga
-/// primeiro — além disso, a mais antiga é descartada.
-const MESSAGE_HISTORY_LIMIT: usize = 1000;
 
 /// Um buffer aberto: o documento, mais o que é dele independente de
 /// qualquer janela (docs/decisions/0015-windows.md §1) — cursor,
@@ -685,11 +683,14 @@ pub struct App {
     /// quando ela expirou (docs/keys.md regra 8: "somem depois de
     /// alguns segundos"). `None` junto com `status_message == None`.
     status_message_set_at: Option<Instant>,
-    /// Histórico de mensagens, mais antiga primeiro — como o
-    /// `*Messages*` do Emacs, pra reler o que já sumiu da echo area.
-    /// Guarda a mensagem inteira, mesmo que a echo area só mostre uma
-    /// versão cortada; limitado a `MESSAGE_HISTORY_LIMIT` entradas.
-    message_history: Vec<String>,
+    /// Every message, like Emacs's `*Messages*`, and the notifications
+    /// on the screen (docs/decisions/
+    /// 0026-placement-notifications-scratchpad.md §3).
+    pub(crate) notices: Notices,
+    /// The notifications are at the bottom, out of the cursor's way.
+    pub(crate) notices_low: bool,
+    /// How wide a notification's draining border was when last drawn.
+    pub(crate) notice_columns: u16,
     pub prompt: Option<Prompt>,
     /// The last text searched for (`Space f`, `>search`), which `Tab`
     /// and `Shift+Tab` go on looking for.
@@ -897,7 +898,9 @@ impl App {
             whole_buffer_confirm_pending: None,
             status_message: None,
             status_message_set_at: None,
-            message_history: Vec::new(),
+            notices: Notices::default(),
+            notices_low: false,
+            notice_columns: 1,
             prompt: None,
             last_search: None,
             replace_prompt: None,
@@ -952,6 +955,7 @@ impl App {
         project_root: Option<PathBuf>,
     ) {
         self.config = config;
+        self.configure_notices();
         self.config_paths = Some(ConfigPaths {
             user_dir,
             project_root,
@@ -1051,6 +1055,7 @@ impl App {
         ) {
             Ok(loaded) => {
                 self.config = loaded.config;
+                self.configure_notices();
                 self.theme = loaded.theme;
                 if let Some(keymap) = loaded.keymap {
                     self.modal.set_keymap(keymap);
@@ -1987,8 +1992,8 @@ impl App {
     /// `*Messages*` do Emacs (docs/keys.md regra 8): a mensagem
     /// inteira, mesmo que a echo area só mostre uma versão cortada.
     /// `* >` (`show_message_history`) abre uma visualização dele.
-    pub fn message_history(&self) -> &[String] {
-        &self.message_history
+    pub fn message_history(&self) -> &[Message] {
+        self.notices.record()
     }
 
     /// Define a mensagem da echo area, com a marca de tempo pra ela
@@ -1997,10 +2002,7 @@ impl App {
     /// area mostre uma versão cortada).
     pub(crate) fn set_status_message(&mut self, message: impl Into<String>) {
         let message = message.into();
-        self.message_history.push(message.clone());
-        if self.message_history.len() > MESSAGE_HISTORY_LIMIT {
-            self.message_history.remove(0);
-        }
+        self.notices.echo(message.clone(), notify::clock());
         self.status_message = Some(message);
         self.status_message_set_at = Some(Instant::now());
     }
@@ -8142,7 +8144,7 @@ impl App {
             .message_history()
             .iter()
             .rev()
-            .cloned()
+            .map(|message| message.notice.text.clone())
             .collect::<Vec<_>>()
             .join("\n");
         text.push('\n');
@@ -13358,10 +13360,12 @@ mod tests {
         app.handle_key(key(KeyCode::Char('j'))); // descarta "primeira" da tela, não do histórico
         app.set_status_message("segunda");
 
-        assert_eq!(
-            app.message_history(),
-            &["primeira".to_string(), "segunda".to_string()]
-        );
+        let texts: Vec<&str> = app
+            .message_history()
+            .iter()
+            .map(|message| message.notice.text.as_str())
+            .collect();
+        assert_eq!(texts, ["primeira", "segunda"]);
     }
 
     #[test]

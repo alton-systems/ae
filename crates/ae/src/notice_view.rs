@@ -1,0 +1,471 @@
+//! Draws the notifications (docs/decisions/
+//! 0026-placement-notifications-scratchpad.md §3): the stack in the
+//! top-right corner, over everything, in the same box and colours as the
+//! lists. They take no focus and no keys.
+
+use std::time::Instant;
+
+use ae_config::Theme;
+use ae_translations::tr;
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Position, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Clear;
+use unicode_width::UnicodeWidthStr;
+
+use crate::app::App;
+use crate::list::{self, Palette, clip, put, wrap};
+use crate::notices::{Kind, Notice, Shown};
+use crate::ui::ui_scope_style;
+
+/// A notification's width: this share of the screen, in percent,
+/// between the two.
+const SHARE: u32 = 45;
+const MIN_WIDTH: u16 = 30;
+const MAX_WIDTH: u16 = 48;
+/// The most notifications on the screen.
+const MOST: usize = 3;
+const MAX_TEXT_LINES: usize = 2;
+/// Between a notification's text and its action's key.
+const BEFORE_KEY: &str = " · ";
+
+fn width_on(area: Rect) -> u16 {
+    ((area.width as u32 * SHARE / 100) as u16)
+        .clamp(MIN_WIDTH, MAX_WIDTH)
+        .min(area.width)
+}
+
+/// What a notification says, ready to draw.
+struct Card {
+    lines: Vec<String>,
+    /// At the end of the last line, in bold.
+    key: Option<String>,
+}
+
+impl Card {
+    fn new(app: &App, notice: &Notice, width: usize) -> Self {
+        let key = notice.action.map(|command| app.command_key_label(command));
+        // Room the last line keeps for the key.
+        let key_width = key
+            .as_ref()
+            .map_or(0, |key| BEFORE_KEY.width() + key.width());
+        let mut lines = wrap(&one_line(&notice.text), width);
+        let last = lines.last().map_or(0, |line| line.width());
+        if key_width > 0 && last + key_width > width && lines.len() < MAX_TEXT_LINES {
+            // The key goes to the next line with the last word, so it
+            // never stands alone.
+            let line = lines.pop().unwrap_or_default();
+            let (before, word) = line.rsplit_once(' ').unwrap_or(("", &line));
+            if !before.is_empty() {
+                lines.push(before.to_string());
+            }
+            lines.push(word.to_string());
+        }
+        if lines.len() > MAX_TEXT_LINES {
+            lines.truncate(MAX_TEXT_LINES);
+            if let Some(line) = lines.last_mut() {
+                line.push('…');
+            }
+        }
+        if let Some(line) = lines.last_mut() {
+            *line = clip(line, width.saturating_sub(key_width));
+        }
+        Card { lines, key }
+    }
+
+    fn height(&self) -> u16 {
+        self.lines.len() as u16 + 2
+    }
+}
+
+/// An error may come in several lines.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The notifications' stack over `area`, the windows' part of the
+/// screen, out of the way of the terminal's `cursor`.
+pub(crate) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    app: &mut App,
+    cursor: Option<Position>,
+    now: Instant,
+) {
+    let small = list::is_small(frame.area());
+    let width = width_on(area);
+    app.notice_columns = if small { 1 } else { width.saturating_sub(2) };
+    if small {
+        return;
+    }
+    // One row less than half: the two places never overlap, nor does
+    // the lower one cover the status line.
+    let room = area.height.saturating_sub(1) / 2;
+    let text_width = width as usize - 4;
+    let fits = (0..=MOST).rev().find_map(|most| {
+        let (shown, more) = app.notices.on_screen(most, now);
+        let cards: Vec<Card> = shown
+            .iter()
+            .map(|shown| Card::new(app, &shown.message.notice, text_width))
+            .collect();
+        let height = cards.iter().map(Card::height).sum::<u16>() + u16::from(more > 0);
+        (height <= room).then_some((shown, cards, more, height))
+    });
+    let Some((shown, cards, more, height)) = fits.filter(|(.., height)| *height > 0) else {
+        app.notices_low = false;
+        return;
+    };
+    let top = Rect {
+        x: area.right() - width,
+        y: area.y,
+        width,
+        height,
+    };
+    let bottom = Rect {
+        y: area.bottom() - 1 - height,
+        ..top
+    };
+    let low = match cursor {
+        Some(cursor) if top.contains(cursor) => true,
+        Some(cursor) => app.notices_low && cursor.y < top.bottom() + 2 && !bottom.contains(cursor),
+        None => app.notices_low,
+    };
+    let stack = if low { bottom } else { top };
+
+    let colours = Palette::new(app.theme());
+    let mut y = stack.y;
+    for (shown, card) in shown.iter().zip(&cards) {
+        let outer = Rect {
+            y,
+            height: card.height(),
+            ..stack
+        };
+        frame.render_widget(Clear, outer);
+        draw_card(
+            frame.buffer_mut(),
+            outer,
+            shown,
+            card,
+            app.theme(),
+            &colours,
+        );
+        y += outer.height;
+    }
+    if more > 0 {
+        let key = app.command_key_label("list-messages");
+        let text = tr!(app.catalog(), "notice-more", "count" => more, "key" => key);
+        let row = Rect {
+            y,
+            height: 1,
+            ..stack
+        };
+        frame.render_widget(Clear, row);
+        put(
+            frame.buffer_mut(),
+            row.x + 2,
+            y,
+            &text,
+            width - 2,
+            colours.dim,
+        );
+    }
+    app.notices_low = low;
+}
+
+fn draw_card(
+    buffer: &mut Buffer,
+    outer: Rect,
+    shown: &Shown,
+    card: &Card,
+    theme: &Theme,
+    colours: &Palette,
+) {
+    let notice = &shown.message.notice;
+    let (mark, tone) = look(notice, theme, colours);
+    buffer.set_style(outer, colours.base);
+    list::draw_border(buffer, outer, colours.border);
+
+    let right = outer.right() - 1;
+    let clock = format!(" {} ", shown.message.clock);
+    let clock_width = clock.width() as u16;
+    put(
+        buffer,
+        right - clock_width,
+        outer.y,
+        &clock,
+        clock_width,
+        colours.dim,
+    );
+    put(buffer, outer.x + 1, outer.y, &format!(" {mark} "), 3, tone);
+    let source_room = (outer.width - 2 - 3 - clock_width) as usize - 2;
+    let source = format!("{} ", clip(&notice.source, source_room));
+    let source_width = source.width() as u16;
+    put(
+        buffer,
+        outer.x + 4,
+        outer.y,
+        &source,
+        source_width,
+        colours.title,
+    );
+
+    let text_width = outer.width - 4;
+    for (i, line) in card.lines.iter().enumerate() {
+        let y = outer.y + 1 + i as u16;
+        put(buffer, outer.x + 2, y, line, text_width, colours.base);
+        if i + 1 == card.lines.len()
+            && let Some(key) = &card.key
+        {
+            let x = outer.x + 2 + line.width() as u16;
+            put(buffer, x, y, BEFORE_KEY, 3, colours.dim);
+            let room = (outer.x + 2 + text_width).saturating_sub(x + 3);
+            put(buffer, x + 3, y, key, room, colours.key);
+        }
+    }
+
+    if notice.kind != Kind::Alarm {
+        let columns = outer.width - 2;
+        let full = (f32::from(columns) * shown.left).ceil() as u16;
+        for x in outer.x + 1..outer.x + 1 + full.min(columns) {
+            buffer[(x, outer.bottom() - 1)]
+                .set_symbol("━")
+                .set_style(tone);
+        }
+    }
+}
+
+fn look(notice: &Notice, theme: &Theme, colours: &Palette) -> (&'static str, Style) {
+    let (mark, scope) = match (notice.kind, notice.ai) {
+        (Kind::Alarm, _) => ("▲", "ui.notice.alarm"),
+        (_, true) => ("●", "ui.notice.ai"),
+        (_, false) => ("·", "ui.notice"),
+    };
+    (mark, colours.base.patch(ui_scope_style(theme, scope)))
+}
+
+/// The echo area's line on a terminal too small for boxes: one
+/// notification, an alarm before an info.
+pub(crate) fn line(app: &App, width: usize, now: Instant) -> Option<Line<'static>> {
+    let (shown, _) = app.notices.on_screen(1, now);
+    let notice = &shown.first()?.message.notice;
+    let colours = Palette::new(app.theme());
+    let (_, tone) = look(notice, app.theme(), &colours);
+    let key = notice.action.map(|command| app.command_key_label(command));
+    let source = format!("{}: ", notice.source);
+    let mut room = width.saturating_sub(source.width());
+    if let Some(key) = &key {
+        room = room.saturating_sub(BEFORE_KEY.width() + key.width());
+    }
+    let mut spans = vec![
+        Span::styled(source, tone),
+        Span::styled(clip(&one_line(&notice.text), room), colours.base),
+    ];
+    if let Some(key) = key {
+        spans.push(Span::styled(BEFORE_KEY, colours.dim));
+        spans.push(Span::styled(key, colours.key));
+    }
+    Some(Line::from(spans))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    use ae_keys::Layout;
+    use ae_text::Document;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    /// ae with a page of text and the start's cursor, and "now".
+    struct Screen {
+        app: App,
+        now: Instant,
+    }
+
+    impl Screen {
+        fn new() -> Self {
+            let mut document = Document::empty();
+            let mut cursor = ae_text::Cursor::at_start();
+            for n in 1..=40 {
+                let line = format!("line {n:02} {}\n", "of the text ".repeat(7));
+                for ch in line.chars() {
+                    document.insert_char(&mut cursor, ch);
+                }
+            }
+            Screen {
+                app: App::with_layout(document, Layout::Qwerty),
+                now: Instant::now(),
+            }
+        }
+
+        fn notify(&mut self, notice: Notice, clock: &str) {
+            self.app.notices.notify(notice, clock.to_string(), self.now);
+        }
+
+        fn agent(&mut self) {
+            let text = "4 files changed, 6 hunks";
+            let notice = Notice::info("claude-code", text).by_ai();
+            self.notify(notice.action("list-hunks"), "14:32");
+        }
+
+        fn alarm(&mut self) {
+            self.notify(Notice::alarm("biji", "Call the dentist"), "14:30");
+        }
+
+        fn draw(&mut self, width: u16, height: u16) -> String {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let (app, now) = (&mut self.app, self.now);
+            terminal
+                .draw(|frame| crate::ui::draw_at(frame, app, now))
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let row = |y| -> String { (0..width).map(|x| buffer[(x, y)].symbol()).collect() };
+            (0..height)
+                .map(|y| row(y).trim_end().to_string() + "\n")
+                .collect()
+        }
+
+        fn press(&mut self, keys: &str) {
+            for key in keys.chars() {
+                let key = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+                self.app.handle_key(key);
+            }
+        }
+    }
+
+    #[test]
+    fn each_kind_in_the_corner() {
+        let mut screen = Screen::new();
+        screen.press("kkkkkkkkkkkkkk");
+        screen.alarm();
+        screen.notify(Notice::info("disk", "app.rs was reloaded"), "14:31");
+        screen.agent();
+        screen.now += Duration::from_secs(2);
+        insta::assert_snapshot!(screen.draw(80, 24));
+    }
+
+    #[test]
+    fn past_three_the_rest_is_one_line_and_alarms_stay() {
+        let mut screen = Screen::new();
+        screen.press("kkkkkkkkkkkkkk");
+        screen.alarm();
+        for n in 1..=4 {
+            screen.notify(
+                Notice::info("disk", format!("{n}.rs was reloaded")),
+                "14:31",
+            );
+        }
+        insta::assert_snapshot!(screen.draw(80, 24));
+    }
+
+    #[test]
+    fn a_long_text_takes_two_lines_and_never_cuts_the_key() {
+        let mut screen = Screen::new();
+        screen.press("kkkkkkkkkkkkkk");
+        let long = "crates/ae/src/app.rs changed on disk, and it has edits \
+                    of yours that were never saved to it";
+        screen.notify(Notice::alarm("disk", long).action("reload-buffer"), "14:31");
+        let two = "nine words that fill the whole first line up";
+        screen.notify(Notice::info("disk", two).action("reload-buffer"), "14:32");
+        insta::assert_snapshot!(screen.draw(80, 24));
+    }
+
+    #[test]
+    fn the_stack_leaves_the_cursors_way_and_comes_back() {
+        let mut screen = Screen::new();
+        let at_top = |screen: &mut Screen| {
+            let drawn = screen.draw(80, 24);
+            drawn.lines().next().unwrap().ends_with('╮')
+        };
+        // The cursor at the end of the first line: under it.
+        screen.press(";;;;;;;;;;");
+        for _ in 0..70 {
+            screen.press(";");
+        }
+        screen.agent();
+        assert!(!at_top(&mut screen));
+        insta::assert_snapshot!(screen.draw(80, 24));
+        // The stack is 3 rows: 3 and 4 aren't clear of it by two.
+        screen.press("kkkk");
+        assert!(!at_top(&mut screen), "not two rows clear yet");
+        screen.press("k");
+        assert!(at_top(&mut screen));
+        screen.press("l");
+        assert!(at_top(&mut screen), "under it, not near it, moves it");
+    }
+
+    #[test]
+    fn over_a_list_nothing_is_dimmed_and_the_list_stays() {
+        let mut screen = Screen::new();
+        screen.agent();
+        screen.press("* ");
+        insta::assert_snapshot!(screen.draw(100, 24));
+    }
+
+    #[test]
+    fn a_small_terminal_has_a_line_when_the_echo_area_is_free() {
+        let mut screen = Screen::new();
+        screen.agent();
+        let last = |screen: &mut Screen| -> String {
+            let drawn = screen.draw(50, 10);
+            assert!(!drawn.contains('╭'));
+            drawn.lines().last().unwrap().to_string()
+        };
+        let agent = "claude-code: 4 files changed, 6 hunks · * h";
+        assert_eq!(last(&mut screen), agent);
+        screen.app.set_status_message("Saved.");
+        assert_eq!(last(&mut screen), "Saved.");
+        screen.press("k");
+        assert_eq!(last(&mut screen), agent, "back after the answer");
+        screen.alarm();
+        assert_eq!(last(&mut screen), "biji: Call the dentist");
+        screen.now += Duration::from_secs(60);
+        assert_eq!(last(&mut screen), "biji: Call the dentist");
+        screen.app.notices.see_all();
+        assert_eq!(last(&mut screen), "");
+    }
+
+    #[test]
+    fn at_any_size_it_draws_and_stays_in_its_half() {
+        let mut screen = Screen::new();
+        screen.alarm();
+        screen.agent();
+        for n in 0..3 {
+            let text = "a long text ".repeat(20);
+            screen.notify(Notice::alarm("s".repeat(n * 40), text), "14:32");
+        }
+        for (width, height) in [(60, 15), (60, 16), (200, 60), (61, 17), (10, 3), (1, 1)] {
+            for notices_low in [false, true] {
+                screen.app.notices_low = notices_low;
+                let drawn = screen.draw(width, height);
+                let boxed = drawn.lines().filter(|l| l.contains(['╮', '│', '╯']));
+                assert!(boxed.count() <= height as usize / 2);
+            }
+        }
+    }
+
+    #[test]
+    fn a_notification_changes_no_key() {
+        let run = |with: bool| {
+            let mut screen = Screen::new();
+            if with {
+                screen.agent();
+                screen.alarm();
+            }
+            for keys in ["kk;;", "d-", "* ", "s;;y", "u"] {
+                screen.press(keys);
+                screen.draw(80, 24);
+                let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+                screen.app.handle_key(esc);
+            }
+            let cursor = screen.app.cursor().position;
+            let document = screen.app.document();
+            (document.text_in(0, document.len_chars()), cursor)
+        };
+        assert_eq!(run(true), run(false));
+    }
+}

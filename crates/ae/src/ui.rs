@@ -3,7 +3,7 @@
 //! abrir um terminal de verdade.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -30,6 +30,13 @@ pub(crate) const HINT_KEY_COLOR: Color = Color::Yellow;
 pub(crate) const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
+    draw_at(frame, app, std::time::Instant::now());
+}
+
+/// [`draw`], with "now" given: what the notifications' time runs
+/// against.
+pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
+    app.notices.tick(now);
     // Mantém o destaque de sintaxe de todo buffer em sincronia com
     // as últimas edições (docs/decisions/0010) antes de qualquer
     // outra coisa ser desenhada — não só o ativo (revisão do PR #47:
@@ -47,7 +54,13 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         vec![Line::default()]
     } else {
         app.expire_status_message_if_needed();
-        echo_area_lines(app, root.width as usize)
+        let mut lines = echo_area_lines(app, root.width as usize);
+        // No room for boxes: a notification has the echo area while
+        // nothing else needs it.
+        if lines.is_empty() && list::is_small(root) {
+            lines.extend(crate::notice_view::line(app, root.width as usize, now));
+        }
+        lines
     };
     let echo_height = (echo_lines.len() as u16).max(1);
 
@@ -179,37 +192,40 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 
     draw_echo_area(frame, echo_area, &echo_lines);
-    if list_open {
-        draw_open_list(frame, root, app);
-        return;
-    }
 
     // A lone window has no other to pick by number: no label over its
     // text (it used to clear a box in the middle of the start screen).
-    if app.modal.pending_window_labels() && app.arrangement.window_ids().len() > 1 {
+    if !list_open && app.modal.pending_window_labels() && app.arrangement.window_ids().len() > 1 {
         draw_window_labels(frame, app, &drawn_windows);
     }
 
-    if app.command_line.is_some() {
-        place_command_line_cursor(frame, echo_area, app);
+    let cursor = if list_open {
+        draw_open_list(frame, root, app)
+    } else if app.command_line.is_some() {
+        command_line_cursor(echo_area, app)
     } else if app.replace_prompt.is_some() && !app.replace_stepping() {
-        place_replace_cursor(frame, echo_area, app);
+        Some(replace_cursor(echo_area, app))
     } else if app.prompt.is_some() {
-        place_prompt_cursor(frame, echo_area, app);
+        prompt_cursor(echo_area, app)
     } else if let Some((content_area, visual_rows, composed_cursor)) = active_content {
         // O terminal só tem um cursor de verdade — fica sempre na
         // janela ativa (docs/decisions/0015-windows.md §4).
         match composed_cursor {
-            Some(Some((col, row))) if col < content_area.width as usize => {
-                frame.set_cursor_position((
-                    content_area.x + col as u16,
-                    content_area.y + row as u16,
-                ));
-            }
-            Some(_) => {}
-            None => place_cursor(frame, content_area, app, &visual_rows),
+            Some(Some((col, row))) if col < content_area.width as usize => Some(Position {
+                x: content_area.x + col as u16,
+                y: content_area.y + row as u16,
+            }),
+            Some(_) => None,
+            None => text_cursor(content_area, app, &visual_rows),
         }
+    } else {
+        None
+    };
+    if let Some(cursor) = cursor {
+        frame.set_cursor_position(cursor);
     }
+    // Last, over everything, and out of the cursor's way.
+    crate::notice_view::draw(frame, windows_area, app, cursor, now);
 }
 
 /// A linha vertical fina entre duas janelas lado a lado
@@ -247,7 +263,8 @@ const UP_DOWN: [Key; 2] = [Key::new(KeyCode::Up), Key::new(KeyCode::Down)];
 
 /// Draws the list that is open over the windows. They all go through
 /// [`list::draw`]: here is only what each one puts in it.
-fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
+/// Returns where the terminal's cursor goes, in a list where you type.
+fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> {
     let catalog = app.catalog();
     let message = app.status_message();
     let theme = app.theme();
@@ -268,9 +285,9 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             keys: vec![list_key(catalog, &UP_DOWN, "scroll"), close],
             preview: None,
         };
-        list::draw(frame, area, theme, &view);
+        list::draw(frame, area, theme, &view)
     } else if let Some(palette) = &app.palette {
-        draw_palette(frame, area, app, palette);
+        draw_palette(frame, area, app, palette)
     } else if let Some(selector) = &app.file_selector {
         let paths: Vec<&std::path::Path> = selector.visible_entries().collect();
         let view = ListView {
@@ -292,17 +309,24 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) {
             keys: vec![list_key(catalog, &[Key::enter()], "open"), moves, close],
             preview: None,
         };
-        list::draw(frame, area, theme, &view);
+        list::draw(frame, area, theme, &view)
     } else if let Some(picked) = &app.pick_list {
-        draw_pick_list(frame, area, app, picked);
+        draw_pick_list(frame, area, app, picked)
     } else if let Some(picker) = &app.checkpoint_picker {
-        draw_checkpoint_picker(frame, area, app, picker);
+        draw_checkpoint_picker(frame, area, app, picker)
+    } else {
+        None
     }
 }
 
 /// `* @` and `* h`: the checkpoints, newest first, with the selected
 /// one's preview beside them.
-fn draw_checkpoint_picker(frame: &mut Frame, area: Rect, app: &App, picker: &CheckpointPicker) {
+fn draw_checkpoint_picker(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    picker: &CheckpointPicker,
+) -> Option<Position> {
     let catalog = app.catalog();
     let all = picker.all();
     let now = ae_history::now_unix();
@@ -359,7 +383,7 @@ fn draw_checkpoint_picker(frame: &mut Frame, area: Rect, app: &App, picker: &Che
         keys,
         preview,
     };
-    list::draw(frame, area, app.theme(), &view);
+    list::draw(frame, area, app.theme(), &view)
 }
 
 /// Beside a checkpoint to review from: who made it and when, the files
@@ -459,7 +483,7 @@ fn checkpoint_preview(
 }
 
 /// The buffers, the windows or the lists: names to choose from.
-fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
+fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -> Option<Position> {
     let catalog = app.catalog();
     let (title, empty, enter) = match picked.kind {
         ListKind::Buffers => (
@@ -520,7 +544,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
         keys,
         preview: None,
     };
-    list::draw(frame, area, app.theme(), &view);
+    list::draw(frame, area, app.theme(), &view)
 }
 
 /// The command palette (`* Space`, docs/keys.md §5.9). With an empty
@@ -535,7 +559,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) {
 /// Once the command takes an argument there is nothing left to choose:
 /// what is typed is the argument, over its signature
 /// (docs/decisions/0013-linha-de-comando.md).
-fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
+fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> Option<Position> {
     let catalog = app.catalog();
     let (title, enter) = match palette.purpose {
         PalettePurpose::Run => (tr!(catalog, "list-title-list-commands"), "run"),
@@ -563,8 +587,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
             ],
             preview: None,
         };
-        list::draw(frame, area, app.theme(), &view);
-        return;
+        return list::draw(frame, area, app.theme(), &view);
     }
 
     let mut rows = Vec::new();
@@ -629,7 +652,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) {
         ],
         preview: None,
     };
-    list::draw(frame, area, app.theme(), &view);
+    list::draw(frame, area, app.theme(), &view)
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
@@ -1673,11 +1696,11 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
 
 /// The terminal cursor at the end of the focused field, on the
 /// prompt's first line.
-fn place_replace_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
+fn replace_cursor(echo_area: Rect, app: &App) -> Position {
     use unicode_width::UnicodeWidthStr;
     let text_width = replace_fields_prefix(app, true).width();
     let x = echo_area.x + (text_width as u16).min(echo_area.width.saturating_sub(1));
-    frame.set_cursor_position((x, echo_area.y));
+    Position { x, y: echo_area.y }
 }
 
 /// Uma linha do buffer sintético da revisão (docs/decisions/0008-modo-de-revisao.md
@@ -2043,13 +2066,13 @@ fn truncate_left(s: &str, max_width: usize) -> String {
         .collect()
 }
 
-/// Posiciona o cursor do terminal na linha visual onde o cursor do
+/// Where the terminal's cursor goes: na linha visual onde o cursor do
 /// documento cai — `rows` (a mesma lista que `draw_gutter`/
 /// `draw_content` acabaram de desenhar) já diz em que linha da tela
 /// cada linha visual está; só falta achar qual delas é a do cursor e
 /// a coluna de tela dentro dela (`wrap::screen_column`, que soma a
 /// indentação de volta numa continuação).
-fn place_cursor(frame: &mut Frame, content_area: Rect, app: &App, rows: &[crate::wrap::VisualRow]) {
+fn text_cursor(content_area: Rect, app: &App, rows: &[crate::wrap::VisualRow]) -> Option<Position> {
     let position = app.document().cursor_position(app.cursor());
     let cursor_global = app.cursor().position;
     let line_start = app.document().line_start_offset(position.line);
@@ -2065,15 +2088,13 @@ fn place_cursor(frame: &mut Frame, content_area: Rect, app: &App, rows: &[crate:
     let target_idx = crate::wrap::segment_index_for_char(&segments, local_char);
     let target_start_char = segments[target_idx].start_char;
 
-    let Some(row_index) = rows.iter().position(|row| {
+    // Fora da janela visível — não deveria acontecer,
+    // `App::ensure_cursor_visible` já corrige isso antes de
+    // `rows` ser calculado, mas não há cursor pra desenhar se
+    // acontecer mesmo assim.
+    let row_index = rows.iter().position(|row| {
         row.logical_line == position.line && row.segment.start_char == target_start_char
-    }) else {
-        // Fora da janela visível — não deveria acontecer,
-        // `App::ensure_cursor_visible` já corrige isso antes de
-        // `rows` ser calculado, mas não há cursor pra desenhar se
-        // acontecer mesmo assim.
-        return;
-    };
+    })?;
 
     let seg = rows[row_index].segment;
     let local_visual = app
@@ -2084,11 +2105,10 @@ fn place_cursor(frame: &mut Frame, content_area: Rect, app: &App, rows: &[crate:
 
     let within_col =
         screen_col >= scroll_left && screen_col - scroll_left < content_area.width as usize;
-    if within_col {
-        let x = content_area.x + (screen_col - scroll_left) as u16;
-        let y = content_area.y + row_index as u16;
-        frame.set_cursor_position((x, y));
-    }
+    within_col.then(|| Position {
+        x: content_area.x + (screen_col - scroll_left) as u16,
+        y: content_area.y + row_index as u16,
+    })
 }
 
 fn number_width(n: usize) -> usize {
@@ -2174,27 +2194,25 @@ const COMMAND_LINE_PROMPT: &str = "> ";
 /// candidatos do `Tab`, acima), então o cursor mira a **última**
 /// linha (`echo_area.y + echo_area.height - 1`), não `echo_area.y`
 /// fixo.
-fn place_command_line_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
-    let Some(command_line) = &app.command_line else {
-        return;
-    };
+fn command_line_cursor(echo_area: Rect, app: &App) -> Option<Position> {
+    let command_line = app.command_line.as_ref()?;
     let text_len = command_line_display_text(command_line).chars().count();
     let x = echo_area.x + (text_len as u16).min(echo_area.width.saturating_sub(1));
     let y = echo_area.y + echo_area.height.saturating_sub(1);
-    frame.set_cursor_position((x, y));
+    Some(Position { x, y })
 }
 
-/// Posiciona o cursor do terminal no fim do texto digitado na linha de
+/// Where the terminal's cursor goes: no fim do texto digitado na linha de
 /// entrada, na echo area — não no documento, que fica em segundo
 /// plano enquanto o prompt está ativo. Um prompt sempre ocupa só a
 /// primeira linha da echo area (nunca cresce como a dica which-key),
 /// então `echo_area.y` é sempre a linha certa.
-fn place_prompt_cursor(frame: &mut Frame, echo_area: Rect, app: &App) {
-    let Some(prompt) = &app.prompt else { return };
+fn prompt_cursor(echo_area: Rect, app: &App) -> Option<Position> {
+    let prompt = app.prompt.as_ref()?;
     let label = prompt_label(app, prompt.kind);
     let text_len = label.chars().count() + 2 + prompt.input.chars().count(); // "label: input"
     let x = echo_area.x + (text_len as u16).min(echo_area.width.saturating_sub(1));
-    frame.set_cursor_position((x, echo_area.y));
+    Some(Position { x, y: echo_area.y })
 }
 
 /// Rótulo exibido na echo area enquanto um prompt está ativo.
@@ -2999,7 +3017,7 @@ mod tests {
         insta::assert_snapshot!(rendered);
 
         assert_eq!(
-            app.message_history().last(),
+            app.message_history().last().map(|m| &m.notice.text),
             Some(&full_message),
             "a mensagem inteira (não cortada) deveria estar no histórico"
         );

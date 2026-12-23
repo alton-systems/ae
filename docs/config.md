@@ -74,9 +74,11 @@ de qualquer valor ser aplicado:
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
 | `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, in the active window. See "Window rules" below. |
 | `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. |
+| `notification_seconds` | integer, 1 to 60 | `5` | no | How long an info notification stays on the screen, in seconds (an alarm stays until you see it) |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
-`dim_inactive_windows`, `start_screen`, `scratch_at_start` e `[[window_rule]]` não valem em
+`dim_inactive_windows`, `start_screen`, `scratch_at_start`,
+`notification_seconds` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
@@ -157,7 +159,6 @@ error. None will be allowed in `.ae/config.toml`.
 
 | Option | Type | Default | What it will do |
 |---|---|---|---|
-| `notification_seconds` | integer, 1 to 60 | `5` | How long an info notification stays |
 | `notification_allow` | list of strings | `[]` | Sources that get through `do-not-disturb` (alias `dnd`) |
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | Whether notifications go to the desktop while the terminal is out of focus (Kitty) |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | The scratchpad's size, in percent of the windows' area |
@@ -484,6 +485,9 @@ pra aquele escopo.
 | `"ui.diff.added"` | `fg = "#C9CDD2"`, `bg = "#1A1F26"` | A line a person added, in a preview |
 | `"ui.diff.ai"` | `fg = "#6EA8FF"`, `bg = "#0F1A2B"` | A line the AI added, in a preview |
 | `"ui.diff.removed"` | `fg = "#FF6B5E"`, `bg = "#241416"` | A removed line, in a preview |
+| `"ui.notice"` | `fg = "#7D8692"` | A notification of background work: its `·` and the time left |
+| `"ui.notice.ai"` | `fg = "#6EA8FF"` | An AI agent's notification: its `●` and the time left |
+| `"ui.notice.alarm"` | `fg = "#F2B705"` | An alarm: its `▲` |
 
 The `ui.*` scopes style interface marks drawn over the text, not
 syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare
@@ -504,7 +508,8 @@ ignorado em silêncio.
 Azul `#6EA8FF` (IA), amarelo `#F2B705` (falta revisar) e vermelho
 `#FF6B5E` (alarme/negação) nunca aparecem no tema padrão. The
 exception is the scopes that show those states: `ui.state.*`,
-`ui.diff.ai` and `ui.diff.removed` use them by default, and never warn.
+`ui.notice*`, `ui.diff.ai` and `ui.diff.removed` use them by default, and
+never warn.
 Um
 `theme.toml` seu pode usá-las — não é proibido — mas `ae
 --check-config` e a abertura normal avisam (aviso, nunca erro):

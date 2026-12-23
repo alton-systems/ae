@@ -21,7 +21,7 @@ use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Matcher, Utf32Str};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
@@ -167,14 +167,25 @@ impl PreviewLine {
     }
 }
 
-pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) {
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+/// Draws the list; returns where the terminal's cursor goes, in a list
+/// where you type.
+pub(crate) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &Theme,
+    view: &ListView,
+) -> Option<Position> {
+    if is_small(area) {
         frame.render_widget(Clear, area);
-        draw_full_screen(frame, area, view);
-        return;
+        return draw_full_screen(frame, area, view);
     }
     dim_backdrop(frame.buffer_mut(), area, theme);
-    draw_box(frame, area, theme, view);
+    draw_box(frame, area, theme, view)
+}
+
+/// Whether `screen` is too small for a box over the text.
+pub(crate) fn is_small(screen: Rect) -> bool {
+    screen.width < MIN_WIDTH || screen.height < MIN_HEIGHT
 }
 
 /// The text behind the box: every cell keeps its character and takes
@@ -191,20 +202,20 @@ fn dim_backdrop(buffer: &mut Buffer, area: Rect, theme: &Theme) {
     }
 }
 
-/// The styles the box draws with, from the theme.
-struct Palette {
-    base: Style,
-    border: Style,
-    title: Style,
-    dim: Style,
-    key: Style,
+/// The styles a box draws with, from the theme.
+pub(crate) struct Palette {
+    pub base: Style,
+    pub border: Style,
+    pub title: Style,
+    pub dim: Style,
+    pub key: Style,
     selected: Style,
     accent: Style,
     theme_tones: Vec<(Tone, Style)>,
 }
 
 impl Palette {
-    fn new(theme: &Theme) -> Self {
+    pub fn new(theme: &Theme) -> Self {
         let base = ui_scope_style(theme, "ui.list");
         let over = |scope: &str| base.patch(ui_scope_style(theme, scope));
         let tones = [
@@ -321,7 +332,7 @@ fn layout(area: Rect, view: &ListView, wrapped_len: usize, message_lines: usize)
     }
 }
 
-fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) {
+fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Option<Position> {
     let colours = Palette::new(theme);
     let text_width = (area.width as u32 * BOX_SHARE / 100)
         .clamp(MIN_WIDTH as u32, MAX_BOX_WIDTH as u32)
@@ -344,11 +355,10 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) {
     buffer.set_style(outer, colours.base);
 
     draw_frame(buffer, &parts, view, &colours);
-    if let (Some(y), Some(query)) = (parts.prompt, view.query) {
-        let cursor = draw_prompt(buffer, &parts, y, query, view, &colours);
-        frame.set_cursor_position((cursor, y));
-    }
-    let buffer = frame.buffer_mut();
+    let cursor = parts.prompt.zip(view.query).map(|(y, query)| {
+        let x = draw_prompt(buffer, &parts, y, query, view, &colours);
+        Position { x, y }
+    });
     let list_width = match parts.split {
         Some(split) => split - parts.rows.x,
         None => parts.rows.width,
@@ -387,6 +397,30 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) {
         draw_preview(buffer, pane, preview, &colours);
     }
     draw_footer(buffer, parts.footer, view, &message, &colours);
+    cursor
+}
+
+/// A box of `outer`'s size: rounded corners and its four lines.
+pub(crate) fn draw_border(buffer: &mut Buffer, outer: Rect, style: Style) {
+    let (left, right) = (outer.x, outer.right() - 1);
+    let (top, bottom) = (outer.y, outer.bottom() - 1);
+    for x in left + 1..right {
+        buffer[(x, top)].set_symbol("─").set_style(style);
+        buffer[(x, bottom)].set_symbol("─").set_style(style);
+    }
+    for y in top + 1..bottom {
+        buffer[(left, y)].set_symbol("│").set_style(style);
+        buffer[(right, y)].set_symbol("│").set_style(style);
+    }
+    let corners = [
+        (left, top, "╭"),
+        (right, top, "╮"),
+        (left, bottom, "╰"),
+        (right, bottom, "╯"),
+    ];
+    for (x, y, corner) in corners {
+        buffer[(x, y)].set_symbol(corner).set_style(style);
+    }
 }
 
 /// The border, with the title and the count in its top, and the lines
@@ -394,37 +428,23 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) {
 fn draw_frame(buffer: &mut Buffer, parts: &Frame2, view: &ListView, colours: &Palette) {
     let outer = parts.outer;
     let (left, right) = (outer.x, outer.right() - 1);
-    let across = |buffer: &mut Buffer, y: u16, ends: (&str, &str), joint: &str| {
+    draw_border(buffer, outer, colours.border);
+    let across = |buffer: &mut Buffer, y: u16, joint: &str| {
         for x in left + 1..right {
             buffer[(x, y)].set_symbol("─").set_style(colours.border);
         }
-        buffer[(left, y)]
-            .set_symbol(ends.0)
-            .set_style(colours.border);
-        buffer[(right, y)]
-            .set_symbol(ends.1)
-            .set_style(colours.border);
-        if let Some(split) = parts.split
-            && !joint.is_empty()
-        {
+        buffer[(left, y)].set_symbol("├").set_style(colours.border);
+        buffer[(right, y)].set_symbol("┤").set_style(colours.border);
+        if let Some(split) = parts.split {
             buffer[(split, y)]
                 .set_symbol(joint)
                 .set_style(colours.border);
         }
     };
-    across(buffer, outer.y, ("╭", "╮"), "");
-    across(buffer, outer.bottom() - 1, ("╰", "╯"), "");
     if let Some(y) = parts.prompt {
-        across(buffer, y + 1, ("├", "┤"), "┬");
+        across(buffer, y + 1, "┬");
     }
-    across(buffer, parts.footer_rule, ("├", "┤"), "┴");
-    for y in outer.y + 1..outer.bottom() - 1 {
-        if Some(y + 1) == parts.prompt.map(|p| p + 2) || y == parts.footer_rule {
-            continue;
-        }
-        buffer[(left, y)].set_symbol("│").set_style(colours.border);
-        buffer[(right, y)].set_symbol("│").set_style(colours.border);
-    }
+    across(buffer, parts.footer_rule, "┴");
     if let Some(split) = parts.split {
         for y in parts.rows.y..parts.rows.bottom() {
             buffer[(split, y)].set_symbol("│").set_style(colours.border);
@@ -773,14 +793,14 @@ fn matched(matcher: &mut Matcher, query: &str, text: &str) -> Vec<bool> {
     marks
 }
 
-fn put(buffer: &mut Buffer, x: u16, y: u16, text: &str, width: u16, style: Style) {
+pub(crate) fn put(buffer: &mut Buffer, x: u16, y: u16, text: &str, width: u16, style: Style) {
     if width > 0 {
         buffer.set_stringn(x, y, text, width as usize, style);
     }
 }
 
 /// `text` cut to `width` columns, with an ellipsis where it was cut.
-fn clip(text: &str, width: usize) -> String {
+pub(crate) fn clip(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
     }
@@ -816,7 +836,7 @@ fn tail(text: &str, width: usize) -> String {
 
 /// `text` in lines of at most `width` columns, broken between words
 /// where it can be. An empty text is one empty line.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     let text = text.replace('\t', "    ");
     let mut lines = vec![String::new()];
@@ -848,7 +868,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 /// The list over the whole screen, as it was before the box: the title
 /// and the query on the first line, the rows under it, the message
 /// below them.
-fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) {
+fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) -> Option<Position> {
     let dim = Style::default().add_modifier(Modifier::DIM);
     let mut title = view.title.clone();
     if let Some(query) = view.query {
@@ -924,10 +944,10 @@ fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) {
         lines.push(Line::from(Span::styled(message.to_string(), alarm)));
     }
     frame.render_widget(Paragraph::new(lines), area);
-    if view.query.is_some() {
-        let last = area.x + area.width.saturating_sub(1);
-        frame.set_cursor_position((cursor.min(last), area.y));
-    }
+    view.query.map(|_| Position {
+        x: cursor.min(area.x + area.width.saturating_sub(1)),
+        y: area.y,
+    })
 }
 
 /// Which list a [`PickList`] is.

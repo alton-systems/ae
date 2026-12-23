@@ -71,6 +71,9 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.diff.added",
     "ui.diff.ai",
     "ui.diff.removed",
+    "ui.notice",
+    "ui.notice.ai",
+    "ui.notice.alarm",
 ];
 
 /// The scopes that stand for a state, the AI's or an alarm: a reserved
@@ -80,6 +83,9 @@ pub const STATE_SCOPES: &[&str] = &[
     "ui.state.alarm",
     "ui.diff.ai",
     "ui.diff.removed",
+    "ui.notice",
+    "ui.notice.ai",
+    "ui.notice.alarm",
 ];
 
 /// O tema embutido "console" (item 3 do roadmap da etapa) — único
@@ -185,6 +191,15 @@ bg = "#0F1A2B"
 ["ui.diff.removed"]
 fg = "#FF6B5E"
 bg = "#241416"
+
+["ui.notice"]
+fg = "#7D8692"
+
+["ui.notice.ai"]
+fg = "#6EA8FF"
+
+["ui.notice.alarm"]
+fg = "#F2B705"
 "##;
 
 /// O estilo de um escopo — qualquer campo ausente de um
