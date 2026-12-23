@@ -5,8 +5,8 @@
 Accepted (2026-12-22). It is written to be implemented in three parts:
 §2 (where things open), §3 (notifications), §4 (the scratchpad).
 
-§2 and §3 are implemented, with the changes in the amendment at the end.
-§4 isn't yet.
+All three are implemented, with the changes and details in the
+amendments at the end.
 
 ## Context
 
@@ -819,3 +819,29 @@ Kitty, and reopening a closed window (`# ! q`, still reserved).
   rule opened"): its cursors and scroll from the moment the rule took
   it, following the text as it is edited. Before, it came back at the
   buffer's last position, which could be another window's.
+
+## Amendment (2026-12-23, details settled while implementing §4)
+
+What §4 left open, and how it was filled in:
+
+- **What you send is the next to show.** `# S` says that `# s` shows the
+  buffer, so it goes to the front of the line; what `# s` hides goes to
+  the end.
+- **`# S` from a floating window** sends the window itself, with its
+  size, and focus goes back to the window you came from.
+- **`# ! S` with nothing on screen** brings back the next in the line,
+  to the active window.
+- **"That way" from a floating window** is where each window's own
+  centre is from the box's. The box's centre usually falls inside some
+  window, and that one can still be the one on the left. A window
+  centred along with the box is no way at all.
+- **Numbers.** Floating windows are numbered oldest first, not by which
+  is on top, so a number doesn't change hands with the focus. A window
+  partly under the box has its number in the largest part that shows,
+  since the centre of a lone window is always covered.
+- **The terminal's cursor** isn't drawn over a box that covers it.
+- **A rule that reused the scratchpad's window** (`here`) still gives the
+  buffer back when the page closes, by `# q q` or `>close-buffer`; the
+  window goes only with its own buffer.
+- **The review with `open = "here"`**, opened from the scratchpad, opens
+  in the split you came from.

@@ -1327,7 +1327,8 @@ buffer to try Ashilla in); anywhere else it says so. As in Emacs,
 `*intro*`, which stays the start screen; it holds one comment line,
 ";; scratch: Ashilla that isn't saved. Type an expression and press
 , ,", and is never saved. The `scratch_at_start` option
-(docs/config.md) turns that off; `>scratch` still opens it. It runs in your
+(docs/config.md) turns that off; `>scratch` still opens it, in the scratchpad (§5.8),
+where `# s` hides and shows it. It runs in your
 session's engine, the same one as the `>(` line, with its capabilities
 and limits (docs/ashilla.md). The value shows dimmed at the end of the
 line where the expression ends (`⇒ value`) until the next edit, and in
