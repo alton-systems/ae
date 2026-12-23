@@ -53,6 +53,16 @@ pub struct JournalEntry {
     pub group: Option<String>,
 }
 
+/// The command of the edits an agent's hooks tell of.
+pub const HOOK_EDIT: &str = "hook-edit";
+
+impl JournalEntry {
+    /// Whether this was found on the disk, not made in a buffer.
+    pub(crate) fn was_read_from_disk(&self) -> bool {
+        self.author == Author::External || self.command == HOOK_EDIT
+    }
+}
+
 /// One region of a grouped edit, for [`Journal::record_group`] — the
 /// same four fields a [`JournalEntry`] keeps about the text.
 #[derive(Debug, Clone, PartialEq, Eq)]

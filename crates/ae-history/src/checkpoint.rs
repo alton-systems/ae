@@ -18,7 +18,8 @@ use sha2::{Digest, Sha256};
 use crate::agent_events::AgentEventKind;
 use crate::atomic::rewrite_log;
 use crate::author::Author;
-use crate::journal::{journal_path, parse_lines, read_entries};
+use crate::journal::{JournalEntry, journal_path, parse_lines, read_entries};
+use crate::review::surely_saved;
 
 /// Arquivos maiores que isto não entram em `objects/` — mesmo
 /// critério de tamanho que `Document::open` usa, só que aqui é sobre
@@ -829,13 +830,13 @@ pub fn prune_with_limits(
     }
 
     // 3. Journal e journal de permissões: só entradas mais novas que
-    //    o checkpoint mais antigo ainda vivo (nomeado ou automático) —
-    //    mesma regra de corte pros dois. Without the lock:
+    //    o checkpoint mais antigo ainda vivo (nomeado ou automático),
+    //    and in the journal what a review from it needs. Without the lock:
     //    `rewrite_log` takes it when it needs it.
     drop(lock);
-    if let Some(oldest) = manifests.iter().map(|m| m.created_at).min() {
+    if let Some(oldest) = manifests.iter().min_by_key(|m| m.created_at) {
         prune_journal(history_dir, oldest)?;
-        prune_permissions_log(history_dir, oldest)?;
+        prune_permissions_log(history_dir, oldest.created_at)?;
     }
 
     Ok(PruneReport {
@@ -984,12 +985,64 @@ fn remove_unused_objects(history_dir: &Path, in_use: &HashSet<String>) -> io::Re
     Ok(collected)
 }
 
-fn prune_journal(history_dir: &Path, cutoff: u64) -> io::Result<u64> {
+/// Keeps the entries since `oldest`, and each file's from its last save
+/// before it on: text typed by then and not saved is a change in a
+/// review from that checkpoint, and these say who typed it
+/// (docs/decisions/0008-modo-de-revisao.md, text not saved yet).
+fn prune_journal(history_dir: &Path, oldest: &CheckpointManifest) -> io::Result<u64> {
+    let originals = crate::originals::list(history_dir)?;
     rewrite_log(history_dir, &journal_path(history_dir), |text| {
-        let lines = parse_lines(text)?;
-        let kept = lines.iter().filter(|(_, entry)| entry.ts_end >= cutoff);
+        let (lines, entries): (Vec<&str>, Vec<JournalEntry>) =
+            parse_lines(text)?.into_iter().unzip();
+        let mut files: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            files.entry(&entry.file).or_default().push(index);
+        }
+        let mut kept = vec![true; lines.len()];
+        for (file, mut indexes) in files {
+            // The order and the cut of `crate::review`'s own search.
+            indexes.sort_by_key(|&index| entries[index].ts_start);
+            let before = indexes
+                .iter()
+                .position(|&index| entries[index].ts_end >= oldest.created_at)
+                .unwrap_or(indexes.len());
+            // Without the text there is no telling: all of them stay.
+            let Some(saved) = text_reviewed_from(history_dir, oldest, &originals, file) else {
+                continue;
+            };
+            let earlier: Vec<JournalEntry> = indexes[..before]
+                .iter()
+                .map(|&index| entries[index].clone())
+                .collect();
+            for &index in &indexes[..surely_saved(&earlier, &saved)] {
+                kept[index] = false;
+            }
+        }
+        let kept = lines.iter().zip(kept).filter(|(_, kept)| *kept);
         Ok(kept.flat_map(|(line, _)| [line, "\n"]).collect())
     })
+}
+
+/// The "before" of `file` in a review from `checkpoint`: what the
+/// checkpoint has, or the original of a file it doesn't have. `None` if
+/// that text can't be read.
+fn text_reviewed_from(
+    history_dir: &Path,
+    checkpoint: &CheckpointManifest,
+    originals: &[crate::OriginalEntry],
+    file: &str,
+) -> Option<String> {
+    if let Some(file) = checkpoint.files.iter().find(|f| f.path == file) {
+        return read_file_text(history_dir, file).ok();
+    }
+    let original = originals.iter().find(|o| o.path == file && o.existed);
+    match original.and_then(|o| o.content_hash.as_deref()) {
+        Some(hash) => {
+            let bytes = read_object(history_dir, hash).ok()?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        None => Some(String::new()),
+    }
 }
 
 /// Como [`prune_journal`], pra `permissions_log.jsonl` (ADR 0006 §5,
@@ -1333,12 +1386,6 @@ mod tests {
         assert_eq!(bytes, b"conteudo");
     }
 
-    fn record(journal: &mut Journal, now: u64, file: &str, pos: usize) {
-        journal
-            .record(now, Author::User, "insert", file, pos, pos, "", "x")
-            .unwrap();
-    }
-
     fn automatic_checkpoint(dir: &Path, name: &str, now: u64) {
         create(dir, name, Author::User, now, true, &[]).unwrap();
     }
@@ -1651,28 +1698,51 @@ mod tests {
         assert_eq!(left_after_pruning(dir.path(), 600), [0; 0]);
     }
 
+    /// Every entry left after a pruning, by what it inserted.
+    fn journal_after_pruning(dir: &Path) -> Vec<String> {
+        prune_with_limits(dir, MAX_AUTOMATIC_CHECKPOINTS, MAX_TOTAL_SIZE_BYTES, NOW).unwrap();
+        let entries = read_entries(&journal_path(dir)).unwrap();
+        entries.into_iter().map(|e| e.inserted).collect()
+    }
+
     #[test]
-    fn poda_do_journal_remove_entradas_mais_antigas_que_o_checkpoint_sobrevivente() {
+    fn pruning_the_journal_keeps_each_files_entries_since_its_last_save() {
         let dir = tempfile::tempdir().unwrap();
         let mut journal = Journal::open(dir.path()).unwrap();
-        record(&mut journal, 50, "a.txt", 0);
-        record(&mut journal, 500, "b.txt", 0);
-        journal.flush(500).unwrap();
-        drop(journal);
+        for (now, file, removed, inserted) in [
+            (10, "saved", "one", "two"),
+            (20, "unsaved", "one", "two"),
+            (30, "unsaved", "two", "three"),
+            (40, "saved", "two", "three"),
+            (50, "new", "", "never on the disk"),
+            (500, "saved", "three", "four"),
+        ] {
+            let to = removed.len();
+            journal
+                .record(now, Author::User, "edit", file, 0, to, removed, inserted)
+                .unwrap();
+            journal.flush(now).unwrap();
+        }
+        let files = [file("saved", "three"), file("unsaved", "two")];
+        automatic_checkpoint_com_conteudo(dir.path(), "cp", 100, &files);
+        automatic_checkpoint_com_conteudo(dir.path(), "newer", 600, &files);
 
-        automatic_checkpoint(dir.path(), "cp", 100);
+        let left = ["three", "never on the disk", "four"];
+        assert_eq!(journal_after_pruning(dir.path()), left);
+        assert_eq!(journal_after_pruning(dir.path()), left, "and again");
+    }
 
-        prune_with_limits(
-            dir.path(),
-            MAX_AUTOMATIC_CHECKPOINTS,
-            MAX_TOTAL_SIZE_BYTES,
-            NOW,
-        )
-        .unwrap();
-
-        let entries = read_entries(&journal_path(dir.path())).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].file, "b.txt");
+    #[test]
+    fn a_file_whose_saved_text_cant_be_read_keeps_all_its_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        journal
+            .record(10, Author::User, "edit", "a", 0, 1, "x", "y")
+            .unwrap();
+        journal.flush(10).unwrap();
+        automatic_checkpoint_com_conteudo(dir.path(), "cp", 100, &[file("a", "y")]);
+        fs::remove_file(objects_dir(dir.path()).join(hash_bytes(b"y"))).unwrap();
+        assert_eq!(journal_after_pruning(dir.path()), ["y"]);
     }
 
     #[test]
