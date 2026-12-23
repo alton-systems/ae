@@ -30,6 +30,8 @@ use invariants::{Broken, broken};
 
 /// What a worker process has to do: an [`Order`], as JSON.
 const ORDER: &str = "AE_FUZZ_ORDER";
+/// Seeds the pass in `cargo test` runs, always the same.
+const SHORT_RUNS: u64 = 96;
 /// A step that takes this long never ends.
 const HANG: Duration = Duration::from_secs(30);
 /// How long to look for a smaller case.
@@ -561,6 +563,18 @@ fn seeds(first: u64, runs: u64, seconds: u64) -> Vec<Order> {
             seconds,
         })
         .collect()
+}
+
+/// The short pass: the same seeds every time.
+#[test]
+fn a_short_run_breaks_nothing() {
+    let report = run(seeds(0, SHORT_RUNS, u64::MAX));
+    report.print();
+    assert_eq!(report.runs, SHORT_RUNS);
+    assert!(
+        report.found.is_empty(),
+        "see above; fuzz_long saves the cases"
+    );
 }
 
 /// By hand (`docs/fuzzing.md`): `AE_FUZZ_SECONDS` of new seeds, from
