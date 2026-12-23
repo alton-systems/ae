@@ -24,6 +24,7 @@ mod agents;
 mod notify;
 pub(crate) use notify::CONFIG;
 mod placement;
+mod scratchpad;
 
 use crate::command_line::{
     CommandArgs, CommandLine, CommandLineMode, asks_for_arguments, command_line_spec,
@@ -2469,6 +2470,9 @@ impl App {
             Action::ShrinkWindow => self.resize_active_window(false),
             Action::ZoomWindow => self.toggle_zoom(),
             Action::ToggleSplitAxis => self.toggle_split_axis(),
+            Action::ScratchpadShow => self.show_or_hide_scratchpad(),
+            Action::ScratchpadSend => self.send_to_scratchpad(),
+            Action::ScratchpadReturn => self.return_from_scratchpad(),
             Action::ResizeShrinkWidth => self.resize_border(crate::window::Axis::Horizontal, false),
             Action::ResizeGrowWidth => self.resize_border(crate::window::Axis::Horizontal, true),
             Action::ResizeGrowHeight => self.resize_border(crate::window::Axis::Vertical, true),
@@ -5510,7 +5514,20 @@ impl App {
         }
         let last = self.buffers.len() - 1;
         let window_ids: Vec<_> = self.windows.iter_mut().map(|(id, _)| id).collect();
+        let mut focus_lost = None;
         for id in window_ids {
+            // Its window in the scratchpad goes with it, unless a rule
+            // only borrowed that window (docs/decisions/
+            // 0026-placement-notifications-scratchpad.md §4).
+            if self.buffer_index_for(id) == removed && self.is_scratchpads_own(id) {
+                let back = self.focus_after(id);
+                self.arrangement.remove(id);
+                self.windows.remove(id);
+                if id == self.active_window {
+                    focus_lost = Some(back);
+                }
+                continue;
+            }
             let Some(window) = self.windows.get(id) else {
                 continue;
             };
@@ -5538,6 +5555,9 @@ impl App {
             }
         }
         self.settle_borrowed_windows();
+        if let Some(back) = focus_lost {
+            self.focus_back(back);
+        }
         if intro.is_some() {
             self.show_start_screen();
         }
@@ -7512,15 +7532,16 @@ impl App {
 
         // Opened in the window it came from, the review is all there is
         // there: the file goes beside it.
-        let target = if origin_window != review_window && self.windows.get(origin_window).is_some()
-        {
+        let origin_shows = self.arrangement.window_ids().contains(&origin_window);
+        let target = if origin_window != review_window && origin_shows {
             self.choose_window_buffer(origin_window, buffer_index);
             origin_window
         } else if let Some(sibling) = self.arrangement.tree.sibling(review_window) {
             self.choose_window_buffer(sibling, buffer_index);
             sibling
         } else if !self.arrangement.in_tree(review_window) {
-            // A review in a side column has no split to divide.
+            // A review in a side column, or floating, has no split to
+            // divide.
             let first = self.arrangement.first_in_tree();
             self.choose_window_buffer(first, buffer_index);
             first
@@ -7982,20 +8003,22 @@ impl App {
 
     /// The keys that go to each window showing the buffer at `index`:
     /// `# 2`, or `# 1 # 3`. None when there is only one window to be in,
-    /// and none past the ninth, which has no number to press.
+    /// and none past the ninth, which has no number to press. Last, if
+    /// it is hidden in the scratchpad, what shows that: `# s`.
     fn keys_to_windows_showing(
         &self,
         index: usize,
         windows: &[(crate::window::WindowId, ratatui::layout::Rect)],
     ) -> Option<String> {
-        if windows.len() < 2 {
-            return None;
-        }
-        let keys: Vec<_> = (1..=9)
+        let mut keys: Vec<_> = (1..=9)
             .zip(windows)
-            .filter(|(_, (id, _))| self.buffer_index_for(*id) == index)
+            .filter(|(_, (id, _))| windows.len() > 1 && self.buffer_index_for(*id) == index)
             .map(|(number, _)| self.command_key_label(&format!("focus-window-{number}")))
             .collect();
+        let shows = |id| self.buffer_index_for(id) == index;
+        if self.arrangement.hidden_ids().any(shows) {
+            keys.push(self.command_key_label("scratchpad-show"));
+        }
         (!keys.is_empty()).then(|| keys.join(" "))
     }
 
@@ -8016,21 +8039,26 @@ impl App {
         }
     }
 
-    /// `* #`: every window, by the number `#` shows on it. The
-    /// selection starts on the active one.
+    /// `* #`: every window, by the number `#` shows on it, then the
+    /// ones hidden in the scratchpad. The selection starts on the active
+    /// one.
     fn open_window_list(&mut self) {
         let order = self.window_label_order();
         let active = order.iter().position(|(id, _)| *id == self.active_window);
-        let items = order
+        let item = |id, key| {
+            let index = self.buffer_index_for(id);
+            self.buffer_item(index, Some(key), |_| ListTarget::Window(id))
+        };
+        let numbered = order
             .iter()
             .enumerate()
-            .map(|(n, (id, _))| {
-                let number = Some((n + 1).to_string());
-                self.buffer_item(self.buffer_index_for(*id), number, |_| {
-                    ListTarget::Window(*id)
-                })
-            })
-            .collect();
+            .map(|(n, (id, _))| item(*id, (n + 1).to_string()));
+        let show = self.command_key_label("scratchpad-show");
+        let hidden = self
+            .arrangement
+            .hidden_ids()
+            .map(|id| item(id, show.clone()));
+        let items = numbered.chain(hidden).collect();
         self.pick_list = Some(PickList::new(ListKind::Windows, items, active.unwrap_or(0)));
     }
 
@@ -8131,8 +8159,10 @@ impl App {
                 }
             }
             ListTarget::Window(id) => {
-                if self.windows.get(id).is_some() {
+                if self.arrangement.window_ids().contains(&id) {
                     self.focus_window_by_id(id);
+                } else if self.windows.get(id).is_some() {
+                    self.show_in_scratchpad(id);
                 }
             }
             ListTarget::Command(name) => {

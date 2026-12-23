@@ -490,6 +490,13 @@ pub enum Action {
     /// the active window between side-by-side and stacked, same two
     /// windows, same ratio.
     ToggleSplitAxis,
+    /// `# s` — shows the scratchpad's next window, goes to the one on
+    /// screen, or hides it.
+    ScratchpadShow,
+    /// `# S` — sends the active window's buffer to the scratchpad.
+    ScratchpadSend,
+    /// `# ! S` — brings the scratchpad's buffer back to a window.
+    ScratchpadReturn,
     /// Shrinks the active window's width, moving the nearest
     /// `Horizontal` border, even when the split right around the window
     /// is of the other axis (`GrowWindow`/`ShrinkWindow` only move that
@@ -699,6 +706,9 @@ impl Action {
             Action::ShrinkWindow => "shrink-window",
             Action::ZoomWindow => "zoom-window",
             Action::ToggleSplitAxis => "toggle-split-axis",
+            Action::ScratchpadShow => "scratchpad-show",
+            Action::ScratchpadSend => "scratchpad-send",
+            Action::ScratchpadReturn => "scratchpad-return",
             Action::ResizeShrinkWidth => "resize-shrink-width",
             Action::ResizeGrowWidth => "resize-grow-width",
             Action::ResizeGrowHeight => "resize-grow-height",
@@ -858,6 +868,9 @@ pub(crate) const NAMED_ACTIONS: &[Action] = &[
     Action::ShrinkWindow,
     Action::ZoomWindow,
     Action::ToggleSplitAxis,
+    Action::ScratchpadShow,
+    Action::ScratchpadSend,
+    Action::ScratchpadReturn,
     Action::ResizeShrinkWidth,
     Action::ResizeGrowWidth,
     Action::ResizeGrowHeight,
@@ -2489,6 +2502,9 @@ mod tests {
                 | Action::ShrinkWindow
                 | Action::ZoomWindow
                 | Action::ToggleSplitAxis
+                | Action::ScratchpadShow
+                | Action::ScratchpadSend
+                | Action::ScratchpadReturn
                 | Action::ResizeShrinkWidth
                 | Action::ResizeGrowWidth
                 | Action::ResizeGrowHeight
@@ -2544,7 +2560,7 @@ mod tests {
                 "{action:?} is in NAMED_ACTIONS but isn't classified as named here"
             );
         }
-        assert_eq!(NAMED_ACTIONS.len(), 103);
+        assert_eq!(NAMED_ACTIONS.len(), 106);
     }
 
     fn keys(s: &str) -> Vec<Key> {
@@ -3279,6 +3295,10 @@ mod tests {
             ("# q !", Action::OnlyWindow),
             ("# =", Action::EqualizeWindows),
             ("# /", Action::ToggleSplitAxis),
+            ("# s", Action::ScratchpadShow),
+            ("M-# s", Action::ScratchpadShow),
+            ("# S", Action::ScratchpadSend),
+            ("# ! S", Action::ScratchpadReturn),
             ("# q q", Action::CloseWindow),
             ("# q j", Action::CloseWindowLeft),
             ("# q k", Action::CloseWindowDown),
@@ -3611,15 +3631,24 @@ mod tests {
         let catalog = english_catalog();
         let mut machine = zigen();
         press(&mut machine, "# !");
-        let hint = machine.pending_hint(&catalog).unwrap();
+        let mut hint = machine.pending_hint(&catalog).unwrap();
         assert_eq!(hint.label, "not");
+        // They come in no order: who shows them sorts them.
+        hint.entries.sort_by_key(|(key, ..)| key.to_string());
         assert_eq!(
             hint.entries,
-            vec![(
-                Key::char('q'),
-                "reopen the last closed window (reserved)".to_string(),
-                false
-            )]
+            vec![
+                (
+                    Key::char('S'),
+                    "bring the scratchpad's buffer back to this window".to_string(),
+                    false
+                ),
+                (
+                    Key::char('q'),
+                    "reopen the last closed window (reserved)".to_string(),
+                    false
+                )
+            ]
         );
         assert_eq!(
             machine.handle_key(Key::char('q'), false),

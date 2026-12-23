@@ -80,6 +80,11 @@ pub struct Config {
     /// Whether notifications go to the desktop while the terminal is
     /// out of focus. `Auto`: in Kitty.
     pub desktop_notifications: AutoSwitch,
+    /// The size a floating window opens with, in percent of the
+    /// windows' area (docs/decisions/
+    /// 0026-placement-notifications-scratchpad.md §4).
+    pub scratchpad_width: u8,
+    pub scratchpad_height: u8,
     /// Your `[[window_rule]]`s, in the order you wrote them
     /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
     /// They go before [`crate::builtin_window_rules`].
@@ -138,6 +143,8 @@ impl Config {
             .unwrap_or_default()
             .to_vec();
 
+        let percent = |name: &str| get(name).as_int().unwrap_or(60) as u8;
+
         Config {
             keyboard_layout,
             tab_width,
@@ -152,6 +159,8 @@ impl Config {
             notification_seconds,
             notification_allow,
             desktop_notifications,
+            scratchpad_width: percent("scratchpad_width"),
+            scratchpad_height: percent("scratchpad_height"),
             window_rules: Vec::new(),
         }
     }

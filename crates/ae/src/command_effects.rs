@@ -159,6 +159,9 @@ fn of_action(action: Action) -> Effect {
         | Action::ShrinkWindow
         | Action::ZoomWindow
         | Action::ToggleSplitAxis
+        | Action::ScratchpadShow
+        | Action::ScratchpadSend
+        | Action::ScratchpadReturn
         | Action::ResizeShrinkWidth
         | Action::ResizeGrowWidth
         | Action::ResizeGrowHeight

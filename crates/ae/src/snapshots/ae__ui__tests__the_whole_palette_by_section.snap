@@ -50,8 +50,7 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                                                                                                                                                          
-                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 128/128 ─╮                                   
+                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 131/131 ─╮                                   
                                    │ »   type to filter                                                                               │                                   
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │  movement                                                                                        │                                   
@@ -112,6 +111,7 @@ expression: rendered
                                    │  remove the selections matching a pattern                                                   | U  │                                   
                                    │  keep only the primary selection                                       > keep-primary-selection  │                                   
                                    │  windows                                                                                         │                                   
+                                   │  bring the scratchpad's buffer back to this window                                        # ! S  │                                   
                                    │  grow this window                                                                           # +  │                                   
                                    │  shrink this window                                                                         # -  │                                   
                                    │  flip this split between side-by-side and stacked                                           # /  │                                   
@@ -141,6 +141,8 @@ expression: rendered
                                    │  close the window below                                                                   # q k  │                                   
                                    │  close the window above                                                                   # q l  │                                   
                                    │  close this window                                                                        # q q  │                                   
+                                   │  show or hide the scratchpad                                                                # s  │                                   
+                                   │  send this buffer to the scratchpad                                                         # S  │                                   
                                    │  window list                                                                                * #  │                                   
                                    │  toggle visual line wrap                                                                    / -  │                                   
                                    │  split to the right                                                                         / ;  │                                   
@@ -192,8 +194,6 @@ expression: rendered
                                    ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
                                    │ enter run   ↑↓ move   tab name                                                         esc close │                                   
                                    ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                                   
-                                                                                                                                                                          
-                                                                                                                                                                          
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
