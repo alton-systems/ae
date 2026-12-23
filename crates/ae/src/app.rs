@@ -4332,17 +4332,28 @@ impl App {
             return;
         }
         if self.palette.is_some() || self.command_line.is_some() {
-            for c in text.chars() {
-                let c = if c == '\n' { ' ' } else { c };
-                if c == '\r' {
-                    continue;
-                }
+            let line = text.replace('\r', "").replace('\n', " ");
+            let mut rest = line.as_str();
+            while let Some(c) = rest.chars().next() {
+                rest = &rest[c.len_utf8()..];
                 let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
                 if self.palette.is_some() {
                     self.handle_palette_key(key);
                 } else if self.command_line.is_some() {
                     self.handle_command_line_key(key);
                 }
+                // Typing the last one looks for the whole text: looking
+                // again after each would take as long as the text squared.
+                let last = rest.chars().next_back().map_or(0, char::len_utf8);
+                let ahead = &rest[..rest.len() - last];
+                if let Some(args) = self.active_arguments_mut() {
+                    args.push_str(ahead);
+                } else if let Some(palette) = &mut self.palette {
+                    palette.query.push_str(ahead);
+                } else {
+                    continue;
+                }
+                rest = &rest[ahead.len()..];
             }
             return;
         }
@@ -4426,12 +4437,8 @@ impl App {
             self.update_incremental_search();
             return;
         }
-        if self.file_selector.is_some() {
-            for c in text.chars() {
-                if let Some(selector) = &mut self.file_selector {
-                    selector.push_char(c);
-                }
-            }
+        if let Some(selector) = &mut self.file_selector {
+            selector.push_str(&text);
             return;
         }
         // Pasting on *intro* starts a new text with it.
@@ -10529,6 +10536,44 @@ mod tests {
         assert_eq!(app.buffers.len(), 1);
         assert_eq!(app.active_buffer_index(), 0);
         assert_eq!(app.document().path(), None);
+    }
+
+    /// However long it is: one paste, one search. Each character on its
+    /// own took minutes with a long text.
+    #[test]
+    fn a_long_paste_goes_into_any_line_at_once() {
+        let long = "some words ".repeat(20_000);
+        let pasted = |open: &str| {
+            let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+            app.press_keys(open);
+            if open.is_empty() {
+                app.open_file_selector();
+            }
+            app.handle_paste(long.clone());
+            app
+        };
+        let app = pasted("* SPC");
+        assert!(app.palette.is_some_and(|palette| palette.query == long));
+        let app = pasted("");
+        assert!(app.file_selector.is_some_and(|list| list.query == long));
+        let app = pasted("* b");
+        assert!(app.pick_list.is_some_and(|list| list.query == long));
+        for open in ["* SPC s e a r c h SPC", "> s e a r c h SPC"] {
+            let app = pasted(open);
+            assert!(
+                app.active_arguments()
+                    .is_some_and(|args| args.arg_input() == long)
+            );
+        }
+
+        // What a key would do to the line, a paste does too.
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        app.press_keys("* SPC");
+        app.handle_paste("goto-line 3".to_string());
+        assert_eq!(
+            app.active_arguments().map(CommandArgs::arg_input),
+            Some("3")
+        );
     }
 
     #[test]
