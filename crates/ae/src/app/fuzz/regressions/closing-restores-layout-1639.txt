@@ -1,0 +1,15 @@
+# closing-restores-layout (seed 1639)
+#   the active window was WindowId(1) and is WindowId(0)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"session-start"}}
+{"resize":[1,43]}
+{"key":">"}
+{"key":"h"}
+{"key":"e"}
+{"key":"l"}
+{"key":"p"}
+{"key":"RET"}
+{"key":"#"}
+{"key":"S"}
+{"open-and-close":"help"}
+{"open-and-close":"review"}

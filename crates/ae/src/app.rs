@@ -1454,7 +1454,16 @@ impl App {
     /// created goes, and focus goes back to where you came from; one it
     /// reused gives back the buffer it had, and stays.
     fn close_window_by_id(&mut self, closing: crate::window::WindowId) {
+        let from = self
+            .windows
+            .get(closing)
+            .and_then(|window| window.placed.as_ref())
+            .map(|placed| placed.origin)
+            .filter(|from| *from != closing);
         if self.give_buffer_back(closing) {
+            if closing == self.active_window && from.is_some() {
+                self.focus_back(from);
+            }
             return;
         }
         let back = self.focus_after(closing);
