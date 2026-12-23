@@ -17,6 +17,16 @@ pub fn format_short_timestamp(secs: u64, now: u64) -> String {
     short_timestamp_in(secs, now, TimeZone::system())
 }
 
+/// The time of day of `secs`, `HH:MM`, in the system's time zone.
+pub fn format_clock(secs: u64) -> String {
+    clock_in(secs, TimeZone::system())
+}
+
+fn clock_in(secs: u64, zone: TimeZone) -> String {
+    // The same moment as "now": always the short form's same day.
+    short_timestamp_in(secs, secs, zone)
+}
+
 fn short_timestamp_in(secs: u64, now: u64, zone: TimeZone) -> String {
     let zoned = |secs: u64| {
         i64::try_from(secs)
@@ -78,6 +88,11 @@ mod tests {
         assert_eq!(utc(then, then + 3_600), "07:06");
         assert_eq!(utc(then, then + 86_400), "11-19");
         assert_eq!(utc(then, then + 86_400 * 60), "2024-11-19");
+    }
+
+    #[test]
+    fn the_clock_is_the_time_of_day() {
+        assert_eq!(clock_in(1_732_000_000, TimeZone::UTC), "07:06");
     }
 
     #[test]

@@ -856,3 +856,7 @@ review-preview-more = { $count ->
    *[other] mais { $count } arquivos
 }
 review-preview-hunk = { $file } · trecho { $number }/{ $of }
+
+# Notifications (docs/decisions/0026-placement-notifications-scratchpad.md
+# §3). Under the last one, when more don't fit; $key opens the messages.
+notice-more = +{ $count } · { $key }

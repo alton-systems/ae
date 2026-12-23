@@ -13,9 +13,11 @@ mod hooks_install;
 mod key_encoding_tests;
 mod list;
 mod logging;
+mod notice_view;
 // Each part is used from the commit that needs it.
 #[allow(dead_code)]
 mod notices;
+mod pace;
 mod packages;
 mod palette;
 mod rename;
@@ -31,7 +33,7 @@ mod wrap;
 
 use std::io::{self, Write as _};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ae_keys::{KeySystem, KeySystemFiles, Layout, ModalState};
 use ae_text::{Document, OpenError};
@@ -54,16 +56,10 @@ use app::{App, SharedJournal};
 
 type Backend = CrosstermBackend<io::Stdout>;
 
-/// Intervalo da checagem leve de mudança externa — "a cada poucos
-/// segundos", docs/decisions/0005 §1. Também é o timeout do `poll`
-/// que mantém o loop de eventos vivo sem bloquear indefinidamente:
-/// cada vez que `poll` retorna sem evento nenhum, já se passou esse
-/// tempo desde a última volta, então é a hora certa de conferir —
-/// sem precisar de um temporizador separado. Se o usuário está
-/// digitando sem pausa (eventos chegando mais rápido que isto), a
-/// checagem simplesmente espera a próxima pausa; os outros três
-/// momentos (trocar de buffer, salvar, foco) continuam cobrindo esse
-/// caso.
+/// How often the periodic checks run (a file changed on disk,
+/// docs/decisions/0005 §1; the review's agent went on): "a cada poucos
+/// segundos". They have a clock of their own, `pace::Checks`, and are
+/// what wakes the event loop when nothing else does.
 const EXTERNAL_CHANGE_CHECK_INTERVAL: Duration = Duration::from_secs(3);
 
 /// Timeout do `poll` enquanto o seletor de arquivos está varrendo o
@@ -670,6 +666,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
     // imprime um aviso direto no stderr — o que corrompe a tela do TUI,
     // já que stderr continua ligado ao terminal.
     let mut clipboard = arboard::Clipboard::new().ok();
+    let mut checks = pace::Checks::every(EXTERNAL_CHANGE_CHECK_INTERVAL, Instant::now());
 
     loop {
         execute!(io::stdout(), cursor_style_for(app))?;
@@ -685,18 +682,16 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
         // A replace preview on a large buffer waits for the keys to
         // stop (docs/decisions/0017-search-and-replace.md §9) — poll
         // at its own short interval so it shows up right after.
-        let poll_timeout = if app.replace_preview_pending() {
-            replace::DEBOUNCE_DELAY
-        } else if app.file_selector_is_scanning() {
-            FILE_SELECTOR_POLL_INTERVAL
-        } else {
-            EXTERNAL_CHANGE_CHECK_INTERVAL
-        };
-        if !event::poll(poll_timeout)? {
+        let now = Instant::now();
+        let sooner = [
+            app.replace_preview_pending()
+                .then_some(replace::DEBOUNCE_DELAY),
+            app.file_selector_is_scanning()
+                .then_some(FILE_SELECTOR_POLL_INTERVAL),
+            app.next_notice_change(now),
+        ];
+        if !event::poll(checks.wait(sooner.into_iter().flatten(), now))? {
             app.poll_file_selector();
-            app.check_external_changes();
-            app.check_review_live_update();
-            app.refresh_start_screen();
             app.poll_replace_preview();
         } else {
             match event::read()? {
@@ -710,6 +705,11 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
                 _ => {}
             }
             app.poll_file_selector();
+        }
+        if checks.due(Instant::now()) {
+            app.check_external_changes();
+            app.check_review_live_update();
+            app.refresh_start_screen();
         }
 
         if let Some(text) = app.pending_clipboard_write.take() {

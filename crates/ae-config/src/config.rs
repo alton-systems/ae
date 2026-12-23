@@ -72,6 +72,9 @@ pub struct Config {
     /// Whether `*scratch*` exists from startup, as in Emacs
     /// (crates/zigen/SPEC.md §5.17) — read once, in `ae`'s `main`.
     pub scratch_at_start: bool,
+    /// How long an info notification stays, in seconds
+    /// (docs/decisions/0026-placement-notifications-scratchpad.md §3).
+    pub notification_seconds: u64,
     /// Your `[[window_rule]]`s, in the order you wrote them
     /// (docs/decisions/0026-placement-notifications-scratchpad.md §2).
     /// They go before [`crate::builtin_window_rules`].
@@ -119,6 +122,8 @@ impl Config {
         let start_screen = get("start_screen").as_bool().unwrap_or(true);
         let scratch_at_start = get("scratch_at_start").as_bool().unwrap_or(true);
 
+        let notification_seconds = get("notification_seconds").as_int().unwrap_or(5) as u64;
+
         Config {
             keyboard_layout,
             tab_width,
@@ -130,6 +135,7 @@ impl Config {
             dim_inactive_windows,
             start_screen,
             scratch_at_start,
+            notification_seconds,
             window_rules: Vec::new(),
         }
     }
