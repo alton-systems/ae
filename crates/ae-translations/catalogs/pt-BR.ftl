@@ -583,6 +583,17 @@ prompt-goto-line = Ir para linha
 # disco, nunca traduzidos — mesmo motivo de nomes de evento como
 # "SessionStart" abaixo não serem.
 history-unknown-subcommand = ae history: subcomando desconhecido: { $name }
+history-prune-usage = uso: ae history prune
+history-prune-unknown-option = ae history prune: opção desconhecida: { $name }
+history-prune-running = outra poda deste histórico está em andamento; nada a fazer.
+history-pruned-nothing = nada a podar.
+# One line, also in "* >": what was freed, then the rest if there is any.
+history-pruned = histórico podado: { $size } liberados
+history-pruned-checkpoints = { $count ->
+        [one] 1 checkpoint antigo removido
+       *[other] { $count } checkpoints antigos removidos
+    }
+history-still-over-limit = ainda acima de { $limit }: só restam checkpoints nomeados e os de sessões abertas
 history-prune-keys-usage = uso: ae history prune-keys [--yes]
 history-prune-keys-unknown-option = ae history prune-keys: opção desconhecida: { $name }
 history-prune-reason-relative = relativa

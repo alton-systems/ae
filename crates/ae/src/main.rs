@@ -90,6 +90,7 @@ async fn main() -> io::Result<()> {
         return run_hooks_command();
     }
 
+    // `ae history prune`: prunes the history now.
     // `ae history prune-keys`: lista (e remove, com confirmação) uma
     // chave de histórico que não vale mais pra este projeto — bug
     // "chaves legadas". Mesmo padrão de `ae hooks`: comando de linha

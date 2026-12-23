@@ -54,6 +54,40 @@ fn ae_history_prune_keys_under_english_prints_english() {
 }
 
 #[test]
+fn ae_history_prune_prunes_by_hand_and_says_what_went() {
+    let dir = tempfile::tempdir().expect("temp directory");
+    let project = ae_history::ProjectId::discover(dir.path()).unwrap();
+    let history_dir = project.ensure_history_dir(dir.path()).unwrap();
+    for ts in 0..25 {
+        let you = ae_history::Author::User;
+        ae_history::create_checkpoint(&history_dir, "cp", you, ts, true, &[]).unwrap();
+    }
+    let prune = |language: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .args(["history", "prune"])
+            .env("XDG_CONFIG_HOME", dir.path())
+            .env("XDG_STATE_HOME", dir.path())
+            .env("HOME", dir.path())
+            .env_remove("LC_ALL")
+            .env_remove("LC_MESSAGES")
+            .env("LANG", language)
+            .current_dir(dir.path())
+            .output()
+            .expect("run ae history prune");
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let said = prune("en_US.UTF-8");
+    assert!(said.ends_with(" freed, 5 old checkpoints gone\n"), "{said}");
+    assert_eq!(
+        ae_history::list_checkpoints(&history_dir).unwrap().len(),
+        20
+    );
+    // Again right away: by hand there is no waiting for tomorrow.
+    assert_eq!(prune("pt_BR.UTF-8"), "nada a podar.\n");
+}
+
+#[test]
 fn ae_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
     let dir = tempfile::tempdir().expect("temp directory");
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))

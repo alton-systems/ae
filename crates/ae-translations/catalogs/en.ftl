@@ -604,6 +604,17 @@ prompt-goto-line = Go to line
 # themselves, never translated, same reason event names like
 # "SessionStart" below aren't either.
 history-unknown-subcommand = ae history: unknown subcommand: { $name }
+history-prune-usage = usage: ae history prune
+history-prune-unknown-option = ae history prune: unknown option: { $name }
+history-prune-running = another pruning of this history is running; nothing to do.
+history-pruned-nothing = nothing to prune.
+# One line, also in "* >": what was freed, then the rest if there is any.
+history-pruned = history pruned: { $size } freed
+history-pruned-checkpoints = { $count ->
+        [one] 1 old checkpoint gone
+       *[other] { $count } old checkpoints gone
+    }
+history-still-over-limit = still over { $limit }: only named checkpoints and those of open sessions are left
 history-prune-keys-usage = usage: ae history prune-keys [--yes]
 history-prune-keys-unknown-option = ae history prune-keys: unknown option: { $name }
 history-prune-reason-relative = relative
