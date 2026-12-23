@@ -380,7 +380,14 @@ impl Notices {
         self.see(|message| message.notice.key.as_deref() == Some(key));
     }
 
-    /// The notification about `key`, if it is on the screen or held.
+    /// The same, leaving an info to its time.
+    pub fn withdraw_alarm(&mut self, key: &str) {
+        self.see(|message| {
+            message.notice.kind == Kind::Alarm && message.notice.key.as_deref() == Some(key)
+        });
+    }
+
+    /// Whether the notification about `key` is on the screen or held.
     pub fn is_live(&self, key: &str) -> bool {
         self.live
             .iter()

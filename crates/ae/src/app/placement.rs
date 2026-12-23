@@ -190,7 +190,7 @@ impl App {
             self.show_start_screen();
         }
         if window == self.active_window {
-            let _ = self.check_external_change_active();
+            self.notify_external_change_active();
         }
         true
     }

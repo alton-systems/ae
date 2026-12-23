@@ -21,6 +21,7 @@ use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod notify;
+pub(crate) use notify::CONFIG;
 mod placement;
 
 use crate::command_line::{
@@ -28,7 +29,7 @@ use crate::command_line::{
 };
 use crate::file_selector::FileSelector;
 use crate::list::{CheckpointPicker, CheckpointPurpose, ListItem, ListKind, ListTarget, PickList};
-use crate::notices::{Message, Notices};
+use crate::notices::{Message, Notice, Notices};
 use crate::palette::{Palette, PaletteMode, PalettePurpose};
 use crate::replace::{HistoryEntry, PromptPurpose, ReplaceField, ReplacePreview, ReplacePrompt};
 
@@ -693,6 +694,8 @@ pub struct App {
     pub(crate) notices_low: bool,
     /// How wide a notification's draining border was when last drawn.
     pub(crate) notice_columns: u16,
+    /// How many hunks the notification about the open review tells of.
+    review_update: i64,
     pub prompt: Option<Prompt>,
     /// The last text searched for (`Space f`, `>search`), which `Tab`
     /// and `Shift+Tab` go on looking for.
@@ -903,6 +906,7 @@ impl App {
             notices: Notices::default(),
             notices_low: false,
             notice_columns: 1,
+            review_update: 0,
             prompt: None,
             last_search: None,
             replace_prompt: None,
@@ -998,14 +1002,6 @@ impl App {
         &self.catalog
     }
 
-    /// Mostra uma mensagem na echo area já na abertura (ADR 0007 §3:
-    /// um erro de configuração "aparece na echo area — nunca só no
-    /// log") — a única razão de existir é que `set_status_message`
-    /// é privado; `main.rs` é o único chamador de fora deste módulo.
-    pub fn show_startup_message(&mut self, message: impl Into<String>) {
-        self.set_status_message(message);
-    }
-
     /// Depois de salvar `path`: se for um dos arquivos de
     /// configuração ligados por `attach_config`, recarrega as duas
     /// camadas de dados por completo — tudo ou nada (ADR 0007 §3):
@@ -1028,10 +1024,14 @@ impl App {
             .is_some_and(|init| init == saved_canonical)
         {
             self.init_looked_for = true;
-            return Some(
-                self.load_init()
-                    .unwrap_or_else(|| tr!(self.catalog, "ashilla-init-reloaded", "count" => self.ashilla.commands().len())),
-            );
+            // It answers the save: a notification about it is over.
+            self.notices.withdraw(notify::INIT);
+            return Some(match self.load_init() {
+                Err(error) => tr!(self.catalog, "ashilla-init-failed", "error" => error),
+                Ok(()) => {
+                    tr!(self.catalog, "ashilla-init-reloaded", "count" => self.ashilla.commands().len())
+                }
+            });
         }
         let is_config_file = [
             paths.user_dir.as_ref().map(|dir| dir.join("config.toml")),
@@ -1057,6 +1057,7 @@ impl App {
         ) {
             Ok(loaded) => {
                 self.config = loaded.config;
+                self.notices.withdraw(notify::CONFIG);
                 self.configure_notices();
                 self.theme = loaded.theme;
                 if let Some(keymap) = loaded.keymap {
@@ -2202,7 +2203,11 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.window_id == self.active_window)
             && matches!(action, SystemAction::OpenFile | SystemAction::CloseBuffer);
-        self.notices.command_ran(action.command_name(), None);
+        // Reloading asks first, and is about one file: `reload_buffer`
+        // tells when it really ran.
+        if action != SystemAction::ReloadBuffer {
+            self.notices.command_ran(action.command_name(), None);
+        }
 
         if ends_review_from_active_window || (self.review.is_some() && action == SystemAction::Quit)
         {
@@ -3454,39 +3459,33 @@ impl App {
 
     /// Loads `init.ashl` the first time something needs its commands:
     /// the palette, `? Space`, or a name on the command line. Its
-    /// errors are a message; ae runs on without its commands.
+    /// errors are an alarm, since you asked for something else; ae runs
+    /// on without its commands.
     fn ensure_init_loaded(&mut self) {
         if self.init_looked_for {
             return;
         }
         self.init_looked_for = true;
-        if let Some(message) = self.load_init() {
-            self.set_status_message(message);
+        if let Err(error) = self.load_init() {
+            self.notify(Notice::alarm(notify::INIT, error).about(notify::INIT));
         }
     }
 
-    /// (Re)loads `init.ashl` and registers its commands. The message to
-    /// show if it failed; `None` if it loaded, or there is none.
-    fn load_init(&mut self) -> Option<String> {
-        let path = self.init_path()?;
+    /// (Re)loads `init.ashl` and registers its commands. What went wrong
+    /// if it failed; `Ok` if it loaded, or there is none.
+    fn load_init(&mut self) -> Result<(), String> {
+        let Some(path) = self.init_path() else {
+            return Ok(());
+        };
         let source = match std::fs::read_to_string(&path) {
             Ok(source) => source,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
-            Err(err) => {
-                return Some(tr!(
-                    self.catalog,
-                    "ashilla-init-failed",
-                    "error" => format!("{}: {err}", path.display())
-                ));
-            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(format!("{}: {err}", path.display())),
         };
         let project_root = self.project_root().map(Path::to_path_buf);
         let result = self.ashilla.load_init(&source, project_root.as_deref());
         self.register_user_commands();
-        match result {
-            Ok(_) => None,
-            Err(error) => Some(tr!(self.catalog, "ashilla-init-failed", "error" => error)),
-        }
+        result.map(|_| ()).map_err(|error| error.to_string())
     }
 
     /// The commands `init.ashl` defined, into the catalog: the palette,
@@ -5203,7 +5202,7 @@ impl App {
         match self.resolve_or_open_buffer(path) {
             Ok(index) => {
                 self.set_active_buffer_index(index);
-                let _ = self.check_external_change_active();
+                self.notify_external_change_active();
             }
             Err(err) => self.set_status_message(err),
         }
@@ -5434,6 +5433,8 @@ impl App {
         // *past* `removed` shifts its index down by one, since
         // `Vec::remove` shifts the whole tail.
         let removed_special = self.buffers[removed].special.clone();
+        let about = notify::about_disk(&self.buffers[removed].document);
+        self.notices.withdraw(&about);
         self.buffers.remove(removed);
         if let Some(session) = &mut self.review
             && session.buffer_index > removed
@@ -5490,7 +5491,7 @@ impl App {
         if intro.is_some() {
             self.show_start_screen();
         }
-        let _ = self.check_external_change_active();
+        self.notify_external_change_active();
         self.flush_history();
     }
 
@@ -5639,7 +5640,8 @@ impl App {
 
         // Before the check: a change that lands in between asks again.
         let about = self.asked_about_active();
-        let unchecked = self.check_external_change_active().is_err();
+        let found = self.check_external_change_at(self.active_buffer_index());
+        let unchecked = found.is_err();
         if (unchecked || self.document().external_change_pending())
             && self.external_overwrite_confirm_pending != Some(about)
         {
@@ -5655,6 +5657,10 @@ impl App {
         }
         self.external_overwrite_confirm_pending = None;
         self.reload_confirm_pending = None;
+        // With the question above, a notification would say it twice.
+        if let Ok(Some(notice)) = found {
+            self.notify(notice);
+        }
 
         let file = buffer_name(self.document(), &self.catalog);
         let message = match self.save_buffer(self.active_buffer_index()) {
@@ -5681,6 +5687,8 @@ impl App {
         let saved = self.buffers[index].document.save()?;
         if saved {
             self.record_last_save(&self.buffers[index].document);
+            let about = notify::about_disk(&self.buffers[index].document);
+            self.notices.withdraw_alarm(&about);
         }
         Ok(saved)
     }
@@ -5729,6 +5737,10 @@ impl App {
         self.reload_confirm_pending = None;
         self.external_overwrite_confirm_pending = None;
 
+        self.notices.command_ran(
+            SystemAction::ReloadBuffer.command_name(),
+            Some(&notify::about_disk(self.document())),
+        );
         let file = history_key(self.document());
         let buffer = self.active_buffer_index();
         match self.document_mut().reload() {
@@ -5751,29 +5763,25 @@ impl App {
         }
     }
 
-    /// Confere o buffer **ativo** contra o disco — chamado
-    /// explicitamente antes de salvar (docs/decisions/0005 §1), além
-    /// da conferência geral de `check_external_changes`. An error means
-    /// the file couldn't be checked, not that it is unchanged.
-    fn check_external_change_active(&mut self) -> io::Result<()> {
+    /// The active buffer was opened, or shown again: tells if its file
+    /// changed on the disk meanwhile.
+    fn notify_external_change_active(&mut self) {
         let index = self.active_buffer_index();
-        if let Some(message) = self.check_external_change_at(index)? {
-            self.set_status_message(message);
+        if let Ok(Some(notice)) = self.check_external_change_at(index) {
+            self.notify(notice);
         }
-        Ok(())
     }
 
     /// Confere **todo buffer aberto** contra o disco — um `stat` por
     /// buffer, barato (docs/decisions/0005 §1: "de forma leve, a cada
     /// poucos segundos"). Chamado pela checagem periódica e por
-    /// `handle_focus_gained`. Mostra uma mensagem combinando todos os
-    /// buffers que mudaram, se algum mudou.
+    /// `handle_focus_gained`. One notification for each buffer whose
+    /// file changed.
     pub fn check_external_changes(&mut self) {
-        let messages: Vec<String> = (0..self.buffers.len())
-            .filter_map(|index| self.check_external_change_at(index).ok().flatten())
-            .collect();
-        if !messages.is_empty() {
-            self.set_status_message(messages.join("; "));
+        for index in 0..self.buffers.len() {
+            if let Ok(Some(notice)) = self.check_external_change_at(index) {
+                self.notify(notice);
+            }
         }
     }
 
@@ -5788,12 +5796,17 @@ impl App {
     /// A conferência de verdade pra um buffer: `stat`, e só lê o
     /// conteúdo se `mtime`/tamanho mudaram. Se uma mudança externa for
     /// confirmada, journala como `Author::External` na hora (mesmo que
-    /// o usuário nunca chegue a recarregar) e devolve uma mensagem pra
-    /// avisar. Falha de E/S ao conferir (ex.: pasta removida) não trava
-    /// a interface: only `save` acts on the error, by asking first.
-    fn check_external_change_at(&mut self, index: usize) -> io::Result<Option<String>> {
+    /// o usuário nunca chegue a recarregar) e devolve a notificação pra
+    /// avisar (docs/decisions/0026-placement-notifications-scratchpad.md
+    /// §3): an alarm when you must do something, an info when it
+    /// reloaded, and none if the change was an agent's save, which the
+    /// agent's own notification covers. Falha de E/S ao conferir (ex.:
+    /// pasta removida) não trava a interface: only `save` acts on the
+    /// error, by asking first.
+    fn check_external_change_at(&mut self, index: usize) -> io::Result<Option<Notice>> {
         let file = buffer_name(&self.buffers[index].document, &self.catalog);
         let key = history_key(&self.buffers[index].document);
+        let about = notify::about_disk(&self.buffers[index].document);
         let Some(change) = self.buffers[index].document.check_external_change()? else {
             return Ok(None);
         };
@@ -5803,12 +5816,9 @@ impl App {
         self.journal_record_external(key, change);
 
         if self.buffers[index].document.is_modified() {
-            return Ok(Some(tr!(
-                self.catalog,
-                "buffer-external-change-pending",
-                "file" => file,
-                "reload" => self.command_key_label("reload-buffer")
-            )));
+            let text = tr!(self.catalog, "buffer-external-change-pending", "file" => file);
+            let notice = Notice::alarm(notify::DISK, text);
+            return Ok(Some(notice.action("reload-buffer").about(about)));
         }
 
         // Buffer limpo: não há edição local pra perder, então
@@ -5817,28 +5827,36 @@ impl App {
         // acima como `Author::External`; isto só sincroniza a
         // memória com o que `check_external_change` já confirmou que
         // o disco tem.
-        let message = match self.buffers[index].document.reload() {
+        let notice = match self.buffers[index].document.reload() {
             Ok(reloaded) => {
+                let by_agent = matches!(author, Author::Ai { .. });
                 if reloaded.is_some() {
                     let buffer = &mut self.buffers[index];
                     let revision = buffer.document.undo_revision();
                     buffer.undo_authors.insert(revision, author);
                 }
                 self.clamp_windows_on_buffer(index);
-                tr!(
-                    self.catalog,
-                    "buffer-external-change-auto-reloaded",
-                    "file" => file
+                // Whatever an alarm said about this file is over.
+                self.notices.withdraw_alarm(&about);
+                if by_agent {
+                    return Ok(None);
+                }
+                Notice::info(
+                    notify::DISK,
+                    tr!(self.catalog, "buffer-external-change-auto-reloaded", "file" => file),
                 )
             }
-            Err(err) => tr!(
-                self.catalog,
-                "buffer-external-change-reload-failed",
-                "file" => file,
-                "error" => error_text(&self.catalog, &err)
+            Err(err) => Notice::alarm(
+                notify::DISK,
+                tr!(
+                    self.catalog,
+                    "buffer-external-change-reload-failed",
+                    "file" => file,
+                    "error" => error_text(&self.catalog, &err)
+                ),
             ),
         };
-        Ok(Some(message))
+        Ok(Some(notice.about(about)))
     }
 
     /// Registra uma mudança externa no journal — como `journal_record_for`,
@@ -6164,7 +6182,7 @@ impl App {
         };
         let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap_or_default();
         if checkpoints.len() < 2 {
-            self.status_message = Some(tr!(self.catalog, "checkpoint-diff-need-two"));
+            self.set_status_message(tr!(self.catalog, "checkpoint-diff-need-two"));
             return;
         }
         let from = &checkpoints[checkpoints.len() - 2];
@@ -6872,13 +6890,7 @@ impl App {
         };
         let delta = session.total_hunks as i64 - old_total as i64;
         if delta != 0 {
-            let sign = if delta > 0 { "+" } else { "-" };
-            self.set_status_message(tr!(
-                self.catalog,
-                "review-live-update",
-                "sign" => sign,
-                "count" => delta.unsigned_abs()
-            ));
+            self.notify_review_update(delta);
         }
     }
 
@@ -7850,7 +7862,7 @@ impl App {
         if self.active_buffer_special() == Some(INTRO) {
             self.show_start_screen();
         }
-        let _ = self.check_external_change_active();
+        self.notify_external_change_active();
     }
 
     /// `Alt+b`: the active window's previous buffer — pressing it
@@ -8405,7 +8417,7 @@ impl App {
                 }
             }
             Err(_) => {
-                self.status_message = Some(tr!(self.catalog, "history-delete-wrong-confirmation"));
+                self.set_status_message(tr!(self.catalog, "history-delete-wrong-confirmation"));
             }
         }
     }
@@ -9359,6 +9371,7 @@ impl App {
 mod tests {
     use super::*;
 
+    use crate::notices::Kind;
     use ae_text::Document;
     use ratatui::crossterm::event::KeyEvent;
     use std::fs;
@@ -11518,6 +11531,11 @@ mod tests {
 
         hook_edit(&path, state_home.path(), "t1", &text("ONE", "two", "three"));
         app.check_external_changes();
+        assert_eq!(app.document().full_text(), text("ONE", "two", "three"));
+        assert!(
+            app.message_history().is_empty(),
+            "the agent's own notification covers its edits"
+        );
         {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.goto_line(cursor, 12);
@@ -12572,7 +12590,19 @@ mod tests {
             session.hunks.iter().any(|h| h.hash == hash_a),
             "o trecho original deveria continuar lá, com o mesmo hash"
         );
-        assert_eq!(app.status_message(), Some("review updated: +1 hunk"));
+        assert_eq!(app.status_message(), None);
+        let told = |app: &App| -> Vec<String> {
+            let messages = app.message_history().iter().map(|m| &m.notice);
+            messages
+                .filter(|notice| notice.source == "review")
+                .map(|notice| notice.text.clone())
+                .collect()
+        };
+        assert_eq!(told(&app), ["review updated: +1 hunk"]);
+        app.notify_review_update(2);
+        assert_eq!(told(&app), ["review updated: +3 hunks"], "in place");
+        app.notify_review_update(-3);
+        assert!(!app.notices.is_live("review"), "back where it was");
 
         // O cursor deveria ter voltado pro mesmo trecho de antes (por
         // hash), não pro topo do buffer.
@@ -12904,14 +12934,9 @@ mod tests {
         );
         assert_eq!(text(&app), "a mudou por fora");
         assert!(!app.document().is_modified());
-        assert!(
-            app.status_message
-                .as_ref()
-                .unwrap()
-                .contains("reloaded automatically"),
-            "{:?}",
-            app.status_message
-        );
+        assert_eq!(app.status_message(), None);
+        let notice = &app.message_history().last().unwrap().notice;
+        assert_eq!((notice.source.as_str(), notice.kind), ("disk", Kind::Info));
     }
 
     #[test]
@@ -12945,14 +12970,10 @@ mod tests {
         assert!(app.document().external_change_pending());
         assert!(app.document().is_modified());
         assert_eq!(text(&app), "a original editado");
-        assert!(
-            app.status_message
-                .as_ref()
-                .unwrap()
-                .contains("ctrl+r reloads"),
-            "{:?}",
-            app.status_message
-        );
+        assert_eq!(app.status_message(), None);
+        let notice = &app.message_history().last().unwrap().notice;
+        assert_eq!(notice.kind, Kind::Alarm);
+        assert_eq!(notice.action, Some("reload-buffer"));
     }
 
     #[test]
@@ -13292,12 +13313,8 @@ mod tests {
         // mesma regra de `buffer_limpo_recarrega_automaticamente_...`.
         assert!(!app.document().external_change_pending());
         assert_eq!(text(&app), "mudou por fora");
-        assert!(
-            app.status_message
-                .as_ref()
-                .unwrap()
-                .contains("reloaded automatically")
-        );
+        assert_eq!(app.status_message(), None);
+        assert_eq!(app.message_history().last().unwrap().notice.source, "disk");
     }
 
     #[test]
@@ -18496,8 +18513,11 @@ mod tests {
         ] {
             let (mut app, _config) = app_with_init(source);
             app.press_keys("* SPC");
-            let message = app.status_message.clone().unwrap_or_default();
-            assert!(message.starts_with("init.ashl: "), "{source}: {message}");
+            assert_eq!(app.status_message(), None, "{source}");
+            let notice = app.message_history().last().unwrap().notice.clone();
+            assert_eq!(notice.source, "init.ashl", "{source}");
+            assert_eq!(notice.kind, Kind::Alarm, "{source}");
+            let message = notice.text;
             assert!(
                 said.split('|').any(|said| message.contains(said)),
                 "{source}: {message}"

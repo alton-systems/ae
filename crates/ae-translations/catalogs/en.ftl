@@ -340,8 +340,8 @@ buffer-reload-confirm = { $name } has unsaved changes — { $reload } again disc
 buffer-reload-ok = Reloaded.
 buffer-reload-already-synced = Already in sync with disk.
 buffer-reload-error = Error reloading: { $error }
-buffer-external-change-pending = { $file } changed on disk — { $reload } reloads
-buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded automatically
+buffer-external-change-pending = { $file } changed on disk, and you have unsaved edits to it
+buffer-external-change-auto-reloaded = { $file } changed on disk and was reloaded
 buffer-external-change-reload-failed = { $file } changed on disk, but couldn't be reloaded: { $error }
 buffer-undo-none = Nothing to undo.
 buffer-undo-to-saved-none = Nothing to undo back to the last save.
@@ -628,10 +628,8 @@ history-prune-keys-removed = { $count ->
 # `config_render` (docs/decisions/0016-i18n.md §2) — these are just
 # the surrounding chrome.
 check-config-valid = Valid configuration.
-config-warnings-prefix = Config warning(s) — { $details }
 config-invalid-using-default = Invalid configuration, using the default — { $details }
 key-system-emergency = Emergency keys: enter writes, esc stops, p palette, > command line, ctrl+s saves, ctrl+q quits — the key system did not load: { $details }
-catalog-warnings-prefix = Interface catalog warning(s) — { $details }
 
 # What the rename from "nas" moved or left behind (rename.rs,
 # docs/decisions/0024-the-name.md) — each told once.
