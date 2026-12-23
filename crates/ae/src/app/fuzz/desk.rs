@@ -5,7 +5,7 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use ae_history::ProjectId;
 use ae_history::clock::{self, SetClock};
@@ -19,7 +19,7 @@ use super::action::{Action, AgentStep, Page, Start};
 use super::generate::FILES;
 use super::invariants::{self, Broken, HistoryWatch, Writers};
 use super::real_now;
-use crate::app::{App, SystemAction, synthesize_key_event};
+use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
 use crate::notices::Notice;
 use crate::pace::Checks;
 
@@ -35,6 +35,16 @@ pub struct Times {
     pub check: Duration,
 }
 
+/// An edit whose hook after hasn't run.
+struct Begun {
+    session: String,
+    /// The hook's own name for it.
+    id: String,
+    file: String,
+    text: String,
+    written: Instant,
+}
+
 pub struct Desk {
     pub app: App,
     root: PathBuf,
@@ -45,9 +55,10 @@ pub struct Desk {
     /// Hears no notification: for each, what the keys do must be the
     /// same as with them.
     muted: bool,
-    /// The edits begun and not ended: the session, the hook's own name
-    /// for it, and the file.
-    begun: Vec<(String, String, String)>,
+    begun: Vec<Begun>,
+    /// How many edits the agents' hooks heard of, for a name of its own
+    /// each.
+    edits: u32,
     /// How many files the outside wrote, for a time of its own each.
     writes: u32,
     pub(super) writers: Writers,
@@ -87,6 +98,7 @@ impl Desk {
             terminal: Terminal::new(TestBackend::new(start.width, start.height)).unwrap(),
             muted,
             begun: Vec::new(),
+            edits: 0,
             writes: 0,
             writers: Writers::default(),
             history: HistoryWatch::default(),
@@ -132,6 +144,7 @@ impl Desk {
         self.writers.settle(&self.app);
         let acted = self.act(action);
         self.stay_inside();
+        self.give_up_on_hooks();
         self.go_on();
         self.times.act += real_now() - started;
         acted?;
@@ -146,6 +159,26 @@ impl Desk {
     pub fn finish(&mut self) -> Result<(), Broken> {
         self.app.flush_history();
         invariants::check(self)
+    }
+
+    /// The edits ae may journal as nobody's before their hook comes: it
+    /// waited long enough, or you saved over them.
+    fn give_up_on_hooks(&mut self) {
+        for edit in &self.begun {
+            let on_disk = fs::read_to_string(self.project().join(&edit.file));
+            if clock::now() - edit.written >= HOOK_WAIT || on_disk.ok() != Some(edit.text.clone()) {
+                self.writers.may_be(&edit.text, None);
+            }
+        }
+    }
+
+    /// `text` is about to be left in `file`: an edit there whose hook is
+    /// still to come takes it for its own.
+    fn write_over_begun(&mut self, file: &str, text: &str) {
+        for edit in self.begun.iter().filter(|edit| edit.file == file) {
+            self.writers.may_be(text, Some(&edit.session));
+            self.writers.may_be(&edit.text, None);
+        }
     }
 
     fn mute(&mut self) {
@@ -179,6 +212,7 @@ impl Desk {
             Action::Disk { file, text } => {
                 self.writers
                     .wrote(&self.project().join(file), text.as_deref(), None);
+                self.write_over_begun(file, text.as_deref().unwrap_or_default());
                 match text {
                     Some(text) => self.write(file, text.as_bytes()),
                     None => {
@@ -300,9 +334,10 @@ impl Desk {
             }
             AgentStep::BeginEdit { file, text } => {
                 self.begin_edit(session, file, text);
-                // If ae reads the file before the hook after the edit, it
-                // can't know yet whose it is.
-                self.writers.anyone_wrote(&self.project().join(file));
+            }
+            AgentStep::RefusedEdit(file) => {
+                let id = self.edit_id();
+                self.tool_hook("pre-tool-use", session, &id, file);
             }
             AgentStep::EndEdit => {
                 if !self.begun.is_empty() {
@@ -326,16 +361,31 @@ impl Desk {
         }
     }
 
+    fn edit_id(&mut self) -> String {
+        self.edits += 1;
+        format!("edit {}", self.edits)
+    }
+
     fn begin_edit(&mut self, session: &str, file: &str, text: &str) {
-        let id = format!("edit {}", self.writes);
+        let id = self.edit_id();
         self.tool_hook("pre-tool-use", session, &id, file);
         let path = self.project().join(file);
         self.writers.wrote(&path, Some(text), Some(session));
+        self.write_over_begun(file, text);
         self.write(file, text.as_bytes());
-        self.begun.push((session.to_string(), id, file.to_string()));
+        self.begun.push(Begun {
+            session: session.to_string(),
+            id,
+            file: file.to_string(),
+            text: text.to_string(),
+            written: clock::now(),
+        });
     }
 
-    fn end_edit(&mut self, (session, id, file): (String, String, String)) {
+    fn end_edit(&mut self, edit: Begun) {
+        let Begun {
+            session, id, file, ..
+        } = edit;
         let pending = || ae_history::count_pending(&self.history_dir()).unwrap();
         let before = pending();
         self.tool_hook("post-tool-use", &session, &id, &file);

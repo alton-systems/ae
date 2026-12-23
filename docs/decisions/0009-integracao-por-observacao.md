@@ -542,3 +542,28 @@ starts `ae history prune`, once the session has its checkpoint
 date). It is a process of its own, in its own process group and with
 none of the hook's pipes, and the hook doesn't wait for it: §5 holds as
 it is.
+
+## Amendment (2026-12-23, ae waits for the hook after an edit)
+
+Between an agent's write and its `PostToolUse` hook, ae could read the
+file and journal the edit as unknown, and the hook then journaled it
+again as the agent's. Now **ae waits**: when it sees a file change that
+nobody known made, while an edit of that file is pending (the
+`PreToolUse` record), it doesn't journal, reload or notify until the hook
+comes.
+
+- **For 10 seconds at most, counted from when ae saw the change.** Not
+  from the pending record: a permission prompt holds that for minutes
+  with the file as it was. Then the change is journaled as external, as
+  before. ae looks at the disk every 3 seconds, so it can take that much
+  longer.
+- **Another change meanwhile doesn't start the count again**, unless a
+  hook came in between: what is on disk then is another edit.
+- **A change from before the pending edit doesn't wait.** The record has
+  the file's content at that time; if that is what is on disk, the
+  change isn't the edit's.
+- **Saving doesn't wait.** ae asks before writing over the change, as
+  for any other. If you go on, it is journaled as external first, so
+  that its text can be found.
+- **The hook takes the pending record last**, after the journal and the
+  last save, so there is no moment with neither.

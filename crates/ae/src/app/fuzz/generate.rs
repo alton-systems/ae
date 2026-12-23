@@ -521,16 +521,25 @@ impl Generator {
 
     fn agent(&mut self, desk: &Desk) -> Action {
         let session = self.random.pick(&SESSIONS).to_string();
-        let does = match self.random.below(20) {
+        let does = match self.random.below(23) {
             0..3 => AgentStep::SessionStart,
             3..10 => {
                 let (file, text) = self.write(desk, &format!("agent {session}"));
                 AgentStep::Edit { file, text }
             }
-            10 => {
+            10 | 20 | 21 => {
                 let (file, text) = self.write(desk, &format!("agent {session}"));
-                self.planned
-                    .extend((0..self.random.below(3)).map(|_| key("k")));
+                for _ in 0..self.random.below(4) {
+                    let meanwhile = match self.random.below(6) {
+                        0 => key("k"),
+                        1 => key("C-s"),
+                        2 => key("M-b"),
+                        3 => Action::Focus(true),
+                        4 => Action::Wait(3_000),
+                        _ => Action::Wait(self.random.between(6_000, 12_000) as u64),
+                    };
+                    self.planned.push_back(meanwhile);
+                }
                 self.planned.push_back(Action::Agent {
                     session: session.clone(),
                     does: AgentStep::EndEdit,
@@ -543,6 +552,7 @@ impl Generator {
             18 => {
                 AgentStep::Interrupt(self.random.pick(&["user", "session", "system"]).to_string())
             }
+            22 => AgentStep::RefusedEdit(self.random.pick(&FILES).to_string()),
             _ => AgentStep::SessionEnd,
         };
         Action::Agent { session, does }

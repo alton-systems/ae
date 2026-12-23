@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
 use super::generate::SESSIONS;
-use crate::app::{App, BufferUid, MESSAGES};
+use crate::app::{App, BufferUid, HOOK_WAIT, MESSAGES};
 use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
 
 pub const NO_PANIC: &str = "no-panic";
@@ -24,6 +24,7 @@ pub const FLOATING_INSIDE_SCREEN: &str = "floating-inside-screen";
 pub const CLOSING_RESTORES_LAYOUT: &str = "closing-restores-layout";
 pub const NOTIFICATIONS_CHANGE_NOTHING: &str = "notifications-change-nothing";
 pub const JOURNAL_AUTHORS_KNOWN: &str = "journal-authors-known";
+pub const HOOK_WAIT_ENDS: &str = "hook-wait-ends";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
@@ -56,6 +57,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     active_window_shown(&desk.app)?;
     cursors_inside_text(&desk.app)?;
     floating_inside_screen(&desk.app)?;
+    hook_wait_ends(&desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
 }
@@ -197,6 +199,24 @@ fn floating_inside_screen(app: &App) -> Result<(), Broken> {
             FLOATING_INSIDE_SCREEN,
             rect.intersection(area) == rect && rect.is_empty() == area.is_empty(),
             "{id:?} is at {rect}, the windows at {area}"
+        );
+    }
+    Ok(())
+}
+
+/// ae asks again at every check of the disk, and one may be just gone.
+fn hook_wait_ends(app: &App) -> Result<(), Broken> {
+    let longest = HOOK_WAIT + crate::EXTERNAL_CHANGE_CHECK_INTERVAL;
+    for buffer in &app.buffers {
+        let waited = buffer
+            .hook_wait
+            .as_ref()
+            .map(|wait| clock::now() - wait.since);
+        ensure!(
+            HOOK_WAIT_ENDS,
+            waited.is_none_or(|waited| waited <= longest),
+            "{:?} waited {waited:?} for an agent's hook",
+            app.display_name(buffer)
         );
     }
     Ok(())
@@ -422,11 +442,7 @@ impl Writers {
             self.anyone_wrote(path);
             self.unread.insert(path.to_path_buf());
         } else if self.unread.contains(path) {
-            for line in text.unwrap_or_default().lines() {
-                if let Some(writers) = self.of.get_mut(line) {
-                    writers.insert(None);
-                }
-            }
+            self.may_be(text.unwrap_or_default(), None);
         }
     }
 
@@ -443,9 +459,14 @@ impl Writers {
 
     /// Nothing tells any more who wrote what is in the file at `path`.
     pub fn anyone_wrote(&mut self, path: &Path) {
-        for line in fs::read_to_string(path).unwrap_or_default().lines() {
+        self.may_be(&fs::read_to_string(path).unwrap_or_default(), None);
+    }
+
+    /// ae may also take the lines of `text` for `who`'s.
+    pub fn may_be(&mut self, text: &str, who: Option<&str>) {
+        for line in text.lines() {
             if let Some(writers) = self.of.get_mut(line) {
-                writers.insert(None);
+                writers.insert(who.map(str::to_string));
             }
         }
     }

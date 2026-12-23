@@ -73,12 +73,27 @@ pub type SharedJournal = Arc<Mutex<Option<Journal>>>;
 /// tecla seguinte, qualquer uma (ver `App::handle_key`).
 const STATUS_MESSAGE_LIFETIME: Duration = Duration::from_secs(4);
 
+/// How long ae waits for the hook after an agent's edit, from when it saw
+/// the file change (docs/decisions/0009-integracao-por-observacao.md).
+const HOOK_WAIT: Duration = Duration::from_secs(10);
+
+/// A change on disk that waits for a hook to say whose it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HookWait {
+    since: Instant,
+    /// The file's last save known then: a later one is a hook that came,
+    /// and what is on disk now another edit.
+    last_save: Option<String>,
+}
+
 /// Um buffer aberto: o documento, mais o que é dele independente de
 /// qualquer janela (docs/decisions/0015-windows.md §1) — cursor,
 /// seleção e rolagem agora vivem em [`crate::window::Window`], uma
 /// por janela que mostra este buffer, não aqui.
 pub struct Buffer {
     pub document: Document,
+    /// Its file changed, maybe by an agent whose hook hasn't said so yet.
+    hook_wait: Option<HookWait>,
     /// `true` só para o buffer sintético da revisão
     /// (docs/decisions/0008-modo-de-revisao.md §2) — nunca lido nem
     /// escrito em disco. Bloqueia `Ctrl+s`/`Ctrl+r` (sem caminho pra
@@ -265,6 +280,7 @@ impl Buffer {
             last_used: next_stamp(),
             wrap_override: None,
             undo_authors: HashMap::new(),
+            hook_wait: None,
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -302,6 +318,7 @@ impl Buffer {
             last_used: next_stamp(),
             wrap_override: None,
             undo_authors: HashMap::new(),
+            hook_wait: None,
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -5766,9 +5783,11 @@ impl App {
 
         // Before the check: a change that lands in between asks again.
         let about = self.asked_about_active();
-        let found = self.check_external_change_at(self.active_buffer_index());
+        let active = self.active_buffer_index();
+        let found = self.check_external_change_at(active);
         let unchecked = found.is_err();
-        if (unchecked || self.document().external_change_pending())
+        let waits = self.buffers[active].hook_wait.is_some();
+        if (unchecked || waits || self.document().external_change_pending())
             && self.external_overwrite_confirm_pending != Some(about)
         {
             self.external_overwrite_confirm_pending = Some(about);
@@ -5783,6 +5802,10 @@ impl App {
         }
         self.external_overwrite_confirm_pending = None;
         self.reload_confirm_pending = None;
+        // You write over it: no hook will find it there.
+        if waits && let Ok(Some(change)) = self.document_mut().check_external_change() {
+            self.journal_record_external(history_key(self.document()), change);
+        }
         // With the question above, a notification would say it twice.
         if let Ok(Some(notice)) = found {
             self.notify(notice);
@@ -5933,13 +5956,18 @@ impl App {
     /// avisar (docs/decisions/0026-placement-notifications-scratchpad.md
     /// §3): an alarm when you must do something, an info when it
     /// reloaded, and none if the change was an agent's save, which the
-    /// agent's own notification covers. Falha de E/S ao conferir (ex.:
+    /// agent's own notification covers. Nothing happens while a hook may
+    /// still say the change is an agent's
+    /// ([`Self::waits_for_the_hook`]). Falha de E/S ao conferir (ex.:
     /// pasta removida) não trava a interface: only `save` acts on the
     /// error, by asking first.
     fn check_external_change_at(&mut self, index: usize) -> io::Result<Option<Notice>> {
         let file = buffer_name(&self.buffers[index].document, &self.catalog);
         let key = history_key(&self.buffers[index].document);
         let about = notify::about_disk(&self.buffers[index].document);
+        if self.waits_for_the_hook(index, &key) {
+            return Ok(None);
+        }
         let Some(change) = self.buffers[index].document.check_external_change()? else {
             return Ok(None);
         };
@@ -5990,6 +6018,44 @@ impl App {
             ),
         };
         Ok(Some(notice.about(about)))
+    }
+
+    /// Whether the file of buffer `index` changed, nobody known did it, and
+    /// an agent's edit of it is pending: the hook after it is about to say.
+    /// For [`HOOK_WAIT`] at most from when ae saw the change, not from the
+    /// record, which a permission prompt holds for minutes with the file
+    /// as it was.
+    fn waits_for_the_hook(&mut self, index: usize, file: &str) -> bool {
+        let began = self.buffers[index].hook_wait.take();
+        let Ok(Some(content)) = self.buffers[index].document.changed_on_disk() else {
+            return false;
+        };
+        let Some(history_dir) = self.history_dir() else {
+            return false;
+        };
+        // Before the last save: the hook writes that one first.
+        if !ae_history::is_pending(&history_dir, file, content.as_bytes()).unwrap_or(false) {
+            return false;
+        }
+        let last_save = ae_history::get_last_save(&history_dir, file)
+            .ok()
+            .flatten()
+            .map(|last| last.hash);
+        if last_save.as_deref() == Some(&ae_history::hash_content(content.as_bytes())) {
+            return false;
+        }
+        let now = clock::now();
+        let wait = began
+            .filter(|wait| wait.last_save == last_save)
+            .unwrap_or(HookWait {
+                since: now,
+                last_save,
+            });
+        let waits = now.saturating_duration_since(wait.since) < HOOK_WAIT;
+        if waits {
+            self.buffers[index].hook_wait = Some(wait);
+        }
+        waits
     }
 
     /// Registra uma mudança externa no journal — como `journal_record_for`,
@@ -11752,6 +11818,125 @@ mod tests {
                 ("your two\n", &[Author::User]),
                 ("THREE\n", &[agent]),
             ]
+        );
+    }
+
+    /// ae on a file of a project with history, at a time of its own, and
+    /// an agent's hook on that file.
+    struct AgentDesk {
+        app: App,
+        clock: clock::SetClock,
+        path: PathBuf,
+        history_dir: PathBuf,
+        dirs: [tempfile::TempDir; 2],
+    }
+
+    impl AgentDesk {
+        fn new() -> Self {
+            let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+            let root = dirs[0].path().canonicalize().unwrap();
+            let path = root.join("a.txt");
+            fs::write(&path, "one\n").unwrap();
+            let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+            let history_dir = attached_full_history(&mut app, &root, dirs[1].path());
+            AgentDesk {
+                app,
+                clock: clock::SetClock::at(std::time::SystemTime::UNIX_EPOCH),
+                path,
+                history_dir,
+                dirs,
+            }
+        }
+
+        fn hook(&self, event: &str, id: &str) {
+            let payload = serde_json::json!({
+                "session_id": "s1",
+                "cwd": self.path.parent().unwrap(),
+                "tool_name": "Edit",
+                "tool_use_id": id,
+                "tool_input": { "file_path": self.path },
+            });
+            crate::hook::dispatch(event, &payload.to_string(), self.dirs[1].path()).unwrap();
+        }
+
+        /// ae checks the disk `seconds` later.
+        fn check_after(&mut self, seconds: u64) {
+            self.clock.advance(Duration::from_secs(seconds));
+            self.app.check_external_changes();
+        }
+
+        /// Whose each edit in the journal is: `true` for the agent.
+        fn by_the_agent(&mut self) -> Vec<bool> {
+            self.app.flush_history();
+            journal_entries(&self.history_dir)
+                .iter()
+                .map(|entry| matches!(entry.author, Author::Ai { .. }))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_change_waits_for_the_hook_that_says_whose_it_is() {
+        let mut desk = AgentDesk::new();
+        desk.hook("pre-tool-use", "t1");
+        // A permission prompt, longer than any wait.
+        desk.check_after(300);
+        fs::write(&desk.path, "by the agent\n").unwrap();
+        desk.check_after(3);
+        desk.check_after(9);
+        assert_eq!(desk.app.document().full_text(), "one\n");
+        assert!(desk.by_the_agent().is_empty());
+
+        desk.hook("post-tool-use", "t1");
+        desk.check_after(0);
+        assert_eq!(desk.app.document().full_text(), "by the agent\n");
+        assert_eq!(desk.by_the_agent(), [true]);
+        assert!(desk.app.message_history().is_empty());
+    }
+
+    #[test]
+    fn a_hook_that_never_comes_is_waited_for_ten_seconds() {
+        let mut desk = AgentDesk::new();
+        desk.hook("pre-tool-use", "refused");
+        desk.check_after(300);
+        fs::write(&desk.path, "somebody else\n").unwrap();
+        desk.check_after(0);
+        // Another change meanwhile doesn't start the wait again.
+        fs::write(&desk.path, "somebody else, twice\n").unwrap();
+        desk.check_after(9);
+        assert!(desk.by_the_agent().is_empty());
+        desk.check_after(1);
+        assert_eq!(desk.app.document().full_text(), "somebody else, twice\n");
+        assert_eq!(desk.by_the_agent(), [false]);
+    }
+
+    #[test]
+    fn a_change_from_before_the_pending_edit_waits_for_nothing() {
+        let mut desk = AgentDesk::new();
+        fs::write(&desk.path, "somebody else\n").unwrap();
+        desk.hook("pre-tool-use", "t1");
+        desk.check_after(0);
+        assert_eq!(desk.app.document().full_text(), "somebody else\n");
+        assert_eq!(desk.by_the_agent(), [false]);
+    }
+
+    /// You save while ae waits: it asks, and only then writes over it.
+    #[test]
+    fn saving_over_a_change_that_waits_asks_first() {
+        let mut desk = AgentDesk::new();
+        type_text(&mut desk.app, "mine ");
+        desk.hook("pre-tool-use", "t1");
+        fs::write(&desk.path, "by the agent\n").unwrap();
+        desk.app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert_eq!(fs::read_to_string(&desk.path).unwrap(), "by the agent\n");
+        desk.app.handle_key(ctrl_key(KeyCode::Char('s')));
+        assert_eq!(fs::read_to_string(&desk.path).unwrap(), "mine one\n");
+        let journal = journal_entries(&desk.history_dir);
+        assert!(
+            journal
+                .iter()
+                .any(|entry| entry.inserted == "by the agent\n"),
+            "what you wrote over can be found: {journal:?}"
         );
     }
 
