@@ -552,6 +552,10 @@ pub enum FloatKind {
 const FLOATING_SIZE: std::ops::RangeInclusive<u8> = 20..=100;
 const FLOATING_STEP: u8 = 5;
 
+/// The columns and rows a floating window keeps while the windows' area
+/// has them: a small part of a low screen could be no row at all.
+const LEAST_FLOATING: (u16, u16) = (20, 5);
+
 impl Floating {
     /// One step wider and taller, or narrower and shorter.
     pub fn resize(&mut self, grow: bool) {
@@ -579,7 +583,9 @@ impl Floating {
             return area;
         }
         let part = |of: u16, percent: u8| (u32::from(of) * u32::from(percent) / 100) as u16;
-        let (width, height) = (part(area.width, self.width), part(area.height, self.height));
+        let (columns, rows) = LEAST_FLOATING;
+        let width = part(area.width, self.width).max(columns).min(area.width);
+        let height = part(area.height, self.height).max(rows).min(area.height);
         Rect {
             x: area.x + (area.width - width) / 2,
             y: area.y + (area.height - height) / 2,

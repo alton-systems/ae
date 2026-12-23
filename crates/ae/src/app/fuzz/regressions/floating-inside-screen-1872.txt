@@ -1,0 +1,5 @@
+# floating-inside-screen (seed 1872)
+#   WindowId(1) is at 12x0+24+1, the windows at 60x2+0+0
+{"width":60,"height":15,"file":true,"abnt":false,"stop_hook":true,"config":"scratchpad_width = 100\nscratchpad_height = 100\n[[window_rule]]\nkind = \"page\"\nopen = \"float\"\nwidth = 20\nheight = 20\n[[window_rule]]\nbuffer = \"*review*\"\nopen = \"float\"\n"}
+{"key":"<f1>"}
+{"key":"|"}
