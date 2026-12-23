@@ -1,0 +1,9 @@
+# journal-authors-known (seed 1798060619606)
+#   "agent one wrote <8>" is in the journal as an edit by Some("two") (redo)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":{"edit":{"file":"a.txt","text":"agent one wrote <8>"}}}}
+{"agent":{"session":"two","does":{"edit":{"file":"a.txt","text":"agent one wrote <8>\n"}}}}
+{"wait":22151}
+{"key":"u"}
+{"key":"!"}
+{"key":"U"}
