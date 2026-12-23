@@ -127,6 +127,12 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_notification_seconds,
         },
+        OptionSpec {
+            name: "notification_allow",
+            default: OptionValue::List(Vec::new()),
+            project_allowed: false,
+            parse: parse_string_list,
+        },
     ]
 }
 
@@ -142,6 +148,18 @@ fn parse_bool(item: &Item) -> Result<OptionValue, OptionProblem> {
     item.as_bool()
         .map(OptionValue::Bool)
         .ok_or(OptionProblem::ExpectedBool)
+}
+
+fn parse_string_list(item: &Item) -> Result<OptionValue, OptionProblem> {
+    let strings = item.as_array().and_then(|array| {
+        array
+            .iter()
+            .map(|value| value.as_str().map(str::to_string))
+            .collect::<Option<Vec<String>>>()
+    });
+    strings
+        .map(OptionValue::List)
+        .ok_or(OptionProblem::ExpectedStringList)
 }
 
 fn parse_int(item: &Item, min: i64, max: i64) -> Result<OptionValue, OptionProblem> {

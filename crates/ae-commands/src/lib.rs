@@ -24,4 +24,4 @@ pub use effect::Effect;
 pub use error::CommandError;
 pub use permission::allowed_by_policy;
 pub use registry::{CommandSpec, Registry, typed_command};
-pub use signature::{ArgKind, ArgSpec};
+pub use signature::{ArgKind, ArgSpec, parse_duration};

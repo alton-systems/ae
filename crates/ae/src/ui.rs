@@ -1808,6 +1808,10 @@ fn draw_status(
     } else {
         position_text
     };
+    let position_text = match app.quiet_label().filter(|_| is_active) {
+        Some(quiet) => format!("{quiet}  {position_text}"),
+        None => position_text,
+    };
     let position_width = (position_text.chars().count() as u16).min(area.width);
 
     let cols =

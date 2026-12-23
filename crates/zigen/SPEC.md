@@ -686,7 +686,8 @@ sinônimos curtos pra achar/digitar um comando (ex.: `w` pra `save`):
 entram na mesma busca aproximada (por nome, descrição **e**
 apelido), e a lista mostra os dois juntos ("salvar  ·  w"), nunca o
 apelido no lugar do nome real — que é sempre o que a paleta grava no
-histórico e o que de fato executa.
+histórico e o que de fato executa. One comes built in: `dnd`, for
+`do-not-disturb` (§5.18). Yours add to it.
 
 `"("` as the **first character, with the palette still empty**, starts
 an Ashilla expression (docs/ashilla.md): the palette closes and the
@@ -1311,6 +1312,14 @@ line in the echo area, while that has nothing else to say.
 |---|---|---|
 | `* >` | `list-messages` | every message and notification, with its time, source and kind; `•` marks what you hadn't seen |
 | `! >` | `dismiss-notifications` | puts away what is on the screen |
+| none | `do-not-disturb`, alias `dnd` | on, nothing pops up; everything still goes to `* >` |
+
+`>dnd` turns do not disturb on, and off again. `>dnd 30m` turns it on for
+that long (`90s`, `2h`, `1h30m`), and again sets a new end. It lasts for
+the session. While it is on, the active window's status line shows `◐`,
+with how many alarms it holds: `◐ 2`. They show when it ends; infos that
+passed don't. The `notification_allow` option (docs/config.md) lists who
+gets through anyway.
 
 ## 6. Teclas reservadas (não implementadas)
 

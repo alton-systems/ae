@@ -130,6 +130,7 @@ command-desc-list-messages = message history
 command-desc-review-open = review the most recent AI session
 command-desc-list-hunks = review — choose the checkpoint
 command-desc-dismiss-notifications = dismiss notifications
+command-desc-do-not-disturb = do not disturb
 command-desc-sponsor = how to support ae
 command-desc-intro = show the start screen
 command-desc-review = review
@@ -271,6 +272,7 @@ config-error-expected-bool = { $key }: expected a boolean (true or false)
 config-error-expected-int = { $key }: expected an integer
 config-error-int-out-of-range = { $key }: expected a number between { $min } and { $max }, got { $value }
 config-error-expected-string = { $key }: expected a string
+config-error-expected-string-list = { $key }: expected a list of strings
 config-error-unknown-keyboard-layout = { $key }: unknown keyboard layout { $value } — use "qwerty" or "qwerty-abnt"
 config-error-unknown-wrap-value = { $key }: unknown value { $value } — use "auto", "on" or "off"
 config-error-unknown-language = { $key }: unknown language { $value } — use { $supported }
@@ -300,12 +302,14 @@ goto-invalid-line-number = Invalid line number.
 arg-kind-path = path
 arg-kind-checkpoint = existing checkpoint
 arg-kind-number = number
+arg-kind-duration = time, like 30m or 1h30m
 arg-kind-free-text = text
 arg-kind-enum = one of these values
 
 # ...and the argument's own display name, one per
 # COMMAND_LINE_ARG_SPECS row.
 arg-name-line = line
+arg-name-time = for
 arg-name-name = name
 arg-name-checkpoint = checkpoint
 arg-name-pattern = pattern
@@ -891,3 +895,8 @@ notice-none = No notifications to dismiss.
 notice-kind-echo = echo
 notice-kind-info = info
 notice-kind-alarm = alarm
+# do-not-disturb (alias dnd); $key opens the messages.
+notice-quiet-on = Do not disturb is on. Messages go to { $key }.
+notice-quiet-for = Do not disturb for { $time }. Messages go to { $key }.
+notice-quiet-off = Do not disturb is off.
+invalid-duration = Not a time: "{ $typed }". Type it like 30m, 90s or 1h30m.

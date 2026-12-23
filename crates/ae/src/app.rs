@@ -23,7 +23,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 mod notify;
 mod placement;
 
-use crate::command_line::{CommandArgs, CommandLine, CommandLineMode, command_line_spec};
+use crate::command_line::{
+    CommandArgs, CommandLine, CommandLineMode, asks_for_arguments, command_line_spec,
+};
 use crate::file_selector::FileSelector;
 use crate::list::{CheckpointPicker, CheckpointPurpose, ListItem, ListKind, ListTarget, PickList};
 use crate::notices::{Message, Notices};
@@ -2247,6 +2249,7 @@ impl App {
             SystemAction::ListLists => self.open_list_of_lists(),
             SystemAction::ListWindows => self.open_window_list(),
             SystemAction::DismissNotifications => self.dismiss_notifications(),
+            SystemAction::DoNotDisturb => self.do_not_disturb(""),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -3054,6 +3057,7 @@ impl App {
             "goto-line" => self.goto_line(args.arg_input()),
             "checkpoint-new" => self.checkpoint_new(args.arg_input()),
             "checkpoint-restore" => self.restore_checkpoint(args.arg_input()),
+            "do-not-disturb" => self.do_not_disturb(args.arg_input()),
             // já atualizado incrementalmente, tecla a tecla, por
             // `update_command_line_search` — `Enter` só confirma a
             // posição onde o cursor já está.
@@ -3375,7 +3379,7 @@ impl App {
         }
         self.ensure_init_loaded();
         let real_name = self.modal.resolve_command_alias(&typed).to_string();
-        if command_line_spec(&real_name).is_some() {
+        if asks_for_arguments(&real_name) {
             self.enter_command_line_arguments(real_name, String::new());
             return;
         }
