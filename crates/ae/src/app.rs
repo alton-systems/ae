@@ -1942,11 +1942,11 @@ impl App {
             return wrap;
         }
         match self.config.wrap {
-            ae_config::WrapOption::On => true,
-            ae_config::WrapOption::Off => false,
+            ae_config::AutoSwitch::On => true,
+            ae_config::AutoSwitch::Off => false,
             // `.txt` também liga (mas nunca ganha indentação
             // pendurada — isso é só pra Markdown, `wrap::is_markdown`).
-            ae_config::WrapOption::Auto => {
+            ae_config::AutoSwitch::Auto => {
                 crate::wrap::is_markdown(buffer.document.path())
                     || matches!(
                         buffer
@@ -5795,7 +5795,14 @@ impl App {
     /// `git checkout` acontecerem enquanto o usuário estava noutra
     /// janela (docs/decisions/0005 §1).
     pub fn handle_focus_gained(&mut self) {
+        self.notices.set_focused(true, Instant::now());
         self.check_external_changes();
+    }
+
+    /// The terminal lost the focus: from now on, what ae says also goes
+    /// to the desktop.
+    pub fn handle_focus_lost(&mut self) {
+        self.notices.set_focused(false, Instant::now());
     }
 
     /// A conferência de verdade pra um buffer: `stat`, e só lê o
@@ -13926,7 +13933,7 @@ mod tests {
     #[test]
     fn move_down_e_up_andam_por_linha_visual_com_a_quebra_ligada() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.config.wrap = ae_config::WrapOption::On;
+        app.config.wrap = ae_config::AutoSwitch::On;
         {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.replace_all(cursor, "0123456789 abcdefghij");
@@ -14156,7 +14163,7 @@ mod tests {
     #[test]
     fn redimensionar_com_cursor_no_meio_do_paragrafo_mantem_o_cursor_visivel() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.config.wrap = ae_config::WrapOption::On;
+        app.config.wrap = ae_config::AutoSwitch::On;
         let paragraph = "palavra ".repeat(30);
         let trimmed = paragraph.trim_end().to_string();
         {
@@ -14197,7 +14204,7 @@ mod tests {
         // 1 linha de altura já precisa rolar pra mostrar o segundo
         // segmento de uma única linha lógica quebrada.
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.config.wrap = ae_config::WrapOption::On;
+        app.config.wrap = ae_config::AutoSwitch::On;
         {
             let (doc, cursor) = app.document_and_cursor_mut();
             doc.replace_all(cursor, "0123456789 abcdefghij");

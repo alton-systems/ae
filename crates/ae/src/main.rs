@@ -5,6 +5,7 @@ mod ashilla_host;
 mod command_effects;
 mod command_line;
 mod config_render;
+mod desktop;
 mod file_selector;
 mod history_cli;
 mod hook;
@@ -14,8 +15,6 @@ mod key_encoding_tests;
 mod list;
 mod logging;
 mod notice_view;
-// Each part is used from the commit that needs it.
-#[allow(dead_code)]
 mod notices;
 mod pace;
 mod packages;
@@ -675,6 +674,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
                 // Visual, em vez de simplesmente inserido como texto.
                 Event::Paste(text) => app.handle_paste(text),
                 Event::FocusGained => app.handle_focus_gained(),
+                Event::FocusLost => app.handle_focus_lost(),
                 _ => {}
             }
             app.poll_file_selector();
@@ -685,6 +685,8 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.refresh_start_screen();
             app.check_agents(Instant::now());
         }
+
+        send_to_desktop(app);
 
         if let Some(text) = app.pending_clipboard_write.take() {
             write_system_clipboard(&mut clipboard, &text);
@@ -706,6 +708,21 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             return Ok(());
         }
     }
+}
+
+/// Sends to the desktop what ae said out of focus. The terminal does it,
+/// so nothing tells whether it worked.
+fn send_to_desktop(app: &mut App) {
+    let changes = app.notices.take_desktop();
+    if changes.is_empty() || !desktop::is_on(app.config().desktop_notifications) {
+        return;
+    }
+    let mut stdout = io::stdout();
+    for change in &changes {
+        let sequence = desktop::sequence(change, std::process::id(), desktop::is_in_tmux());
+        let _ = stdout.write_all(sequence.as_bytes());
+    }
+    let _ = stdout.flush();
 }
 
 /// Escreve `text` na área de transferência do sistema por dois

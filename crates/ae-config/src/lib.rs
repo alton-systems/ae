@@ -15,7 +15,7 @@ mod toml_parse;
 mod value;
 mod window_rules;
 
-pub use config::{Config, WrapOption};
+pub use config::{AutoSwitch, Config};
 pub use error::{
     ConfigError, ConfigErrorKind, OptionProblem, WindowRuleProblem, format_errors_for_log,
 };
