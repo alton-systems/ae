@@ -101,6 +101,11 @@ uma ADR própria decida o contrário.
   `system_now`, `now_unix`), so a test can set it (`SetClock`).
   `clippy.toml` refuses `Instant::now` and `SystemTime::now` anywhere
   else; `ashilla`, which knows nothing of ae, is exempt.
+- **The fuzzer (`docs/fuzzing.md`)** runs the whole App at random and
+  checks named invariants after every step; `cargo test` does a short
+  pass and replays `crates/ae/src/app/fuzz/regressions/`. A bug it finds
+  is committed with its regression file. A new kind of input or a new
+  place for windows goes into its actions and invariants too.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of

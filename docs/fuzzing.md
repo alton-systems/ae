@@ -1,0 +1,65 @@
+# Fuzzing ae
+
+The fuzzer (`crates/ae/src/app/fuzz/`) runs the whole App with no
+terminal, does things to it at random, and after each checks what must
+always be true. It is part of ae's tests, on stable Rust, with no
+dependency of its own.
+
+A **seed** makes a **run**: how ae starts (screen, layout, a
+`config.toml`) and up to 300 **actions**, one per turn of the event
+loop. An action is a key, a paste, a resize, focus in or out, the clock
+moving, a Claude Code hook, a file changing on disk, a notification, or a
+page opened and closed. Keys come from `zigen`'s keymap, mostly behind a
+prefix. The clock is `ae_history::clock::SetClock`, so the same seed
+makes the same run on any machine.
+
+Each worker is a process of its own, with its home, project and history
+in a temporary folder. A path typed by chance that leaves that folder is
+dropped before `Enter`.
+
+## The invariants
+
+| Name | What must be true |
+|---|---|
+| `no-panic` | nothing panics |
+| `no-hang` | no step takes 30 seconds |
+| `cursor-inside-text` | every cursor and selection, those a window will give back included, is inside its text |
+| `window-tree-valid` | every window exists, in one place, on an open buffer; one scratchpad window for each buffer, one on screen |
+| `active-window-shown` | the active window is on screen, and not behind a zoomed one |
+| `floating-inside-screen` | every floating window has room and is inside the windows' area |
+| `closing-restores-layout` | opening a page and closing its window leaves the layout, the focus, the buffers and the cursors as they were |
+| `notifications-change-nothing` | the same run without notifications does the same |
+| `journal-authors-known` | every edit is by you, an extension, the agent's session that wrote it, or nobody ae knows if something else did |
+| `history-readable` | every file of the history reads whole, and every text it points to is there |
+| `same-run-twice` | about the fuzzer: two runs of one case are the same |
+
+## Running it
+
+`cargo test` runs the same 96 seeds every time
+(`a_short_run_breaks_nothing`), here and in CI. For longer, with new
+seeds:
+
+```sh
+AE_FUZZ_SECONDS=600 cargo test --profile fuzz -p ae --bin ae fuzz_long -- --ignored --nocapture
+```
+
+The `fuzz` profile is a release build with overflow checks and debug
+assertions. `AE_FUZZ_SEED=123` alone does that one run; with
+`AE_FUZZ_SECONDS`, it is the first seed.
+
+At the end it prints how long each part took and what broke, by
+invariant (a panic also by where it is). The first run of each failure is
+shrunk for up to 20 seconds and written to
+`crates/ae/src/app/fuzz/regressions/`, one JSON action to a line.
+A step that never ends is written whole: nothing can stop it to try
+again.
+
+## When it finds something
+
+`cargo test` replays every file in `regressions/`
+(`every_regression_stays_fixed`) and fails until the bug is fixed. Fix
+it, and commit the file with the fix. With `RUST_BACKTRACE=1` and
+`-- --nocapture` that test prints where each panic comes from.
+
+If the invariant is what is wrong, change it in `invariants.rs`, and say
+there why; `every_invariant_can_break` keeps each one able to fail.
