@@ -359,6 +359,8 @@ impl Desk {
         if self.list_open() || self.line_open() {
             return Ok(());
         }
+        // What changed on disk is read before, not halfway.
+        self.app.check_external_changes();
         let before = invariants::Layout::of(&self.app);
         self.app.dispatch_system_action(match page {
             Page::Help => SystemAction::Help,

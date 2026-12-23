@@ -452,13 +452,15 @@ impl Generator {
     /// The command line, a search, the replace prompt: text, mostly, and
     /// what ends it.
     fn key_in_a_line(&mut self, desk: &Desk) -> Action {
+        if desk.app.replace_stepping() && self.random.percent(85) {
+            return self.key_from("replace_step");
+        }
         if desk.app.replace_prompt.is_some() && self.random.percent(40) {
-            let table = if desk.app.replace_stepping() {
-                "replace_step"
-            } else {
-                "replace"
-            };
-            return self.key_from(table);
+            // What asks about each match, more than the options.
+            if self.random.percent(40) {
+                return key("M-RET");
+            }
+            return self.key_from("replace");
         }
         match self.random.below(12) {
             0..4 => {
@@ -504,6 +506,10 @@ impl Generator {
                 .to_string(),
         };
         self.planned.extend(typed.chars().map(char_key));
+        if typed.starts_with("replace /") && self.random.percent(50) {
+            self.planned.push_back(key("M-RET"));
+            return;
+        }
         self.planned.push_back(key("RET"));
         // What asks before it goes on.
         if self.random.percent(25) {
