@@ -638,3 +638,12 @@ hook makes when its session starts: the journal looks for a new one on
 every edit (one `stat` of `checkpoints/`) and starts a new entry. The
 idle check of external changes would be too late: it runs after 3
 seconds without a key, and a pause of 2 already ends an entry.
+
+## Amendment (2026-12-23, what pruning must not take)
+
+Nothing calls the pruning yet. Three faults had to go before anything
+does:
+
+- **Originals are kept.** §4 restores a file first touched after a
+  checkpoint from its original, but the collection of orphan objects
+  (§5) only looked at the checkpoints, so it deleted that text.
