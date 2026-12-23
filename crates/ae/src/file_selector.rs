@@ -126,6 +126,14 @@ impl FileSelector {
         }
     }
 
+    /// The same, for a paste: the files are matched once, however long it
+    /// is.
+    pub fn push_str(&mut self, text: &str) {
+        self.absorb_pending();
+        self.query.push_str(text);
+        self.rerank();
+    }
+
     pub fn backspace(&mut self) {
         self.absorb_pending();
         self.query.pop();

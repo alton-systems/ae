@@ -161,6 +161,11 @@ impl CommandArgs {
         self.completion_prefix = None;
     }
 
+    pub fn push_str(&mut self, text: &str) {
+        self.arg_input.push_str(text);
+        self.completion_prefix = None;
+    }
+
     /// `false` se já não havia nada pra apagar — quem chama decide
     /// o que fazer então (ex.: voltar pro modo de digitar o nome).
     pub fn backspace(&mut self) -> bool {
