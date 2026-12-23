@@ -33,7 +33,8 @@ impl App {
     /// `None` if there is no such buffer.
     pub(super) fn open_buffer(&mut self, uid: BufferUid) -> Option<Opened> {
         let index = self.buffer_index_by_uid(uid)?;
-        let mut origin = self.active_window;
+        let from = self.active_window;
+        let mut origin = from;
         let rule = self.window_rule_for(index);
         let (place, mut focus) = match rule {
             Some(rule) => (rule.place, rule.focus),
@@ -73,7 +74,17 @@ impl App {
                         origin = self.window_to_split();
                         self.set_active_window(origin);
                     }
-                    self.open_here(uid)
+                    let window = self.open_here(uid);
+                    // Closing it goes back to the scratchpad.
+                    if from != window
+                        && let Some(placed) = self
+                            .windows
+                            .get_mut(window)
+                            .and_then(|window| window.placed.as_mut())
+                    {
+                        placed.origin = from;
+                    }
+                    window
                 })
             }
         };
