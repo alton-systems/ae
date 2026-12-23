@@ -10,7 +10,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -31,6 +31,11 @@ pub const MAX_AUTOMATIC_CHECKPOINTS: usize = 20;
 /// `objects/` + `checkpoints/`) por projeto, antes de podar
 /// automáticos por tamanho.
 pub const MAX_TOTAL_SIZE_BYTES: u64 = 500 * 1024 * 1024;
+
+/// How long a text nothing references stays in `objects/` after it was
+/// last stored, like `git gc`'s prune expiry: whoever stored it may be
+/// about to reference it.
+const UNUSED_OBJECT_GRACE: Duration = Duration::from_secs(60 * 60);
 
 /// Por que um arquivo não entrou em `objects/` — pra avisar o usuário
 /// quais ficaram de fora (docs/decisions/0005 §5).
@@ -153,7 +158,7 @@ pub(crate) fn objects_dir(history_dir: &Path) -> PathBuf {
 /// Grava `content` em `objects/`, endereçado pelo hash do próprio
 /// conteúdo — se o objeto já existir (mesmo conteúdo de outro
 /// arquivo, ou deste mesmo arquivo num momento anterior), não
-/// regrava. Devolve o hash. Compartilhado entre [`create`] e
+/// regrava, only makes it count as stored now. Devolve o hash. Compartilhado entre [`create`] e
 /// `crate::originals::ensure_tracked`, que também precisa guardar
 /// conteúdo endereçado por hash.
 pub(crate) fn store_object(history_dir: &Path, content: &[u8]) -> io::Result<String> {
@@ -161,7 +166,7 @@ pub(crate) fn store_object(history_dir: &Path, content: &[u8]) -> io::Result<Str
     fs::create_dir_all(&objects)?;
     let hash = hash_bytes(content);
     let object_path = objects.join(&hash);
-    if !object_path.exists() {
+    if !freshen_object(history_dir, &hash)? {
         // `write_atomic`, não `fs::write`: dois processos podem gravar
         // o mesmo objeto ao mesmo tempo (ADR 0006, revisão da etapa
         // 3c) — mesmo conteúdo (o hash garante isso), mas sem o
@@ -170,6 +175,17 @@ pub(crate) fn store_object(history_dir: &Path, content: &[u8]) -> io::Result<Str
         crate::atomic::write_atomic(&object_path, content)?;
     }
     Ok(hash)
+}
+
+/// Starts the grace period of the object `hash` again
+/// ([`UNUSED_OBJECT_GRACE`]). `false` if there is no such object.
+pub(crate) fn freshen_object(history_dir: &Path, hash: &str) -> io::Result<bool> {
+    let path = objects_dir(history_dir).join(hash);
+    match fs::OpenOptions::new().write(true).open(path) {
+        Ok(object) => object.set_modified(SystemTime::now()).map(|()| true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 pub(crate) fn checkpoints_dir(history_dir: &Path) -> PathBuf {
@@ -784,9 +800,12 @@ pub fn prune_with_limits(
     //    nenhum que possa sair. The objects nothing references go
     //    before each measure: a checkpoint's own size is almost all in
     //    them, so without that removing one seems to free nothing.
-    let mut removed_objects = garbage_collect_objects(history_dir, &manifests)?;
+    //    The ones kept only by the grace period don't count: they are
+    //    not what any checkpoint holds, and will go on their own.
+    let mut collected = garbage_collect_objects(history_dir, &manifests)?;
+    let mut removed_objects = collected.removed;
     let mut still_over_limit = false;
-    while dir_size(history_dir)? > max_total_bytes {
+    while dir_size(history_dir)?.saturating_sub(collected.unused_bytes_kept) > max_total_bytes {
         let Some(id) = manifests
             .iter()
             .find(|m| removable(m))
@@ -797,7 +816,8 @@ pub fn prune_with_limits(
         };
         remove_checkpoints(history_dir, &mut manifests, std::slice::from_ref(&id))?;
         removed_checkpoints.push(id);
-        removed_objects += garbage_collect_objects(history_dir, &manifests)?;
+        collected = garbage_collect_objects(history_dir, &manifests)?;
+        removed_objects += collected.removed;
     }
 
     // 3. Journal e journal de permissões: só entradas mais novas que
@@ -858,39 +878,72 @@ fn remove_checkpoints(
     Ok(())
 }
 
+#[derive(Debug, Default)]
+struct Collected {
+    removed: usize,
+    /// The size of the unused objects still in their grace period.
+    unused_bytes_kept: u64,
+}
+
 fn garbage_collect_objects(
     history_dir: &Path,
     surviving: &[CheckpointManifest],
-) -> io::Result<usize> {
+) -> io::Result<Collected> {
+    let in_use = objects_in_use(history_dir, surviving)?;
+    remove_unused_objects(history_dir, &in_use)
+}
+
+/// The hash of every object something in the history points to.
+fn objects_in_use(
+    history_dir: &Path,
+    surviving: &[CheckpointManifest],
+) -> io::Result<HashSet<String>> {
+    let checkpoints = surviving
+        .iter()
+        .flat_map(|m| m.files.iter().filter_map(|f| f.content_hash.clone()));
     // One record per file, so only its latest save.
     let last_saves = crate::last_save::list(history_dir)?;
     // What a file goes back to when restoring a checkpoint from before
     // ae first saw it.
     let originals = crate::originals::list(history_dir)?;
-    let referenced: HashSet<&str> = surviving
-        .iter()
-        .flat_map(|m| m.files.iter().filter_map(|f| f.content_hash.as_deref()))
-        .chain(last_saves.iter().map(|save| save.hash.as_str()))
-        .chain(originals.iter().filter_map(|o| o.content_hash.as_deref()))
-        .collect();
+    // The "before" of an agent's edit still going on.
+    let pending = crate::hook_pending::list(history_dir)?;
+    Ok(checkpoints
+        .chain(last_saves.into_iter().map(|save| save.hash))
+        .chain(originals.into_iter().filter_map(|o| o.content_hash))
+        .chain(pending.into_iter().map(|edit| edit.content_hash))
+        .collect())
+}
 
-    let objects = objects_dir(history_dir);
-    let entries = match fs::read_dir(&objects) {
+/// Deletes the objects not `in_use`, except the ones stored less than
+/// [`UNUSED_OBJECT_GRACE`] ago: `in_use` may be from before they were.
+fn remove_unused_objects(history_dir: &Path, in_use: &HashSet<String>) -> io::Result<Collected> {
+    let entries = match fs::read_dir(objects_dir(history_dir)) {
         Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Collected::default()),
         Err(err) => return Err(err),
     };
 
-    let mut removed = 0;
+    let mut collected = Collected::default();
     for entry in entries {
         let entry = entry?;
-        let name = entry.file_name();
-        if !referenced.contains(name.to_string_lossy().as_ref()) {
+        if in_use.contains(entry.file_name().to_string_lossy().as_ref()) {
+            continue;
+        }
+        let metadata = entry.metadata()?;
+        // An error is a time in the future: a clock that went back.
+        let expired = metadata
+            .modified()?
+            .elapsed()
+            .is_ok_and(|age| age >= UNUSED_OBJECT_GRACE);
+        if expired {
             fs::remove_file(entry.path())?;
-            removed += 1;
+            collected.removed += 1;
+        } else {
+            collected.unused_bytes_kept += metadata.len();
         }
     }
-    Ok(removed)
+    Ok(collected)
 }
 
 fn prune_journal(history_dir: &Path, cutoff: u64) -> io::Result<()> {
@@ -944,6 +997,19 @@ fn dir_size(history_dir: &Path) -> io::Result<u64> {
         Ok(total)
     }
     Ok(walk(&objects_dir(history_dir))? + walk(&checkpoints_dir(history_dir))?)
+}
+
+/// Makes every object look stored two hours ago, past the grace
+/// period of the unused ones.
+#[cfg(test)]
+pub(crate) fn age_objects(dir: &Path) {
+    let two_hours_ago = SystemTime::now() - 2 * UNUSED_OBJECT_GRACE;
+    for object in fs::read_dir(objects_dir(dir)).unwrap() {
+        let object = fs::OpenOptions::new()
+            .write(true)
+            .open(object.unwrap().path());
+        object.unwrap().set_modified(two_hours_ago).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -1355,6 +1421,7 @@ mod tests {
             &compartilhado,
         );
 
+        age_objects(dir.path());
         prune_with_limits(dir.path(), 1, MAX_TOTAL_SIZE_BYTES).unwrap();
 
         let objects: Vec<String> = fs::read_dir(dir.path().join("objects"))
@@ -1393,6 +1460,7 @@ mod tests {
             crate::last_save::record_last_save(dir.path(), file, text.as_bytes(), Author::User)
                 .unwrap();
         }
+        age_objects(dir.path());
         prune(dir.path()).unwrap();
 
         let kept = |text: &str| read_object(dir.path(), &hash_bytes(text.as_bytes())).is_ok();
@@ -1407,10 +1475,57 @@ mod tests {
             automatic_checkpoint_com_conteudo(dir.path(), letter, 100 + i as u64, &files);
         }
 
+        age_objects(dir.path());
+        // Unused but recent: stays, and costs no checkpoint its place.
+        store_object(dir.path(), &[b'z'; 100_000]).unwrap();
+
         let report = prune_with_limits(dir.path(), 20, 350_000).unwrap();
 
         assert_eq!(report.removed_checkpoints, ["100-a", "101-b"]);
+        assert_eq!(report.removed_objects, 2);
         assert!(!report.still_over_limit);
+    }
+
+    #[test]
+    fn pruning_keeps_the_text_of_an_edit_going_on() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::record_pending(dir.path(), "tool-1", "/p/a.txt", b"before").unwrap();
+        age_objects(dir.path());
+
+        prune(dir.path()).unwrap();
+
+        let pending = crate::take_pending(dir.path(), "tool-1").unwrap().unwrap();
+        // Taken, nothing points to the text any more, and the hook has
+        // yet to read it.
+        prune(dir.path()).unwrap();
+        assert_eq!(
+            read_object(dir.path(), &pending.content_hash).unwrap(),
+            b"before"
+        );
+    }
+
+    /// The hook stores its text between the two halves of a prune: a
+    /// new one, and one that was already there, old and unused.
+    #[test]
+    fn a_text_stored_after_prune_saw_what_is_in_use_survives_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for text in ["seen before", "unused"] {
+            store_object(dir.path(), text.as_bytes()).unwrap();
+        }
+        age_objects(dir.path());
+
+        let in_use = objects_in_use(dir.path(), &[]).unwrap();
+        for text in ["new", "seen before"] {
+            crate::record_pending(dir.path(), text, "/p/a.txt", text.as_bytes()).unwrap();
+        }
+        let collected = remove_unused_objects(dir.path(), &in_use).unwrap();
+
+        let kept = |text: &str| read_object(dir.path(), &hash_bytes(text.as_bytes())).is_ok();
+        assert_eq!(
+            [kept("new"), kept("seen before"), kept("unused")],
+            [true, true, false]
+        );
+        assert_eq!(collected.removed, 1);
     }
 
     #[test]

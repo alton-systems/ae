@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::checkpoint::store_object;
+use crate::checkpoint::{freshen_object, store_object};
 
 /// O que foi capturado no `pre-tool-use`: qual arquivo, e o hash do
 /// conteúdo (em `objects/`) de antes da ferramenta rodar.
@@ -68,7 +68,8 @@ pub fn record_pending(
 }
 
 /// Lê e remove (consome) o registro pendente de `tool_use_id`, se
-/// existir.
+/// existir. Its text stays readable for a while with nothing pointing to
+/// it any more: pruning spares an object just freshened.
 pub fn take_pending(history_dir: &Path, tool_use_id: &str) -> io::Result<Option<PendingEdit>> {
     let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
     let path = entry_path(history_dir, tool_use_id);
@@ -76,6 +77,7 @@ pub fn take_pending(history_dir: &Path, tool_use_id: &str) -> io::Result<Option<
         Ok(content) => {
             let entry: PendingEdit = toml::from_str(&content)
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+            freshen_object(history_dir, &entry.content_hash)?;
             fs::remove_file(&path)?;
             Ok(Some(entry))
         }
@@ -124,6 +126,27 @@ pub fn purge_stale_pending(history_dir: &Path, now: u64, max_age_secs: u64) -> i
         }
     }
     Ok(removed)
+}
+
+/// Every edit still pending. Pruning keeps their texts, so a record it
+/// can't read is an error, not a text nobody needs.
+pub(crate) fn list(history_dir: &Path) -> io::Result<Vec<PendingEdit>> {
+    let entries = match fs::read_dir(pending_dir(history_dir)) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("toml") {
+            continue;
+        }
+        let parsed = toml::from_str(&fs::read_to_string(path)?)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        out.push(parsed);
+    }
+    Ok(out)
 }
 
 /// Quantos registros pendentes existem agora em `hook_pending/` —
