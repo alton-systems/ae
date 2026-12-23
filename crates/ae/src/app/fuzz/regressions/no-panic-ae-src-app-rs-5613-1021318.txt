@@ -1,0 +1,34 @@
+# no-panic (seed 1021318)
+#   ae/src/app.rs 5613: called `Result::unwrap()` on an `Err` value: Char index out of bounds: char index 71, Rope/RopeSlice char length 70
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":"#"}
+{"key":"S"}
+{"key":"d"}
+{"key":"j"}
+{"key":">"}
+{"key":"d"}
+{"key":"n"}
+{"key":"d"}
+{"key":"RET"}
+{"key":"*"}
+{"key":">"}
+{"key":">"}
+{"key":"c"}
+{"key":"l"}
+{"key":"o"}
+{"key":"s"}
+{"key":"e"}
+{"key":"-"}
+{"key":"w"}
+{"key":"i"}
+{"key":"n"}
+{"key":"d"}
+{"key":"o"}
+{"key":"w"}
+{"key":"-"}
+{"key":"3"}
+{"key":"RET"}
+{"key":"#"}
+{"key":"q"}
+{"key":"l"}
+{"open-and-close":"scratch"}
