@@ -1,0 +1,1 @@
+Runs that broke something once, replayed by `cargo test`: docs/fuzzing.md.

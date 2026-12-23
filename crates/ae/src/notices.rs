@@ -444,6 +444,12 @@ impl Notices {
         });
     }
 
+    /// No notification is there any more, as if none had been told.
+    #[cfg(test)]
+    pub fn forget_live(&mut self) {
+        self.live.clear();
+    }
+
     /// Whether the notification about `key` is on the screen or held.
     pub fn is_live(&self, key: &str) -> bool {
         self.live

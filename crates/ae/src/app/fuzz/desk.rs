@@ -1,0 +1,445 @@
+//! ae open on a project in a folder of its own, with no terminal: what
+//! `main::run` does with an event, done here with an [`Action`] and a
+//! clock that only the actions move.
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
+
+use ae_history::ProjectId;
+use ae_history::clock::{self, SetClock};
+use ae_keys::Layout;
+use ae_text::Document;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::KeyEvent;
+
+use super::action::{Action, AgentStep, Page, Start};
+use super::generate::FILES;
+use super::invariants::{self, Broken, HistoryWatch, Writers};
+use super::real_now;
+use crate::app::{App, SystemAction, synthesize_key_event};
+use crate::notices::Notice;
+use crate::pace::Checks;
+
+/// When every run starts, in seconds since the Unix epoch, and how far
+/// into that second.
+const START: Duration = Duration::from_millis(1_790_000_000_250);
+
+/// How long each part of a run took, for the report.
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+pub struct Times {
+    pub act: Duration,
+    pub draw: Duration,
+    pub check: Duration,
+}
+
+pub struct Desk {
+    pub app: App,
+    root: PathBuf,
+    start: Start,
+    clock: SetClock,
+    checks: Checks,
+    terminal: Terminal<TestBackend>,
+    /// Hears no notification: for each, what the keys do must be the
+    /// same as with them.
+    muted: bool,
+    /// The edits begun and not ended: the session, the hook's own name
+    /// for it, and the file.
+    begun: Vec<(String, String, String)>,
+    /// How many files the outside wrote, for a time of its own each.
+    writes: u32,
+    pub(super) writers: Writers,
+    pub(super) history: HistoryWatch,
+    pub times: Times,
+}
+
+impl Desk {
+    /// Everything of the run is under `root`, which is emptied first.
+    pub fn new(root: &Path, start: &Start, muted: bool) -> Self {
+        for part in ["project", "state", "config"] {
+            empty(&root.join(part));
+        }
+        let project = root.join("project");
+        // So that the project is this folder, whatever is above it.
+        fs::create_dir(project.join(".git")).unwrap();
+        fs::create_dir(project.join("sub")).unwrap();
+        fs::write(root.join("config/config.toml"), &start.config).unwrap();
+        let clock = SetClock::at(UNIX_EPOCH + START);
+        for (file, text) in [
+            (FILES[0], "foo bar\nline two\n\nfoo 漢字 foo\n\tlast line"),
+            (
+                FILES[1],
+                "# Title\n\n- a long item in a list, long enough to be broken in two or three lines by the edge of the window\n",
+            ),
+            (FILES[2], "fn main() {\n    let foo = \"bar\";\r\n}\n"),
+        ] {
+            fs::write(project.join(file), text).unwrap();
+        }
+
+        let mut desk = Desk {
+            app: open(root, start),
+            root: root.to_path_buf(),
+            start: start.clone(),
+            clock,
+            checks: Checks::every(crate::EXTERNAL_CHANGE_CHECK_INTERVAL, clock::now()),
+            terminal: Terminal::new(TestBackend::new(start.width, start.height)).unwrap(),
+            muted,
+            begun: Vec::new(),
+            writes: 0,
+            writers: Writers::default(),
+            history: HistoryWatch::default(),
+            times: Times::default(),
+        };
+        desk.draw();
+        desk
+    }
+
+    pub fn project(&self) -> PathBuf {
+        self.root.join("project")
+    }
+
+    fn state(&self) -> PathBuf {
+        self.root.join("state")
+    }
+
+    pub fn history_dir(&self) -> PathBuf {
+        self.app.history_dir().expect("a project")
+    }
+
+    /// A list, or anything else that takes every key, is over the
+    /// windows.
+    pub fn list_open(&self) -> bool {
+        let app = &self.app;
+        app.overlay.is_some()
+            || app.palette.is_some()
+            || app.file_selector.is_some()
+            || app.pick_list.is_some()
+            || app.checkpoint_picker.is_some()
+    }
+
+    /// A line of text takes the keys.
+    pub fn line_open(&self) -> bool {
+        let app = &self.app;
+        app.command_line.is_some() || app.prompt.is_some() || app.replace_prompt.is_some()
+    }
+
+    /// One turn of the event loop, then every invariant.
+    pub fn step(&mut self, action: &Action) -> Result<(), Broken> {
+        let started = real_now();
+        self.mute();
+        self.writers.settle(&self.app);
+        let acted = self.act(action);
+        self.stay_inside();
+        self.go_on();
+        self.times.act += real_now() - started;
+        acted?;
+        self.draw();
+        let started = real_now();
+        let checked = invariants::check(self);
+        self.times.check += real_now() - started;
+        checked
+    }
+
+    /// The end of the run: what was still in memory is written.
+    pub fn finish(&mut self) -> Result<(), Broken> {
+        self.app.flush_history();
+        invariants::check(self)
+    }
+
+    fn mute(&mut self) {
+        if self.muted {
+            self.app.notices.forget_live();
+        }
+    }
+
+    fn act(&mut self, action: &Action) -> Result<(), Broken> {
+        match action {
+            Action::Key(name) => self.app.handle_key(event(name)),
+            Action::Paste(text) => self.app.handle_paste(text.clone()),
+            Action::Resize(width, height) => {
+                self.terminal.backend_mut().resize(*width, *height);
+            }
+            Action::Focus(true) => self.app.handle_focus_gained(),
+            Action::Focus(false) => self.app.handle_focus_lost(),
+            Action::Wait(millis) => self.wait(Duration::from_millis(*millis)),
+            Action::NextSecond => {
+                let into = clock::system_now().duration_since(UNIX_EPOCH).unwrap();
+                let into = Duration::from_nanos(u64::from(into.subsec_nanos()));
+                self.wait(Duration::from_secs(1) - into);
+            }
+            Action::Agent { session, does } => self.agent(session, does),
+            Action::Disk { file, text } => {
+                self.writers
+                    .wrote(&self.project().join(file), text.as_deref(), None);
+                match text {
+                    Some(text) => self.write(file, text.as_bytes()),
+                    None => {
+                        let _ = fs::remove_file(self.project().join(file));
+                    }
+                }
+            }
+            Action::DiskBinary(file) => self.write(file, b"\xff\xfe\x00 not text"),
+            Action::Notify { .. } if self.muted => {}
+            Action::Notify {
+                alarm,
+                text,
+                action,
+            } => {
+                let mut notice = Notice::info("fuzz", text.clone());
+                if *alarm {
+                    notice = Notice::alarm("fuzz", text.clone());
+                }
+                match action.as_deref() {
+                    Some("review-open") => notice = notice.action("review-open"),
+                    Some(_) => notice = notice.action("reload-buffer"),
+                    None => {}
+                }
+                self.app.notify(notice);
+            }
+            Action::OpenAndClose(page) => return self.open_and_close(*page),
+        }
+        Ok(())
+    }
+
+    /// A path typed by chance must not reach the files of whoever runs
+    /// this: one that leaves the run's folder is never opened or saved.
+    fn stay_inside(&mut self) {
+        let leaves = |typed: &str| {
+            let path = Path::new(typed.trim());
+            typed.contains("..") || (path.is_absolute() && !path.starts_with(&self.root))
+        };
+        if self.app.prompt.as_ref().is_some_and(|p| leaves(&p.input)) {
+            self.app.prompt = None;
+        }
+        if self
+            .app
+            .file_selector
+            .as_ref()
+            .is_some_and(|l| leaves(&l.query))
+        {
+            self.app.file_selector = None;
+        }
+    }
+
+    fn wait(&mut self, time: Duration) {
+        self.clock.advance(time);
+        self.app.poll_replace_preview();
+    }
+
+    /// What the loop does after every event.
+    fn go_on(&mut self) {
+        // The scan runs on a thread, so its results come when they come:
+        // all of them are waited for, or no run would be the same twice.
+        while self.app.file_selector_is_scanning() {
+            self.app.poll_file_selector();
+            std::thread::yield_now();
+        }
+        self.mute();
+        if self.checks.due(clock::now()) {
+            crate::periodic_checks(&mut self.app, clock::now());
+        }
+        self.app.notices.take_desktop();
+        self.app.pending_clipboard_write = None;
+        if self.app.pending_paste {
+            self.app.apply_pending_paste();
+        }
+        if self.app.should_quit {
+            // Opened again, on the same project and history.
+            self.app = open(&self.root, &self.start);
+        }
+        self.history.keep_the_time(&self.history_dir());
+    }
+
+    fn draw(&mut self) {
+        let started = real_now();
+        self.mute();
+        self.terminal
+            .draw(|frame| crate::ui::draw(frame, &mut self.app))
+            .unwrap();
+        self.times.draw += real_now() - started;
+    }
+
+    /// Writes from outside ae. Each has its own time, or two in a row
+    /// could look like one to ae only when the disk is quick.
+    fn write(&mut self, file: &str, text: &[u8]) {
+        let path = self.project().join(file);
+        fs::write(&path, text).unwrap();
+        self.writes += 1;
+        let time = clock::system_now() + Duration::from_nanos(u64::from(self.writes));
+        File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(time))
+            .unwrap();
+    }
+
+    fn agent(&mut self, session: &str, does: &AgentStep) {
+        let nothing = serde_json::json!({});
+        match does {
+            AgentStep::SessionStart => {
+                self.hook("session-start", session, nothing);
+                // What `hook::run` does next, not in another process.
+                let history_dir = self.history_dir();
+                if ae_history::claim_daily_prune(&history_dir, ae_history::now_unix()).unwrap() {
+                    ae_history::prune(&history_dir).unwrap();
+                }
+            }
+            AgentStep::Edit { file, text } => {
+                self.begin_edit(session, file, text);
+                if let Some(edit) = self.begun.pop() {
+                    self.end_edit(edit);
+                }
+            }
+            AgentStep::BeginEdit { file, text } => self.begin_edit(session, file, text),
+            AgentStep::EndEdit => {
+                if !self.begun.is_empty() {
+                    let edit = self.begun.remove(0);
+                    self.end_edit(edit);
+                }
+            }
+            AgentStep::Stop => self.hook("stop", session, nothing),
+            AgentStep::StopFailure => {
+                let error = serde_json::json!({ "error": "rate_limit" });
+                self.hook("stop-failure", session, error);
+            }
+            AgentStep::Notification => {
+                let waits = serde_json::json!({ "notification_type": "permission_prompt" });
+                self.hook("notification", session, waits);
+            }
+            AgentStep::Interrupt(by) => {
+                self.hook("interrupt", session, serde_json::json!({ "source": by }));
+            }
+            AgentStep::SessionEnd => self.hook("session-end", session, nothing),
+        }
+    }
+
+    fn begin_edit(&mut self, session: &str, file: &str, text: &str) {
+        let id = format!("edit {}", self.writes);
+        self.tool_hook("pre-tool-use", session, &id, file);
+        let path = self.project().join(file);
+        self.writers.wrote(&path, Some(text), Some(session));
+        self.write(file, text.as_bytes());
+        self.begun.push((session.to_string(), id, file.to_string()));
+    }
+
+    fn end_edit(&mut self, (session, id, file): (String, String, String)) {
+        let pending = || ae_history::count_pending(&self.history_dir()).unwrap();
+        let before = pending();
+        self.tool_hook("post-tool-use", &session, &id, &file);
+        // Without the record from before the edit nothing proves whose it
+        // is (ADR 0009 §5): the history was deleted meanwhile, or a day
+        // went by.
+        if pending() == before {
+            self.writers.anyone_wrote(&self.project().join(&file));
+        }
+    }
+
+    fn tool_hook(&self, event: &str, session: &str, id: &str, file: &str) {
+        let tool = serde_json::json!({
+            "tool_name": "Write",
+            "tool_use_id": id,
+            "tool_input": { "file_path": self.project().join(file) },
+        });
+        self.hook(event, session, tool);
+    }
+
+    fn hook(&self, event: &str, session: &str, more: serde_json::Value) {
+        let mut payload = serde_json::json!({ "session_id": session, "cwd": self.project() });
+        let more = more.as_object().unwrap().clone();
+        payload.as_object_mut().unwrap().extend(more);
+        // A failure is only logged, as `hook::run` does; what it leaves
+        // behind is what the invariants look at.
+        let _ = crate::hook::dispatch(event, &payload.to_string(), &self.state());
+    }
+
+    fn open_and_close(&mut self, page: Page) -> Result<(), Broken> {
+        // Nobody could ask for a page from there.
+        if self.list_open() || self.line_open() {
+            return Ok(());
+        }
+        let before = invariants::Layout::of(&self.app);
+        self.app.dispatch_system_action(match page {
+            Page::Help => SystemAction::Help,
+            Page::Sponsor => SystemAction::Sponsor,
+            Page::Messages => SystemAction::ListMessages,
+            Page::Scratch => SystemAction::Scratch,
+            Page::Review => SystemAction::ReviewOpen,
+        });
+        self.draw();
+        let Some(opened) = before.opened_by_a_rule(&self.app) else {
+            return Ok(());
+        };
+        self.app.close_window_by_id(opened);
+        self.draw();
+        before.is_back(&self.app)
+    }
+}
+
+/// Opens ae as `main` does.
+fn open(root: &Path, start: &Start) -> App {
+    let project = root.join("project");
+    let config_dir = root.join("config");
+    let key_system = crate::load_key_system();
+    let loaded = ae_config::load(
+        Some(&config_dir),
+        Some(&project),
+        key_system.keymap_source(),
+    )
+    .expect("a valid configuration");
+    let document = if start.file {
+        Document::open(project.join(FILES[0])).unwrap_or_else(|_| Document::empty())
+    } else {
+        Document::empty()
+    };
+    let layout = if start.abnt {
+        Layout::QwertyAbnt
+    } else {
+        Layout::Qwerty
+    };
+    let id = ProjectId::discover(&project).unwrap();
+    let state = root.join("state");
+    let journal = crate::open_project_journal(&id, &state);
+    let start_screen = crate::wants_start_screen(start.file, &loaded.config);
+
+    let mut app = App::new(document, layout, key_system);
+    app.agents.installed = if start.stop_hook {
+        |_| vec!["PostToolUse", "Stop"]
+    } else {
+        |_| vec!["PostToolUse"]
+    };
+    app.attach_history(Arc::new(Mutex::new(journal)));
+    app.attach_config(loaded.config, Some(config_dir), Some(project));
+    app.attach_project(id, state);
+    if start_screen {
+        app.start_on_intro();
+    }
+    app.start_with_scratch();
+    app
+}
+
+/// `name` as the terminal sends it.
+fn event(name: &str) -> KeyEvent {
+    let (name, ctrl) = match name.strip_prefix("C-") {
+        Some(rest) if !rest.is_empty() => (rest, true),
+        _ => (name, false),
+    };
+    let key = name.parse().unwrap_or_else(|_| panic!("not a key: {name}"));
+    synthesize_key_event(key, ctrl)
+}
+
+/// Makes `dir` an empty folder.
+fn empty(dir: &Path) {
+    if dir.exists() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                fs::remove_dir_all(path).unwrap();
+            } else {
+                fs::remove_file(path).unwrap();
+            }
+        }
+    }
+    fs::create_dir_all(dir).unwrap();
+}

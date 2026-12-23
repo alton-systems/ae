@@ -19,3 +19,11 @@ edition = "2024"
 rust-version = "1.96"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/alton-systems/ae"
+
+# `docs/fuzzing.md`: as fast as a release, with the checks of a debug
+# build and the lines a panic came from.
+[profile.fuzz]
+inherits = "release"
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true

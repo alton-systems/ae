@@ -1,0 +1,652 @@
+//! What is always true, whatever was done. Each has a name, which a
+//! failure is known by.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use ae_history::{Author, JournalEntry, clock};
+use ae_text::Cursors;
+use serde::{Deserialize, Serialize};
+
+use super::desk::Desk;
+use super::generate::SESSIONS;
+use crate::app::{App, BufferUid, MESSAGES};
+use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
+
+pub const NO_PANIC: &str = "no-panic";
+pub const NO_HANG: &str = "no-hang";
+pub const CURSOR_INSIDE_TEXT: &str = "cursor-inside-text";
+pub const WINDOW_TREE_VALID: &str = "window-tree-valid";
+pub const ACTIVE_WINDOW_SHOWN: &str = "active-window-shown";
+pub const FLOATING_INSIDE_SCREEN: &str = "floating-inside-screen";
+pub const CLOSING_RESTORES_LAYOUT: &str = "closing-restores-layout";
+pub const NOTIFICATIONS_CHANGE_NOTHING: &str = "notifications-change-nothing";
+pub const JOURNAL_AUTHORS_KNOWN: &str = "journal-authors-known";
+pub const HISTORY_READABLE: &str = "history-readable";
+/// Not about ae: without it the others can't be trusted or shrunk.
+pub const SAME_RUN_TWICE: &str = "same-run-twice";
+
+/// An invariant that didn't hold, and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Broken {
+    pub invariant: String,
+    pub how: String,
+}
+
+pub fn broken(invariant: &str, how: impl Into<String>) -> Broken {
+    Broken {
+        invariant: invariant.to_string(),
+        how: how.into(),
+    }
+}
+
+macro_rules! ensure {
+    ($invariant:expr, $holds:expr, $($how:tt)+) => {
+        if !$holds {
+            return Err(broken($invariant, format!($($how)+)));
+        }
+    };
+}
+
+/// Every invariant that can be told from ae as it is now.
+pub fn check(desk: &mut Desk) -> Result<(), Broken> {
+    window_tree_valid(&desk.app)?;
+    active_window_shown(&desk.app)?;
+    cursors_inside_text(&desk.app)?;
+    floating_inside_screen(&desk.app)?;
+    let history_dir = desk.history_dir();
+    desk.history.check(&history_dir, &desk.writers)
+}
+
+fn cursors_inside_text(app: &App) -> Result<(), Broken> {
+    let inside = |cursors: &Cursors, buffer: usize, what: &str| {
+        let buffer = &app.buffers[buffer];
+        let len = buffer.document.len_chars();
+        for range in cursors.ranges() {
+            let last = range.position.max(range.selection_anchor.unwrap_or(0));
+            ensure!(
+                CURSOR_INSIDE_TEXT,
+                last <= len,
+                "{what} {last} in {:?}, of {len} characters",
+                app.display_name(buffer)
+            );
+        }
+        Ok(())
+    };
+    for id in every_window(app) {
+        let window = app.windows.get(id).expect("checked with the tree");
+        inside(&window.cursors, window.buffer, "a cursor at")?;
+        if let Some(placed) = &window.placed
+            && let Placement::Reused(had, view) = &placed.how
+            && let Some(buffer) = app.buffer_index_by_uid(*had)
+        {
+            inside(&view.cursors, buffer, "a cursor to give back at")?;
+        }
+    }
+    Ok(())
+}
+
+/// The windows on screen, and the scratchpad's hidden ones.
+fn every_window(app: &App) -> Vec<WindowId> {
+    let mut ids = app.arrangement.window_ids();
+    ids.extend(app.arrangement.hidden_ids());
+    ids
+}
+
+fn window_tree_valid(app: &App) -> Result<(), Broken> {
+    let ids = every_window(app);
+    let distinct: HashSet<_> = ids.iter().collect();
+    ensure!(
+        WINDOW_TREE_VALID,
+        distinct.len() == ids.len(),
+        "a window in two places: {ids:?}"
+    );
+    for id in &ids {
+        let Some(window) = app.windows.get(*id) else {
+            return Err(broken(
+                WINDOW_TREE_VALID,
+                format!("{id:?} is placed and doesn't exist"),
+            ));
+        };
+        ensure!(
+            WINDOW_TREE_VALID,
+            window.buffer < app.buffers.len(),
+            "{id:?} shows buffer {} of {}",
+            window.buffer,
+            app.buffers.len()
+        );
+    }
+    ensure!(
+        WINDOW_TREE_VALID,
+        app.windows.len() == ids.len(),
+        "{} windows, {} of them in a place",
+        app.windows.len(),
+        ids.len()
+    );
+    ratios_leave_room(&app.arrangement.tree)?;
+    let shown = FloatKind::Scratchpad { shown: true };
+    let floating = &app.arrangement.floating;
+    let shown = floating.iter().filter(|f| f.kind == shown).count();
+    ensure!(
+        WINDOW_TREE_VALID,
+        shown <= 1,
+        "{shown} of the scratchpad's windows on screen"
+    );
+    let mut held = HashSet::new();
+    for window in floating.iter().filter(|f| f.in_scratchpad()) {
+        let buffer = app.buffer_index_for(window.window);
+        ensure!(
+            WINDOW_TREE_VALID,
+            held.insert(buffer),
+            "{:?} is in the scratchpad twice",
+            app.display_name(&app.buffers[buffer])
+        );
+    }
+    if let Some(review) = &app.review {
+        let window = app.windows.get(review.window_id);
+        ensure!(
+            WINDOW_TREE_VALID,
+            window.is_some_and(|window| window.buffer == review.buffer_index),
+            "the review's window doesn't show it"
+        );
+    }
+    Ok(())
+}
+
+fn ratios_leave_room(tree: &WindowTree) -> Result<(), Broken> {
+    let WindowTree::Split {
+        ratio,
+        first,
+        second,
+        ..
+    } = tree
+    else {
+        return Ok(());
+    };
+    ensure!(
+        WINDOW_TREE_VALID,
+        (0.05..=0.95).contains(ratio),
+        "a split at {ratio}"
+    );
+    ratios_leave_room(first)?;
+    ratios_leave_room(second)
+}
+
+fn active_window_shown(app: &App) -> Result<(), Broken> {
+    let active = app.active_window;
+    ensure!(
+        ACTIVE_WINDOW_SHOWN,
+        app.arrangement.window_ids().contains(&active),
+        "{active:?} is active and not on screen"
+    );
+    ensure!(
+        ACTIVE_WINDOW_SHOWN,
+        app.zoomed.is_none_or(|zoomed| zoomed == active),
+        "{active:?} is active behind {:?}, which is zoomed",
+        app.zoomed
+    );
+    Ok(())
+}
+
+fn floating_inside_screen(app: &App) -> Result<(), Broken> {
+    let area = app.last_window_area;
+    for (id, rect) in app.arrangement.floating_rects(area, app.small_screen) {
+        ensure!(
+            FLOATING_INSIDE_SCREEN,
+            rect.intersection(area) == rect && rect.is_empty() == area.is_empty(),
+            "{id:?} is at {rect}, the windows at {area}"
+        );
+    }
+    Ok(())
+}
+
+/// Where everything is, to compare after a page opened and closed.
+#[derive(Debug, PartialEq)]
+pub struct Layout {
+    /// The splits, the side columns, and what floats: without the
+    /// scratchpad's order and which of it shows, which a page that opens
+    /// there changes for good.
+    arrangement: Arrangement,
+    floating: BTreeSet<WindowId>,
+    active: WindowId,
+    /// What each window shows, and its cursors.
+    windows: BTreeMap<WindowId, (BufferUid, Cursors)>,
+    placed: BTreeSet<WindowId>,
+    in_scratchpad: Option<WindowId>,
+    review: bool,
+}
+
+impl Layout {
+    pub fn of(app: &App) -> Self {
+        let ids = every_window(app);
+        let window = |id: &WindowId| app.windows.get(*id).unwrap();
+        let mut arrangement = app.arrangement.clone();
+        arrangement.floating.clear();
+        Layout {
+            arrangement,
+            floating: app.arrangement.floating.iter().map(|f| f.window).collect(),
+            active: app.active_window,
+            windows: ids
+                .iter()
+                .map(|id| {
+                    let window = window(id);
+                    let uid = app.buffers[window.buffer].uid;
+                    (*id, (uid, window.cursors.clone()))
+                })
+                .collect(),
+            placed: ids
+                .iter()
+                .copied()
+                .filter(|id| window(id).placed.is_some())
+                .collect(),
+            in_scratchpad: app.shown_in_scratchpad(),
+            review: app.review.is_some(),
+        }
+    }
+
+    /// The window a rule made or borrowed since. Not one it had already:
+    /// closing that goes back to before this layout. Nor anything while a
+    /// review is open, which the page may have ended; or when it took the
+    /// place of another in the scratchpad, which stays hidden (ADR 0026
+    /// §4: one at a time).
+    pub fn opened_by_a_rule(&self, app: &App) -> Option<WindowId> {
+        let mut hidden = app.arrangement.hidden_ids();
+        if self.review || hidden.any(|id| self.in_scratchpad == Some(id)) {
+            return None;
+        }
+        every_window(app)
+            .into_iter()
+            .filter(|id| !self.placed.contains(id))
+            .find(|id| app.windows.get(*id).unwrap().placed.is_some())
+    }
+
+    pub fn is_back(&self, app: &App) -> Result<(), Broken> {
+        let now = Layout::of(app);
+        let same = |what: &str, same: bool, before: String, after: String| {
+            ensure!(
+                CLOSING_RESTORES_LAYOUT,
+                same,
+                "{what} was {before} and is {after}"
+            );
+            Ok(())
+        };
+        let tiled = |layout: &Layout| format!("{:?}", layout.arrangement);
+        same(
+            "the layout",
+            self.arrangement == now.arrangement,
+            tiled(self),
+            tiled(&now),
+        )?;
+        let floating = |layout: &Layout| format!("{:?}", layout.floating);
+        same(
+            "what floats",
+            self.floating == now.floating,
+            floating(self),
+            floating(&now),
+        )?;
+        let active = |layout: &Layout| format!("{:?}", layout.active);
+        same(
+            "the active window",
+            self.active == now.active,
+            active(self),
+            active(&now),
+        )?;
+        let windows = |layout: &Layout| format!("{:?}", layout.windows);
+        same(
+            "a window",
+            self.windows == now.windows,
+            windows(self),
+            windows(&now),
+        )
+    }
+}
+
+/// Everything a key can change, by name, to compare a run that hears
+/// notifications with one that doesn't. `None` from the time
+/// `*messages*` is there: it lists them.
+pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
+    let app = &desk.app;
+    let special = |name| {
+        app.buffers
+            .iter()
+            .any(|b| b.special.as_deref() == Some(name))
+    };
+    if special(MESSAGES) {
+        return None;
+    }
+    let texts: Vec<_> = app
+        .buffers
+        .iter()
+        .map(|b| {
+            (
+                app.display_name(b),
+                b.document.full_text(),
+                b.document.is_modified(),
+            )
+        })
+        .collect();
+    let windows: Vec<_> = every_window(app)
+        .into_iter()
+        .map(|id| {
+            let window = app.windows.get(id).unwrap();
+            (
+                id,
+                window.buffer,
+                &window.cursors,
+                window.scroll,
+                window.scroll_left,
+            )
+        })
+        .map(|window| format!("{window:?}"))
+        .collect();
+    let list = (
+        app.overlay
+            .as_ref()
+            .map(|overlay| (&overlay.title, overlay.scroll)),
+        app.palette
+            .as_ref()
+            .map(|palette| (&palette.query, palette.selected)),
+        app.file_selector
+            .as_ref()
+            .map(|list| (&list.query, list.selected)),
+        app.pick_list
+            .as_ref()
+            .map(|list| (list.kind, &list.query, list.selected)),
+        app.checkpoint_picker
+            .as_ref()
+            .map(|list| (&list.query, list.selected)),
+    );
+    let line = (
+        app.command_line
+            .as_ref()
+            .map(|line| format!("{:?}", line.mode())),
+        app.prompt
+            .as_ref()
+            .map(|prompt| (prompt.kind, &prompt.input)),
+        app.replace_prompt
+            .as_ref()
+            .map(|prompt| (&prompt.search, &prompt.replacement)),
+    );
+    // The one answer that is about the notifications themselves.
+    let none = app.catalog.get("notice-none");
+    // Without the name of a temporary file, which is never the same.
+    let says = app.status_message().filter(|message| *message != none);
+    let says = says.map(|message| message.split(" at path ").next());
+    Some(vec![
+        ("the texts", format!("{texts:?}")),
+        ("the windows", format!("{windows:?}")),
+        (
+            "the layout",
+            format!("{:?} {:?}", app.arrangement, app.zoomed),
+        ),
+        ("the active window", format!("{:?}", app.active_window)),
+        (
+            "the mode",
+            format!("{:?} {:?}", app.modal.state(), app.modal.pending_sequence()),
+        ),
+        ("the list", format!("{list:?}")),
+        ("the line", format!("{line:?}")),
+        ("the clipboard", app.clipboard.clone()),
+        ("the message", format!("{says:?}")),
+    ])
+}
+
+/// Who put each line in the project's files from outside ae: every
+/// session, or `None` for nobody ae knows. Those lines are all different.
+#[derive(Debug, Default)]
+pub struct Writers {
+    of: HashMap<String, HashSet<Option<String>>>,
+    /// The files somebody ae doesn't know wrote, and ae hasn't read since.
+    /// It sees that change and an agent's next one as a single one, by
+    /// nobody it knows.
+    unread: HashSet<PathBuf>,
+}
+
+impl Writers {
+    /// `who` is about to leave `text` in the file at `path`.
+    pub fn wrote(&mut self, path: &Path, text: Option<&str>, who: Option<&str>) {
+        let before = fs::read_to_string(path).unwrap_or_default();
+        let before: HashSet<_> = before.lines().collect();
+        for line in text.unwrap_or_default().lines() {
+            if line.contains(" wrote <") && !before.contains(line) {
+                let writers = self.of.entry(line.to_string()).or_default();
+                writers.insert(who.map(str::to_string));
+            }
+        }
+        if who.is_none() {
+            self.anyone_wrote(path);
+            self.unread.insert(path.to_path_buf());
+        } else if self.unread.contains(path) {
+            for line in text.unwrap_or_default().lines() {
+                if let Some(writers) = self.of.get_mut(line) {
+                    writers.insert(None);
+                }
+            }
+        }
+    }
+
+    /// Forgets the unread files ae has read by now, or doesn't have open.
+    pub fn settle(&mut self, app: &App) {
+        self.unread.retain(|path| {
+            let on_disk = fs::read_to_string(path).unwrap_or_default();
+            let mut open = app.buffers.iter().map(|buffer| &buffer.document);
+            open.any(|document| {
+                document.path() == Some(path.as_path()) && document.full_text() != on_disk
+            })
+        });
+    }
+
+    /// Nothing tells any more who wrote what is in the file at `path`.
+    pub fn anyone_wrote(&mut self, path: &Path) {
+        for line in fs::read_to_string(path).unwrap_or_default().lines() {
+            if let Some(writers) = self.of.get_mut(line) {
+                writers.insert(None);
+            }
+        }
+    }
+
+    fn check(&self, entry: &JournalEntry) -> Result<(), Broken> {
+        let who = match &entry.author {
+            Author::User => return Ok(()),
+            Author::Ai { agent, session } => {
+                ensure!(
+                    JOURNAL_AUTHORS_KNOWN,
+                    agent == "claude-code" && SESSIONS.contains(&session.as_str()),
+                    "an edit by {agent}, session {session:?}"
+                );
+                Some(session.clone())
+            }
+            Author::External => None,
+            Author::Extension { name } => {
+                ensure!(
+                    JOURNAL_AUTHORS_KNOWN,
+                    !name.is_empty(),
+                    "an edit by an extension with no name"
+                );
+                return Ok(());
+            }
+        };
+        let removed: HashSet<_> = entry.removed.lines().collect();
+        for line in entry
+            .inserted
+            .lines()
+            .filter(|line| !removed.contains(line))
+        {
+            if let Some(writers) = self.of.get(line) {
+                ensure!(
+                    JOURNAL_AUTHORS_KNOWN,
+                    writers.contains(&who),
+                    "{line:?} is in the journal as an edit by {who:?} ({})",
+                    entry.command
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The history's files, read again only when they change.
+#[derive(Debug, Default)]
+pub struct HistoryWatch {
+    seen: HashMap<PathBuf, (SystemTime, u64)>,
+    /// The journal as last read.
+    journal: String,
+    /// The files that have the clock's own time already.
+    timed: HashSet<PathBuf>,
+}
+
+impl HistoryWatch {
+    /// Gives the new files whose age the history looks at the time of the
+    /// run's clock: the disk gave them the real one.
+    pub fn keep_the_time(&mut self, history_dir: &Path) {
+        for dir in ["objects", "hook_pending"] {
+            let dir = history_dir.join(dir);
+            // Asked before the files are read: a later one shows again.
+            if !self.changed(&dir) {
+                continue;
+            }
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if !self.timed.contains(&path)
+                    && let Ok(file) = fs::File::options().write(true).open(&path)
+                {
+                    let _ = file.set_modified(clock::system_now());
+                    self.timed.insert(path);
+                }
+            }
+        }
+    }
+
+    fn changed(&mut self, path: &Path) -> bool {
+        let Ok(metadata) = fs::metadata(path) else {
+            return self.seen.remove(path).is_some();
+        };
+        let now = (metadata.modified().unwrap(), metadata.len());
+        self.seen.insert(path.to_path_buf(), now) != Some(now)
+    }
+
+    fn check(&mut self, history_dir: &Path, writers: &Writers) -> Result<(), Broken> {
+        self.check_journal(history_dir, writers)?;
+        let lines =
+            |path: &Path| -> usize { fs::read_to_string(path).unwrap_or_default().lines().count() };
+        let events = ae_history::agent_events_path(history_dir);
+        if self.changed(&events) {
+            read_whole(
+                "the agents' events",
+                ae_history::read_agent_events(history_dir),
+                lines(&events),
+            )?;
+        }
+        let marks = ae_history::review_marks_path(history_dir);
+        if self.changed(&marks) {
+            read_whole(
+                "the review's marks",
+                ae_history::read_marks(history_dir),
+                lines(&marks),
+            )?;
+        }
+        let reviews = ae_history::reviews_log_path(history_dir);
+        if self.changed(&reviews) {
+            read_whole(
+                "the reviews",
+                ae_history::read_log_entries(history_dir),
+                lines(&reviews),
+            )?;
+        }
+        let dirs = [
+            "checkpoints",
+            "originals",
+            "last_saves",
+            "hook_pending",
+            "objects",
+        ];
+        // All of them: each has to be asked.
+        let changed = dirs.map(|dir| self.changed(&history_dir.join(dir)));
+        if changed.contains(&true) {
+            check_records(history_dir)?;
+        }
+        let prune = history_dir.join("last_prune.json");
+        ensure!(
+            HISTORY_READABLE,
+            !self.changed(&prune)
+                || !prune.exists()
+                || ae_history::last_prune(history_dir).is_some(),
+            "the last pruning's record doesn't read"
+        );
+        Ok(())
+    }
+
+    fn check_journal(&mut self, history_dir: &Path, writers: &Writers) -> Result<(), Broken> {
+        let path = ae_history::journal_path(history_dir);
+        if !self.changed(&path) {
+            return Ok(());
+        }
+        let text = fs::read_to_string(&path)
+            .map_err(|err| broken(HISTORY_READABLE, format!("the journal: {err}")))?;
+        ensure!(
+            HISTORY_READABLE,
+            text.is_empty() || text.ends_with('\n'),
+            "the journal ends in half a line"
+        );
+        // Pruning writes it again without some of what was read already.
+        let new = text.strip_prefix(self.journal.as_str());
+        for line in new.unwrap_or(&text).lines() {
+            let entry: JournalEntry = serde_json::from_str(line)
+                .map_err(|err| broken(HISTORY_READABLE, format!("{err} in the journal: {line}")))?;
+            if new.is_some() {
+                writers.check(&entry)?;
+            }
+        }
+        self.journal = text;
+        Ok(())
+    }
+}
+
+/// Every line of a file whose reader leaves out the ones it can't read.
+fn read_whole<T>(what: &str, read: std::io::Result<Vec<T>>, lines: usize) -> Result<(), Broken> {
+    let read = read.map_err(|err| broken(HISTORY_READABLE, format!("{what}: {err}")))?;
+    ensure!(
+        HISTORY_READABLE,
+        read.len() == lines,
+        "{what}: {} of {lines} lines read",
+        read.len()
+    );
+    Ok(())
+}
+
+/// Every record reads, and every text one points to is there.
+fn check_records(history_dir: &Path) -> Result<(), Broken> {
+    let unread =
+        |what: &str, err: std::io::Error| broken(HISTORY_READABLE, format!("{what}: {err}"));
+    let mut texts = Vec::new();
+    for checkpoint in
+        ae_history::list_checkpoints(history_dir).map_err(|err| unread("the checkpoints", err))?
+    {
+        let what = format!("checkpoint {:?}", checkpoint.name);
+        texts.extend(
+            checkpoint
+                .files
+                .into_iter()
+                .filter_map(|f| Some((what.clone(), f.content_hash?))),
+        );
+    }
+    let originals =
+        ae_history::list_tracked(history_dir).map_err(|err| unread("the originals", err))?;
+    texts.extend(
+        originals
+            .into_iter()
+            .filter_map(|o| Some((format!("the original of {}", o.path), o.content_hash?))),
+    );
+    ae_history::list_last_saves(history_dir).map_err(|err| unread("the last saves", err))?;
+    for (what, hash) in texts {
+        let object = history_dir.join("objects").join(&hash);
+        ensure!(
+            HISTORY_READABLE,
+            object.exists(),
+            "{what} has no text: {hash}"
+        );
+    }
+    Ok(())
+}
