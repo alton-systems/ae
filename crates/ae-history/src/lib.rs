@@ -38,6 +38,7 @@ mod originals;
 mod path;
 mod permissions;
 mod project;
+mod pruning;
 mod restore;
 mod review;
 mod time;
@@ -53,8 +54,8 @@ pub use checkpoint::{
     CheckpointFile, CheckpointManifest, CreatedCheckpoint, ExcludedFile, ExcludedReason,
     FileChange, FileDiff, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE, MAX_TOTAL_SIZE_BYTES,
     PruneReport, TextHunk, create as create_checkpoint, create_session_start, diff,
-    diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints, prune,
-    prune_with_limits, read_object, session_start_exists, text_hunks, text_hunks_within,
+    diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
+    read_object, session_start_exists, text_hunks, text_hunks_within,
 };
 pub use error::HistoryError;
 pub use evidence::Evidence;
@@ -82,6 +83,7 @@ pub use permissions::{
     record_decision as record_permission_decision,
 };
 pub use project::{ProjectId, delete_project_history, state_home};
+pub use pruning::prune;
 pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{
     HunkOrigin, JournalGroupSummary, ReviewDecision, ReviewLogEntry, ReviewMark, attribute_hunk,
