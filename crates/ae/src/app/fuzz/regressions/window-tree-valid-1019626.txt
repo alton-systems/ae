@@ -1,0 +1,35 @@
+# window-tree-valid (seed 1019626)
+#   the review's window doesn't show it
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":"scratchpad_width = 100\nscratchpad_height = 100\n[[window_rule]]\nkind = \"page\"\nopen = \"float\"\nwidth = 20\nheight = 20\n[[window_rule]]\nbuffer = \"*review*\"\nopen = \"float\"\n"}
+{"agent":{"session":"two","does":"session-start"}}
+{"key":"@"}
+{"key":"h"}
+{"open-and-close":"help"}
+{"key":">"}
+{"key":"c"}
+{"key":"l"}
+{"key":"o"}
+{"key":"s"}
+{"key":"e"}
+{"key":"-"}
+{"key":"b"}
+{"key":"u"}
+{"key":"f"}
+{"key":"f"}
+{"key":"e"}
+{"key":"r"}
+{"key":"RET"}
+{"key":">"}
+{"key":"c"}
+{"key":"l"}
+{"key":"o"}
+{"key":"s"}
+{"key":"e"}
+{"key":"-"}
+{"key":"b"}
+{"key":"u"}
+{"key":"f"}
+{"key":"f"}
+{"key":"e"}
+{"key":"r"}
+{"key":"RET"}

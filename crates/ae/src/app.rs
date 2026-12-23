@@ -5505,6 +5505,12 @@ impl App {
     /// Closes the buffer at `removed`, whichever windows show it.
     /// `again` is what to do again to confirm, for the question.
     fn close_buffer_at(&mut self, removed: usize, again: String) {
+        // Another window may show the review's buffer too.
+        let review = self.review.as_ref();
+        if review.is_some_and(|session| session.buffer_index == removed) {
+            self.close_review();
+            return;
+        }
         let buffer = &self.buffers[removed];
         let uid = buffer.uid;
         if buffer.has_unsaved_changes() && self.close_confirm_pending != Some(uid) {
