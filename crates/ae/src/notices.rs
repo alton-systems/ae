@@ -192,6 +192,12 @@ impl Notices {
         );
     }
 
+    /// Something done on its own that nobody needs to be told: a line in
+    /// the record, already read.
+    pub fn note(&mut self, source: &str, text: String, clock: String) {
+        self.push(Notice::info(source, text), clock, true);
+    }
+
     fn push(&mut self, notice: Notice, clock: String, read: bool) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
