@@ -504,6 +504,10 @@ fn post_tool_use(input: &str, state_home: &Path) -> Result<(), String> {
         .filter(|p| p.file == file);
 
     let author = match pending {
+        // Nothing changed: the last save is still whose it was.
+        Some(pending) if pending.content_hash == ae_history::hash_content(&current) => {
+            return Ok(());
+        }
         Some(pending) => {
             record_confirmed_edit(
                 &history_dir,
