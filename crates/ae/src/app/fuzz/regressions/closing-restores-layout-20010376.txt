@@ -1,0 +1,11 @@
+# closing-restores-layout (seed 20010376)
+#   a window was {WindowId(0): (BufferUid(38240), Cursors { ranges: [Cursor { position: 301, selection_anchor: None }], primary: 0 })} and is {WindowId(0): (BufferUid(38240), Cursors { ranges: [Cursor { position: 367, selection_anchor: None }], primary: 0 })}
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"open-and-close":"sponsor"}
+{"key":"M-b"}
+{"key":"<pagedown>"}
+{"agent":{"session":"one","does":"session-start"}}
+{"key":"<f1>"}
+{"open-and-close":"sponsor"}
+{"key":"<up>"}
+{"open-and-close":"review"}
