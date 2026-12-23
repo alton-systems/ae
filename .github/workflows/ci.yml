@@ -80,6 +80,20 @@ jobs:
       - name: ashilla is MPL-2.0, the rest GPL-3.0-or-later
         run: python3 .github/scripts/check-spdx.py
 
+  # The DCO (CONTRIBUTING.md): every commit of a pull request carries
+  # Signed-off-by. Only the pull request's own commits, so the older
+  # ones in main without it don't matter. The checkout is GitHub's test
+  # merge: main is its first parent, the pull request its second.
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: every commit is signed off
+        run: python3 .github/scripts/check-signoff.py "HEAD^1..HEAD^2"
+
   msrv:
     runs-on: ubuntu-latest
     steps:

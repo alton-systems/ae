@@ -166,4 +166,7 @@ beyond the core is meant to become a package. From now on:
   repository gets retranslated just to match.
 - Before every commit, check the diff for new Portuguese comments or
   test names.
+- Every commit is signed off (`git commit -s`, the DCO in
+  `CONTRIBUTING.md`). CI refuses a pull request with one that isn't
+  (`.github/scripts/check-signoff.py`).
 - Manter este arquivo atualizado quando uma regra ou decisão mudar.

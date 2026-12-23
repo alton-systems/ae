@@ -29,6 +29,9 @@ Signed-off-by: Seu Nome <seu-email@exemplo.com>
 (`git config user.name`/`user.email`), nunca um pseudônimo nem um
 e-mail que não seja seu. Um commit sem essa linha não é aceito.
 
+CI checks it on every pull request (`.github/scripts/check-signoff.py`).
+To sign commits already made: `git rebase --signoff origin/main`.
+
 Ao assinar, você certifica o **Developer Certificate of Origin,
 versão 1.1**:
 
