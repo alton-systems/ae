@@ -883,3 +883,22 @@ fn trava_ocupada_sai_com_codigo_0_rapido_e_sem_escrever_nada() {
         "nada deveria ter sido escrito com a trava presa"
     );
 }
+
+/// An edit that leaves the file as it was isn't a save by the agent: the
+/// text goes on being whoever's it was.
+#[test]
+fn an_edit_that_changes_nothing_leaves_the_last_save_to_its_author() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("a.txt"), "yours\n").unwrap();
+    let file = canonical_file(project.path(), "a.txt");
+    let history_dir = history_dir_for(project.path(), state.path());
+    ae_history::record_last_save(&history_dir, &file, b"yours\n", Author::User).unwrap();
+
+    let payload = tool_use_payload(project.path(), "Write", "t1", "a.txt");
+    for event in ["pre-tool-use", "post-tool-use"] {
+        run_hook(event, project.path(), state.path(), &payload);
+    }
+    let last = ae_history::get_last_save(&history_dir, &file).unwrap();
+    assert_eq!(last.unwrap().author, Author::User);
+}

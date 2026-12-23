@@ -1,0 +1,42 @@
+# journal-authors-known (seed 9018084)
+#   "agent one wrote <6>" is in the journal as an edit by Some("two") (redo)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":">"}
+{"key":"f"}
+{"key":"o"}
+{"key":"c"}
+{"key":"u"}
+{"key":"s"}
+{"key":"-"}
+{"key":"w"}
+{"key":"i"}
+{"key":"n"}
+{"key":"d"}
+{"key":"o"}
+{"key":"w"}
+{"key":"-"}
+{"key":"6"}
+{"key":"RET"}
+{"agent":{"session":"one","does":{"begin-edit":{"file":"a.txt","text":"agent one wrote <6>"}}}}
+{"key":">"}
+{"key":"c"}
+{"key":"h"}
+{"key":"e"}
+{"key":"c"}
+{"key":"k"}
+{"key":"p"}
+{"key":"o"}
+{"key":"i"}
+{"key":"n"}
+{"key":"t"}
+{"key":"-"}
+{"key":"n"}
+{"key":"e"}
+{"key":"w"}
+{"key":"SPC"}
+{"key":"RET"}
+{"agent":{"session":"two","does":{"edit":{"file":"a.txt","text":"agent one wrote <6>"}}}}
+{"open-and-close":"messages"}
+{"key":"u"}
+{"key":"!"}
+{"key":"u"}
