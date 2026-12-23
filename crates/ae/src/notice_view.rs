@@ -407,6 +407,17 @@ mod tests {
     }
 
     #[test]
+    fn over_a_floating_window() {
+        let mut screen = Screen::new();
+        screen.app.run_command("scratch");
+        for _ in 0..6 {
+            screen.app.press_keys("M-+"); // under the corner
+        }
+        screen.agent();
+        insta::assert_snapshot!(screen.draw(100, 24));
+    }
+
+    #[test]
     fn a_small_terminal_has_a_line_when_the_echo_area_is_free() {
         let mut screen = Screen::new();
         screen.agent();

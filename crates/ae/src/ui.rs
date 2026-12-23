@@ -4696,4 +4696,84 @@ mod tests {
         );
         assert_eq!(part(&[area]), None);
     }
+
+    /// ae with `/ ;` and *scratch*, on some Ashilla, over the splits.
+    fn app_with_the_scratchpad() -> App {
+        let mut document = Document::empty();
+        let text: String = (1..=40)
+            .map(|n| format!("line {n:02} {}\n", "of the text ".repeat(4)))
+            .collect();
+        document.replace_all(&mut ae_text::Cursor::at_start(), &text);
+        let mut app = App::with_layout(document, Layout::Qwerty);
+        app.set_last_window_area(Rect::new(0, 0, 80, 23));
+        app.press_keys("/ ;");
+        app.run_command("scratch");
+        app.press_keys("RET ( + SPC 1 SPC 2 ) M-SPC");
+        app
+    }
+
+    /// Where the terminal's cursor is, if anywhere: it stays at the
+    /// origin, which no window's text uses, when nothing places it.
+    fn terminal_cursor(app: &mut App, width: u16, height: u16) -> Option<Position> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
+        terminal.draw(|frame| draw(frame, app)).expect("draw");
+        let position = terminal.get_cursor_position().expect("a position");
+        (position != Position::ORIGIN).then_some(position)
+    }
+
+    #[test]
+    fn screens_with_the_scratchpad() {
+        let mut app = app_with_the_scratchpad();
+        let mut screen = |name: &str, keys: &str, (width, height)| {
+            app.press_keys(keys);
+            insta::assert_snapshot!(name, render_to_string(&mut app, width, height));
+        };
+        screen("scratchpad_over_splits", "", (80, 24));
+        // Inactive; then the numbers: one that is half covered moves.
+        screen("scratchpad_inactive", "M-j", (80, 24));
+        screen("scratchpad_numbers", "#", (80, 24));
+        screen("scratchpad_zoomed", "3 # RET", (80, 24));
+        // Under 60 columns or 15 rows, all of the windows' area.
+        screen("scratchpad_small", "# RET", (59, 24));
+        screen("scratchpad_under_a_list", "* b", (80, 24));
+        screen("scratchpad_hidden", "ESC # s", (80, 24));
+    }
+
+    #[test]
+    fn a_floating_window_is_dimmed_like_any_other_when_inactive() {
+        let mut app = app_with_the_scratchpad();
+        let mut cells = |keys: &str| {
+            app.press_keys(keys);
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("test terminal");
+            terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
+            let buffer = terminal.backend().buffer();
+            let outer = Rect::new(16, 5, 48, 13);
+            assert_eq!(buffer[(outer.x, outer.y)].symbol(), "╭");
+            let status = &buffer[(outer.x + 1, outer.bottom() - 2)];
+            (buffer[(outer.x, outer.y)].style(), status.style())
+        };
+        let active = cells("");
+        let inactive = cells("M-j");
+        assert_ne!(active.0, inactive.0, "the border");
+        assert!(active.1.add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(inactive.1.bg, Some(INACTIVE_BG));
+    }
+
+    #[test]
+    fn the_cursor_is_in_the_active_window_and_never_over_what_covers_it() {
+        let mut app = app_with_the_scratchpad();
+        let boxed = Rect::new(16, 5, 48, 13);
+        let cursor = terminal_cursor(&mut app, 80, 24);
+        assert!(cursor.is_some_and(|cursor| boxed.contains(cursor)));
+
+        // The split on the left has its cursor in the corner, in sight.
+        app.press_keys("M-j");
+        let cursor = terminal_cursor(&mut app, 80, 24);
+        assert!(cursor.is_some_and(|cursor| !boxed.contains(cursor)));
+        // Then under the box, and in sight again once that hides.
+        app.press_keys("k k k k k k k k w ; w ; w ; w ; w ; w ;");
+        assert_eq!(terminal_cursor(&mut app, 80, 24), None);
+        app.press_keys("# s # s");
+        assert!(terminal_cursor(&mut app, 80, 24).is_some());
+    }
 }

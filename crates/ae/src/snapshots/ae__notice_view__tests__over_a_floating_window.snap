@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/notice_view.rs
+expression: "screen.draw(100, 24)"
+---
+ 1 line 01 of the text of the text of the text of the t╭ ● claude-code ───────────────────── 14:32 ╮
+ 2 li╭─ *scratch* ─────────────────────────────────────│ 4 files changed, 6 hunks · @ h            │
+ 3 li│1 ;; scratch: Ashilla that isn't saved. Type an e╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+ 4 li│2                                                                                       │
+ 5 li│                                                                                        │
+ 6 li│                                                                                        │
+ 7 li│                                                                                        │
+ 8 li│                                                                                        │
+ 9 li│                                                                                        │
+10 li│                                                                                        │
+11 li│                                                                                        │
+12 li│                                                                                        │
+13 li│                                                                                        │
+14 li│                                                                                        │
+15 li│                                                                                        │
+16 li│                                                                                        │
+17 li│                                                                                        │
+18 li│                                                                                        │
+19 li│                                                                                        │
+20 li│[V] *scratch*                                                                        2:1│
+21 li╰────────────────────────────────────────────────────────────────────────────────────────╯
+22 line 22 of the text of the text of the text of the text of the text of the text of the text
+[no name] [+]                                                                                    1:1

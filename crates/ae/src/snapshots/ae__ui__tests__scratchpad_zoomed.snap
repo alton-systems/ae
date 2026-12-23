@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, width, height)"
+---
+1 ;; scratch: Ashilla that isn't saved. Type an expression and press , ,        
+2 (+ 1 2)                                                                       
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+[V] *scratch* [zoom]                                                         2:8
