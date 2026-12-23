@@ -656,3 +656,13 @@ does:
   it. Nothing records that a session ended, so "current" is the last
   session to start and the last one to change a file, which differ when
   an older session is resumed or two run at once.
+- **The text of an edit going on is kept.** The hook's `pre-tool-use`
+  leaves the "before" in `objects/` and points to it from
+  `hook_pending/` (docs/decisions/0009-integracao-por-observacao.md
+  §5); without it the agent's edit went unrecorded.
+- **An unused text less than an hour old is never deleted**, like
+  `git gc`'s prune expiry: whoever stored it may be about to point to
+  it. Storing a text that is already there starts its hour again. Texts
+  kept only by this don't count towards the size limit, or a busy hour
+  would cost every automatic checkpoint its place; `objects/` can
+  therefore be over the limit until the next pruning after they expire.
