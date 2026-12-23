@@ -55,6 +55,18 @@ shrunk for up to 20 seconds and written to
 A step that never ends is written whole: nothing can stop it to try
 again.
 
+## Every night
+
+`.github/workflows/fuzz.yml` runs it for 30 minutes with new seeds, on
+`main`. For each thing that breaks it opens an issue with the invariant,
+the seed, the commit and the shrunk sequence, or comments on the open
+issue with the same title (`.github/scripts/report-fuzz.py`; `--dry-run`
+prints what it would open for the new files here). If the build or the
+fuzzer itself fails there is no case, only the red run.
+
+A seed makes the same run only on the same commit; the sequence replays
+on any.
+
 ## When it finds something
 
 `cargo test` replays every file in `regressions/`
