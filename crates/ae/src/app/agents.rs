@@ -126,8 +126,22 @@ impl App {
                 );
                 self.notify(Notice::alarm(event.agent, text).by_ai().about(about));
             }
-            // You are there: you did it.
-            AgentEventKind::Interrupt => {}
+            AgentEventKind::Interrupt => {
+                let who = match event.by.as_deref() {
+                    // You are there: you did it.
+                    None | Some("user") => return,
+                    Some("session") => tr!(self.catalog, "agent-stopped-by-session"),
+                    Some("system") => tr!(self.catalog, "agent-stopped-by-hook"),
+                    Some(other) => other.to_string(),
+                };
+                let text = tr!(
+                    self.catalog,
+                    "agent-stopped-by",
+                    "agent" => event.agent.as_str(),
+                    "who" => who
+                );
+                self.notify(Notice::info(event.agent, text).by_ai().about(about));
+            }
             _ => {}
         }
     }
@@ -412,6 +426,25 @@ mod tests {
         desk.edit_at(20, "other session", "/d");
         desk.event_at(21, "s", AgentEventKind::Stop);
         assert_eq!(desk.shown(), [info("1 file changed")]);
+    }
+
+    #[test]
+    fn a_turn_someone_else_stopped_says_who() {
+        let mut desk = Desk::new();
+        for (source, who) in [
+            ("session", "another session"),
+            ("system", "a hook"),
+            ("gremlin", "gremlin"),
+        ] {
+            let by = serde_json::json!({ "source": source, "reason": "stop" });
+            desk.hook("interrupt", "s", by);
+            let text = format!("claude-code was stopped by {who}");
+            assert_eq!(desk.shown(), [info(&text)]);
+        }
+        desk.app.dismiss_notifications();
+        desk.hook("interrupt", "s", serde_json::json!({ "source": "user" }));
+        desk.plain_hook("interrupt", "s");
+        assert_eq!(desk.shown(), [], "you, or nobody said");
     }
 
     #[test]
