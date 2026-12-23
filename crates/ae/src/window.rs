@@ -547,7 +547,24 @@ pub enum FloatKind {
     Scratchpad { shown: bool },
 }
 
+/// The size a floating window may have, and how much of it one press
+/// changes, in percent of the windows' area.
+const FLOATING_SIZE: std::ops::RangeInclusive<u8> = 20..=100;
+const FLOATING_STEP: u8 = 5;
+
 impl Floating {
+    /// One step wider and taller, or narrower and shorter.
+    pub fn resize(&mut self, grow: bool) {
+        for size in [&mut self.width, &mut self.height] {
+            let resized = if grow {
+                size.saturating_add(FLOATING_STEP)
+            } else {
+                size.saturating_sub(FLOATING_STEP)
+            };
+            *size = resized.clamp(*FLOATING_SIZE.start(), *FLOATING_SIZE.end());
+        }
+    }
+
     pub fn in_scratchpad(&self) -> bool {
         matches!(self.kind, FloatKind::Scratchpad { .. })
     }

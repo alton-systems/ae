@@ -527,6 +527,7 @@ closes its window there too.
 | `# q j` `;` `k` `l` | close the window that way, by the same measure |
 | `# 1`–`# 9`, `# q 1`–`9` | floating windows on screen are numbered after the others |
 | `# Enter` | zooms it, as any window |
+| `# +` / `# -` | grow / shrink its width and height, 5 points of the windows' area each, between 20 and 100 |
 | `# =` | equalizes the splits, as always |
 | `/` and a direction, `# /`, `# q !` | refused, with a message |
 

@@ -1571,9 +1571,13 @@ impl App {
     }
 
     /// `grow-window`/`shrink-window` — grows/shrinks the active
-    /// window's share of its nearest enclosing split (`# +`/`# -`,
-    /// `Alt++`/`Alt+-`).
+    /// window's share of its nearest enclosing split, or a floating
+    /// window's own width and height (`# +`/`# -`, `Alt++`/`Alt+-`).
     fn resize_active_window(&mut self, grow: bool) {
+        if let Some(floating) = self.arrangement.floating_mut(self.active_window) {
+            floating.resize(grow);
+            return;
+        }
         if self.refuse_outside_the_splits() {
             return;
         }
