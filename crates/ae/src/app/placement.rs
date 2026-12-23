@@ -201,15 +201,18 @@ impl App {
     }
 
     /// Where focus goes when `window` closes: back to where you came
-    /// from if a rule opened it, else the first of the splits. Asked
-    /// before it closes.
+    /// from if it floats or a rule opened it, else the first of the
+    /// splits. Asked before it closes.
     pub(super) fn focus_after(&self, window: WindowId) -> Option<WindowId> {
+        if let Some(floating) = self.arrangement.floating(window) {
+            return Some(floating.origin);
+        }
         let placed = self.windows.get(window)?.placed.as_ref()?;
         Some(placed.origin).filter(|origin| *origin != window)
     }
 
     /// `window` closed while it had the focus: goes to `back`
-    /// ([`Self::focus_after`]) if it is still there.
+    /// ([`Self::focus_after`]) if it is still on screen.
     pub(super) fn focus_back(&mut self, back: Option<WindowId>) {
         let target = back
             .filter(|window| self.arrangement.window_ids().contains(window))
@@ -293,8 +296,8 @@ impl App {
     }
 
     /// The window a rule's split divides: the active one or, from a side
-    /// column, the last of the splits you were in.
-    fn window_to_split(&self) -> WindowId {
+    /// column or a floating window, the last of the splits you were in.
+    pub(super) fn window_to_split(&self) -> WindowId {
         [self.active_window, self.last_tree_window]
             .into_iter()
             .find(|window| self.arrangement.in_tree(*window))
