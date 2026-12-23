@@ -1,0 +1,10 @@
+# journal-authors-known (seed 1798059610862)
+#   " wrote <" is in the journal as an edit by Some("two") (hook-edit)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"disk":{"file":"a.txt","text":" wrote <"}}
+{"wait":140400000}
+{"disk":{"file":"a.txt","text":""}}
+{"agent":{"session":"two","does":{"begin-edit":{"file":"a.txt","text":"a"}}}}
+{"key":"C-s"}
+{"key":"C-s"}
+{"agent":{"session":"two","does":"end-edit"}}

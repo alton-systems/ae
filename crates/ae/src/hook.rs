@@ -456,7 +456,19 @@ fn record_external_drift(history_dir: &Path, file: &str, current_text: &str) -> 
         return Ok(()); // sem divergência — é o que já se esperava.
     }
 
-    record_external_change(history_dir, file, Some(&last), current_text)
+    record_external_change(history_dir, file, Some(&last), current_text)?;
+    // From here on, a save of yours that the hook after finds came after.
+    ae_history::record_last_save(history_dir, file, current_text.as_bytes(), Author::External)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether what is on disk is your own save, over the agent's edit: the
+/// hook before left the last save as the file was then.
+fn you_saved_over(history_dir: &Path, file: &str, current: &[u8]) -> bool {
+    let last = ae_history::get_last_save(history_dir, file).ok().flatten();
+    last.is_some_and(|last| {
+        last.author == Author::User && last.hash == ae_history::hash_content(current)
+    })
 }
 
 /// `PostToolUse`, mesmo matcher: procura o registro pendente do
@@ -528,6 +540,7 @@ fn record_edit(
         Some(pending) if pending.content_hash == ae_history::hash_content(current) => {
             return Ok(());
         }
+        Some(_) if you_saved_over(history_dir, file, current) => return Ok(()),
         Some(pending) => {
             record_confirmed_edit(
                 history_dir,

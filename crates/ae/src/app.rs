@@ -11938,6 +11938,10 @@ mod tests {
                 .any(|entry| entry.inserted == "by the agent\n"),
             "what you wrote over can be found: {journal:?}"
         );
+
+        desk.hook("post-tool-use", "t1");
+        desk.check_after(0);
+        assert!(!desk.by_the_agent().contains(&true), "your text is yours");
     }
 
     /// You save in ae and close it; a `git pull` changes the file in two
