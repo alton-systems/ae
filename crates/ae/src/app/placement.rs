@@ -1066,6 +1066,33 @@ columns = 30
     }
 
     #[test]
+    fn a_packages_buffer_floats_or_goes_to_the_scratchpad_by_your_rule() {
+        for open in ["float", "scratchpad"] {
+            let mut app = app();
+            let outline = with_outline(&mut app);
+            let rule = format!("[[window_rule]]\nkind = \"package\"\nopen = \"{open}\"\n");
+            with_rules(&mut app, &rule);
+            app.run_package_command(&outline, "outline");
+            assert_eq!(all_shown(&app), ["[no name]", "*outline*"]);
+            let window = app.active_window;
+            let floating = app.arrangement.floating(window).expect("it floats");
+            assert_eq!(floating.in_scratchpad(), open == "scratchpad");
+
+            // Hidden there or on screen, it is brought up to date in its
+            // own window, and shown.
+            app.press_keys(if floating.in_scratchpad() {
+                "# s"
+            } else {
+                "# 1"
+            });
+            app.run_package_command(&outline, "outline");
+            assert_eq!(app.active_window, window);
+            assert_eq!(app.document().full_text(), "run 2\nline");
+            assert_eq!(app.arrangement.floating.len(), 1);
+        }
+    }
+
+    #[test]
     fn a_package_touches_no_buffer_but_its_own() {
         let mut app = app();
         let outline = with_outline(&mut app);

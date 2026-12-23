@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/ui.rs
+expression: "render_to_string(&mut app, width, height)"
+---
+ 1 line 01 of the text of the text of th│ 1 line 01 of the text of the text of t
+ 2 line 02 of the text of the text of th│ 2 line 02 of the text of the text of t
+ 3 line 03 of the text of the text of th│ 3 line 03 of the text of the text of t
+ 4 line 04 of the text of the text of th│ 4 line 04 of the text of the text of t
+ 5 line 05 of the text of the text of th│ 5 line 05 of the text of the text of t
+ 6 line 06 of th╭─ *scratch* ──────────────────────────────────╮of the text of t
+ 7 line 07 of th│1 ;; scratch: Ashilla that isn't saved. Type a│of the text of t
+ 8 line 08 of th│2 (+ 1 2)                                     │of the text of t
+ 9 line 09╭─ buffers ────────────────────────────────────────── 2/2 ─╮ text of t
+10 line 10│ »   type to filter                                       │ text of t
+11 line 11├──────────────────────────────────────────────────────────┤ text of t
+12 line 12│  *scratch*                                          # 3  │ text of t
+13 line 13│▌ [no name] [+]                                  # 1 # 2  │ text of t
+14 line 14├──────────────────────────────────────────────────────────┤ text of t
+15 line 15│ enter open   ↑↓ move   del close buffer        esc close │ text of t
+16 line 16╰──────────────────────────────────────────────────────────╯ text of t
+17 line 17 of th│[V] *scratch*                              2:8│of the text of t
+18 line 18 of th╰──────────────────────────────────────────────╯of the text of t
+19 line 19 of the text of the text of th│19 line 19 of the text of the text of t
+20 line 20 of the text of the text of th│20 line 20 of the text of the text of t
+21 line 21 of the text of the text of th│21 line 21 of the text of the text of t
+22 line 22 of the text of the text of th│22 line 22 of the text of the text of t
+[no name] [+]                        1:1│[no name] [+]                       1:1
