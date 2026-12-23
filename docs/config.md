@@ -72,15 +72,17 @@ de qualquer valor ser aplicado:
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
-| `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, in the active window. See "Window rules" below. |
-| `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. |
+| `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, floating, in the scratchpad, in the active window. See "Window rules" below. |
+| `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. Either way `>scratch` shows it in the scratchpad, by the built-in rule. |
 | `notification_seconds` | integer, 1 to 60 | `5` | no | How long an info notification stays on the screen, in seconds (an alarm stays until you see it) |
 | `notification_allow` | list of strings | `[]` | no | The sources whose notifications get through `do-not-disturb` (alias `dnd`), as their title shows them: `["claude-code", "disk"]` |
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether notifications also go to the desktop while the terminal is out of focus. `"auto"`: when ae runs in Kitty. See "Desktop notifications" below. |
+| `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | no | The size a floating window opens with, the scratchpad's (`# s`, crates/zigen/SPEC.md §5.8) or a rule's `float`, in percent of the windows' area. `# +` and `# -` resize one that is open; a new value here is for the next to open |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows`, `start_screen`, `scratch_at_start`,
-`notification_seconds`, `notification_allow`, `desktop_notifications` e `[[window_rule]]` não valem em
+`notification_seconds`, `notification_allow`, `desktop_notifications`,
+`scratchpad_width`, `scratchpad_height` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
@@ -104,18 +106,26 @@ buffer = "*help*"
 open = "side"
 edge = "right"
 columns = 80
+
+# Whatever a package opens floats, unless a rule above names it.
+[[window_rule]]
+kind = "package"
+open = "float"
+width = 70
+height = 50
 ```
 
 | Field | Value | For |
 |---|---|---|
 | `buffer` | the buffer's name, as shown: `"*review*"` | matching; exactly one of `buffer` and `kind` |
 | `kind` | `"review"`, `"output"` (`*messages*`, `*ashilla*`, `*answer*`), `"page"` (`*intro*`, `*help*`, `*sponsor*`), `"scratch"`, `"package"` | matching |
-| `open` | `"here"`, `"right"`, `"left"`, `"below"`, `"above"`, `"side"` | required |
+| `open` | `"here"`, `"right"`, `"left"`, `"below"`, `"above"`, `"side"`, `"float"`, `"scratchpad"` | required |
 | `size` | 10 to 90, percent of the window it splits; default 50 | `right`, `left`, `below`, `above` |
 | `edge` | `"left"` or `"right"` | required by `side` |
 | `columns` | 10 to 200; default 40 | `side` |
+| `width`, `height` | 20 to 100, percent of the windows' area; default `scratchpad_width` and `scratchpad_height` | `float`, `scratchpad` |
 | `share` | a name: rules with the same one use the same window | `right`, `left`, `below`, `above` |
-| `focus` | boolean, default `true`: whether opening goes there | all but `here`, which always does |
+| `focus` | boolean, default `true`: whether opening goes there | all but `here`, `float` and `scratchpad`, which always do |
 
 The first rule that matches wins: yours, in the order you wrote them;
 then what a package suggests for the buffer named after it
@@ -137,10 +147,16 @@ after it, they belong to the rule.
   equalizing them don't touch it. There is one per edge, and a second
   buffer for the same edge takes its place. If it would leave the splits
   under 40 columns, it opens as a split on that side.
+- **`float`**: a window over the others, centred, on screen until you
+  close it.
+- **`scratchpad`**: the same, in the scratchpad, where `# s` hides and
+  shows it (crates/zigen/SPEC.md §5.8). It takes the place of the one on
+  screen. The review can't go there; it can `float`.
 
 A buffer already on screen isn't opened twice: the rule's `focus`
-decides whether you go to it. From a side column, a split divides the
-window you came from.
+decides whether you go to it. One the scratchpad holds shows there,
+whatever its rule. From a side column or a floating window, a split
+divides the window you came from.
 
 **Closing** what a rule opened undoes it. `# q q` (or `Esc` in the
 review) removes a window the rule created, whatever it shows by then,
@@ -177,21 +193,6 @@ on only while ae's pane is visible: from a tmux window you aren't looking
 at it is dropped, and ae can't tell. `set -g allow-passthrough all`
 covers that case, and lets any program in a hidden pane write to the
 terminal in the same way.
-
-### Accepted options, not implemented yet
-
-Accepted in
-[ADR 0026](decisions/0026-placement-notifications-scratchpad.md).
-Today each of these is an unknown key, which is an
-error. None will be allowed in `.ae/config.toml`.
-
-| Option | Type | Default | What it will do |
-|---|---|---|---|
-| `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | The scratchpad's size, in percent of the windows' area |
-
-So are two places a window rule can name, `open = "float"` and
-`open = "scratchpad"`, with their `width` and `height`: they are refused
-as not available yet.
 
 ### Projeto é restrito
 

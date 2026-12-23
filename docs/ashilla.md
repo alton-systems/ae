@@ -74,7 +74,7 @@ keeps running either way.
 
 In a `.ashl` buffer, or in `*scratch*` (a buffer to try Ashilla in,
 there from startup and in `* b` as in Emacs, and opened with
-`>scratch`; it lives as long as ae does), `,` evaluates, as
+`>scratch`, which shows it in the scratchpad; it lives as long as ae does), `,` evaluates, as
 `C-x C-e` does in Emacs. In Lisp's quasiquote, a comma means "evaluate
 this".
 
