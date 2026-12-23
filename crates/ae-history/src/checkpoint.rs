@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::agent_events::AgentEventKind;
+use crate::atomic::rewrite_log;
 use crate::author::Author;
-use crate::journal::{journal_path, read_entries};
+use crate::journal::{journal_path, parse_lines, read_entries};
 
 /// Arquivos maiores que isto não entram em `objects/` — mesmo
 /// critério de tamanho que `Document::open` usa, só que aqui é sobre
@@ -782,7 +783,7 @@ pub fn prune_with_limits(
     // Mesma trava de `create` — podar enquanto outro processo cria
     // um checkpoint poderia remover objetos que o outro acabou de
     // referenciar (ADR 0006, revisão da etapa 3c).
-    let _lock = crate::lock::HistoryLock::acquire(history_dir)?;
+    let lock = crate::lock::HistoryLock::acquire(history_dir)?;
 
     let mut manifests = list(history_dir)?;
     let mut removed_checkpoints = Vec::new();
@@ -829,7 +830,9 @@ pub fn prune_with_limits(
 
     // 3. Journal e journal de permissões: só entradas mais novas que
     //    o checkpoint mais antigo ainda vivo (nomeado ou automático) —
-    //    mesma regra de corte pros dois.
+    //    mesma regra de corte pros dois. Without the lock:
+    //    `rewrite_log` takes it when it needs it.
+    drop(lock);
     if let Some(oldest) = manifests.iter().map(|m| m.created_at).min() {
         prune_journal(history_dir, oldest)?;
         prune_permissions_log(history_dir, oldest)?;
@@ -981,35 +984,30 @@ fn remove_unused_objects(history_dir: &Path, in_use: &HashSet<String>) -> io::Re
     Ok(collected)
 }
 
-fn prune_journal(history_dir: &Path, cutoff: u64) -> io::Result<()> {
-    let path = journal_path(history_dir);
-    let entries = read_entries(&path)?;
-    let mut content = String::new();
-    for entry in entries.iter().filter(|e| e.ts_end >= cutoff) {
-        let line = serde_json::to_string(entry)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-        content.push_str(&line);
-        content.push('\n');
-    }
-    fs::write(&path, content)
+fn prune_journal(history_dir: &Path, cutoff: u64) -> io::Result<u64> {
+    rewrite_log(history_dir, &journal_path(history_dir), |text| {
+        let lines = parse_lines(text)?;
+        let kept = lines.iter().filter(|(_, entry)| entry.ts_end >= cutoff);
+        Ok(kept.flat_map(|(line, _)| [line, "\n"]).collect())
+    })
 }
 
 /// Como [`prune_journal`], pra `permissions_log.jsonl` (ADR 0006 §5,
-/// etapa 3d) — mesma regra de corte (só entradas mais novas que o
-/// checkpoint sobrevivente mais antigo), só que sobre `ts` em vez de
-/// `ts_end` (uma decisão de permissão é um instante só, não um
-/// intervalo).
-fn prune_permissions_log(history_dir: &Path, cutoff: u64) -> io::Result<()> {
+/// etapa 3d) — só entradas mais novas que o checkpoint sobrevivente
+/// mais antigo.
+fn prune_permissions_log(history_dir: &Path, cutoff: u64) -> io::Result<u64> {
     let path = crate::permissions::permission_log_path(history_dir);
-    let entries = crate::permissions::read_decisions(history_dir)?;
-    let mut content = String::new();
-    for entry in entries.iter().filter(|e| e.ts >= cutoff) {
-        let line = serde_json::to_string(entry)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-        content.push_str(&line);
-        content.push('\n');
-    }
-    fs::write(&path, content)
+    rewrite_log(history_dir, &path, |text| {
+        let mut kept = String::new();
+        for line in text.split_inclusive('\n').filter(|line| *line != "\n") {
+            let entry: crate::PermissionDecisionEntry = serde_json::from_str(line)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+            if entry.ts >= cutoff {
+                kept.push_str(line);
+            }
+        }
+        Ok(kept)
+    })
 }
 
 fn dir_size(history_dir: &Path) -> io::Result<u64> {

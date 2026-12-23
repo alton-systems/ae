@@ -141,6 +141,13 @@ fn checkpoints_changed(history_dir: &Path) -> Option<SystemTime> {
     std::fs::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
+fn open_to_append(history_dir: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(journal_path(history_dir))
+}
+
 /// O journal de um projeto: uma entrada "em aberto" (esperando se
 /// uma próxima transação é contígua a ela) e uma fila de entradas já
 /// fechadas, esperando ser escritas em lote. Não guarda nenhum
@@ -149,7 +156,6 @@ fn checkpoints_changed(history_dir: &Path) -> Option<SystemTime> {
 /// determinísticos de testar, sem precisar esperar de verdade.
 pub struct Journal {
     history_dir: PathBuf,
-    writer: BufWriter<File>,
     open: Option<JournalEntry>,
     /// The entries of a group still being extended, one per region —
     /// a multi-cursor session's typing (`Journal::record_in_group`).
@@ -167,13 +173,9 @@ impl Journal {
     /// Abre (criando se preciso) `<history_dir>/journal.jsonl` pra
     /// acrescentar — nunca sobrescreve o que já existe.
     pub fn open(history_dir: &Path) -> io::Result<Self> {
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(history_dir.join("journal.jsonl"))?;
+        open_to_append(history_dir)?;
         Ok(Self {
             history_dir: history_dir.to_path_buf(),
-            writer: BufWriter::new(file),
             open: None,
             open_group: Vec::new(),
             queue: Vec::new(),
@@ -466,12 +468,16 @@ impl Journal {
             // lote (várias linhas por `write`) de um poderia intercalar
             // com a do outro no meio de uma linha.
             let _lock = crate::lock::HistoryLock::acquire(&self.history_dir)?;
+            // Opened again each time, with the lock: pruning puts
+            // another file in its place, and what is written to the old
+            // one is lost.
+            let mut writer = BufWriter::new(open_to_append(&self.history_dir)?);
             for entry in self.queue.drain(..) {
                 let line = serde_json::to_string(&entry)
                     .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-                writeln!(self.writer, "{line}")?;
+                writeln!(writer, "{line}")?;
             }
-            self.writer.flush()?;
+            writer.flush()?;
         }
         self.last_flush_at = now;
         Ok(())
@@ -513,13 +519,19 @@ pub fn read_entries(path: &Path) -> io::Result<Vec<JournalEntry>> {
         Err(err) => return Err(err),
     };
 
+    let lines = parse_lines(&content)?;
+    Ok(lines.into_iter().map(|(_, entry)| entry).collect())
+}
+
+/// [`read_entries`], each entry with the line it came from.
+pub(crate) fn parse_lines(content: &str) -> io::Result<Vec<(&str, JournalEntry)>> {
     let lines: Vec<&str> = content.lines().filter(|line| !line.is_empty()).collect();
     let mut entries = Vec::with_capacity(lines.len());
     let last_index = lines.len().saturating_sub(1);
 
-    for (index, line) in lines.iter().enumerate() {
+    for (index, line) in lines.into_iter().enumerate() {
         match serde_json::from_str::<JournalEntry>(line) {
-            Ok(entry) => entries.push(entry),
+            Ok(entry) => entries.push((line, entry)),
             Err(_) if index == last_index => break,
             Err(err) => return Err(io::Error::new(io::ErrorKind::InvalidData, err)),
         }
@@ -876,6 +888,32 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let entries = read_entries(&journal_path(dir.path())).unwrap();
         assert!(entries.is_empty());
+    }
+
+    /// The editor stays open while an agent's session starts and prunes:
+    /// what you type after that must reach the new file.
+    #[test]
+    fn an_open_journal_goes_on_in_the_file_pruning_put_in_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open(dir.path()).unwrap();
+        let mut typed = |now, file, text| {
+            journal
+                .record(now, Author::User, "insert", file, 0, 0, "", text)
+                .unwrap();
+            journal.flush(now).unwrap();
+        };
+        typed(10, "a", "dropped");
+        typed(20, "a", "kept");
+        crate::atomic::rewrite_log(dir.path(), &journal_path(dir.path()), |text| {
+            let lines = text.split_inclusive('\n');
+            Ok(lines.filter(|line| !line.contains("dropped")).collect())
+        })
+        .unwrap();
+        typed(30, "a", "after");
+
+        let entries = read_entries(&journal_path(dir.path())).unwrap();
+        let texts: Vec<_> = entries.iter().map(|e| e.inserted.as_str()).collect();
+        assert_eq!(texts, ["kept", "after"]);
     }
 
     #[test]
