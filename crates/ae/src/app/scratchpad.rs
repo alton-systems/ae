@@ -692,6 +692,31 @@ mod tests {
     }
 
     #[test]
+    fn growing_and_shrinking_change_the_box_and_not_the_splits() {
+        let mut app = app(&["one"]);
+        send(&mut app, "*one*");
+        app.press_keys("/ ; # s");
+        let tree = app.arrangement.tree.clone();
+        app.press_keys("# + +");
+        assert_eq!(size(&app), (70, 70));
+        app.press_keys("M--");
+        assert_eq!(size(&app), (65, 65));
+        // It has that size the next time it shows.
+        app.press_keys("# s # s");
+        assert_eq!(size(&app), (65, 65));
+        for (key, limit) in [("M-+", (100, 100)), ("M--", (20, 20))] {
+            for _ in 0..20 {
+                app.press_keys(key);
+            }
+            assert_eq!(size(&app), limit);
+        }
+        // One border alone is a split's.
+        app.run_command("resize-grow-width");
+        assert!(says(&app, "window-floating-not-a-split"));
+        assert_eq!(app.arrangement.tree, tree);
+    }
+
+    #[test]
     fn a_floating_window_sent_to_the_scratchpad_goes_there_itself() {
         let mut app = app(&[]);
         with_rules(&mut app, &[("*help*", "open = \"float\"\nwidth = 70")]);
