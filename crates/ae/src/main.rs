@@ -32,7 +32,7 @@ mod wrap;
 
 use std::io::{self, Write as _};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ae_history::clock;
 use ae_keys::{KeySystem, KeySystemFiles, Layout, ModalState};
@@ -692,10 +692,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.poll_file_selector();
         }
         if checks.due(clock::now()) {
-            app.check_external_changes();
-            app.check_review_live_update();
-            app.refresh_start_screen();
-            app.check_agents(clock::now());
+            periodic_checks(app, clock::now());
         }
 
         send_to_desktop(app);
@@ -720,6 +717,14 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             return Ok(());
         }
     }
+}
+
+/// What ae looks at every `EXTERNAL_CHANGE_CHECK_INTERVAL`.
+fn periodic_checks(app: &mut App, now: Instant) {
+    app.check_external_changes();
+    app.check_review_live_update();
+    app.refresh_start_screen();
+    app.check_agents(now);
 }
 
 /// Sends to the desktop what ae said out of focus. The terminal does it,

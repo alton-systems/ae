@@ -31,7 +31,7 @@ pub(super) struct Agents {
     /// The last pruning of the history, which a session start does.
     pruned: Option<LastPrune>,
     /// The events of the hooks installed for a project.
-    installed: fn(&Path) -> Vec<&'static str>,
+    pub(super) installed: fn(&Path) -> Vec<&'static str>,
 }
 
 impl Default for Agents {

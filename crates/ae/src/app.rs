@@ -22,6 +22,8 @@ use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod agents;
+#[cfg(test)]
+mod fuzz;
 mod notify;
 pub(crate) use notify::CONFIG;
 mod placement;
