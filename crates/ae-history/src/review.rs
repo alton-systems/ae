@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::author::Author;
+use crate::authorship::steps;
 use crate::journal::JournalEntry;
 
 /// O que foi decidido sobre um trecho — ADR 0008 §3.
@@ -216,6 +217,8 @@ pub struct HunkOrigin {
     /// hunk (after the same remapping) belongs to group `G` — a hunk
     /// with mixed origins, or touched by an ungrouped entry, is `None`.
     pub group: Option<String>,
+    /// When the last of the entries touching the hunk ended.
+    pub last_ts: Option<u64>,
 }
 
 /// [`attribute_hunk`], also telling which journal group the hunk
@@ -245,7 +248,7 @@ pub fn hunk_origin(
     // from before its files were read. An entry that spans `since_ts`
     // has a key from that moment, which the checkpoint may not have.
     entries.retain(|entry| entry.ts_end >= since_ts);
-    Ok(origin_in(entries, range))
+    Ok(origin_in(&entries, range))
 }
 
 /// The entries behind the text that was only in the buffer when a
@@ -266,7 +269,22 @@ pub fn entries_since_last_save(
     checkpoint_text: &str,
     current_text: &str,
 ) -> io::Result<Vec<JournalEntry>> {
-    let mut entries = crate::journal::file_history(history_dir, file)?;
+    let entries = crate::journal::file_history(history_dir, file)?;
+    Ok(since_last_save(
+        entries,
+        since_ts,
+        checkpoint_text,
+        current_text,
+    ))
+}
+
+/// [`entries_since_last_save`], with the file's entries already read.
+pub fn since_last_save(
+    mut entries: Vec<JournalEntry>,
+    since_ts: u64,
+    checkpoint_text: &str,
+    current_text: &str,
+) -> Vec<JournalEntry> {
     // The journal is in the order it was written: yours can wait in
     // memory while an agent's hook writes its own.
     entries.sort_by_key(|entry| entry.ts_start);
@@ -275,15 +293,15 @@ pub fn entries_since_last_save(
         last_save_before(entries, since_ts, checkpoint_text, current_text)
     };
     if let Some(start) = saved(&entries) {
-        return Ok(entries.split_off(start));
+        return entries.split_off(start);
     }
     // An agent that edits the file while you have unsaved changes edits
     // the disk: your buffer never had those entries.
     entries.retain(|entry| !matches!(entry.author, Author::Ai { .. }));
-    Ok(match saved(&entries) {
+    match saved(&entries) {
         Some(start) => entries.split_off(start),
         None => Vec::new(),
-    })
+    }
 }
 
 /// How many of `entries` are from before the last save that precedes
@@ -402,63 +420,84 @@ fn earliest_save(entries: &[JournalEntry], indexes: &[usize], saved: &str) -> us
 }
 
 /// Who wrote what is at `range` after `entries`, one file's, in order.
-pub fn origin_in(entries: Vec<JournalEntry>, range: (usize, usize)) -> HunkOrigin {
-    // Intervalos (início, fim, autor, grupo), em coordenadas que
-    // avançam junto com cada entrada aplicada — começa vazio: nada é
-    // "de um autor" até a primeira entrada depois do checkpoint tocar
-    // ali.
-    let mut spans: Vec<(usize, usize, Author, Option<String>)> = Vec::new();
+pub fn origin_in(entries: &[JournalEntry], range: (usize, usize)) -> HunkOrigin {
+    Origins::after(entries).of(range)
+}
 
-    for entry in entries {
-        let from = entry.from;
-        let to = entry.to;
-        let inserted_len = entry.inserted.chars().count();
-        let delta = inserted_len as isize - (to - from) as isize;
+/// What `entries`, one file's in order, wrote, and where it is after the
+/// last of them: to ask about many ranges with one walk.
+pub struct Origins<'a> {
+    /// `(start, end, entry)`, in the current text's characters.
+    spans: Vec<(usize, usize, &'a JournalEntry)>,
+}
 
-        let mut next = Vec::with_capacity(spans.len() + 1);
-        for (start, end, author, group) in spans {
-            if end <= from {
-                // Inteiramente antes da edição: não muda.
-                next.push((start, end, author, group));
-            } else if start >= to {
-                // Inteiramente depois: desloca pela diferença de
-                // tamanho que a edição introduziu.
-                next.push((shift(start, delta), shift(end, delta), author, group));
-            } else {
-                // Sobrepõe a região editada — mantém só a parte fora
-                // de [from, to); a parte dentro foi substituída pelo
-                // texto desta entrada (vira autoria desta entrada,
-                // tratada abaixo).
-                if start < from {
-                    next.push((start, from, author.clone(), group.clone()));
-                }
-                if end > to {
-                    next.push((shift(to, delta), shift(end, delta), author, group));
+impl<'a> Origins<'a> {
+    pub fn after(entries: impl IntoIterator<Item = &'a JournalEntry>) -> Self {
+        // Intervalos em coordenadas que avançam junto com cada entrada
+        // aplicada — começa vazio: nada é "de um autor" até a primeira
+        // entrada depois do checkpoint tocar ali.
+        let mut spans: Vec<(usize, usize, &JournalEntry)> = Vec::new();
+        // By the lines it changed: a reload of the whole file is one entry,
+        // and leaves most of the text to who wrote it.
+        let places = |entry: &'a JournalEntry| steps(entry).into_iter().map(move |at| (entry, at));
+        for (entry, step) in entries.into_iter().flat_map(places) {
+            let (from, to) = (step.from, step.from + step.removed.len());
+            let inserted_len = step.inserted;
+            let delta = inserted_len as isize - (to - from) as isize;
+
+            let mut next = Vec::with_capacity(spans.len() + 1);
+            for (start, end, wrote) in spans {
+                if end <= from {
+                    // Inteiramente antes da edição: não muda.
+                    next.push((start, end, wrote));
+                } else if start >= to {
+                    // Inteiramente depois: desloca pela diferença de
+                    // tamanho que a edição introduziu.
+                    next.push((shift(start, delta), shift(end, delta), wrote));
+                } else {
+                    // Sobrepõe a região editada — mantém só a parte fora
+                    // de [from, to); a parte dentro foi substituída pelo
+                    // texto desta entrada (vira autoria desta entrada,
+                    // tratada abaixo).
+                    if start < from {
+                        next.push((start, from, wrote));
+                    }
+                    if end > to {
+                        next.push((shift(to, delta), shift(end, delta), wrote));
+                    }
                 }
             }
+            next.push((from, from + inserted_len, entry));
+            spans = next;
         }
-        next.push((from, from + inserted_len, entry.author, entry.group));
-        spans = next;
+        Origins { spans }
     }
 
-    let (range_start, range_end) = range;
-    let mut authors = Vec::new();
-    let mut groups: Vec<Option<String>> = Vec::new();
-    for (start, end, author, group) in spans {
-        if ranges_intersect(start, end, range_start, range_end) {
-            if !authors.contains(&author) {
-                authors.push(author);
-            }
-            if !groups.contains(&group) {
-                groups.push(group);
+    pub fn of(&self, (range_start, range_end): (usize, usize)) -> HunkOrigin {
+        let mut authors = Vec::new();
+        let mut groups: Vec<&Option<String>> = Vec::new();
+        let mut last_ts = None;
+        for &(start, end, entry) in &self.spans {
+            if ranges_intersect(start, end, range_start, range_end) {
+                if !authors.contains(&entry.author) {
+                    authors.push(entry.author.clone());
+                }
+                if !groups.contains(&&entry.group) {
+                    groups.push(&entry.group);
+                }
+                last_ts = last_ts.max(Some(entry.ts_end));
             }
         }
+        let group = match groups.as_slice() {
+            [Some(group)] => Some(group.clone()),
+            _ => None,
+        };
+        HunkOrigin {
+            authors,
+            group,
+            last_ts,
+        }
     }
-    let group = match groups.as_slice() {
-        [Some(group)] => Some(group.clone()),
-        _ => None,
-    };
-    HunkOrigin { authors, group }
 }
 
 /// What review needs to label a journal group with one header
@@ -1114,5 +1153,36 @@ mod tests {
         assert_eq!((summary.removed, summary.inserted), (None, None));
 
         assert_eq!(journal_group_summary(dir.path(), "nope").unwrap(), None);
+    }
+
+    /// Something outside ae changed one line, and the open buffer was
+    /// reloaded: one entry with the whole file.
+    #[test]
+    fn a_reload_of_the_whole_file_leaves_the_other_lines_to_their_author() {
+        let agent = Author::Ai {
+            agent: "claude-code".into(),
+            session: "s".into(),
+        };
+        let entry = |author: Author, removed: &str, inserted: &str| JournalEntry {
+            ts_start: 1,
+            ts_end: 1,
+            evidence: crate::Evidence::for_author(&author),
+            author,
+            command: "edit".into(),
+            file: "f".into(),
+            from: 0,
+            to: removed.chars().count(),
+            removed: removed.into(),
+            inserted: inserted.into(),
+            group: None,
+        };
+        let entries = [
+            entry(agent.clone(), "one\n", "ONE\n"),
+            entry(Author::External, "ONE\ntwo\nthree\n", "ONE\ntwo\nTHREE\n"),
+        ];
+        let origins = Origins::after(&entries);
+        assert_eq!(origins.of((0, 4)).authors, [agent]);
+        assert_eq!(origins.of((4, 8)).authors, []);
+        assert_eq!(origins.of((8, 14)).authors, [Author::External]);
     }
 }

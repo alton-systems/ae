@@ -27,6 +27,7 @@
 mod agent_events;
 mod atomic;
 mod author;
+mod authorship;
 mod checkpoint;
 pub mod clock;
 mod disk_changes;
@@ -52,11 +53,12 @@ pub use agent_events::{
 };
 pub use atomic::write_atomic;
 pub use author::Author;
+pub use authorship::{JournalReader, WroteAt, who_changed};
 pub use checkpoint::{
     CheckpointFile, CheckpointManifest, CreatedCheckpoint, ExcludedFile, ExcludedReason,
     FileChange, FileDiff, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE, MAX_TOTAL_SIZE_BYTES,
-    PruneReport, TextHunk, create as create_checkpoint, create_session_start, diff,
-    diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
+    PruneReport, TextHunk, checkpoints_dir, create as create_checkpoint, create_session_start,
+    diff, diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
     read_object, session_start_exists, text_hunks, text_hunks_within,
 };
 pub use clock::now_unix;
@@ -91,10 +93,10 @@ pub use project::{ProjectId, delete_project_history, state_home};
 pub use pruning::{LastPrune, claim_daily_prune, last_prune, prune};
 pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{
-    HunkOrigin, JournalGroupSummary, ReviewDecision, ReviewLogEntry, ReviewMark, attribute_hunk,
-    entries_since_last_save, hunk_hash, hunk_origin, journal_group_summary, marks_for_checkpoint,
-    origin_in, read_log_entries, read_marks, record_log_entry, record_mark, review_marks_path,
-    reviews_log_path,
+    HunkOrigin, JournalGroupSummary, Origins, ReviewDecision, ReviewLogEntry, ReviewMark,
+    attribute_hunk, entries_since_last_save, hunk_hash, hunk_origin, journal_group_summary,
+    marks_for_checkpoint, origin_in, read_log_entries, read_marks, record_log_entry, record_mark,
+    review_marks_path, reviews_log_path, since_last_save,
 };
 pub use time::{format_clock, format_short_timestamp, format_timestamp};
 pub use trash::move_to_trash;

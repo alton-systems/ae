@@ -197,7 +197,7 @@ pub(crate) fn freshen_object(history_dir: &Path, hash: &str) -> io::Result<bool>
     }
 }
 
-pub(crate) fn checkpoints_dir(history_dir: &Path) -> PathBuf {
+pub fn checkpoints_dir(history_dir: &Path) -> PathBuf {
     history_dir.join("checkpoints")
 }
 

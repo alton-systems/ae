@@ -6960,7 +6960,7 @@ impl App {
                         )
                         .unwrap_or_default()
                     });
-                    origin = ae_history::origin_in(entries.clone(), (range_start, range_end));
+                    origin = ae_history::origin_in(entries, (range_start, range_end));
                 }
                 let decision = marks
                     .iter()
