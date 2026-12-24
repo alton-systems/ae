@@ -19,8 +19,10 @@ use crate::list::{
     self, CheckpointPicker, CheckpointPurpose, ListKind, ListRow, ListView, PickList, Place,
     PreviewLine, Tone,
 };
+use crate::margin::{Change, Marker, Who};
 use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
+use crate::review_view;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_at(frame, app, clock::now());
@@ -37,6 +39,7 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
     // uma fila sem limite). `sync_highlighters` é barato quando não
     // há nada pendente.
     app.sync_highlighters();
+    app.sync_margins();
 
     let root = frame.area();
 
@@ -184,14 +187,9 @@ fn draw_window(
     let text_area = panes[0];
     let status_area = panes[1];
 
-    // ADR 0007-configuracao-em-camadas.md, Parte 2: `line_numbers`
-    // desliga a régua — largura zero, todo o resto do layout segue
-    // igual, só sem a coluna.
-    let gutter_width = if app.config().line_numbers {
-        number_width(app.document_for_window(window_id).len_lines().max(1)) + 1
-    } else {
-        0
-    };
+    let is_review = app.is_review_buffer_for_window(window_id);
+    let gutter = Gutter::of(app, window_id);
+    let gutter_width = if is_review { 0 } else { gutter.width() };
     let cols = Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
         .split(text_area);
     let gutter_area = cols[0];
@@ -202,6 +200,29 @@ fn draw_window(
         content_area.width as usize,
         content_area.height as usize,
     );
+
+    if is_review && let Some(screen) = app.review_screen() {
+        // On a tiny screen the layout can go past it.
+        let text_area = text_area.intersection(frame.area());
+        let (catalog, theme) = (app.catalog(), app.theme());
+        let shapes = app.margin_shapes();
+        let buffer = frame.buffer_mut();
+        let cursor = review_view::draw(
+            buffer, text_area, catalog, theme, shapes, &screen, is_active,
+        );
+        if dim {
+            dim_area(buffer, text_area);
+        }
+        draw_status(frame, status_area, app, window_id, is_active);
+        return WindowContent {
+            area: text_area,
+            rows: Vec::new(),
+            composed_cursor: Some(cursor.map(|at| {
+                let row = usize::from(at.y - text_area.y);
+                (usize::from(at.x - text_area.x), row)
+            })),
+        };
+    }
 
     // Uma lista só de linhas visuais, base de régua/conteúdo/cursor
     // — os três têm que concordar sobre onde cada linha lógica cai
@@ -215,15 +236,24 @@ fn draw_window(
     );
 
     let composed = draw_content(frame, content_area, app, window_id, &visual_rows, dim);
-    if app.config().line_numbers {
-        let gutter_rows: Vec<(usize, bool)> = match &composed {
-            Some(composed) => composed.gutter.clone(),
-            None => visual_rows
-                .iter()
-                .map(|row| (row.logical_line, row.segment.is_first))
-                .collect(),
-        };
-        draw_gutter(frame, gutter_area, gutter_width, &gutter_rows, dim);
+    let gutter_rows: Vec<(usize, bool)> = match &composed {
+        Some(composed) => composed.gutter.clone(),
+        None => visual_rows
+            .iter()
+            .map(|row| (row.logical_line, row.segment.is_first))
+            .collect(),
+    };
+    draw_gutter(
+        frame,
+        gutter_area,
+        gutter,
+        app,
+        window_id,
+        &gutter_rows,
+        dim,
+    );
+    if is_active && !app.shows_intro(window_id) {
+        draw_cursor_line(frame, app, text_area, content_area, &gutter_rows);
     }
     draw_status(frame, status_area, app, window_id, is_active);
 
@@ -239,7 +269,8 @@ fn draw_window(
         } else {
             content_area
         };
-        draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1);
+        let style = ui_scope_style(app.theme(), "ui.margin");
+        draw_empty_line_tildes(frame, tilde_area, gutter_width.max(2) - 1, style);
         crate::start_screen::draw(frame, content_area, app, pending);
     }
 
@@ -247,6 +278,19 @@ fn draw_window(
         area: content_area,
         rows: visual_rows,
         composed_cursor: composed.map(|composed| composed.cursor),
+    }
+}
+
+/// Dims what is drawn in `area`, for an inactive window.
+fn dim_area(buffer: &mut ratatui::buffer::Buffer, area: Rect) {
+    // `positions` has one even in an area with no width.
+    if area.is_empty() {
+        return;
+    }
+    for position in area.positions() {
+        let cell = &mut buffer[position];
+        let style = dim_style(cell.style());
+        cell.set_style(style.bg(dim_toward_background(cell.bg)));
     }
 }
 
@@ -333,7 +377,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             query: None,
             placeholder: None,
             len: overlay.lines.len(),
-            row: &|n| ListRow::plain(overlay.lines[n].clone()),
+            row: &|n| ListRow::pieces(&overlay.lines[n]),
             place: Place::Scrolled(overlay.scroll as usize),
             empty: None,
             message,
@@ -401,6 +445,7 @@ fn draw_checkpoint_picker(
             text: checkpoint_label(catalog, checkpoint, all),
             area: Some((author, Tone::of(&checkpoint.author))),
             tone: Tone::Plain,
+            pieces: None,
         }
     };
     let preview = picker
@@ -565,6 +610,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
             text: format!("{}{modified}", item.name),
             area: None,
             tone: if item.special { Tone::Dim } else { Tone::Plain },
+            pieces: None,
         }
     };
     // Where the line is short, the keys at its end go first: `Tab` before
@@ -662,6 +708,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             text: catalog.get(key),
             area: None,
             tone: Tone::Dim,
+            pieces: None,
         },
         PaletteRow::Entry(entry, shows_area) => {
             let warning = if entry.destructive { "! " } else { "" };
@@ -682,6 +729,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
                 } else {
                     Tone::Plain
                 },
+                pieces: None,
             }
         }
     };
@@ -753,11 +801,6 @@ const fn rgb((r, g, b): ae_config::ponto::Rgb) -> Color {
     Color::Rgb(r, g, b)
 }
 
-/// The line numbers and the `↪` of a wrapped line: ponto's `dim`
-/// (docs/ponto.md). Not the theme's yet: the margin comes with the
-/// stage that redesigns it.
-const GUTTER_COLOR: Color = rgb(ponto::DIM);
-
 /// The background every inactive window's text and gutter colors blend
 /// toward (`dim_toward_background`): ponto's `bg`, which ae never
 /// paints. docs/decisions/0015-windows.md, active-window-style
@@ -777,7 +820,7 @@ const INACTIVE_STATUS_FG: Color = rgb(ponto::DIM);
 /// `Color::Rgb` — every color this dims is either resolved from the
 /// theme (always `Rgb`, `ae_config::Theme::style` only ever stores
 /// an `(u8, u8, u8)` triple) or one of this file's own `Rgb`
-/// constants (`GUTTER_COLOR` and the like); a named or
+/// constants (`INACTIVE_STATUS_FG` and the like); a named or
 /// indexed `Color` passes through unchanged — `dim_style`, below, is
 /// what callers actually want when the color in hand might be one of
 /// those, or none.
@@ -791,6 +834,28 @@ fn dim_toward_background(color: Color) -> Color {
     };
     let blend = |c: u8, bg_c: u8| (bg_c as f32 + (c as f32 - bg_c as f32) * FACTOR).round() as u8;
     Color::Rgb(blend(r, br), blend(g, bg), blend(b, bb))
+}
+
+/// The background a scope lays faintly under a line: its own `bg` if it
+/// has one, or its colour, this much of it, over `under` (or over the
+/// terminal's). `None` for a scope with no colour.
+pub(crate) fn faint_background(
+    theme: &ae_config::Theme,
+    scope: &str,
+    under: Option<Color>,
+    amount: f32,
+) -> Option<Color> {
+    let style = ui_scope_style(theme, scope);
+    if style.bg.is_some() {
+        return style.bg;
+    }
+    let (Some(Color::Rgb(r, g, b)), Color::Rgb(ur, ug, ub)) =
+        (style.fg, under.unwrap_or(BACKGROUND))
+    else {
+        return None;
+    };
+    let blend = |c: u8, u: u8| (f32::from(u) + (f32::from(c) - f32::from(u)) * amount) as u8;
+    Some(Color::Rgb(blend(r, ur), blend(g, ug), blend(b, ub)))
 }
 
 /// Dims `style` for an inactive window: blends its foreground toward
@@ -807,37 +872,219 @@ fn dim_style(style: Style) -> Style {
     }
 }
 
+/// The columns at the left of a window's text (docs/ponto.md, "The
+/// margin"): the marker's and the change's only beside a file, and the
+/// line numbers unless `line_numbers` turned them off.
+#[derive(Clone, Copy)]
+struct Gutter {
+    /// How many digits the line numbers have.
+    numbers: Option<usize>,
+    marks: bool,
+}
+
+impl Gutter {
+    fn of(app: &App, window_id: crate::window::WindowId) -> Self {
+        let lines = app.document_for_window(window_id).len_lines().max(1);
+        Gutter {
+            numbers: app.config().line_numbers.then(|| number_width(lines)),
+            marks: app.window_has_marks(window_id),
+        }
+    }
+
+    /// The marker and a space, the number and a space, the change and a
+    /// space.
+    fn width(self) -> usize {
+        let marks = if self.marks { 4 } else { 0 };
+        marks + self.numbers.map_or(0, |digits| digits + 1)
+    }
+}
+
+/// Draws the margin beside `rows`: each one's line, from 0, and whether
+/// it is the first of that line.
 fn draw_gutter(
     frame: &mut Frame,
     area: Rect,
-    gutter_width: usize,
+    gutter: Gutter,
+    app: &App,
+    window_id: crate::window::WindowId,
     rows: &[(usize, bool)],
     dim: bool,
 ) {
-    let number_width = gutter_width - 1;
-    let color = if dim {
-        dim_toward_background(GUTTER_COLOR)
-    } else {
-        GUTTER_COLOR
-    };
-    let lines: Vec<Line> = rows
-        .iter()
-        .map(|&(logical_line, is_first)| {
-            if is_first {
-                Line::from(format!("{:>number_width$} ", logical_line + 1))
+    let theme = app.theme();
+    let shapes = app.margin_shapes();
+    let numbers = ui_scope_style(theme, "ui.margin");
+    let current = (window_id == app.active_window).then(|| cursor_line(app));
+    let shade = |style: Style| if dim { dim_style(style) } else { style };
+    let marks = app.marks_for_window(window_id);
+    let line = |&(line, is_first): &(usize, bool)| {
+        let marks = marks.get(&line).filter(|_| gutter.marks);
+        let mut spans = Vec::new();
+        if gutter.marks {
+            let marker = marks.and_then(|marks| marks.marker).filter(|_| is_first);
+            spans.push(match marker {
+                Some(marker @ Marker::Review(who)) => {
+                    let style = shade(ui_scope_style(theme, who.scope()));
+                    Span::styled(format!("{} ", shapes.marker(marker)), style)
+                }
+                None => Span::raw("  "),
+            });
+        }
+        if let Some(digits) = gutter.numbers {
+            let (number, style) = if !is_first {
+                ("↪".to_string(), numbers)
+            } else if current == Some(line) {
+                let style = ui_scope_style(theme, "ui.margin.current");
+                ((line + 1).to_string(), style)
             } else {
-                Line::from(format!("{:>number_width$} ", "↪"))
-            }
-        })
+                ((line + 1).to_string(), numbers)
+            };
+            spans.push(Span::styled(format!("{number:>digits$} "), shade(style)));
+        }
+        let change = marks.and_then(|marks| marks.change);
+        // What is gone was before the line's first row.
+        let change = change.filter(|change| is_first || matches!(change, Change::Changed(_)));
+        if let Some(change) = change {
+            let (Change::Changed(who) | Change::DeletedBefore(who)) = change;
+            let style = match who {
+                Who::External => numbers,
+                who => ui_scope_style(theme, who.scope()),
+            };
+            spans.push(Span::styled(shapes.change(change), shade(style)));
+        }
+        Line::from(spans)
+    };
+    let lines: Vec<Line> = rows.iter().map(line).collect();
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// The line of the active window's cursor, from 0.
+fn cursor_line(app: &App) -> usize {
+    app.document().cursor_position(app.cursor()).line
+}
+
+/// How much of `ui.cursor.line`'s colour is behind the cursor's line.
+const CURSOR_LINE_TINT: f32 = 0.3;
+
+/// The faint background of the active window's cursor line, and at its
+/// end, if it fits, who changed it. Where something already has a
+/// background, as a selection does, that one stays. `gutter_rows` is
+/// what each row in `text_area` shows.
+fn draw_cursor_line(
+    frame: &mut Frame,
+    app: &App,
+    text_area: Rect,
+    content_area: Rect,
+    gutter_rows: &[(usize, bool)],
+) {
+    // On a tiny screen the layout can go past it.
+    let screen = frame.area();
+    let text_area = text_area.intersection(screen);
+    let content_area = content_area.intersection(screen);
+    let line = cursor_line(app);
+    let rows = |n: &usize| gutter_rows[*n].0 == line;
+    let height = usize::from(text_area.height);
+    let rows: Vec<u16> = (0..gutter_rows.len().min(height))
+        .filter(rows)
+        .map(|n| n as u16)
         .collect();
-    let style = Style::default().fg(color);
-    frame.render_widget(Paragraph::new(lines).style(style), area);
+    let window = app.active_window;
+    let buffer = frame.buffer_mut();
+    if let Some(&first) = rows.first().filter(|n| gutter_rows[usize::from(**n)].1) {
+        draw_line_label(buffer, app, line, content_area, content_area.y + first);
+    }
+    let boxed = app.arrangement.floating(window).is_some() && !app.small_screen;
+    let under = if boxed && app.zoomed != Some(window) {
+        list::Palette::new(app.theme()).base.bg
+    } else {
+        None
+    };
+    let Some(tint) = faint_background(app.theme(), "ui.cursor.line", under, CURSOR_LINE_TINT)
+    else {
+        return;
+    };
+    for y in rows.into_iter().map(|row| text_area.y + row) {
+        for x in text_area.left()..text_area.right() {
+            let cell = &mut buffer[(x, y)];
+            if cell.bg == under.unwrap_or(Color::Reset) {
+                cell.set_bg(tint);
+            }
+        }
+    }
+}
+
+/// "◆ claude-code · session a1b2 · 4 min ago · ● not reviewed" at the
+/// right end of row `y`, when all of it fits two columns away from the
+/// text.
+fn draw_line_label(
+    buffer: &mut ratatui::buffer::Buffer,
+    app: &App,
+    line: usize,
+    content: Rect,
+    y: u16,
+) {
+    use unicode_width::UnicodeWidthStr;
+    const GAP: usize = 2;
+    let Some(label) = app.line_label(line) else {
+        return;
+    };
+    let who = ui_scope_style(app.theme(), label.who.scope());
+    let rest = ui_scope_style(app.theme(), "ui.margin");
+    let mut pieces = vec![(format!("◆ {}", label.name), who)];
+    pieces.extend(label.about.into_iter().map(|about| (about, rest)));
+    if label.to_review {
+        let marker = app.margin_shapes().marker(Marker::Review(label.who));
+        let text = tr!(app.catalog(), "line-label-to-review");
+        pieces.push((format!("{marker} {text}"), who));
+    }
+    let width: usize = pieces.iter().map(|(text, _)| text.width()).sum();
+    let width = width + (pieces.len() - 1) * " · ".width();
+
+    let is_used = |x: &u16| buffer[(*x, y)].symbol().trim() != "";
+    let text_end = (content.left()..content.right())
+        .rev()
+        .find(is_used)
+        .map_or(0, |x| {
+            usize::from(x - content.x) + buffer[(x, y)].symbol().width()
+        });
+    // Past the end of the text there may be spaces, and the cursor.
+    let document = app.document();
+    let start = document.line_start_offset(line);
+    let length = document
+        .line(line)
+        .trim_end_matches(['\n', '\r'])
+        .chars()
+        .count();
+    let line_width = document.visual_width_between(start, start + length);
+    let text_end = text_end.max(line_width.saturating_sub(app.scroll_left()) + 1);
+    let Some(at) = usize::from(content.width).checked_sub(width) else {
+        return;
+    };
+    if at < text_end + GAP {
+        return;
+    }
+    let mut x = content.x + at as u16;
+    for (n, (text, style)) in pieces.iter().enumerate() {
+        for (text, style) in [
+            (if n > 0 { " · " } else { "" }, &rest),
+            (text.as_str(), style),
+        ] {
+            list::put(
+                buffer,
+                x,
+                y,
+                text,
+                content.right().saturating_sub(x),
+                *style,
+            );
+            x += text.width() as u16;
+        }
+    }
 }
 
 /// The "~" on every row past the buffer's only line, while the start
 /// screen shows (docs/keys.md, "Start screen") — right-aligned in a
 /// column `width` wide, like the line numbers, and in their colour.
-fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize) {
+fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize, style: Style) {
     if area.height <= 1 || area.width == 0 {
         return;
     }
@@ -850,10 +1097,7 @@ fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize) {
         width: area.width.min(width as u16),
         ..area
     };
-    frame.render_widget(
-        Paragraph::new(lines).style(Style::default().fg(GUTTER_COLOR)),
-        rows,
-    );
+    frame.render_widget(Paragraph::new(lines).style(style), rows);
 }
 
 fn draw_content(
@@ -884,17 +1128,10 @@ fn draw_content(
         selection_marks(app.cursors_for_window(window_id), from, to)
     };
     let selection = selection.as_slice();
-    // Not the global `app.modal.state() == Review` — modal state is
-    // shared by every window, but which buffer this *window* shows
-    // isn't (docs/decisions/0015-windows.md §4): check this window's
-    // own buffer instead, or every window would diff-render while any
-    // one of them has the review open.
-    let is_review = app.is_review_buffer_for_window(window_id);
-
     // Uma consulta só, cobrindo a tela inteira (item 2 do roadmap da
     // ADR 0010: "destaque só das linhas visíveis") — nunca uma por
     // linha, e nunca o arquivo inteiro.
-    let highlights = if !is_review && app.config().syntax && !rows.is_empty() {
+    let highlights = if app.config().syntax && !rows.is_empty() {
         let source = document.full_text();
         let first_line = rows[0].logical_line;
         let last_line = rows[rows.len() - 1].logical_line;
@@ -913,7 +1150,7 @@ fn draw_content(
     // The replace preview (docs/decisions/0017-search-and-replace.md
     // §4) — only the matches touching what's on screen, and only in
     // the active window (`replace_marks_for_window` decides).
-    let marks = if !is_review && !rows.is_empty() {
+    let marks = if !rows.is_empty() {
         let first_line = rows[0].logical_line;
         let last_line = rows[rows.len() - 1].logical_line;
         let from = document.line_start_offset(first_line);
@@ -941,19 +1178,7 @@ fn draw_content(
 
     let lines: Vec<Line> = rows
         .iter()
-        .map(|row| {
-            if is_review {
-                let decision = app.review_decision_at_line(row.logical_line);
-                review_line(
-                    app.theme(),
-                    document.line(row.logical_line).into_owned(),
-                    decision,
-                    dim,
-                )
-            } else {
-                render_visual_row(app, window_id, row, &highlights, selection, &marks, dim)
-            }
-        })
+        .map(|row| render_visual_row(app, window_id, row, &highlights, selection, &marks, dim))
         .collect();
     frame.render_widget(
         Paragraph::new(lines).scroll((0, app.scroll_left_for_window(window_id) as u16)),
@@ -1744,41 +1969,6 @@ fn replace_cursor(echo_area: Rect, app: &App) -> Position {
     Position { x, y: echo_area.y }
 }
 
-/// Uma linha do buffer sintético da revisão (docs/decisions/0008-modo-de-revisao.md
-/// §2): `-`/`+` coloridas (`ui.diff.removed`/`ui.diff.added`, os mesmos
-/// do resto do ae), o cabeçalho de um trecho já
-/// revisado (`[revisado]`/`[rejeitado]`) e o separador de arquivo
-/// (`=== ... ===`) em destaque. `decision` comes from
-/// `App::review_decision_at_line` — the hunk's structured state, not
-/// the line's text: the "[revisado]"/"[rejeitado]" label that
-/// appears in it already went through the catalog (PR 4b), and a
-/// user override can change that text, so the styling can never
-/// depend on recognizing it.
-fn review_line(
-    theme: &ae_config::Theme,
-    text: String,
-    decision: Option<ae_history::ReviewDecision>,
-    dim: bool,
-) -> Line<'static> {
-    let trimmed = text.trim_end_matches(['\n', '\r']);
-    let mut style = if trimmed.starts_with('-') {
-        ui_scope_style(theme, "ui.diff.removed")
-    } else if trimmed.starts_with('+') {
-        ui_scope_style(theme, "ui.diff.added")
-    } else if trimmed.starts_with("===") || decision.is_some() {
-        Style::default().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default()
-    };
-    // An unfocused review window dims like any other
-    // (docs/decisions/0015-windows.md, active-window-style
-    // amendment).
-    if dim {
-        style = dim_style(style);
-    }
-    Line::from(Span::styled(text, style))
-}
-
 /// Só o estado **persistente** do buffer ativo — nome, `[+]` se
 /// modificado, posição do cursor. Nunca substituída por mensagem,
 /// prompt ou dica — essas são passageiras, e vivem na echo area,
@@ -1901,31 +2091,61 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         return which_key_lines(app.theme(), hint, width);
     }
 
-    // A dica de [review] é persistente (docs/decisions/0008-modo-de-revisao.md
-    // §4: "fica persistente enquanto o estado for Review") — ao
-    // contrário das de cima, aparece mesmo sem nada pendente. `g h` e
-    // `Esc` não vivem em `[review]` (o primeiro é global, em
-    // `[prefixes.go]`; o segundo é universal), por isso entram à mão.
-    // With no hunk left, only the way out still applies.
-    if let Some(hint) = app.modal.review_hint(app.catalog()) {
-        if !app.review_has_hunks() {
-            return vec![Line::from(tr!(
-                app.catalog(),
-                "review-footer-hint-empty",
-                "esc" => key_text(Key::escape(), false)
-            ))];
-        }
-        let mut lines = which_key_lines(app.theme(), hint, width);
-        lines.push(Line::from(tr!(
-            app.catalog(),
-            "review-footer-hint",
-            "goto" => app.command_key_label("goto-hunk"),
-            "esc" => key_text(Key::escape(), false)
-        )));
-        return lines;
+    // The review's keys stay in sight while it has the focus
+    // (docs/decisions/0008-modo-de-revisao.md §4).
+    if app.modal.state() == ae_keys::ModalState::Review {
+        return vec![review_keys_line(app, width)];
     }
 
     Vec::new()
+}
+
+/// The review's keys, on one line: each key in bold and what it does
+/// beside it. Of the ones that don't fit the last go first, but how to
+/// go to the hunk and the way out always stay. With no hunk, only the
+/// way out does something.
+fn review_keys_line(app: &App, width: usize) -> Line<'static> {
+    const COMMANDS: [(&str, &str); 7] = [
+        ("review-accept", "accept"),
+        ("review-reject", "reject"),
+        ("review-next-hunk", "next-hunk"),
+        ("review-prev-hunk", "prev-hunk"),
+        ("review-accept-rest", "accept-rest"),
+        ("review-reject-rest", "reject-rest"),
+        ("review-next-file", "next-file"),
+    ];
+    const BETWEEN: &str = " · ";
+    let catalog = app.catalog();
+    let entry = |key: String, what: &str| (key, catalog.get(&format!("review-key-{what}")));
+    let length = |(key, what): &(String, String)| {
+        use unicode_width::UnicodeWidthStr;
+        key.width() + 1 + what.width() + BETWEEN.width()
+    };
+    let mut always = vec![entry(key_text(Key::escape(), false), "exit")];
+    let mut shown = Vec::new();
+    if app.review_has_hunks() {
+        always.insert(0, entry(app.command_key_label("goto-hunk"), "goto"));
+        let mut room = (width + BETWEEN.len()).saturating_sub(always.iter().map(length).sum());
+        for (command, what) in COMMANDS {
+            let entry = entry(app.command_key_label(command), what);
+            let Some(left) = room.checked_sub(length(&entry)) else {
+                break;
+            };
+            room = left;
+            shown.push(entry);
+        }
+    }
+    shown.extend(always);
+    let muted = ui_scope_style(app.theme(), "ui.notice");
+    let mut spans = Vec::new();
+    for (n, (key, what)) in shown.into_iter().enumerate() {
+        if n > 0 {
+            spans.push(Span::styled(BETWEEN, muted));
+        }
+        spans.push(Span::styled(key, key_style(app.theme())));
+        spans.push(Span::styled(format!(" {what}"), muted));
+    }
+    Line::from(spans)
 }
 
 /// Desenha a echo area já computada por `echo_area_lines` — nunca
@@ -2108,7 +2328,7 @@ fn truncate_right(s: &str, max_width: usize) -> String {
 /// Corta `s` pela esquerda para caber em `max_width` caracteres, marcando
 /// o corte com "…". Usa contagem de caracteres, não largura visual — o
 /// caminho de um arquivo é, na prática, quase sempre ASCII.
-fn truncate_left(s: &str, max_width: usize) -> String {
+pub(crate) fn truncate_left(s: &str, max_width: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max_width {
         return s.to_string();
@@ -2585,7 +2805,11 @@ mod tests {
     /// seria estável entre rodadas. Troca o caminho de verdade por um
     /// fixo, só pra exibição no snapshot.
     fn normalize_project_path(rendered: String, project: &tempfile::TempDir) -> String {
-        rendered.replace(project.path().to_str().expect("caminho utf-8"), "/projeto")
+        // And the checkpoint's day is the machine's own.
+        let day = ae_history::format_short_timestamp(100, ae_history::now_unix());
+        rendered
+            .replace(project.path().to_str().expect("caminho utf-8"), "/projeto")
+            .replace(&day, "1970-01-01")
     }
 
     #[test]
@@ -2648,23 +2872,45 @@ mod tests {
             ("b.txt", "b\n", "B\n"),
             ("c.txt", "c\n", "C\n"),
         ];
-        // "h k" goes to the first hunk left; "u" rejects, Enter accepts.
-        let screen = reviewed_screen(&files, "en", "hku");
-        assert!(screen.contains("2 hunks"), "{screen}");
+        // It opens on the first hunk, and deciding goes to the next: "u"
+        // rejects, Enter accepts.
+        let screen = reviewed_screen(&files, "en", "u");
+        assert!(screen.contains("✗ a.txt:1"), "{screen}");
+        assert!(screen.contains("● b.txt:1"), "{screen}");
         assert!(!screen.contains("nothing left"), "{screen}");
 
-        let screen = reviewed_screen(&files, "en", "hkuhkuhk\n");
+        let screen = reviewed_screen(&files, "en", "uu\n");
         assert!(
             screen.contains("1 hunk accepted, 2 rejected — nothing left to review"),
             "{screen}"
         );
-        assert!(screen.contains("reject the hunk"), "{screen}");
+        assert!(screen.contains("u reject"), "{screen}");
+    }
+
+    /// A hunk's ● becomes ✗ or ✓ where it was, and the one shown beside
+    /// is the selected one.
+    #[test]
+    fn the_review_list_says_what_was_decided() {
+        let files = [
+            ("a.txt", "a\n", "A\n"),
+            (
+                "b.txt",
+                "one\ntwo\nthree\nfour\nfive\n",
+                "one\ntwo\nTHREE\nmore\nfour\nfive\n",
+            ),
+            ("c.txt", "c\n", ""),
+        ];
+        insta::assert_snapshot!(reviewed_screen(&files, "en", "u\nhl"));
+        insta::assert_snapshot!(reviewed_screen(&files, "pt-BR", "u\n"));
     }
 
     #[test]
     fn tela_de_revisao_com_trecho_misto() {
+        use ae_history::clock::SetClock;
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use std::time::{Duration, UNIX_EPOCH};
 
+        let clock = SetClock::at(UNIX_EPOCH + Duration::from_secs(1_790_000_000));
         let (project, state, mut app) = setup_review_project(&[(
             "a.txt",
             "linha1\nlinha2\nlinha3\n",
@@ -2738,6 +2984,8 @@ mod tests {
 
         app.press_keys("M-@ h");
 
+        // Another year: the header has dates, the same in any time zone.
+        clock.advance(Duration::from_secs(400 * 24 * 60 * 60));
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 20), &project);
         insta::assert_snapshot!(rendered);
     }
@@ -2757,81 +3005,6 @@ mod tests {
 
         let rendered = normalize_project_path(render_to_string(&mut app, 80, 20), &project);
         insta::assert_snapshot!(rendered);
-    }
-
-    /// PR 4b review: `review_line`'s bold styling for an
-    /// already-reviewed hunk's header must come from the hunk's
-    /// structured `decision`, never from matching the catalog-
-    /// translated "[revisado]"/"[rejeitado]" text baked into the
-    /// line — a user's own `~/.config/ae/i18n/pt-BR.ftl` override
-    /// could change that text (or, as tested here, put the same
-    /// words in an unrelated line) without that line actually being
-    /// a reviewed header, or vice versa.
-    #[test]
-    fn review_line_bold_follows_the_decision_not_the_pt_br_marker_text() {
-        use ratatui::style::Modifier as StyleModifier;
-
-        let (catalog, warnings) = ae_translations::Catalog::load("pt-BR", None);
-        assert!(warnings.is_empty());
-        let reviewed_marker = tr!(catalog, "review-marker-reviewed");
-        let rejected_marker = tr!(catalog, "review-marker-rejected");
-        assert_eq!(reviewed_marker, "[revisado]");
-        assert_eq!(rejected_marker, "[rejeitado]");
-
-        let accepted_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
-        let line = review_line(
-            &ae_config::Theme::default(),
-            accepted_header,
-            Some(ae_history::ReviewDecision::Accepted),
-            false,
-        );
-        assert!(
-            line.spans[0]
-                .style
-                .add_modifier
-                .contains(StyleModifier::BOLD)
-        );
-
-        let rejected_header = format!("a.txt:1  autoria desconhecida  {rejected_marker}");
-        let line = review_line(
-            &ae_config::Theme::default(),
-            rejected_header,
-            Some(ae_history::ReviewDecision::Rejected),
-            false,
-        );
-        assert!(
-            line.spans[0]
-                .style
-                .add_modifier
-                .contains(StyleModifier::BOLD)
-        );
-
-        // Mesmo texto do cabeçalho revisado, mas sem decisão — não
-        // deveria ficar em destaque: o texto por si só não basta.
-        let plain_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
-        let line = review_line(&ae_config::Theme::default(), plain_header, None, false);
-        assert!(
-            !line.spans[0]
-                .style
-                .add_modifier
-                .contains(StyleModifier::BOLD)
-        );
-
-        // E o inverso: uma decisão sem o marcador no texto (ex.: um
-        // override do usuário que mudasse a palavra) ainda fica em
-        // destaque.
-        let line = review_line(
-            &ae_config::Theme::default(),
-            "a.txt:1  autoria desconhecida".to_string(),
-            Some(ae_history::ReviewDecision::Accepted),
-            false,
-        );
-        assert!(
-            line.spans[0]
-                .style
-                .add_modifier
-                .contains(StyleModifier::BOLD)
-        );
     }
 
     #[test]
@@ -2982,7 +3155,9 @@ mod tests {
         let mut app = app_on_some_text();
         app.overlay = Some(crate::app::Overlay {
             title: "a text".to_string(),
-            lines: vec!["word ".repeat(30), String::new(), "the end".to_string()],
+            lines: ["word ".repeat(30), String::new(), "the end".to_string()]
+                .map(|line| vec![(line, Tone::Plain)])
+                .to_vec(),
             scroll: 0,
         });
         insta::assert_snapshot!(render_to_string(&mut app, 80, 24));
@@ -3278,7 +3453,7 @@ mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let gutter_width = 2; // "1 "/"2 "/"3 " — documento de 3 linhas, 1 dígito
+        let gutter_width = 6; // the marker's 2, "1 ", the change's 2
         let comment_cell = &buffer[(gutter_width as u16, 0)]; // a primeira "/"
         assert_eq!(comment_cell.fg, rgb(ponto::DIM));
         assert!(
@@ -3395,7 +3570,7 @@ mod tests {
 
         assert_eq!(buffer[(0u16, 0)].symbol(), "1");
         assert_eq!(buffer[(0u16, 1)].symbol(), "↪");
-        assert_eq!(buffer[(0u16, 1)].fg, GUTTER_COLOR);
+        assert_eq!(buffer[(0u16, 1)].fg, rgb(ponto::DIM));
 
         assert_eq!(buffer[(2u16, 0)].symbol(), "0");
         assert_eq!(buffer[(2u16, 1)].symbol(), "a");
@@ -3420,18 +3595,18 @@ mod tests {
         );
         assert!(app.effective_wrap(), "livro.md deveria quebrar (wrap=auto)");
 
-        let backend = TestBackend::new(17, 4); // régua(2) + 15 colunas de conteúdo
+        let backend = TestBackend::new(21, 4); // margin (6) + 15 of text
         let mut terminal = Terminal::new(backend).expect("terminal de teste");
         terminal
             .draw(|frame| draw(frame, &mut app))
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        assert_eq!(buffer[(2u16, 0)].symbol(), "-");
-        assert_eq!(buffer[(2u16, 1)].symbol(), " ");
-        assert_eq!(buffer[(3u16, 1)].symbol(), " ");
+        assert_eq!(buffer[(6u16, 0)].symbol(), "-");
+        assert_eq!(buffer[(6u16, 1)].symbol(), " ");
+        assert_eq!(buffer[(7u16, 1)].symbol(), " ");
         assert_ne!(
-            buffer[(4u16, 1)].symbol(),
+            buffer[(8u16, 1)].symbol(),
             " ",
             "o texto da continuação deveria começar logo depois do recuo"
         );
@@ -3534,7 +3709,7 @@ mod tests {
             None,
         );
 
-        let backend = TestBackend::new(12, 4);
+        let backend = TestBackend::new(16, 4);
         let mut terminal = Terminal::new(backend).expect("terminal de teste");
         terminal
             .draw(|frame| draw(frame, &mut app))
@@ -3543,12 +3718,12 @@ mod tests {
 
         let comment_color = rgb(ponto::DIM);
         assert_eq!(
-            buffer[(2u16, 0)].fg,
+            buffer[(6u16, 0)].fg,
             comment_color,
             "primeira linha visual deveria estar na cor de comentário"
         );
         assert_eq!(
-            buffer[(2u16, 1)].fg,
+            buffer[(6u16, 1)].fg,
             comment_color,
             "a continuação da quebra também é parte do mesmo comentário"
         );
@@ -4073,10 +4248,14 @@ mod tests {
         let right_gutter = &buffer[(11u16, 0)];
         assert_eq!(
             left_gutter.fg,
-            dim_toward_background(GUTTER_COLOR),
+            dim_toward_background(rgb(ponto::DIM)),
             "the inactive window's gutter should be dimmed"
         );
-        assert_eq!(right_gutter.fg, GUTTER_COLOR, "the active window's gutter");
+        assert_eq!(
+            right_gutter.fg,
+            rgb(ponto::FG),
+            "the active window's, on the cursor's line"
+        );
     }
 
     /// Same amendment — `dim_inactive_windows = false` turns off the

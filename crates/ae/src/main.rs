@@ -12,8 +12,10 @@ mod hook;
 mod hooks_install;
 #[cfg(all(test, unix))]
 mod key_encoding_tests;
+mod last_commit;
 mod list;
 mod logging;
+mod margin;
 mod notice_view;
 mod notices;
 mod pace;
@@ -21,6 +23,7 @@ mod packages;
 mod palette;
 mod rename;
 mod replace;
+mod review_view;
 mod sponsor;
 mod start_screen;
 #[cfg(all(test, unix))]
@@ -70,6 +73,10 @@ const EXTERNAL_CHANGE_CHECK_INTERVAL: Duration = Duration::from_secs(3);
 /// mesmo sem o usuário apertar nenhuma tecla, em vez de só aparecerem
 /// de uma vez quando a próxima tecla for apertada.
 const FILE_SELECTOR_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How soon to look again while `git` still has to say what the last
+/// commit has, so the margin doesn't wait for a key.
+const GIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> io::Result<()> {
@@ -244,6 +251,7 @@ async fn main() -> io::Result<()> {
     if let Some(keymap) = keymap {
         app.modal.set_keymap(keymap);
     }
+    app.watch_commits(margin::no_colour());
     if let Some((project, state_home)) = project {
         app.attach_project(project, state_home);
     }
@@ -672,6 +680,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
                 .then_some(replace::DEBOUNCE_DELAY),
             app.file_selector_is_scanning()
                 .then_some(FILE_SELECTOR_POLL_INTERVAL),
+            app.is_waiting_for_git().then_some(GIT_POLL_INTERVAL),
             app.next_notice_change(now),
         ];
         if !event::poll(checks.wait(sooner.into_iter().flatten(), now))? {
@@ -722,6 +731,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
 /// What ae looks at every `EXTERNAL_CHANGE_CHECK_INTERVAL`.
 fn periodic_checks(app: &mut App, now: Instant) {
     app.check_external_changes();
+    app.check_commits();
     app.check_review_live_update();
     app.refresh_start_screen();
     app.check_agents(now);

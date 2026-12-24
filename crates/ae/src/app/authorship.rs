@@ -1,0 +1,641 @@
+//! Keeps the margin's marks up to date (docs/ponto.md, "The margin"):
+//! for each file on screen, from the journal, the last commit and the
+//! review's checkpoint. Each source is read again only when it changed,
+//! and the marks are worked out again only when a source or the text did.
+
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use ae_history::JournalReader;
+
+use super::*;
+use crate::last_commit::{Committed, LastCommits};
+use crate::margin::{self, Marks};
+use crate::window::WindowId;
+
+/// What every file's marks come from.
+#[derive(Default)]
+pub(super) struct Authorship {
+    journal: JournalReader,
+    /// Moves on when the journal does.
+    journal_version: u64,
+    pub commits: LastCommits,
+    review: ReviewBase,
+    /// The terminal shows no colours.
+    pub no_colour: bool,
+}
+
+/// What `@ h` would review from.
+#[derive(Default)]
+struct ReviewBase {
+    /// The checkpoints' and the review marks' files when they were read.
+    stamp: Option<[Option<(SystemTime, u64)>; 2]>,
+    /// Moves on when they do.
+    version: u64,
+    checkpoint: Option<CheckpointManifest>,
+    marks: Vec<ae_history::ReviewMark>,
+}
+
+/// A buffer's marks.
+#[derive(Default)]
+pub(super) struct Margin {
+    /// The buffer's path, and its key in the history.
+    file: Option<(PathBuf, String)>,
+    /// The revision of the text, and the versions of the journal, the
+    /// review and the commit.
+    made_from: Option<(u64, u64, u64, Option<u64>)>,
+    marks: Marks,
+}
+
+/// Who changed the cursor's line, as the window says at its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineLabel {
+    pub who: margin::Who,
+    pub name: String,
+    /// The session and how long ago, what is known of them.
+    pub about: Vec<String>,
+    pub to_review: bool,
+}
+
+/// Whether a hunk is one to review: not accepted, and not only yours.
+/// What you undid and is back counts again.
+fn awaits_review(hunk: &ReviewHunk) -> bool {
+    hunk.decision != Some(ae_history::ReviewDecision::Accepted)
+        && (hunk.authors.is_empty() || hunk.authors.iter().any(|author| *author != Author::User))
+}
+
+impl App {
+    /// Lets the margin compare with the last commit, which runs `git`,
+    /// and says whether the terminal has no colours.
+    pub fn watch_commits(&mut self, no_colour: bool) {
+        self.authorship.commits.turn_on();
+        self.authorship.no_colour = no_colour;
+    }
+
+    /// Looks for a new last commit.
+    pub fn check_commits(&mut self) {
+        self.authorship.commits.check();
+    }
+
+    /// As if the last commit had `text` in `file`, or didn't have it.
+    #[cfg(test)]
+    pub(super) fn set_last_commit(&mut self, file: &Path, text: Option<&str>) {
+        let key = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        let committed = text.map_or(Committed::New, |text| Committed::Text(text.into()));
+        self.authorship
+            .commits
+            .set(&key.display().to_string(), committed);
+    }
+
+    /// Whether a window's text isn't the last commit's, line ends aside;
+    /// `None` with nothing to compare with.
+    #[cfg(test)]
+    pub(super) fn differs_from_last_commit(&self, window: WindowId) -> Option<bool> {
+        let document = &self.buffers[self.buffer_index_for(window)].document;
+        let had = match self.authorship.commits.known(&history_key(document))? {
+            Committed::Nothing => return None,
+            Committed::New => "",
+            Committed::Text(had) => had,
+        };
+        let plain = |text: &str| text.replace("\r\n", "\n");
+        Some(plain(&document.full_text()) != plain(had))
+    }
+
+    /// Whether `git` still has to say what a file had.
+    pub fn is_waiting_for_git(&self) -> bool {
+        self.authorship.commits.is_waiting()
+    }
+
+    /// Whether the window shows a file: only those have an author to
+    /// mark. What ae writes itself, and a buffer with no name, have only
+    /// line numbers.
+    pub fn window_has_marks(&self, window: WindowId) -> bool {
+        let buffer = &self.buffers[self.buffer_index_for(window)];
+        buffer.document.path().is_some() && buffer.special.is_none()
+    }
+
+    pub fn marks_for_window(&self, window: WindowId) -> &Marks {
+        &self.buffers[self.buffer_index_for(window)].margin.marks
+    }
+
+    /// The label of the active window's line `line` (docs/ponto.md, "The
+    /// line's label"): only when it isn't as in the last commit, and the
+    /// change isn't yours.
+    pub fn line_label(&self, line: usize) -> Option<LineLabel> {
+        if !self.window_has_marks(self.active_window) {
+            return None;
+        }
+        let marks = self.marks_for_window(self.active_window).get(&line)?;
+        let Some(margin::Change::Changed(who)) = marks.change else {
+            return None;
+        };
+        if who == margin::Who::You {
+            return None;
+        }
+        let mut about = Vec::new();
+        let name = match &marks.wrote {
+            Some((author, when)) => {
+                if let Author::Ai { session, .. } = author
+                    && !session.is_empty()
+                {
+                    let session = short_session(session);
+                    about.push(tr!(self.catalog, "author-session", "session" => session));
+                }
+                about.push(ago(&self.catalog, *when, ae_history::now_unix()));
+                short_author(&self.catalog, author)
+            }
+            None => tr!(self.catalog, "author-unknown"),
+        };
+        Some(LineLabel {
+            who,
+            name,
+            about,
+            to_review: marks.marker.is_some(),
+        })
+    }
+
+    pub fn margin_shapes(&self) -> margin::Shapes {
+        margin::Shapes::of(&self.theme, self.authorship.no_colour)
+    }
+
+    /// Brings the marks of the files on screen up to date.
+    pub fn sync_margins(&mut self) {
+        self.authorship.commits.poll();
+        let mut shown: Vec<usize> = self
+            .arrangement
+            .window_ids()
+            .into_iter()
+            .filter(|window| self.window_has_marks(*window))
+            .map(|window| self.buffer_index_for(window))
+            .collect();
+        shown.sort_unstable();
+        shown.dedup();
+        if shown.is_empty() {
+            return;
+        }
+        let history_dir = self.history_dir();
+        if let Some(history_dir) = &history_dir {
+            if self.authorship.journal.read(history_dir).unwrap_or(false) {
+                self.authorship.journal_version += 1;
+            }
+            self.authorship.review.read(history_dir);
+        }
+        for buffer in shown {
+            self.sync_margin(buffer, history_dir.as_deref());
+        }
+    }
+
+    fn sync_margin(&mut self, index: usize, history_dir: Option<&Path>) {
+        let buffer = &mut self.buffers[index];
+        let path = buffer.document.path().expect("only files have marks");
+        let file = match &buffer.margin.file {
+            Some((known, key)) if known == path => key.clone(),
+            _ => {
+                let key = history_key(&buffer.document);
+                buffer.margin.file = Some((path.to_path_buf(), key.clone()));
+                key
+            }
+        };
+        let committed = self.authorship.commits.of(&file);
+        let made_from = (
+            buffer.document.revision(),
+            self.authorship.journal_version,
+            self.authorship.review.version,
+            committed.as_ref().map(|(_, version)| *version),
+        );
+        if buffer.margin.made_from == Some(made_from) {
+            return;
+        }
+        let text = buffer.document.full_text();
+        let marks = self.marks_of(&file, &text, committed.map(|(is, _)| is), history_dir);
+        let margin = &mut self.buffers[index].margin;
+        margin.marks = marks;
+        margin.made_from = Some(made_from);
+    }
+
+    fn marks_of(
+        &self,
+        file: &str,
+        text: &str,
+        committed: Option<Committed>,
+        history_dir: Option<&Path>,
+    ) -> Marks {
+        let unwritten = match self.history.lock() {
+            Ok(journal) => journal.as_ref().map(|journal| journal.unwritten(file)),
+            Err(_) => None,
+        };
+        let unwritten = unwritten.unwrap_or_default();
+        let written = self.authorship.journal.of(file);
+        let entries: Vec<&JournalEntry> = written.chain(&unwritten).collect();
+
+        let mut marks = Marks::new();
+        match committed {
+            Some(Committed::Text(had)) => margin::since_commit(&mut marks, &had, text, &entries),
+            Some(Committed::New) => margin::since_commit(&mut marks, "", text, &entries),
+            Some(Committed::Nothing) | None => {}
+        }
+        let base = &self.authorship.review;
+        if let (Some(history_dir), Some(checkpoint)) = (history_dir, &base.checkpoint) {
+            let originals = ae_history::list_tracked(history_dir).unwrap_or_default();
+            let tracked = checkpoint.files.iter().any(|known| known.path == file)
+                || originals.iter().any(|known| known.path == file);
+            let ours = self
+                .project_root()
+                .is_some_and(|root| ae_history::is_valid_project_key(root, file));
+            if tracked && ours {
+                let before = text_before_review(history_dir, &checkpoint.id, &originals, file);
+                let last_line = text.split('\n').count() - 1;
+                for (hunk, _) in hunks_since(checkpoint, file, &before, text, &entries, &base.marks)
+                {
+                    if awaits_review(&hunk) {
+                        let first = hunk.after_start_line - 1;
+                        let count = hunk.after.split_inclusive('\n').count();
+                        margin::to_review(&mut marks, first, count, last_line, &hunk.authors);
+                    }
+                }
+            }
+        }
+        marks
+    }
+}
+
+/// How long before `now` `when` was, in its biggest whole unit.
+fn ago(catalog: &ae_translations::Catalog, when: u64, now: u64) -> String {
+    let minutes = now.saturating_sub(when) / 60;
+    match minutes {
+        0 => tr!(catalog, "ago-now"),
+        1..60 => tr!(catalog, "ago-minutes", "count" => minutes),
+        60..1440 => tr!(catalog, "ago-hours", "count" => minutes / 60),
+        _ => tr!(catalog, "ago-days", "count" => minutes / 1440),
+    }
+}
+
+impl ReviewBase {
+    fn read(&mut self, history_dir: &Path) {
+        let stamp = |path: PathBuf| {
+            let metadata = std::fs::metadata(path).ok()?;
+            Some((metadata.modified().ok()?, metadata.len()))
+        };
+        let stamp = Some([
+            stamp(ae_history::checkpoints_dir(history_dir)),
+            stamp(ae_history::review_marks_path(history_dir)),
+        ]);
+        if stamp == self.stamp {
+            return;
+        }
+        self.stamp = stamp;
+        self.version += 1;
+        let checkpoints = ae_history::list_checkpoints(history_dir).unwrap_or_default();
+        let id = App::default_review_checkpoint(&checkpoints);
+        self.checkpoint = checkpoints.into_iter().find(|c| Some(&c.id) == id.as_ref());
+        self.marks = self
+            .checkpoint
+            .as_ref()
+            .and_then(|c| ae_history::marks_for_checkpoint(history_dir, &c.id).ok())
+            .unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use ae_history::clock::SetClock;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::style::{Color, Modifier};
+
+    use super::*;
+
+    const BEFORE: &str = "same\nmine\nx\ntheirs\ny\noutside\nz\ngone\nend\n";
+    const AFTER: &str = "same\nMINE\nx\nTHEIRS\ny\nOUTSIDE\nz\nend\n";
+    const NOW: u64 = 1_790_000_000;
+
+    struct Desk {
+        app: App,
+        _clock: SetClock,
+        folder: tempfile::TempDir,
+        _state: tempfile::TempDir,
+    }
+
+    fn agent() -> Author {
+        Author::Ai {
+            agent: "claude-code".into(),
+            session: "a1b2c3d4".into(),
+        }
+    }
+
+    /// `f.txt` had [`BEFORE`] in the last commit and when the agent's
+    /// session started. Since then you wrote MINE, the agent wrote THEIRS
+    /// and took "gone" out, and nobody ae knows wrote OUTSIDE.
+    fn desk() -> Desk {
+        let clock = SetClock::at(UNIX_EPOCH + Duration::from_secs(NOW));
+        let folder = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let path = folder.path().canonicalize().unwrap().join("f.txt");
+        fs::write(&path, AFTER).unwrap();
+        let project = ProjectId::discover(folder.path()).unwrap();
+        let history_dir = project.ensure_history_dir(state.path()).unwrap();
+        let key = path.display().to_string();
+        let files = [(key.clone(), BEFORE.as_bytes().to_vec())];
+        let start = NOW - 600;
+        ae_history::create_checkpoint(&history_dir, "session", agent(), start, true, &files)
+            .unwrap();
+        let mut journal = String::new();
+        for (author, from, removed, inserted) in [
+            (agent(), 12, "theirs", "THEIRS"),
+            (agent(), 31, "gone\n", ""),
+            (Author::User, 5, "mine", "MINE"),
+        ] {
+            let entry = JournalEntry {
+                ts_start: NOW - 240,
+                ts_end: NOW - 240,
+                evidence: ae_history::Evidence::for_author(&author),
+                author,
+                command: "edit".into(),
+                file: key.clone(),
+                from,
+                to: from + removed.chars().count(),
+                removed: removed.into(),
+                inserted: inserted.into(),
+                group: None,
+            };
+            assert_eq!(BEFORE.find(removed), Some(from), "{removed}");
+            journal.push_str(&serde_json::to_string(&entry).unwrap());
+            journal.push('\n');
+        }
+        fs::write(ae_history::journal_path(&history_dir), journal).unwrap();
+
+        let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+        app.attach_history(Arc::new(Mutex::new(Some(
+            Journal::open(&history_dir).unwrap(),
+        ))));
+        app.attach_project(project, state.path().to_path_buf());
+        app.set_last_commit(&path, Some(BEFORE));
+        Desk {
+            app,
+            _clock: clock,
+            folder,
+            _state: state,
+        }
+    }
+
+    impl Desk {
+        fn draw(&mut self, width: u16) -> Buffer {
+            let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
+            terminal
+                .draw(|frame| crate::ui::draw(frame, &mut self.app))
+                .unwrap();
+            terminal.backend().buffer().clone()
+        }
+
+        /// The first `count` rows of the screen.
+        fn rows(&mut self, width: u16, count: u16) -> Vec<String> {
+            let buffer = self.draw(width);
+            let row = |y| {
+                let cells = (0..width).map(|x| buffer[(x, y)].symbol());
+                cells.collect::<String>().trim_end().to_string()
+            };
+            (0..count).map(row).collect()
+        }
+
+        fn go_to_line(&mut self, line: usize) {
+            let start = self.app.document().line_start_offset(line);
+            let (document, cursor) = self.app.document_and_cursor_mut();
+            document.set_cursor(cursor, start);
+        }
+    }
+
+    #[test]
+    fn the_margin_says_what_to_review_and_who_changed_each_line() {
+        let mut desk = desk();
+        assert_eq!(
+            desk.rows(40, 8),
+            [
+                "  1   same",
+                "  2 ▌ MINE",
+                "  3   x",
+                "● 4 ▌ THEIRS",
+                "  5   y",
+                "● 6 ┆ OUTSIDE",
+                "  7   z",
+                "● 8 ▔ end",
+            ]
+        );
+        let buffer = desk.draw(40);
+        let rgb = |(r, g, b)| Color::Rgb(r, g, b);
+        use ae_config::ponto::{ACCENT, AGENT, DIM, FG, MUTED};
+        for (x, y, colour) in [
+            (4, 1, ACCENT),
+            (0, 3, AGENT),
+            (4, 3, AGENT),
+            (0, 5, MUTED),
+            (4, 5, DIM),
+            (4, 7, AGENT),
+            (2, 0, FG),
+            (2, 1, DIM),
+        ] {
+            assert_eq!(buffer[(x, y)].fg, rgb(colour), "{x}, {y}");
+        }
+        assert!(buffer[(2, 0)].modifier.contains(Modifier::BOLD));
+        // The cursor's line has a background, to the window's edge.
+        assert_ne!(buffer[(39, 0)].bg, Color::Reset);
+        assert_eq!(buffer[(39, 1)].bg, Color::Reset);
+    }
+
+    #[test]
+    fn without_colours_the_margin_still_says_who() {
+        let mut desk = desk();
+        desk.app.authorship.no_colour = true;
+        assert_eq!(
+            desk.rows(40, 8),
+            [
+                "  1   same",
+                "  2 | MINE",
+                "  3   x",
+                "* 4 : THEIRS",
+                "  5   y",
+                "* 6 . OUTSIDE",
+                "  7   z",
+                "* 8 ▔ end",
+            ]
+        );
+    }
+
+    #[test]
+    fn with_nothing_to_compare_with_there_is_only_what_to_review() {
+        let mut desk = desk();
+        desk.app.authorship.commits = LastCommits::default();
+        assert_eq!(
+            desk.rows(40, 4)[1..],
+            ["  2   MINE", "  3   x", "● 4   THEIRS"]
+        );
+    }
+
+    #[test]
+    fn a_file_the_last_commit_doesnt_have_is_all_new() {
+        let mut desk = desk();
+        let path = desk.folder.path().join("f.txt");
+        desk.app.set_last_commit(&path, None);
+        let rows = desk.rows(20, 9);
+        assert_eq!(rows[0], "  1 ┆ same");
+        assert_eq!(rows[3], "● 4 ▌ THEIRS");
+        assert_eq!(rows[8], "  9", "past the last line there is nothing");
+    }
+
+    #[test]
+    fn the_margin_follows_what_you_type_and_a_new_commit() {
+        let mut desk = desk();
+        desk.rows(40, 1);
+        desk.app.press_keys("M-SPC o n e");
+        assert_eq!(desk.rows(40, 1), ["  1 ▌ onesame"]);
+        let path = desk.folder.path().join("f.txt");
+        let text = desk.app.document().full_text();
+        desk.app.set_last_commit(&path, Some(&text));
+        assert_eq!(desk.rows(40, 4)[0], "  1   onesame");
+    }
+
+    #[test]
+    fn line_numbers_off_leaves_the_marks() {
+        let mut desk = desk();
+        desk.app.config.line_numbers = false;
+        assert_eq!(desk.rows(40, 4)[2..], ["    x", "● ▌ THEIRS"]);
+    }
+
+    /// The label is at the end of the cursor's line only when somebody
+    /// else changed it since the last commit.
+    #[test]
+    fn the_label_is_only_on_a_line_somebody_else_changed() {
+        let mut desk = desk();
+        for (line, label) in [
+            (0, ""),
+            (1, ""),
+            (
+                3,
+                "◆ claude-code · session a1b2 · 4 min ago · ● not reviewed",
+            ),
+            (5, "◆ unknown authorship · ● not reviewed"),
+            // It is as it was: what is gone was before it.
+            (7, ""),
+        ] {
+            desk.go_to_line(line);
+            let rows = desk.rows(80, 8);
+            for (n, row) in rows.iter().enumerate() {
+                if n == line && !label.is_empty() {
+                    assert!(row.ends_with(label), "{row}");
+                } else {
+                    assert!(!row.contains('◆'), "{line}: {row}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_label_doesnt_say_not_reviewed_of_what_you_accepted() {
+        let mut desk = desk();
+        desk.app.press_keys("M-@ h");
+        let count = desk.app.review.as_ref().unwrap().hunks.len();
+        for _ in 0..count {
+            desk.app.press_keys("RET");
+            desk.app.press_keys("h k");
+        }
+        desk.app.press_keys("ESC");
+        desk.go_to_line(3);
+        let rows = desk.rows(80, 8);
+        assert!(rows[3].starts_with("  4 ▌ THEIRS"), "{}", rows[3]);
+        assert!(rows[3].ends_with("a1b2 · 4 min ago"), "{}", rows[3]);
+    }
+
+    #[test]
+    fn the_label_hides_when_it_doesnt_fit_beside_the_text() {
+        let mut desk = desk();
+        desk.go_to_line(3);
+        // The margin's 6, THEIRS and the cursor's 7, 2 between, the
+        // label's 57.
+        let least = 6 + 7 + 2 + 57;
+        assert!(desk.rows(least, 4)[3].contains('◆'));
+        assert_eq!(desk.rows(least - 1, 4)[3], "● 4 ▌ THEIRS");
+    }
+
+    #[test]
+    fn an_inactive_window_has_no_label_and_no_cursor_line() {
+        let mut desk = desk();
+        desk.go_to_line(3);
+        desk.app.press_keys("/ ;");
+        let rows = desk.rows(200, 4);
+        assert_eq!(rows[3].matches('◆').count(), 1, "{}", rows[3]);
+        let buffer = desk.draw(200);
+        assert_eq!(buffer[(60, 3)].bg, Color::Reset);
+        assert_ne!(buffer[(140, 3)].bg, Color::Reset);
+    }
+
+    /// Edits by one author are a block, and a commit cuts it.
+    #[test]
+    fn the_blame_says_who_and_when_once_for_each_block() {
+        let entry = |ts: u64, author: Author, command: &str| JournalEntry {
+            ts_start: ts,
+            ts_end: ts,
+            evidence: ae_history::Evidence::for_author(&author),
+            author,
+            command: command.into(),
+            file: "f".into(),
+            from: 3,
+            to: 5,
+            removed: "ab".into(),
+            inserted: String::new(),
+            group: None,
+        };
+        let entries = [
+            entry(NOW - 9_000, agent(), "edit"),
+            entry(NOW - 8_990, agent(), "write"),
+            entry(NOW - 8_000, agent(), "edit"),
+            entry(NOW - 7_990, Author::User, "insert"),
+            entry(NOW - 7_980, Author::User, "delete"),
+            entry(NOW - 7_970, Author::User, "insert"),
+        ];
+        let commits = [crate::last_commit::Commit {
+            hash: "9f8e7d6".into(),
+            time: NOW - 7_975,
+            subject: "Say who".into(),
+        }];
+        let (catalog, _) = ae_translations::Catalog::load("en", None);
+        let lines = blame_lines(&catalog, &entries, &commits);
+        let text = |line: &OverlayLine| line.iter().map(|(t, _)| t.as_str()).collect::<String>();
+        let starts: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                text(line)
+                    .split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert_eq!(
+            starts,
+            [
+                "◆ you",
+                "9f8e7d6 2026-09-21",
+                "◆ you",
+                "│ insert",
+                "◆ claude-code",
+                "◆ claude-code",
+                "│ edit",
+            ]
+        );
+        assert_eq!(lines[3][0].1, Tone::You);
+        assert_eq!(lines[6][0].1, Tone::Agent);
+        assert_eq!(lines[1][0].1, Tone::Dim);
+        assert_eq!(crate::list::ListRow::pieces(&lines[1]).tone, Tone::Dim);
+        // The commands are in one column, under each other.
+        let column = |n: usize| {
+            let text = text(&lines[n]);
+            let words = ["insert", "delete", "edit", "write"];
+            let at = words.iter().find_map(|word| text.find(word)).unwrap();
+            text[..at].chars().count()
+        };
+        assert_eq!((column(3), column(6)), (column(0), column(0)));
+    }
+}

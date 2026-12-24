@@ -220,6 +220,13 @@ impl Desk {
                 }
             }
             Action::DiskBinary(file) => self.write(file, b"\xff\xfe\x00 not text"),
+            Action::Commit => {
+                for file in FILES {
+                    let path = self.project().join(file);
+                    let text = fs::read_to_string(&path).ok();
+                    self.app.set_last_commit(&path, text.as_deref());
+                }
+            }
             Action::Notify { .. } if self.muted => {}
             Action::Notify {
                 alarm,

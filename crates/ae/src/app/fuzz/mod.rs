@@ -727,6 +727,37 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            MARGIN_MATCHES_TEXT,
+            Box::new(|desk| {
+                desk.step(&Action::Commit).unwrap();
+                // Typed, and not drawn since.
+                desk.app.press_keys("M-SPC a");
+            }),
+        ),
+        (
+            REVIEW_SELECTION_SHOWN,
+            Box::new(|desk| {
+                for does in [
+                    action::AgentStep::SessionStart,
+                    action::AgentStep::Edit {
+                        file: "a.txt".into(),
+                        text: "the agent's\n".into(),
+                    },
+                ] {
+                    let session = "one".into();
+                    desk.step(&Action::Agent { session, does }).unwrap();
+                }
+                // Until the open buffer has it too.
+                desk.step(&Action::Wait(4_000)).unwrap();
+                keys(desk, "@ h");
+                let review = desk.app.review.as_mut().expect("a review");
+                review.hunks[0].before.clear();
+                review.hunks[0].after.clear();
+                // On its first line, no more there.
+                desk.app.press_keys("k");
+            }),
+        ),
+        (
             HISTORY_READABLE,
             Box::new(|desk| {
                 append(ae_history::journal_path(&desk.history_dir()), "{\"ts\n");

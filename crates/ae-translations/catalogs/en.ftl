@@ -443,6 +443,18 @@ checkpoint-restore-failed = FAILED: { $details }.
 history-deleted = History deleted.
 history-delete-wrong-confirmation = Wrong confirmation — history wasn't deleted.
 
+# The margin's label, at the end of the cursor's line: "◆ claude-code ·
+# session a1b2 · 4 min ago · ● not reviewed".
+line-label-to-review = not reviewed
+author-session = session { $session }
+ago-now = just now
+ago-minutes = { $count } min ago
+ago-hours = { $count } h ago
+ago-days = { $count ->
+        [one] 1 day ago
+       *[other] { $count } days ago
+    }
+
 # Author/evidence labels (checkpoints, blame, review headers) — small
 # keys, joined into their caller's sentence directly in Rust rather
 # than as Fluent placeables, since the set of authors in a hunk is a
@@ -521,8 +533,22 @@ review-hunk-removed-file = { $file }  removed file  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
-review-footer-hint = { $goto } go there  ·  { $esc } exit the review
-review-footer-hint-empty = { $esc } exit the review
+review-list-title = AI hunks
+review-list-count = { $count } · { $files ->
+        [one] 1 file
+       *[other] { $files } files
+    }
+review-removed-file = removed file
+review-about-multi-cursor = multiple cursors
+review-key-accept = accept
+review-key-reject = reject
+review-key-accept-rest = accept the rest
+review-key-reject-rest = reject the rest
+review-key-next-hunk = next
+review-key-prev-hunk = previous
+review-key-next-file = next file
+review-key-goto = go there
+review-key-exit = exit
 review-action-blocked = Action not available during the review.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one

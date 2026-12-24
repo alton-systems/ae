@@ -417,6 +417,18 @@ checkpoint-restore-failed = FALHARAM: { $details }.
 history-deleted = Histórico apagado.
 history-delete-wrong-confirmation = Confirmação incorreta — histórico não foi apagado.
 
+# O rótulo da margem, no fim da linha do cursor: "◆ claude-code · sessão
+# a1b2 · há 4 min · ● não revisado".
+line-label-to-review = não revisado
+author-session = sessão { $session }
+ago-now = agora há pouco
+ago-minutes = há { $count } min
+ago-hours = há { $count } h
+ago-days = { $count ->
+        [one] há 1 dia
+       *[other] há { $count } dias
+    }
+
 # Rótulos de autor/evidência (checkpoints, autoria, cabeçalhos da
 # revisão) — chaves pequenas, encaixadas na frase de quem chama
 # direto no Rust, não como placeable do Fluent, porque a lista de
@@ -500,8 +512,22 @@ review-hunk-removed-file = { $file }  arquivo removido  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [revisado]
 review-marker-rejected = [rejeitado]
-review-footer-hint = { $goto } ir até lá  ·  { $esc } sair da revisão
-review-footer-hint-empty = { $esc } sair da revisão
+review-list-title = trechos da IA
+review-list-count = { $count } · { $files ->
+        [one] 1 arquivo
+       *[other] { $files } arquivos
+    }
+review-removed-file = arquivo removido
+review-about-multi-cursor = vários cursores
+review-key-accept = aceitar
+review-key-reject = desfazer
+review-key-accept-rest = aceitar o resto
+review-key-reject-rest = desfazer o resto
+review-key-next-hunk = próximo
+review-key-prev-hunk = anterior
+review-key-next-file = próximo arquivo
+review-key-goto = ir até lá
+review-key-exit = sair
 review-action-blocked = Ação não disponível na revisão.
 
 # Review groups (docs/decisions/0017-search-and-replace.md §7): one
