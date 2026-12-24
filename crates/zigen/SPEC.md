@@ -106,6 +106,8 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 6. **Posição antes de letra.** As teclas são definidas pela posição
    física no qwerty e traduzidas para o layout real. No ABNT2, o `;`
    do qwerty é o `ç`, e o `:` é `Shift+ç`.
+   This is for bindings only: a character typed as text (in Insert, on
+   a line, in a list's filter) goes in as the terminal sent it.
 7. **Tudo é um comando com nome e descrição.** Toda ação tem um nome
    (usado no keymap) e uma descrição curta (usada nas dicas) — a
    chave `command-desc-<nome>` dos catálogos de interface

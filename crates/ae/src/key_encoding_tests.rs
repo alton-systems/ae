@@ -233,6 +233,14 @@ fn cases() -> Vec<Case> {
             Key::char('/'),
         ),
         case(
+            "ABNT2 Shift+;",
+            b":",
+            c(':'),
+            NONE,
+            QwertyAbnt,
+            Key::char('?'),
+        ),
+        case(
             "ABNT2 / key",
             b"/",
             c('/'),
@@ -446,6 +454,30 @@ fn every_encoding_resolves_like_its_canonical_key() {
                 case.label, case.canonical
             );
         }
+    }
+}
+
+/// And in Insert, whatever the encoding and the layout, a key without
+/// Alt types the character that came.
+#[test]
+fn every_encoding_types_its_own_character_in_insert() {
+    for case in cases() {
+        let KeyCode::Char(c) = case.code else {
+            continue;
+        };
+        if case.modifiers.contains(ALT) {
+            continue;
+        }
+        let key = translate_key(KeyEvent::new(case.code, case.modifiers)).unwrap();
+        let mut machine = Machine::new(&crate::load_key_system(), case.layout);
+        machine.handle_key(Key::enter(), false);
+        assert_eq!(
+            machine.handle_key(key, false),
+            [ae_keys::Action::InsertChar(c)],
+            "{} on {:?}",
+            case.label,
+            case.layout
+        );
     }
 }
 
