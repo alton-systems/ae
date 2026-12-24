@@ -99,3 +99,25 @@ Each is designed and approved before it's built.
   an agent's notification still has a `●` even with nothing to review
   (stage 5), and the active modeline is still the terminal's colours
   reversed (stage 3).
+
+## Amendment (2026-12-24): stage 2
+
+What the margin, the line's label, the review and `@ -` look like is in
+docs/ponto.md. What was decided to build them:
+
+- **The last commit is read by running `git`**, not with a library: ae
+  needs one file's text and its log, and `git` reads every repository
+  format. It runs on a thread (the log of `@ -` doesn't, since that is
+  asked for), only reads, and never uses the network, not even in a
+  partial clone (`GIT_NO_LAZY_FETCH`). Without `git`, the margin has no
+  changes and everything else works.
+- **Who changed a line comes from the journal**, walked back from the
+  text as it is. An edit counts only if its text is really where it says
+  (one you never saved is in the journal and not in the file);
+  what can't be told is external, never a guess.
+- **The review's selection is its buffer's cursor.** The boxes are drawn
+  from the diff the buffer always had, so every key works as before. It
+  opens on the first hunk to review, and after a decision the cursor
+  stays on that hunk, or on the next if it is gone.
+- **Left out for lack of data:** the request behind a hunk, and another
+  person as an author.
