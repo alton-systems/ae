@@ -795,6 +795,17 @@ fn every_invariant_can_break() {
     let broken = before.is_back(&desk.app).unwrap_err();
     assert_eq!(broken.invariant, CLOSING_RESTORES_LAYOUT);
 
+    // Told apart by the character, not by who typed it.
+    let mut desk = Desk::new(root.path(), &a_start(), false);
+    for open in ["RET", "M-SPC > a"] {
+        desk.app.press_keys(open);
+        let sent = ratatui::crossterm::event::KeyCode::Char(':').into();
+        let typing = Typing::of(&desk.app, sent).expect("text goes there");
+        desk.app.press_keys("?");
+        let broken = typing.check(&desk.app).unwrap_err();
+        assert_eq!(broken.invariant, TYPED_AS_SENT);
+    }
+
     let trace = |mode: &str| vec![vec![("the mode", mode.to_string())]];
     let (step, how) = difference(&trace("Visual"), &trace("Insert")).unwrap();
     assert_eq!((step, how.starts_with("the mode")), (0, true));

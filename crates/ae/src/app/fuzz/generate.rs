@@ -136,7 +136,7 @@ share = "pages"
 ];
 
 /// Texts that are easy to get wrong.
-const TEXTS: [&str; 18] = [
+const TEXTS: [&str; 19] = [
     "foo",
     "foo bar foo",
     "a",
@@ -155,6 +155,8 @@ const TEXTS: [&str; 18] = [
     "(+ 1 2)",
     "(",
     "ﬁn İ ß",
+    // The keys ABNT2 has in another place.
+    "ç;:/?Ç~^",
 ];
 
 /// What the keymap holds, by table: each key, and the table that reads
@@ -355,6 +357,8 @@ impl Generator {
                 (4, "RET"),
                 (3, "ESC"),
                 (2, "a"),
+                (1, "ç"),
+                (1, ":"),
                 (1, "k"),
                 (1, "DEL"),
                 (1, "<delete>"),
@@ -469,7 +473,7 @@ impl Generator {
             0..4 => {
                 let typed = *self
                     .random
-                    .pick(&["foo", "o", "1", "5", "delete", "line", "漢", "."]);
+                    .pick(&["foo", "o", "1", "5", "delete", "line", "漢", ".", "ç;:?"]);
                 self.planned.extend(typed.chars().map(char_key));
                 key("RET")
             }
