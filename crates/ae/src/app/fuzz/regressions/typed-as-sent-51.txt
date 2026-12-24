@@ -1,0 +1,5 @@
+# typed-as-sent (seed 51)
+#   'ç' typed ";" in the text
+{"width":100,"height":30,"file":true,"abnt":true,"stop_hook":true,"config":""}
+{"key":"RET"}
+{"key":"ç"}

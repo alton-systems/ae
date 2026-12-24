@@ -33,6 +33,7 @@ dropped before `Enter`.
 | `hook-wait-ends` | ae never waits for an agent's hook longer than that, plus the 3 seconds between two checks of the disk |
 | `margin-matches-text` | every mark of the margin is on a line of the text, and there is a change exactly when the text isn't the last commit's |
 | `review-selection-shown` | with hunks to decide on, one is selected, and the review's cursor is on it |
+| `typed-as-sent` | a character typed in Insert or in any line of text goes in as the terminal sent it, on ABNT2 too |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
 | `same-run-twice` | about the fuzzer: two runs of one case are the same |
 

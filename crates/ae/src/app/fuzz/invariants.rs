@@ -7,12 +7,16 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ae_history::{Author, JournalEntry, clock};
+use ae_keys::ModalState;
 use ae_text::Cursors;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
 use super::generate::SESSIONS;
 use crate::app::{App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor};
+use crate::command_line::{CommandLine, CommandLineMode};
+use crate::replace::ReplaceField;
 use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
 
 pub const NO_PANIC: &str = "no-panic";
@@ -26,6 +30,7 @@ pub const NOTIFICATIONS_CHANGE_NOTHING: &str = "notifications-change-nothing";
 pub const JOURNAL_AUTHORS_KNOWN: &str = "journal-authors-known";
 pub const HOOK_WAIT_ENDS: &str = "hook-wait-ends";
 pub const MARGIN_MATCHES_TEXT: &str = "margin-matches-text";
+pub const TYPED_AS_SENT: &str = "typed-as-sent";
 pub const REVIEW_SELECTION_SHOWN: &str = "review-selection-shown";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
@@ -289,6 +294,109 @@ fn review_selection_shown(app: &App) -> Result<(), Broken> {
         screen.cursor
     );
     Ok(())
+}
+
+/// Where a character about to be typed goes, if it is text there.
+pub struct Typing {
+    typed: char,
+    into: Goes,
+}
+
+enum Goes {
+    /// Insert: the buffer, and how long its text is.
+    Text(BufferUid, usize),
+    Line(String),
+}
+
+impl Typing {
+    pub fn of(app: &App, key: KeyEvent) -> Option<Self> {
+        let KeyCode::Char(typed) = key.code else {
+            return None;
+        };
+        if key.modifiers != KeyModifiers::NONE || app.overlay.is_some() {
+            return None;
+        }
+        let into = if let Some(line) = line_typed(app) {
+            Goes::Line(line)
+        } else if app.modal.state() == ModalState::Insert
+            && app.modal.pending_hint(&app.catalog).is_none()
+        {
+            let buffer = &app.buffers[app.buffer_index_for(app.active_window)];
+            Goes::Text(buffer.uid, buffer.document.len_chars())
+        } else {
+            return None;
+        };
+        Some(Typing { typed, into })
+    }
+
+    /// If the text grew, it was by the character typed, whatever the
+    /// keyboard's layout.
+    pub fn check(&self, app: &App) -> Result<(), Broken> {
+        let typed = self.typed;
+        match &self.into {
+            Goes::Text(uid, len) => {
+                let window = app.windows.get(app.active_window).unwrap();
+                let buffer = &app.buffers[window.buffer];
+                if buffer.uid != *uid || buffer.document.len_chars() <= *len {
+                    return Ok(());
+                }
+                let at = window.cursors.primary().position;
+                let got = buffer.document.text_in(at.saturating_sub(1), at);
+                ensure!(
+                    TYPED_AS_SENT,
+                    got == typed.to_string(),
+                    "{typed:?} typed {got:?} in the text"
+                );
+            }
+            Goes::Line(before) => {
+                let Some(after) = line_typed(app) else {
+                    return Ok(());
+                };
+                ensure!(
+                    TYPED_AS_SENT,
+                    after.len() <= before.len() || after == format!("{before}{typed}"),
+                    "{typed:?} made {after:?} of {before:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What is typed in the line of text that takes the keys, in the order
+/// `App::handle_key` gives them.
+fn line_typed(app: &App) -> Option<String> {
+    if let Some(picker) = &app.checkpoint_picker {
+        return Some(picker.query.clone());
+    }
+    if let Some(palette) = &app.palette {
+        let arguments = palette.arguments().map(|args| args.arg_input());
+        return Some(arguments.unwrap_or(&palette.query).to_string());
+    }
+    if let Some(line) = &app.command_line {
+        return Some(command_line_typed(line).to_string());
+    }
+    if let Some(prompt) = &app.replace_prompt {
+        let field = match prompt.field {
+            ReplaceField::Search => &prompt.search,
+            ReplaceField::Replacement => &prompt.replacement,
+        };
+        return (!app.replace_stepping()).then(|| field.clone());
+    }
+    let selector = app.file_selector.as_ref().map(|list| &list.query);
+    let list = || app.pick_list.as_ref().map(|list| &list.query);
+    let prompt = || app.prompt.as_ref().map(|prompt| &prompt.input);
+    selector.or_else(list).or_else(prompt).cloned()
+}
+
+fn command_line_typed(line: &CommandLine) -> &str {
+    match line.mode() {
+        CommandLineMode::Name { typed, .. } => typed,
+        CommandLineMode::Arguments(args) => args.arg_input(),
+        CommandLineMode::Ashilla(text)
+        | CommandLineMode::Shell(text)
+        | CommandLineMode::Ai(text) => text,
+    }
 }
 
 /// Where everything is, to compare after a page opened and closed.

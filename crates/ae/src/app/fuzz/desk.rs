@@ -17,7 +17,7 @@ use ratatui::crossterm::event::KeyEvent;
 
 use super::action::{Action, AgentStep, Page, Start};
 use super::generate::FILES;
-use super::invariants::{self, Broken, HistoryWatch, Writers};
+use super::invariants::{self, Broken, HistoryWatch, Typing, Writers};
 use super::real_now;
 use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
 use crate::notices::Notice;
@@ -194,7 +194,14 @@ impl Desk {
 
     fn act(&mut self, action: &Action) -> Result<(), Broken> {
         match action {
-            Action::Key(name) => self.app.handle_key(event(name)),
+            Action::Key(name) => {
+                let key = event(name);
+                let typing = Typing::of(&self.app, key);
+                self.app.handle_key(key);
+                if let Some(typing) = typing {
+                    typing.check(&self.app)?;
+                }
+            }
             Action::Paste(text) => self.app.handle_paste(text.clone()),
             Action::Resize(width, height) => {
                 self.terminal.backend_mut().resize(*width, *height);
