@@ -31,6 +31,15 @@ impl JournalMark {
             length: metadata.len(),
         })
     }
+
+    /// How far this one went, if `now` is the same journal and no shorter.
+    pub(crate) fn length_if_grown(&self, now: &Self) -> Option<u64> {
+        (self.file == now.file && self.length <= now.length).then_some(self.length)
+    }
+
+    pub(crate) fn with_length(self, length: u64) -> Self {
+        JournalMark { length, ..self }
+    }
 }
 
 #[cfg(unix)]

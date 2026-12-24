@@ -488,6 +488,18 @@ impl Journal {
         Ok(())
     }
 
+    /// `file`'s entries still in memory, in order: after everything of
+    /// it on the disk.
+    pub fn unwritten(&self, file: &str) -> Vec<JournalEntry> {
+        self.queue
+            .iter()
+            .chain(&self.open_group)
+            .chain(&self.open)
+            .filter(|entry| entry.file == file)
+            .cloned()
+            .collect()
+    }
+
     /// Força o flush imediato: fecha a entrada aberta (se houver) e
     /// escreve toda a fila no disco. Fechar o ae, fechar um buffer
     /// ou criar um checkpoint precisam disto — docs/decisions/0005 §2.
