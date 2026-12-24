@@ -1,0 +1,101 @@
+# 0027 — ponto, the family's design system
+
+## Status
+
+Accepted (2026-12-23). Adopted in stages (§5); stage 1, the colours, is
+implemented.
+
+Amends [ADR 0010](0010-destaque-de-sintaxe.md) §4 (the reserved state
+colours) and the colours of the notifications in
+[ADR 0026](0026-placement-notifications-scratchpad.md) §3.
+
+## Context
+
+ae's colours grew one feature at a time: three reserved for a state
+(ADR 0010), then the lists' box, the review's preview, the
+notifications. "Alarm" came to mean two things, an error in red and
+something that needs you in yellow, and the AI was the only author with
+a colour. Meanwhile the ishell family, which ae belongs to, got a design
+system of its own: ponto.
+
+## Decision
+
+### 1. ae follows ponto, with the "abissal" palette
+
+**The roles are fixed; themes change only their values.** A role is what
+a colour means (`agent`, `error`, `selected`, ...), and it means the same
+in every program of the family. abissal is the palette, and ae's
+built-in theme. [docs/ponto.md](../ponto.md) is the living reference:
+each role, its value, its contrast, and where ae uses it.
+
+### 2. The philosophy that binds ae
+
+- **Everything is a command**, with a name, an effect and, where it
+  needs one, a confirmation.
+- **Nothing happens hidden.**
+- **Nothing leaves without you.**
+- **Every piece of text has an author.**
+- **Your data is yours and lasts.**
+- **Undo beats confirming.**
+- **Honest about what it knows.**
+- **No useless data.**
+- **One core, many faces.**
+- **Keyboard first.**
+- **Made for people who configure.**
+
+### 3. Shape says the state, colour says who
+
+A mark's shape is what is going on, and its colour is whose it is. `●`
+always means "to review", drawn in the author's colour. Hunks whose
+author isn't known, or is only partly known, are never in the agent's
+colour.
+
+### 4. The reserved colours are role colours
+
+The reserved state colours of ADR 0010 §4 (blue for the AI, yellow for
+"still to review", red for an alarm) become five roles: `agent`, `other`,
+`live`, `error` and `attention`. The rule itself stays: the default
+theme's syntax never uses one, and a user's theme that does gets a
+warning, never an error. The scopes that show a state or an author are
+where they belong, and don't warn.
+
+What "alarm" meant is split in two:
+
+- `attention`: a reminder or an alarm that needs you, and isn't the AI
+  (`ui.state.attention`, `ui.notice.alarm`). An alarm about an agent, such
+  as one waiting for you, is in the agent's colour.
+- `error`: an error, a denial, a destructive command
+  (`ui.state.error`, `ui.notice.error`).
+
+`ui.state.alarm`, the old name of `ui.state.error`, still works in a
+`theme.toml`.
+
+### 5. In stages
+
+Each is designed and approved before it's built.
+
+1. Colours.
+2. The margin and the review.
+3. The modeline and the echo line.
+4. The lists and the picker.
+5. The notifications and `* >`.
+6. The start screen and the logo.
+7. The top bar, with workspaces.
+
+## Consequences
+
+- The built-in theme is abissal. The one before it, console, is
+  `contrib/themes/console.toml`, a `theme.toml` to copy. For it to take
+  back what abissal sets, `fg` and `bg` accept `"none"`: the terminal's
+  own colour.
+- ae still doesn't paint the editor's background. For the terminal's own
+  colours to be abissal's too, `contrib/themes/abissal/` has a Kitty
+  theme and a base16 scheme.
+- Syntax has a new scope, `punctuation`.
+- The contrast ponto asks for is computed by the tests
+  (`ae_config::ponto`), so a value can't change to one that's hard to
+  read.
+- Until its stage, a part of the interface keeps its shape and layout:
+  an agent's notification still has a `●` even with nothing to review
+  (stage 5), and the active modeline is still the terminal's colours
+  reversed (stage 3).

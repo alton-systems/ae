@@ -854,3 +854,10 @@ reused window gets its buffer back (§2, "Closing what a rule opened"),
 and focus goes to it if it had the focus then. Only while the page is
 still the one that took its place: once you hide the page, send it, or
 choose another buffer for its window, closing brings nothing back.
+
+## Amendment (2026-12-23, ponto's colours)
+
+[ADR 0027](0027-ponto.md) changes the colours of §3: an agent's
+notification is in the agent's amber, its alarms too; an alarm that isn't
+the AI's is violet (`attention`); one because something went wrong is red
+(`ui.notice.error`).

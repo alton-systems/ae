@@ -30,3 +30,4 @@ written with.
 - [0024 — The name ae, and no family names](0024-the-name.md)
 - [0025 — The light tier's engine: Ashilla, ae's own Lisp VM](0025-ashilla-for-the-light-tier.md)
 - [0026 — Where things open, notifications, and the scratchpad](0026-placement-notifications-scratchpad.md)
+- [0027 — ponto, the family's design system](0027-ponto.md)

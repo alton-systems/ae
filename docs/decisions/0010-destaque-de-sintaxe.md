@@ -250,3 +250,11 @@ too. The scopes that stand for a state, `ui.state.ai`,
 rule above still holds everywhere else: syntax and every other `ui.*`
 scope stay off the reserved colours, and a theme that puts one there
 still warns.
+
+## Amendment (2026-12-23): ponto's colours
+
+[ADR 0027](0027-ponto.md) replaces the three reserved colours with five
+role colours (`agent`, `other`, `live`, `error`, `attention`) and the
+"console" theme with "abissal"; the rule about them stays.
+`ui.state.alarm` is now `ui.state.error`. Syntax gets a `punctuation`
+scope. The values are in [docs/ponto.md](../ponto.md).
