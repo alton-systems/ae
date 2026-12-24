@@ -108,6 +108,13 @@ uma ADR própria decida o contrário.
   to be in or to react to goes into its actions and invariants in the
   same pull request: a kind of input, a place for windows, a mode, an
   agent event, a list, a kind of notification, or any other new state.
+- **Colours follow ponto, the family's design system**
+  (`docs/decisions/0027-ponto.md`; the reference is `docs/ponto.md`).
+  The roles are fixed and a theme changes only their values: a new
+  colour in the interface is a `ui.*` scope with a role, never a value
+  in the drawing code. Shape says the state, colour says who; `●` always
+  means "to review", in its author's colour. It is adopted in stages
+  (§5), each designed and approved before it's built.
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of
