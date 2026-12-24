@@ -66,6 +66,16 @@ reverse = true
 fg = "#E8772E"
 bold = true
 
+["ui.cursor.line"]
+fg = "none"
+
+["ui.margin"]
+fg = "#5D6672"
+
+["ui.margin.current"]
+fg = "#E6E8EB"
+bold = true
+
 ["ui.backdrop"]
 fg = "#2F353D"
 

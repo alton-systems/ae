@@ -64,6 +64,9 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.selection.secondary",
     "ui.cursor.secondary",
     "ui.cursor",
+    "ui.cursor.line",
+    "ui.margin",
+    "ui.margin.current",
     "ui.backdrop",
     "ui.list",
     "ui.list.border",
@@ -184,6 +187,19 @@ bold = true
 # line: the text behind an open list, the same characters, quieter
 ["ui.backdrop"]
 fg = "#26323C"
+
+# line, drawn faint under the whole line
+["ui.cursor.line"]
+fg = "#26323C"
+
+# dim
+["ui.margin"]
+fg = "#71808B"
+
+# fg
+["ui.margin.current"]
+fg = "#D6E4EA"
+bold = true
 
 # fg on panel
 ["ui.list"]
