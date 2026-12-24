@@ -1,7 +1,7 @@
 ; Destaque de sintaxe do ae (docs/decisions/0010-destaque-de-sintaxe.md) —
 ; curada à mão, bem mais curta que o `highlights.scm` que o próprio
-; `tree-sitter-rust` empacota: o tema padrão "console" só distingue
-; comentário/palavra-chave/string/número/constante/tipo (o resto fica
+; `tree-sitter-rust` empacota: o tema padrão só distingue comentário/
+; palavra-chave/string/número/constante/tipo/pontuação (o resto fica
 ; na cor normal do texto), então as centenas de padrões de função,
 ; variável, construtor etc. que o arquivo oficial tem não têm pra onde
 ; apontar aqui — adicioná-los seria destaque que o tema nunca usa.
@@ -72,3 +72,20 @@
   "while"
   "yield"
 ] @keyword
+
+[
+  "("
+  ")"
+  "["
+  "]"
+  "{"
+  "}"
+  "::"
+  ":"
+  "."
+  ","
+  ";"
+] @punctuation
+
+(type_arguments ["<" ">"] @punctuation)
+(type_parameters ["<" ">"] @punctuation)

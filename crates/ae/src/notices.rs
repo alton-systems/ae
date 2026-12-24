@@ -31,8 +31,11 @@ pub enum Kind {
 pub struct Notice {
     pub source: String,
     pub kind: Kind,
-    /// The source is an AI agent: its infos are blue.
+    /// The source is an AI agent: drawn in the agent's colour.
     pub ai: bool,
+    /// Something went wrong, or was refused: an alarm in the error's
+    /// colour.
+    pub error: bool,
     pub text: String,
     /// The command to act on it. Shown by its key; running it, in
     /// whatever way, sees the notification.
@@ -48,6 +51,7 @@ impl Notice {
             source: source.into(),
             kind: Kind::Info,
             ai: false,
+            error: false,
             text: text.into(),
             action: None,
             key: None,
@@ -58,6 +62,14 @@ impl Notice {
         Notice {
             kind: Kind::Alarm,
             ..Notice::info(source, text)
+        }
+    }
+
+    /// An alarm because something went wrong.
+    pub fn error(source: impl Into<String>, text: impl Into<String>) -> Self {
+        Notice {
+            error: true,
+            ..Notice::alarm(source, text)
         }
     }
 

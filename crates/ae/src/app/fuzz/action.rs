@@ -45,6 +45,9 @@ pub enum Action {
     /// ae says something on its own.
     Notify {
         alarm: bool,
+        /// An alarm because something went wrong.
+        #[serde(default)]
+        error: bool,
         text: String,
         action: Option<String>,
     },

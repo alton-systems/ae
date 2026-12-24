@@ -29,7 +29,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{BufferUid, CheckpointPreview};
-use crate::ui::{HINT_DESTRUCTIVE_COLOR, HINT_KEY_COLOR, ui_scope_style};
+use crate::ui::ui_scope_style;
 use crate::window::WindowId;
 
 /// Below this many columns, or [`MIN_HEIGHT`] rows, a list takes the
@@ -111,22 +111,37 @@ pub(crate) enum Tone {
     /// The border's colour: what frames, not what is read.
     Faint,
     /// Something that destroys or went wrong.
-    Alarm,
-    /// The AI's.
-    Ai,
+    Error,
+    /// Who wrote it.
+    You,
+    Agent,
+    External,
     Added,
     AddedByAi,
     Removed,
 }
 
 impl Tone {
+    /// The authorship colour (docs/ponto.md). A plugin isn't a person:
+    /// its edits come from outside, like another program's.
+    pub fn of(author: &ae_history::Author) -> Self {
+        use ae_history::Author;
+        match author {
+            Author::User => Tone::You,
+            Author::Ai { .. } => Tone::Agent,
+            Author::Extension { .. } | Author::External => Tone::External,
+        }
+    }
+
     fn scope(self) -> &'static str {
         match self {
             Tone::Plain => "ui.list",
             Tone::Dim => "ui.list.dim",
             Tone::Faint => "ui.list.border",
-            Tone::Alarm => "ui.state.alarm",
-            Tone::Ai => "ui.state.ai",
+            Tone::Error => "ui.state.error",
+            Tone::You => "ui.author.you",
+            Tone::Agent => "ui.author.agent",
+            Tone::External => "ui.author.external",
             Tone::Added => "ui.diff.added",
             Tone::AddedByAi => "ui.diff.ai",
             Tone::Removed => "ui.diff.removed",
@@ -177,7 +192,7 @@ pub(crate) fn draw(
 ) -> Option<Position> {
     if is_small(area) {
         frame.render_widget(Clear, area);
-        return draw_full_screen(frame, area, view);
+        return draw_full_screen(frame, area, theme, view);
     }
     dim_backdrop(frame.buffer_mut(), area, theme);
     draw_box(frame, area, theme, view)
@@ -210,6 +225,9 @@ pub(crate) struct Palette {
     pub dim: Style,
     pub key: Style,
     selected: Style,
+    /// The selected row is light with dark text, so everything on it is
+    /// in that text's colour.
+    inked: bool,
     accent: Style,
     theme_tones: Vec<(Tone, Style)>,
 }
@@ -222,14 +240,21 @@ impl Palette {
             Tone::Plain,
             Tone::Dim,
             Tone::Faint,
-            Tone::Alarm,
-            Tone::Ai,
+            Tone::Error,
+            Tone::You,
+            Tone::Agent,
+            Tone::External,
             Tone::Added,
             Tone::AddedByAi,
             Tone::Removed,
         ];
+        let selected = theme.style("ui.list.selected");
+        let inked = selected.fg.zip(selected.bg).is_some_and(|(ink, under)| {
+            ae_config::ponto::luminance(under) > ae_config::ponto::luminance(ink)
+        });
         Palette {
             base,
+            inked,
             border: over("ui.list.border"),
             title: over("ui.list.title"),
             dim: over("ui.list.dim"),
@@ -243,7 +268,7 @@ impl Palette {
         }
     }
 
-    fn tone(&self, tone: Tone) -> Style {
+    pub fn tone(&self, tone: Tone) -> Style {
         self.theme_tones
             .iter()
             .find(|(t, _)| *t == tone)
@@ -255,13 +280,22 @@ impl Palette {
     fn over(&self, row: Style, tone: Tone) -> Style {
         match tone {
             Tone::Plain => row,
-            _ => {
-                let style = self.tone(tone);
-                Style {
-                    bg: row.bg,
-                    ..style
-                }
-            }
+            _ => self.on(row, self.tone(tone)),
+        }
+    }
+
+    /// `piece` drawn on `row`: on the row's background, and in its text's
+    /// colour where that is ink.
+    fn on(&self, row: Style, piece: Style) -> Style {
+        let fg = if self.inked && row == self.selected {
+            row.fg
+        } else {
+            piece.fg
+        };
+        Style {
+            fg,
+            bg: row.bg,
+            ..piece
         }
     }
 }
@@ -562,10 +596,7 @@ fn draw_rows(buffer: &mut Buffer, area: Rect, view: &ListView, selected: usize, 
             row_style,
         );
         if is_selected {
-            let accent = Style {
-                bg: row_style.bg,
-                ..colours.accent
-            };
+            let accent = colours.on(row_style, colours.accent);
             buffer[(area.x, y)].set_symbol("▌").set_style(accent);
         }
         let mut x = area.x + 2;
@@ -589,10 +620,7 @@ fn draw_rows(buffer: &mut Buffer, area: Rect, view: &ListView, selected: usize, 
         put(buffer, x, y, &text, left as u16, text_style);
         if let Some(query) = query {
             let marks = matched(&mut matcher, query, &text);
-            let accent = Style {
-                bg: row_style.bg,
-                ..colours.accent
-            };
+            let accent = colours.on(row_style, colours.accent);
             let mut at = x;
             for (grapheme, marked) in text.graphemes(true).zip(marks) {
                 if marked {
@@ -606,11 +634,8 @@ fn draw_rows(buffer: &mut Buffer, area: Rect, view: &ListView, selected: usize, 
         if let Some(key) = &row.key {
             let key_x = right_edge - key.width() as u16;
             let style = match row.tone {
-                Tone::Alarm => text_style,
-                _ => Style {
-                    bg: row_style.bg,
-                    ..colours.key
-                },
+                Tone::Error => text_style,
+                _ => colours.on(row_style, colours.key),
             };
             put(buffer, key_x, y, key, key_width as u16, style);
         }
@@ -710,7 +735,7 @@ fn draw_footer(
     colours: &Palette,
 ) {
     if !message.is_empty() {
-        let alarm = colours.tone(Tone::Alarm);
+        let error = colours.tone(Tone::Error);
         for (i, line) in message.iter().take(area.height as usize).enumerate() {
             put(
                 buffer,
@@ -718,7 +743,7 @@ fn draw_footer(
                 area.y + i as u16,
                 line,
                 area.width - 2,
-                alarm,
+                error,
             );
         }
         return;
@@ -868,7 +893,14 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
 /// The list over the whole screen, as it was before the box: the title
 /// and the query on the first line, the rows under it, the message
 /// below them.
-fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) -> Option<Position> {
+fn draw_full_screen(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &Theme,
+    view: &ListView,
+) -> Option<Position> {
+    let error = ui_scope_style(theme, "ui.state.error");
+    let colours = Palette::new(theme);
     let dim = Style::default().add_modifier(Modifier::DIM);
     let mut title = view.title.clone();
     if let Some(query) = view.query {
@@ -899,21 +931,28 @@ fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) -> Option<Po
         .map(|key| key.chars().count())
         .max();
     for (selected, row) in rows {
-        let mut base = Style::default();
-        if selected {
-            base = base.add_modifier(Modifier::REVERSED);
-        }
+        let base = if selected {
+            colours.selected
+        } else {
+            Style::default()
+        };
+        // DIM would fade the ink on a light row.
+        let faded = if selected && colours.inked {
+            base
+        } else {
+            base.add_modifier(Modifier::DIM)
+        };
         let style = match row.tone {
-            Tone::Dim | Tone::Faint => base.add_modifier(Modifier::DIM),
-            Tone::Alarm => base.fg(HINT_DESTRUCTIVE_COLOR),
+            Tone::Dim | Tone::Faint => faded,
+            Tone::Error => colours.on(base, error),
             _ => base,
         };
         let mut spans = Vec::new();
         if let (Some(width), Some(key)) = (key_width, row.key) {
             let pad = width.saturating_sub(key.chars().count()) + 2;
             let key_style = match row.tone {
-                Tone::Alarm => style,
-                _ => base.fg(HINT_KEY_COLOR),
+                Tone::Error => style,
+                _ => colours.on(base, colours.key),
             };
             spans.push(Span::styled(key, key_style));
             spans.push(Span::styled(" ".repeat(pad), base));
@@ -927,10 +966,7 @@ fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) -> Option<Po
         if key_width.is_none()
             && let Some((area, _)) = row.area
         {
-            spans.push(Span::styled(
-                format!("  {area}"),
-                base.add_modifier(Modifier::DIM),
-            ));
+            spans.push(Span::styled(format!("  {area}"), faded));
         }
         lines.push(Line::from(spans));
     }
@@ -940,8 +976,7 @@ fn draw_full_screen(frame: &mut Frame, area: Rect, view: &ListView) -> Option<Po
         lines.push(Line::from(Span::styled(empty.clone(), dim)));
     }
     if let Some(message) = view.message {
-        let alarm = Style::default().fg(HINT_DESTRUCTIVE_COLOR);
-        lines.push(Line::from(Span::styled(message.to_string(), alarm)));
+        lines.push(Line::from(Span::styled(message.to_string(), error)));
     }
     frame.render_widget(Paragraph::new(lines), area);
     view.query.map(|_| Position {

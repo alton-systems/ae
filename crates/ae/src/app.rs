@@ -864,7 +864,7 @@ pub struct App {
     /// `tab_width`/`indent_with_spaces` ao tratar `Tab`.
     config: ae_config::Config,
     /// O tema de destaque de sintaxe resolvido (ADR 0010) — `Default`
-    /// (tema "console" embutido) sem nenhum `theme.toml`, exatamente
+    /// (tema "abissal" embutido) sem nenhum `theme.toml`, exatamente
     /// como `config`. `ui::draw_content` lê daqui pra colorir cada
     /// `ae_syntax::Scope`.
     theme: ae_config::Theme,
@@ -1032,7 +1032,7 @@ impl App {
     /// parâmetro extra de `attach_config`, pra não obrigar os
     /// chamadores (e os testes) que só se importam com `Config` a
     /// passar um tema junto. Sem chamar isto, vale `Theme::default()`
-    /// (tema "console" embutido).
+    /// (tema "abissal" embutido).
     pub fn attach_theme(&mut self, theme: ae_config::Theme) {
         self.theme = theme;
     }
@@ -3582,7 +3582,7 @@ impl App {
         }
         self.init_looked_for = true;
         if let Err(error) = self.load_init() {
-            self.notify(Notice::alarm(notify::INIT, error).about(notify::INIT));
+            self.notify(Notice::error(notify::INIT, error).about(notify::INIT));
         }
     }
 
@@ -3699,7 +3699,7 @@ impl App {
             0 => 80,
             width => usize::from(width),
         };
-        if crate::ui::answer_lines(&parts, screen).len() <= ANSWER_LINES {
+        if crate::ui::answer_lines(&self.theme, &parts, screen).len() <= ANSWER_LINES {
             self.answer = Some(parts);
             return;
         }
@@ -3715,7 +3715,7 @@ impl App {
         let width = window.saturating_sub(4).max(10);
         let mut text = String::new();
         for part in &parts {
-            for line in crate::ui::answer_lines(std::slice::from_ref(part), width) {
+            for line in crate::ui::answer_lines(&self.theme, std::slice::from_ref(part), width) {
                 text.push_str(&line.to_string());
                 text.push('\n');
             }
@@ -6030,7 +6030,7 @@ impl App {
                     tr!(self.catalog, "buffer-external-change-auto-reloaded", "file" => file),
                 )
             }
-            Err(err) => Notice::alarm(
+            Err(err) => Notice::error(
                 notify::DISK,
                 tr!(
                     self.catalog,

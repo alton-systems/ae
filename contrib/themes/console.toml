@@ -1,0 +1,137 @@
+# console: ae's theme before ponto (docs/decisions/0027-ponto.md).
+#
+#   cp contrib/themes/console.toml ~/.config/ae/theme.toml
+#
+# A theme.toml is laid over the built-in theme field by field, so this
+# file also turns off what abissal turns on ("none" is the terminal's
+# own colour). Delete ~/.config/ae/theme.toml to go back to abissal.
+
+[text]
+fg = "#C9CDD2"
+
+[comment]
+fg = "#7A828E"
+italic = true
+
+[keyword]
+fg = "#E6E8EB"
+bold = true
+
+[string]
+fg = "#C9BFAE"
+
+[number]
+fg = "#B7C0CA"
+
+[constant]
+fg = "#B7C0CA"
+
+[type]
+fg = "#D6D9DD"
+
+[punctuation]
+fg = "#C9CDD2"
+
+[heading]
+bold = true
+
+[code]
+fg = "#C9BFAE"
+
+[link]
+underline = true
+
+["ui.replace.new"]
+fg = "#A3C9A0"
+bold = true
+
+["ui.replace.current"]
+bg = "none"
+reverse = true
+
+["ui.selection"]
+bg = "none"
+reverse = true
+
+["ui.selection.secondary"]
+bg = "#51565C"
+
+["ui.cursor.secondary"]
+fg = "none"
+bg = "none"
+reverse = true
+
+["ui.cursor"]
+fg = "#E8772E"
+bold = true
+
+["ui.backdrop"]
+fg = "#2F353D"
+
+["ui.list"]
+fg = "#C9CDD2"
+bg = "none"
+
+["ui.list.border"]
+fg = "#5D6672"
+
+["ui.list.title"]
+fg = "#E6E8EB"
+bold = true
+
+["ui.list.dim"]
+fg = "#7D8692"
+
+["ui.list.key"]
+fg = "#E6E8EB"
+bold = true
+
+["ui.list.selected"]
+fg = "#E6E8EB"
+bg = "#1C2330"
+
+["ui.state.ai"]
+fg = "#6EA8FF"
+
+["ui.state.error"]
+fg = "#FF6B5E"
+
+["ui.state.attention"]
+fg = "#F2B705"
+
+["ui.diff.added"]
+fg = "#C9CDD2"
+bg = "#1A1F26"
+
+["ui.diff.ai"]
+fg = "#6EA8FF"
+bg = "#0F1A2B"
+
+["ui.diff.removed"]
+fg = "#FF6B5E"
+bg = "#241416"
+
+["ui.notice"]
+fg = "#7D8692"
+
+["ui.notice.ai"]
+fg = "#6EA8FF"
+
+["ui.notice.alarm"]
+fg = "#F2B705"
+
+["ui.notice.error"]
+fg = "#FF6B5E"
+
+# console told only the AI apart.
+["ui.author.you"]
+fg = "#7D8692"
+
+["ui.author.agent"]
+fg = "#6EA8FF"
+
+["ui.author.other"]
+fg = "#7D8692"
+
+["ui.author.external"]
+fg = "#7D8692"

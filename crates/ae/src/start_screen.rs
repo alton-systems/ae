@@ -16,19 +16,13 @@ use ae_keys::CatalogEntry;
 use ae_translations::tr;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::App;
-
-/// The "needs you" colour — the reserved "still to review" state
-/// colour (docs/decisions/0010-destaque-de-sintaxe.md §4).
-const NEEDS_YOU_COLOR: Color = {
-    let (r, g, b) = ae_config::RESERVED_STATE_COLORS[1];
-    Color::Rgb(r, g, b)
-};
+use crate::ui::ui_scope_style;
 
 /// The start screen's live-line cache, kept while `*intro*` is open.
 /// Only the live line needs state; everything else is read from the catalog and the keymap at
@@ -53,6 +47,16 @@ pub struct PendingReview {
 }
 
 impl PendingReview {
+    /// The scope of its ●: whose the hunks are (docs/ponto.md). Not the
+    /// agent's unless all of them are known to be.
+    fn author_scope(&self) -> &'static str {
+        if self.by_agent == self.hunks {
+            "ui.author.agent"
+        } else {
+            "ui.author.external"
+        }
+    }
+
     fn text(&self, catalog: &ae_translations::Catalog) -> String {
         let key = if self.by_agent == 0 {
             "start-screen-pending-unknown"
@@ -244,7 +248,7 @@ fn full_lines(
         push(
             plain_centered(
                 pending.text(catalog),
-                Style::default().fg(NEEDS_YOU_COLOR),
+                ui_scope_style(app.theme(), pending.author_scope()),
                 area_width,
             ),
             &mut lines,
@@ -410,9 +414,9 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_bold_enter_is_dim_and_the_live_line_is_amber() {
+    fn keys_are_bold_enter_is_dim_and_the_live_line_is_the_agents() {
         let mut app = app_with_start_screen(Layout::Qwerty);
-        with_pending(&mut app, 2, 1);
+        with_pending(&mut app, 2, 2);
         let backend = TestBackend::new(80, 26);
         let mut terminal = Terminal::new(backend).expect("test terminal");
         terminal
@@ -433,7 +437,15 @@ mod tests {
         let (x, y) = find("<Enter>");
         assert!(buffer[(x, y)].modifier.contains(Modifier::DIM));
         let (x, y) = find("claude-code");
-        assert_eq!(buffer[(x, y)].fg, NEEDS_YOU_COLOR);
+        let agent = ui_scope_style(app.theme(), "ui.author.agent").fg;
+        assert_eq!(Some(buffer[(x, y)].fg), agent);
+    }
+
+    #[test]
+    fn hunks_of_unknown_or_mixed_authorship_are_not_in_the_agents_colour() {
+        assert_eq!(pending(3, 3).author_scope(), "ui.author.agent");
+        assert_eq!(pending(394, 12).author_scope(), "ui.author.external");
+        assert_eq!(pending(1, 0).author_scope(), "ui.author.external");
     }
 
     #[test]

@@ -288,6 +288,7 @@ impl Generator {
             "disk" => self.disk(desk),
             "notify" => Action::Notify {
                 alarm: self.random.percent(50),
+                error: self.random.percent(50),
                 text: self.text(),
                 action: self.random.percent(30).then(|| {
                     self.random
