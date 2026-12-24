@@ -1,0 +1,7 @@
+# journal-authors-known (seed 1798068359033)
+#   "outside wrote <4>" is in the journal as an edit by None (external-change)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"disk":{"file":"a.txt","text":""}}
+{"agent":{"session":"two","does":{"edit":{"file":"a.txt","text":"outside wrote <4>"}}}}
+{"disk":{"file":"a.txt","text":"\noutside wrote <4>"}}
+{"wait":23185}

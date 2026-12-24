@@ -421,14 +421,6 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
 #[derive(Debug, Default)]
 pub struct Writers {
     of: HashMap<String, HashSet<Option<String>>>,
-    /// Who wrote each file since ae last read it. After somebody it
-    /// doesn't know, it sees that change and an agent's next one as a
-    /// single one, by nobody it knows.
-    unread: HashMap<PathBuf, HashSet<Option<String>>>,
-    /// The lines ae may read in one go with somebody else's, and whose
-    /// those are. They are one undo step, which has one author, the last:
-    /// a redo journals them all as that one's.
-    read_together: HashMap<String, HashSet<Option<String>>>,
 }
 
 impl Writers {
@@ -442,31 +434,6 @@ impl Writers {
                 writers.insert(who.map(str::to_string));
             }
         }
-        let unread = self.unread.entry(path.to_path_buf()).or_default();
-        let nobody_known = unread.contains(&None);
-        unread.insert(who.map(str::to_string));
-        if unread.len() > 1 {
-            for line in text.unwrap_or_default().lines() {
-                let writers = self.read_together.entry(line.to_string()).or_default();
-                writers.extend(unread.iter().cloned());
-            }
-        }
-        if who.is_none() {
-            self.anyone_wrote(path);
-        } else if nobody_known {
-            self.may_be(text.unwrap_or_default(), None);
-        }
-    }
-
-    /// Forgets the unread files ae has read by now, or doesn't have open.
-    pub fn settle(&mut self, app: &App) {
-        self.unread.retain(|path, _| {
-            let on_disk = fs::read_to_string(path).unwrap_or_default();
-            let mut open = app.buffers.iter().map(|buffer| &buffer.document);
-            open.any(|document| {
-                document.path() == Some(path.as_path()) && document.full_text() != on_disk
-            })
-        });
     }
 
     /// Nothing tells any more who wrote what is in the file at `path`.
@@ -511,12 +478,9 @@ impl Writers {
             .filter(|line| !removed.contains(line))
         {
             if let Some(writers) = self.of.get(line) {
-                let together = self.read_together.get(line);
-                let redone = entry.command == "redo"
-                    && together.is_some_and(|writers| writers.contains(&who));
                 ensure!(
                     JOURNAL_AUTHORS_KNOWN,
-                    writers.contains(&who) || redone,
+                    writers.contains(&who),
                     "{line:?} is in the journal as an edit by {who:?} ({})",
                     entry.command
                 );

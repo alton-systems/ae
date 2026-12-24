@@ -94,6 +94,9 @@ pub struct Buffer {
     pub document: Document,
     /// Its file changed, maybe by an agent whose hook hasn't said so yet.
     hook_wait: Option<HookWait>,
+    /// How far the journal went when the buffer last had its file's text:
+    /// who changed the file since is after that.
+    journal_read: Option<ae_history::JournalMark>,
     /// `true` só para o buffer sintético da revisão
     /// (docs/decisions/0008-modo-de-revisao.md §2) — nunca lido nem
     /// escrito em disco. Bloqueia `Ctrl+s`/`Ctrl+r` (sem caminho pra
@@ -281,6 +284,7 @@ impl Buffer {
             wrap_override: None,
             undo_authors: HashMap::new(),
             hook_wait: None,
+            journal_read: None,
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -319,6 +323,7 @@ impl Buffer {
             wrap_override: None,
             undo_authors: HashMap::new(),
             hook_wait: None,
+            journal_read: None,
             highlighter,
             highlighted_source,
             highlighter_revision,
@@ -5804,7 +5809,7 @@ impl App {
         self.reload_confirm_pending = None;
         // You write over it: no hook will find it there.
         if waits && let Ok(Some(change)) = self.document_mut().check_external_change() {
-            self.journal_record_external(history_key(self.document()), change);
+            self.journal_disk_change(active, history_key(self.document()), change);
         }
         // With the question above, a notification would say it twice.
         if let Ok(Some(notice)) = found {
@@ -5833,8 +5838,10 @@ impl App {
     /// yours. `false` if it has no name. Every save of a buffer goes
     /// through here.
     fn save_buffer(&mut self, index: usize) -> io::Result<bool> {
+        let journal = self.journal_mark();
         let saved = self.buffers[index].document.save()?;
         if saved {
+            self.buffers[index].journal_read = journal;
             // What it waited for is written over: a later change is another.
             self.buffers[index].hook_wait = None;
             self.record_last_save(&self.buffers[index].document);
@@ -5894,8 +5901,10 @@ impl App {
         );
         let file = history_key(self.document());
         let buffer = self.active_buffer_index();
+        let journal = self.journal_mark();
         match self.document_mut().reload() {
             Ok(Some(change)) => {
+                self.buffers[buffer].journal_read = journal;
                 self.buffers[buffer].hook_wait = None;
                 self.clamp_windows_on_buffer(buffer);
                 self.journal_record_for(
@@ -5971,13 +5980,16 @@ impl App {
         if self.waits_for_the_hook(index, &key) {
             return Ok(None);
         }
+        // Asked before the file is read: what comes after is for next time.
+        let journal = self.journal_mark();
         let Some(change) = self.buffers[index].document.check_external_change()? else {
+            let buffer = &mut self.buffers[index];
+            if !buffer.document.external_change_pending() {
+                buffer.journal_read = journal;
+            }
             return Ok(None);
         };
-        let author = self
-            .last_save_author(&key, &change.inserted)
-            .unwrap_or(Author::External);
-        self.journal_record_external(key, change);
+        let steps = self.journal_disk_change(index, key, change);
 
         if self.buffers[index].document.is_modified() {
             let text = tr!(self.catalog, "buffer-external-change-pending", "file" => file);
@@ -5991,18 +6003,26 @@ impl App {
         // acima como `Author::External`; isto só sincroniza a
         // memória com o que `check_external_change` já confirmou que
         // o disco tem.
-        let notice = match self.buffers[index].document.reload() {
+        // One undo step for each author.
+        let (_, between) = steps.split_last().expect("somebody changed it");
+        let between: Vec<_> = between.iter().map(|step| step.text.as_str()).collect();
+        let buffer = &mut self.buffers[index];
+        let notice = match buffer.document.reload_through(&between) {
             Ok(reloaded) => {
-                let by_agent = matches!(author, Author::Ai { .. });
-                if reloaded.is_some() {
-                    let buffer = &mut self.buffers[index];
-                    let revision = buffer.document.undo_revision();
-                    buffer.undo_authors.insert(revision, author);
+                buffer.journal_read = journal;
+                let by_agents = steps
+                    .iter()
+                    .all(|step| matches!(step.author, Author::Ai { .. }));
+                if let Some((_, revisions)) = reloaded {
+                    let authors = steps.into_iter().map(|step| step.author);
+                    buffer
+                        .undo_authors
+                        .extend(revisions.into_iter().zip(authors));
                 }
                 self.clamp_windows_on_buffer(index);
                 // Whatever an alarm said about this file is over.
                 self.notices.withdraw_alarm(&about);
-                if by_agent {
+                if by_agents {
                     return Ok(None);
                 }
                 Notice::info(
@@ -6061,6 +6081,53 @@ impl App {
         waits
     }
 
+    /// How far the journal goes now.
+    fn journal_mark(&self) -> Option<ae_history::JournalMark> {
+        ae_history::JournalMark::now(&self.history_dir()?)
+    }
+
+    /// Journals what nobody recorded yet of a change found in the file of
+    /// buffer `index`: an agent's hook, or `ae --mcp`, records its own
+    /// edits (issue #28). Returns the whole change by author, from the
+    /// buffer's text if you didn't edit it, else from the file's.
+    fn journal_disk_change(
+        &mut self,
+        index: usize,
+        file: String,
+        change: ae_text::TextChange,
+    ) -> Vec<ae_history::DiskStep> {
+        // What ae itself recorded has to be there to read.
+        self.flush_history();
+        let buffer = &self.buffers[index];
+        let old = if buffer.document.is_modified() {
+            change.removed.clone()
+        } else {
+            buffer.document.full_text()
+        };
+        let split = self.history_dir().and_then(|history_dir| {
+            let since = buffer.journal_read.as_ref();
+            ae_history::split_disk_change(&history_dir, &file, since, &old, &change.inserted).ok()
+        });
+        let Some(split) = split else {
+            let step = ae_history::DiskStep {
+                author: Author::External,
+                text: change.inserted.clone(),
+            };
+            self.journal_record_external(file, change);
+            return vec![step];
+        };
+        if split.journaled != change.inserted {
+            let unrecorded = ae_text::TextChange {
+                from: 0,
+                to: split.journaled.chars().count(),
+                removed: split.journaled,
+                inserted: change.inserted,
+            };
+            self.journal_record_external(file, unrecorded);
+        }
+        split.steps
+    }
+
     /// Registra uma mudança externa no journal — como `journal_record_for`,
     /// mas com `Author::External` em vez de `Author::User`, e sem
     /// marcar `file` como rastreado (`ae_history::ensure_tracked`):
@@ -6069,20 +6136,6 @@ impl App {
     /// tocado (docs/decisions/0005 §4) — só a primeira edição de
     /// verdade (`journal_record_for`) faz isso.
     fn journal_record_external(&mut self, file: String, change: ae_text::TextChange) {
-        if change.from == change.to && change.removed.is_empty() && change.inserted.is_empty() {
-            return;
-        }
-        // Issue #28: se o conteúdo novo bate com o último `save` que
-        // o histórico conhece pra este arquivo (gravado por
-        // `ae-commands::Workspace::record_last_save`, chamado por
-        // `ae --mcp` em `save_file`/`create_file`/restaurar um
-        // checkpoint), esta "mudança externa" já foi journalada por
-        // outro autor — não duplica a autoria de uma única edição.
-        // Continua recarregando/avisando normalmente (acima e abaixo
-        // deste método), só não grava uma segunda entrada no journal.
-        if self.last_save_author(&file, &change.inserted).is_some() {
-            return;
-        }
         // From here on this is what the disk is known to have: the
         // agent's hook would record the same change again, and a change
         // back to your last save would pass for one already recorded.
@@ -6111,17 +6164,6 @@ impl App {
             change.removed,
             change.inserted,
         );
-    }
-
-    /// O conteúdo novo de uma mudança externa (`change.inserted`,
-    /// sempre o arquivo inteiro — ver `Document::check_external_change`)
-    /// bate com o último `save` que o histórico compartilhado conhece
-    /// pra `file` (issue #28)? Then this is who made it. Without a
-    /// history, or with no save known for the file, `None`: the change
-    /// is taken as really external.
-    fn last_save_author(&self, file: &str, new_content: &str) -> Option<Author> {
-        let last = ae_history::get_last_save(&self.history_dir()?, file).ok()??;
-        (last.hash == ae_history::hash_content(new_content.as_bytes())).then_some(last.author)
     }
 
     /// Undoes the last edit of the active buffer and puts back the
@@ -11961,6 +12003,38 @@ mod tests {
         desk.hook("post-tool-use", "t1");
         desk.check_after(0);
         assert!(!desk.by_the_agent().contains(&true), "your text is yours");
+    }
+
+    /// An agent edits, and somebody else after it, between two checks.
+    #[test]
+    fn undo_and_redo_keep_the_author_of_each_part_of_a_reload() {
+        let mut desk = AgentDesk::new();
+        desk.check_after(0);
+        desk.hook("pre-tool-use", "t1");
+        fs::write(&desk.path, "one\nagent\n").unwrap();
+        desk.hook("post-tool-use", "t1");
+        fs::write(&desk.path, "one\nagent\noutside\n").unwrap();
+        desk.check_after(3);
+        assert_eq!(desk.by_the_agent(), [true, false]);
+        let journal = journal_entries(&desk.history_dir);
+        assert_eq!(journal[1].removed, "one\nagent\n", "only what came after");
+        assert_eq!(desk.app.message_history().len(), 1, "not all an agent's");
+
+        desk.app.press_keys("u");
+        assert_eq!(desk.app.document().full_text(), "one\nagent\n");
+        desk.app.press_keys("u");
+        assert_eq!(desk.app.document().full_text(), "one\n");
+        desk.app.press_keys("! U");
+        assert!(!desk.app.document().is_modified());
+        desk.app.flush_history();
+        let redone: Vec<_> = journal_entries(&desk.history_dir)
+            .into_iter()
+            .filter(|entry| entry.command == "redo")
+            .map(|entry| (entry.author == Author::External, entry.inserted))
+            .collect();
+        assert_eq!(redone.len(), 2, "{redone:?}");
+        assert!(!redone[0].0 && redone[1].0, "{redone:?}");
+        assert!(!redone[0].1.contains("outside"), "{redone:?}");
     }
 
     /// You save in ae and close it; a `git pull` changes the file in two

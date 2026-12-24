@@ -141,7 +141,6 @@ impl Desk {
     pub fn step(&mut self, action: &Action) -> Result<(), Broken> {
         let started = real_now();
         self.mute();
-        self.writers.settle(&self.app);
         let acted = self.act(action);
         self.stay_inside();
         self.give_up_on_hooks();

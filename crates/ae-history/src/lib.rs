@@ -29,6 +29,7 @@ mod atomic;
 mod author;
 mod checkpoint;
 pub mod clock;
+mod disk_changes;
 mod error;
 mod evidence;
 mod hook_pending;
@@ -59,6 +60,7 @@ pub use checkpoint::{
     read_object, session_start_exists, text_hunks, text_hunks_within,
 };
 pub use clock::now_unix;
+pub use disk_changes::{DiskChange, DiskStep, JournalMark, split_disk_change};
 pub use error::HistoryError;
 pub use evidence::Evidence;
 pub use hook_pending::{

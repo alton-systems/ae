@@ -63,6 +63,15 @@ impl JournalEntry {
     }
 }
 
+impl JournalEntry {
+    /// Whether this changed the file itself. Not what is done in a buffer,
+    /// which reaches the disk only with a save: yours, an extension's, and
+    /// a redo, which has the author of the edit it brings back.
+    pub(crate) fn changed_the_disk(&self) -> bool {
+        matches!(self.author, Author::External | Author::Ai { .. }) && self.command != "redo"
+    }
+}
+
 /// One region of a grouped edit, for [`Journal::record_group`] — the
 /// same four fields a [`JournalEntry`] keeps about the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
