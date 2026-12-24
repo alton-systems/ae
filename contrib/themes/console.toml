@@ -1,5 +1,6 @@
 # console: ae's theme before ponto (docs/decisions/0027-ponto.md).
 #
+#   mkdir -p ~/.config/ae
 #   cp contrib/themes/console.toml ~/.config/ae/theme.toml
 #
 # A theme.toml is laid over the built-in theme field by field, so this

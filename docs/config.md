@@ -567,6 +567,7 @@ Um
 ae's theme before abissal is in the repository, as a `theme.toml`:
 
 ```sh
+mkdir -p ~/.config/ae
 cp contrib/themes/console.toml ~/.config/ae/theme.toml
 ```
 
