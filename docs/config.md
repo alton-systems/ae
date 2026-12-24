@@ -474,47 +474,58 @@ w = "save"           # "w" na linha de comando acha/executa "save"
 
 ## `theme.toml`
 
-Destaque de sintaxe (`docs/decisions/0010-destaque-de-sintaxe.md`) —
-um mapa escopo → estilo, aplicado **por cima** do tema embutido
-"console", **campo a campo**: uma tabela só com `fg` troca a cor e
-mantém qualquer `bold`/`italic`/`underline` que o padrão já declarava
-pra aquele escopo.
+Destaque de sintaxe (`docs/decisions/0010-destaque-de-sintaxe.md`) e as
+cores da interface — um mapa escopo → estilo, aplicado **por cima** do
+tema embutido "abissal", **campo a campo**: uma tabela só com `fg` troca
+a cor e mantém qualquer `bold`/`italic`/`underline` que o padrão já
+declarava pra aquele escopo. Your `theme.toml` still overrides any field
+of any scope.
 
-### Escopos e o tema "console" (padrão)
+abissal is the palette of ponto, the family's design system: what each
+colour means is in [ponto.md](ponto.md).
+
+### Escopos e o tema "abissal" (padrão)
 
 | Escopo | Estilo padrão | Onde aparece |
 |---|---|---|
-| `text` | `fg = "#C9CDD2"` | Texto normal — função, variável, o resto |
-| `comment` | `fg = "#7A828E"`, `italic` | Comentário (Rust, TOML) |
-| `keyword` | `fg = "#E6E8EB"`, `bold` | Palavra-chave (Rust) |
-| `string` | `fg = "#C9BFAE"` | String (Rust, TOML) |
-| `number` | `fg = "#B7C0CA"` | Número (Rust, TOML) |
-| `constant` | `fg = "#B7C0CA"` | Booleano (Rust, TOML) |
-| `type` | `fg = "#D6D9DD"` | Tipo (Rust) |
+| `text` | `fg = "#D6E4EA"` | Texto normal — função, variável, o resto |
+| `comment` | `fg = "#71808B"`, `italic` | Comentário (Rust, TOML) |
+| `keyword` | `fg = "#EEF6F9"`, `bold` | Palavra-chave (Rust) |
+| `string` | `fg = "#A9BCC6"` | String (Rust, TOML) |
+| `number` | `fg = "#B5C3CA"` | Número (Rust, TOML) |
+| `constant` | `fg = "#B5C3CA"` | Booleano (Rust, TOML) |
+| `type` | `fg = "#C4D2D9"` | Tipo (Rust) |
+| `punctuation` | `fg = "#8A9BA6"` | Brackets and separators (Rust, TOML) |
 | `heading` | `bold` | Título (Markdown) |
-| `code` | `fg = "#C9BFAE"` | Bloco/span de código (Markdown) |
+| `code` | `fg = "#A9BCC6"` | Bloco/span de código (Markdown) |
 | `link` | `underline` | Link (Markdown) |
-| `"ui.replace.new"` | `fg = "#A3C9A0"`, `bold` | The replacement text the replace preview shows (docs/decisions/0017-search-and-replace.md §4) |
-| `"ui.replace.current"` | `reverse` | The match the replace prompt is on |
-| `"ui.selection"` | `reverse` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
-| `"ui.selection.secondary"` | `bg = "#51565C"` | Every other selection — a muted background, never underline (that means a link) |
-| `"ui.cursor.secondary"` | `reverse` | Every cursor but the primary, one cell at its head |
-| `"ui.cursor"` | `fg = "#E8772E"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched |
-| `"ui.backdrop"` | `fg = "#2F353D"` | The text behind an open list (its characters stay, in this style alone) |
-| `"ui.list"` | `fg = "#C9CDD2"` | The list box: its text, and its background if given one |
-| `"ui.list.border"` | `fg = "#5D6672"` | The box's lines, a preview's rules, the filter's placeholder |
-| `"ui.list.title"` | `fg = "#E6E8EB"`, `bold` | The list's name in the top border |
-| `"ui.list.dim"` | `fg = "#7D8692"` | The count, a command's area, a checkpoint's time, what each key does |
-| `"ui.list.key"` | `fg = "#E6E8EB"`, `bold` | Keys: a command's on the right, the list's own on its last line |
-| `"ui.list.selected"` | `fg = "#E6E8EB"`, `bg = "#1C2330"` | The selected row |
-| `"ui.state.ai"` | `fg = "#6EA8FF"` | What is the AI's: a checkpoint's author |
-| `"ui.state.alarm"` | `fg = "#FF6B5E"` | A destructive command, a question or error about a list |
-| `"ui.diff.added"` | `fg = "#C9CDD2"`, `bg = "#1A1F26"` | A line a person added, in a preview |
-| `"ui.diff.ai"` | `fg = "#6EA8FF"`, `bg = "#0F1A2B"` | A line the AI added, in a preview |
-| `"ui.diff.removed"` | `fg = "#FF6B5E"`, `bg = "#241416"` | A removed line, in a preview |
-| `"ui.notice"` | `fg = "#7D8692"` | A notification of background work: its `·` and the time left |
-| `"ui.notice.ai"` | `fg = "#6EA8FF"` | An AI agent's notification: its `●` and the time left |
-| `"ui.notice.alarm"` | `fg = "#F2B705"` | An alarm: its `▲` |
+| `"ui.replace.new"` | `fg = "#86EFAC"`, `bold` | The replacement text the replace preview shows (docs/decisions/0017-search-and-replace.md §4) |
+| `"ui.replace.current"` | `bg = "#134E4A"` | The match the replace prompt is on |
+| `"ui.selection"` | `bg = "#23384A"` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
+| `"ui.selection.secondary"` | `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
+| `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
+| `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched |
+| `"ui.backdrop"` | `fg = "#26323C"` | The text behind an open list (its characters stay, in this style alone) |
+| `"ui.list"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The box of the lists, the notifications and the floating windows: its text and its background |
+| `"ui.list.border"` | `fg = "#26323C"` | The box's lines, a preview's rules, the filter's placeholder |
+| `"ui.list.title"` | `fg = "#D6E4EA"`, `bold` | The list's name in the top border |
+| `"ui.list.dim"` | `fg = "#71808B"` | The count, a command's area, a checkpoint's time, what each key does |
+| `"ui.list.key"` | `fg = "#D6E4EA"`, `bold` | Keys: a command's on the right, the list's own on its last line, those of the hints in the echo area |
+| `"ui.list.selected"` | `fg = "#0A0F14"`, `bg = "#F5C26B"` | The selected row |
+| `"ui.state.ai"` | `fg = "#D49A4A"` | A state of the AI's. Nothing shows one yet: who wrote something is `ui.author.agent` |
+| `"ui.state.error"` | `fg = "#EF4444"` | An error, a destructive command, a question about a list. Its old name, `ui.state.alarm`, still works |
+| `"ui.state.attention"` | `fg = "#A78BFA"` | Something that needs you and isn't an error: a search with no match |
+| `"ui.diff.added"` | `fg = "#86EFAC"` | An added line, in the review and in a preview |
+| `"ui.diff.ai"` | `fg = "#D49A4A"` | A line the AI added, in a preview |
+| `"ui.diff.removed"` | `fg = "#EF4444"` | A removed line, in the review and in a preview |
+| `"ui.notice"` | `fg = "#8A9BA6"` | A notification of background work: its `·` and the time left |
+| `"ui.notice.ai"` | `fg = "#D49A4A"` | An AI agent's notification: its `●` and the time left, or its `▲` when it waits for you |
+| `"ui.notice.alarm"` | `fg = "#A78BFA"` | An alarm: its `▲` |
+| `"ui.notice.error"` | `fg = "#EF4444"` | An alarm because something went wrong: its `▲` |
+| `"ui.author.you"` | `fg = "#2DD4BF"` | You, as the author of a checkpoint |
+| `"ui.author.agent"` | `fg = "#D49A4A"` | An AI agent as the author: a checkpoint, the start screen's `●` |
+| `"ui.author.other"` | `fg = "#6EA8FF"` | Another person as the author. Nothing tells one apart yet |
+| `"ui.author.external"` | `fg = "#8A9BA6"` | An author from outside ae, unknown or mixed: a checkpoint, the start screen's `●` |
 
 The `ui.*` scopes style interface marks drawn over the text, not
 syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare
@@ -526,17 +537,23 @@ booleanos). A fifth, `reverse` (boolean, swaps foreground and
 background), was added for `ui.replace.current`; it works in any
 scope. A sixth, `bg` (`"#RRGGBB"`, the background), was added for
 `ui.selection.secondary`; it also works in any scope, and a reserved
-state colour there warns like one in `fg`. Um escopo ou campo fora dessa lista é um **erro de
+state colour there warns like one in `fg`. `fg` and
+`bg` also take `"none"`: the terminal's own colour, where abissal sets
+one. Um escopo ou campo fora dessa lista é um **erro de
 validação** (o arquivo inteiro falha a carregar), não um valor
 ignorado em silêncio.
 
+In a list, when `ui.list.selected` is a light `bg` with a darker `fg`, as
+in abissal, everything on that row takes that `fg`. On a dark `bg` each
+piece keeps its own colour. So set both fields when you change that row.
+
 ### Cores reservadas pra estado
 
-Azul `#6EA8FF` (IA), amarelo `#F2B705` (falta revisar) e vermelho
-`#FF6B5E` (alarme/negação) nunca aparecem no tema padrão. The
-exception is the scopes that show those states: `ui.state.*`,
-`ui.notice*`, `ui.diff.ai` and `ui.diff.removed` use them by default, and
-never warn.
+Five colours each say something, and never appear in the default theme's
+syntax: `#D49A4A` (an AI agent), `#6EA8FF` (another person), `#86EFAC`
+(added, ok), `#EF4444` (error) and `#A78BFA` (needs you). The scopes that
+show those states use them by default, and never warn: `ui.state.*`,
+`ui.notice*`, `ui.diff.*`, `ui.author.*` and `ui.replace.new`.
 Um
 `theme.toml` seu pode usá-las — não é proibido — mas `ae
 --check-config` e a abertura normal avisam (aviso, nunca erro):
@@ -544,6 +561,41 @@ Um
 ```
 /home/alguem/.config/ae/theme.toml: o escopo "comment" do tema usa uma cor reservada pra estado (#6EA8FF) — ver docs/decisions/0010-destaque-de-sintaxe.md §4
 ```
+
+### The "console" theme
+
+ae's theme before abissal is in the repository, as a `theme.toml`:
+
+```sh
+cp contrib/themes/console.toml ~/.config/ae/theme.toml
+```
+
+Delete `~/.config/ae/theme.toml` to go back to abissal.
+
+### The terminal in abissal
+
+ae doesn't paint the background: it keeps the terminal's.
+`contrib/themes/abissal/` gives the terminal itself abissal's background
+and colours.
+
+**Kitty:** in `~/.config/kitty/kitty.conf`, with the path of your copy of
+the repository,
+
+```
+include /path/to/ae/contrib/themes/abissal/kitty.conf
+```
+
+then reload it with `Ctrl+Shift+F5`. To see it in one window without
+changing your configuration:
+
+```sh
+kitty --config ~/.config/kitty/kitty.conf \
+      --config /path/to/ae/contrib/themes/abissal/kitty.conf ae
+```
+
+**Anything else:** `base16-abissal.yaml` is a
+[base16](https://github.com/tinted-theming/home) scheme, for a base16
+builder or a program that reads one.
 
 ### Exemplo
 
