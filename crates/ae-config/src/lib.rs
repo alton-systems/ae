@@ -8,6 +8,7 @@ mod error;
 mod keymap_layer;
 mod loader;
 mod paths;
+pub mod ponto;
 mod spec;
 mod suggest;
 mod theme;

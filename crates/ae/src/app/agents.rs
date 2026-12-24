@@ -145,7 +145,7 @@ impl App {
                     "agent" => event.agent.as_str(),
                     "error" => error
                 );
-                self.notify(Notice::alarm(event.agent, text).by_ai().about(about));
+                self.notify(Notice::error(event.agent, text).by_ai().about(about));
             }
             AgentEventKind::Interrupt => {
                 let who = match event.by.as_deref() {

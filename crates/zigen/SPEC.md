@@ -1093,7 +1093,7 @@ in the middle — no backgrounds, boxes or headings:
   so the screen reads `/ ç` rather than `; ç` — and so do the command
   palette and the which-key hints (`Machine::display_key`). A command left without
   a key drops its line.
-- **The live line**, in the "needs you" colour, shows only while there
+- **The live line**, in the colour of whoever wrote the hunks, shows only while there
   are hunks with no accept/reject mark since the review checkpoint: the
   same checkpoint and hunks `@ h` opens on (§5.10), your own edits
   aside. It names the agent only for what is known to be the agent's:
@@ -1236,8 +1236,8 @@ on the last line the list's own keys, or a question about the list in
 their place. A row is what the item is, the letters the filter matched
 in the cursor's colour; the palette adds its keys on the right, and
 the command's area, dimmed, where no section title says it (§5.9).
-The selected row is a shade lighter, with a `▌` in the cursor's colour
-at its left edge. A list whose items have something to show has a
+The selected row is light, with a `▌` at its left edge and everything
+on it in dark ink ([docs/ponto.md](../../docs/ponto.md)). A list whose items have something to show has a
 preview on the right: the checkpoints (`* @`, `* h`) show who made
 each one, the files changed since and the first hunk in the
 authorship colours. A terminal under 60

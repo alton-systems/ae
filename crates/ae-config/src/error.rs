@@ -180,7 +180,7 @@ pub enum ConfigErrorKind {
         field: String,
         value: String,
     },
-    /// `theme.toml`: um escopo usa uma das três cores reservadas pra
+    /// `theme.toml`: um escopo usa uma das cores reservadas pra
     /// estado (ADR 0010 §4) — aviso, nunca erro
     /// (`crate::theme::load_theme`).
     ReservedColor { scope: String, hex: String },

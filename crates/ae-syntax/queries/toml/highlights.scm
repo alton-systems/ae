@@ -1,5 +1,5 @@
 ; Mesma régua do query de Rust (ver highlights.scm, pasta rust/): só
-; os escopos que o tema padrão "console" realmente distingue.
+; os escopos que o tema padrão realmente distingue.
 ;
 ; Escrita do zero pra este crate, nunca uma cópia do `highlights.scm`
 ; que o pacote `tree-sitter-toml-ng` 0.7.0 empacota
@@ -12,3 +12,5 @@
 (integer) @number
 (float) @number
 (boolean) @constant
+
+["[" "]" "[[" "]]" "{" "}" "." ","] @punctuation

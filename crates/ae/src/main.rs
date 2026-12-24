@@ -220,7 +220,7 @@ async fn main() -> io::Result<()> {
         startup.extend(config_notices(&catalog, result));
     }
     startup.extend(
-        emergency_message(&catalog, &key_system).map(|message| Notice::alarm("keys", message)),
+        emergency_message(&catalog, &key_system).map(|message| Notice::error("keys", message)),
     );
     let (config, theme, keymap) = match config_result {
         None | Some(Err(_)) => (
@@ -438,7 +438,7 @@ fn config_notices(
                 "config-invalid-using-default",
                 "details" => details.join("\n")
             );
-            vec![Notice::alarm(CONFIG, message).about(CONFIG)]
+            vec![Notice::error(CONFIG, message).about(CONFIG)]
         }
     }
 }

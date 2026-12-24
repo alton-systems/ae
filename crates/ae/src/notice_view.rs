@@ -237,10 +237,18 @@ fn draw_card(
 }
 
 fn look(notice: &Notice, theme: &Theme, colours: &Palette) -> (&'static str, Style) {
-    let (mark, scope) = match (notice.kind, notice.ai) {
-        (Kind::Alarm, _) => ("▲", "ui.notice.alarm"),
-        (_, true) => ("●", "ui.notice.ai"),
-        (_, false) => ("·", "ui.notice"),
+    // The shape says what it is, the colour whose (docs/ponto.md): the
+    // alarm's own colour is for what needs you and isn't the AI.
+    let mark = match (notice.kind, notice.ai) {
+        (Kind::Alarm, _) => "▲",
+        (_, true) => "●",
+        (_, false) => "·",
+    };
+    let scope = match (notice.kind, notice.ai) {
+        _ if notice.error => "ui.notice.error",
+        (_, true) => "ui.notice.ai",
+        (Kind::Alarm, false) => "ui.notice.alarm",
+        (_, false) => "ui.notice",
     };
     (mark, colours.base.patch(ui_scope_style(theme, scope)))
 }
@@ -317,6 +325,18 @@ mod tests {
             self.notify(Notice::alarm("biji", "Call the dentist"), "14:30");
         }
 
+        /// The first mark's colour.
+        fn mark_colour(&mut self) -> Option<ratatui::style::Color> {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            let (app, now) = (&mut self.app, self.now);
+            terminal
+                .draw(|frame| crate::ui::draw_at(frame, app, now))
+                .unwrap();
+            let cells = &terminal.backend().buffer().content;
+            let mark = cells.iter().find(|cell| "▲●·".contains(cell.symbol()));
+            mark.map(|cell| cell.fg)
+        }
+
         fn draw(&mut self, width: u16, height: u16) -> String {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             let (app, now) = (&mut self.app, self.now);
@@ -347,6 +367,24 @@ mod tests {
         screen.agent();
         screen.now += Duration::from_secs(2);
         insta::assert_snapshot!(screen.draw(80, 24));
+    }
+
+    #[test]
+    fn a_notifications_colour_says_whose_it_is_and_what_went_wrong() {
+        let cases = [
+            (Notice::info("a", "x"), "ui.notice"),
+            (Notice::info("a", "x").by_ai(), "ui.notice.ai"),
+            (Notice::alarm("a", "x"), "ui.notice.alarm"),
+            (Notice::alarm("a", "x").by_ai(), "ui.notice.ai"),
+            (Notice::error("a", "x"), "ui.notice.error"),
+            (Notice::error("a", "x").by_ai(), "ui.notice.error"),
+        ];
+        for (notice, scope) in cases {
+            let mut screen = Screen::new();
+            screen.notify(notice, "14:32");
+            let expected = ui_scope_style(screen.app.theme(), scope).fg;
+            assert_eq!(screen.mark_colour(), expected, "{scope}");
+        }
     }
 
     #[test]

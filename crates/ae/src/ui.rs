@@ -2,6 +2,7 @@
 //! de `ratatui::Frame` — por isso pode ser testada com `TestBackend` sem
 //! abrir um terminal de verdade.
 
+use ae_config::ponto;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -20,15 +21,6 @@ use crate::list::{
 };
 use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
-
-/// Cor das letras das opções numa dica which-key — provisória, até
-/// existir um sistema de temas de verdade (issue #10, "Temas por
-/// arquivo de dados").
-pub(crate) const HINT_KEY_COLOR: Color = Color::Yellow;
-
-/// Cor de uma opção destrutiva (ex.: `@ z`) numa dica which-key —
-/// provisória, mesma ressalva de `HINT_KEY_COLOR`.
-pub(crate) const HINT_DESTRUCTIVE_COLOR: Color = Color::Red;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_at(frame, app, clock::now());
@@ -231,14 +223,7 @@ fn draw_window(
                 .map(|row| (row.logical_line, row.segment.is_first))
                 .collect(),
         };
-        draw_gutter(
-            frame,
-            gutter_area,
-            gutter_width,
-            &gutter_rows,
-            app.theme(),
-            dim,
-        );
+        draw_gutter(frame, gutter_area, gutter_width, &gutter_rows, dim);
     }
     draw_status(frame, status_area, app, window_id, is_active);
 
@@ -407,7 +392,6 @@ fn draw_checkpoint_picker(
             return ListRow::plain(String::new());
         };
         let author = crate::app::format_author(catalog, &checkpoint.author);
-        let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
         ListRow {
             key: None,
             lead: Some(ae_history::format_short_timestamp(
@@ -415,7 +399,7 @@ fn draw_checkpoint_picker(
                 now,
             )),
             text: checkpoint_label(catalog, checkpoint, all),
-            area: Some((author, if ai { Tone::Ai } else { Tone::Dim })),
+            area: Some((author, Tone::of(&checkpoint.author))),
             tone: Tone::Plain,
         }
     };
@@ -466,7 +450,6 @@ fn checkpoint_preview(
     preview: &CheckpointPreview,
 ) -> Vec<PreviewLine> {
     let catalog = app.catalog();
-    let ai = matches!(checkpoint.author, ae_history::Author::Ai { .. });
     let kind = if checkpoint.automatic {
         tr!(catalog, "checkpoint-kind-automatic")
     } else {
@@ -477,10 +460,7 @@ fn checkpoint_preview(
     let mut lines = vec![
         PreviewLine {
             left: vec![(kind, Tone::Dim)],
-            right: Some((
-                format!("{author} · {when}"),
-                if ai { Tone::Ai } else { Tone::Dim },
-            )),
+            right: Some((format!("{author} · {when}"), Tone::of(&checkpoint.author))),
             ..PreviewLine::default()
         },
         PreviewLine::default(),
@@ -625,7 +605,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
 /// for the recent ones; with a search, there are no titles and each
 /// row shows its area dim (`Palette::shows_area_at`). On the right,
 /// each command shows its keys, or its command-line form when it has none
-/// (`shortcut_label`); a destructive one takes the alarm colour, and a
+/// (`shortcut_label`); a destructive one takes the error colour, and a
 /// `!` for where the colour doesn't stand out.
 ///
 /// Once the command takes an argument there is nothing left to choose:
@@ -684,7 +664,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             tone: Tone::Dim,
         },
         PaletteRow::Entry(entry, shows_area) => {
-            let alarm = if entry.destructive { "! " } else { "" };
+            let warning = if entry.destructive { "! " } else { "" };
             let description = with_aliases(&entry.description, &entry.aliases);
             let area = entry.group.as_ref().filter(|_| *shows_area).map(|group| {
                 (
@@ -695,10 +675,10 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             ListRow {
                 key: Some(shortcut_label(entry)),
                 lead: None,
-                text: format!("{alarm}{description}"),
+                text: format!("{warning}{description}"),
                 area,
                 tone: if entry.destructive {
-                    Tone::Alarm
+                    Tone::Error
                 } else {
                     Tone::Plain
                 },
@@ -769,29 +749,27 @@ pub(crate) fn key_text(key: Key, ctrl: bool) -> String {
     ae_keys::key_label(key, ctrl)
 }
 
-/// Cor do marcador de continuação (`↪`) na régua — provisória, mesma
-/// ressalva de `HINT_KEY_COLOR`: a margem ainda não tem um sistema de
-/// temas próprio (só o destaque de sintaxe tem, ADR 0010); a futura
-/// margem de autoria/revisão deveria unificar as três quando chegar.
-const WRAP_CONTINUATION_COLOR: Color = Color::Rgb(0x5D, 0x66, 0x72);
+const fn rgb((r, g, b): ae_config::ponto::Rgb) -> Color {
+    Color::Rgb(r, g, b)
+}
 
-/// The dark background an inactive status line renders on, and the
-/// assumed editor background every inactive window's text/gutter
-/// colors blend toward (`dim_toward_background`) — there's no real
-/// "background color" concept in the theme yet (`ae_config::Theme`
-/// rejects a `background` field outright), so this one fixed value
-/// stands in for both, same provisional status as `HINT_KEY_COLOR`
-/// above. docs/decisions/0015-windows.md, active-window-style
+/// The line numbers and the `↪` of a wrapped line: ponto's `dim`
+/// (docs/ponto.md). Not the theme's yet: the margin comes with the
+/// stage that redesigns it.
+const GUTTER_COLOR: Color = rgb(ponto::DIM);
+
+/// The background every inactive window's text and gutter colors blend
+/// toward (`dim_toward_background`): ponto's `bg`, which ae never
+/// paints. docs/decisions/0015-windows.md, active-window-style
 /// amendment.
-const INACTIVE_BG: Color = Color::Rgb(0x1E, 0x23, 0x2A);
+const BACKGROUND: Color = rgb(ponto::BG);
 
-/// The dim foreground text of an inactive status line (same
-/// amendment as `INACTIVE_BG`) — happens to match the "console"
-/// theme's own `comment` color, but is independent of it: a user's
-/// theme shouldn't change how window focus reads.
-const INACTIVE_STATUS_FG: Color = Color::Rgb(0x7A, 0x82, 0x8E);
+/// An inactive status line (same amendment): independent of the theme,
+/// which shouldn't change how window focus reads.
+const INACTIVE_STATUS_BG: Color = rgb(ponto::PANEL);
+const INACTIVE_STATUS_FG: Color = rgb(ponto::DIM);
 
-/// Blends `color` toward `INACTIVE_BG`, landing around 55-60% of its
+/// Blends `color` toward [`BACKGROUND`], landing around 55-60% of its
 /// normal distance from it — enough to read as dimmed while keeping
 /// each scope's color distinct from every other (a linear blend
 /// preserves relative differences, so syntax highlighting stays
@@ -799,17 +777,17 @@ const INACTIVE_STATUS_FG: Color = Color::Rgb(0x7A, 0x82, 0x8E);
 /// `Color::Rgb` — every color this dims is either resolved from the
 /// theme (always `Rgb`, `ae_config::Theme::style` only ever stores
 /// an `(u8, u8, u8)` triple) or one of this file's own `Rgb`
-/// constants (`WRAP_CONTINUATION_COLOR` and the like); a named or
+/// constants (`GUTTER_COLOR` and the like); a named or
 /// indexed `Color` passes through unchanged — `dim_style`, below, is
 /// what callers actually want when the color in hand might be one of
-/// those (e.g. `review_line`'s `Color::Red`/`Color::Green`).
+/// those, or none.
 fn dim_toward_background(color: Color) -> Color {
     const FACTOR: f32 = 0.58;
     let Color::Rgb(r, g, b) = color else {
         return color;
     };
-    let Color::Rgb(br, bg, bb) = INACTIVE_BG else {
-        unreachable!("INACTIVE_BG is always Color::Rgb")
+    let Color::Rgb(br, bg, bb) = BACKGROUND else {
+        unreachable!("BACKGROUND is always Color::Rgb")
     };
     let blend = |c: u8, bg_c: u8| (bg_c as f32 + (c as f32 - bg_c as f32) * FACTOR).round() as u8;
     Color::Rgb(blend(r, br), blend(g, bg), blend(b, bb))
@@ -834,14 +812,13 @@ fn draw_gutter(
     area: Rect,
     gutter_width: usize,
     rows: &[(usize, bool)],
-    theme: &ae_config::Theme,
     dim: bool,
 ) {
     let number_width = gutter_width - 1;
-    let continuation_color = if dim {
-        dim_toward_background(WRAP_CONTINUATION_COLOR)
+    let color = if dim {
+        dim_toward_background(GUTTER_COLOR)
     } else {
-        WRAP_CONTINUATION_COLOR
+        GUTTER_COLOR
     };
     let lines: Vec<Line> = rows
         .iter()
@@ -849,31 +826,17 @@ fn draw_gutter(
             if is_first {
                 Line::from(format!("{:>number_width$} ", logical_line + 1))
             } else {
-                Line::styled(
-                    format!("{:>number_width$} ", "↪"),
-                    Style::default().fg(continuation_color),
-                )
+                Line::from(format!("{:>number_width$} ", "↪"))
             }
         })
         .collect();
-    // Active: exactly as before this feature — terminal-default
-    // foreground plus `Modifier::DIM`. Inactive: an explicit,
-    // further-dimmed color instead, since blending needs a concrete
-    // RGB to start from and the active look has none.
-    let style = if dim {
-        let base = resolved_style(theme, None, false)
-            .fg
-            .unwrap_or(WRAP_CONTINUATION_COLOR);
-        Style::default().fg(dim_toward_background(base))
-    } else {
-        Style::default().add_modifier(Modifier::DIM)
-    };
+    let style = Style::default().fg(color);
     frame.render_widget(Paragraph::new(lines).style(style), area);
 }
 
 /// The "~" on every row past the buffer's only line, while the start
 /// screen shows (docs/keys.md, "Start screen") — right-aligned in a
-/// column `width` wide, like the line numbers, and dimmed like them.
+/// column `width` wide, like the line numbers, and in their colour.
 fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize) {
     if area.height <= 1 || area.width == 0 {
         return;
@@ -888,7 +851,7 @@ fn draw_empty_line_tildes(frame: &mut Frame, area: Rect, width: usize) {
         ..area
     };
     frame.render_widget(
-        Paragraph::new(lines).style(Style::default().add_modifier(Modifier::DIM)),
+        Paragraph::new(lines).style(Style::default().fg(GUTTER_COLOR)),
         rows,
     );
 }
@@ -981,7 +944,12 @@ fn draw_content(
         .map(|row| {
             if is_review {
                 let decision = app.review_decision_at_line(row.logical_line);
-                review_line(document.line(row.logical_line).into_owned(), decision, dim)
+                review_line(
+                    app.theme(),
+                    document.line(row.logical_line).into_owned(),
+                    decision,
+                    dim,
+                )
             } else {
                 render_visual_row(app, window_id, row, &highlights, selection, &marks, dim)
             }
@@ -1602,11 +1570,11 @@ fn composed_preview_rows(
     }
 }
 
-fn replace_tone_style(tone: ReplaceTone) -> Style {
+fn replace_tone_style(theme: &ae_config::Theme, tone: ReplaceTone) -> Style {
     match tone {
         ReplaceTone::Count => Style::default(),
-        ReplaceTone::Warning => Style::default().fg(HINT_KEY_COLOR),
-        ReplaceTone::Error => Style::default().fg(HINT_DESTRUCTIVE_COLOR),
+        ReplaceTone::Warning => ui_scope_style(theme, "ui.state.attention"),
+        ReplaceTone::Error => ui_scope_style(theme, "ui.state.error"),
     }
 }
 
@@ -1677,12 +1645,16 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         let used = replace_fields_prefix(app, false).width();
         let gap = width.saturating_sub(used + status.width()).max(3);
         first.push(Span::raw(" ".repeat(gap)));
-        first.push(Span::styled(status, replace_tone_style(tone)));
+        first.push(Span::styled(status, replace_tone_style(app.theme(), tone)));
     }
     let mut lines = vec![Line::from(first)];
 
     if stepping {
-        lines.extend(which_key_lines(app.modal.replace_step_hint(catalog), width));
+        lines.extend(which_key_lines(
+            app.theme(),
+            app.modal.replace_step_hint(catalog),
+            width,
+        ));
         return lines;
     }
 
@@ -1749,10 +1721,7 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             second.push(Span::raw("  ·  "));
         }
         if let Some(key) = key {
-            second.push(Span::styled(
-                key_text(key, false),
-                Style::default().fg(HINT_KEY_COLOR),
-            ));
+            second.push(Span::styled(key_text(key, false), key_style(app.theme())));
             second.push(Span::raw(" "));
         }
         let style = if on {
@@ -1776,8 +1745,8 @@ fn replace_cursor(echo_area: Rect, app: &App) -> Position {
 }
 
 /// Uma linha do buffer sintético da revisão (docs/decisions/0008-modo-de-revisao.md
-/// §2): `-`/`+` coloridas (vermelho/verde — o mesmo par que remover/
-/// adicionar já usa no resto do ae), o cabeçalho de um trecho já
+/// §2): `-`/`+` coloridas (`ui.diff.removed`/`ui.diff.added`, os mesmos
+/// do resto do ae), o cabeçalho de um trecho já
 /// revisado (`[revisado]`/`[rejeitado]`) e o separador de arquivo
 /// (`=== ... ===`) em destaque. `decision` comes from
 /// `App::review_decision_at_line` — the hunk's structured state, not
@@ -1786,15 +1755,16 @@ fn replace_cursor(echo_area: Rect, app: &App) -> Position {
 /// user override can change that text, so the styling can never
 /// depend on recognizing it.
 fn review_line(
+    theme: &ae_config::Theme,
     text: String,
     decision: Option<ae_history::ReviewDecision>,
     dim: bool,
 ) -> Line<'static> {
     let trimmed = text.trim_end_matches(['\n', '\r']);
     let mut style = if trimmed.starts_with('-') {
-        Style::default().fg(Color::Red)
+        ui_scope_style(theme, "ui.diff.removed")
     } else if trimmed.starts_with('+') {
-        Style::default().fg(Color::Green)
+        ui_scope_style(theme, "ui.diff.added")
     } else if trimmed.starts_with("===") || decision.is_some() {
         Style::default().add_modifier(Modifier::BOLD)
     } else {
@@ -1802,9 +1772,7 @@ fn review_line(
     };
     // An unfocused review window dims like any other
     // (docs/decisions/0015-windows.md, active-window-style
-    // amendment) — through `dim_style`, since `Color::Red`/
-    // `Color::Green` are named colors `dim_toward_background` can't
-    // blend on their own (it only blends `Color::Rgb`).
+    // amendment).
     if dim {
         style = dim_style(style);
     }
@@ -1817,7 +1785,7 @@ fn review_line(
 /// abaixo (docs/keys.md regra 8).
 /// Uma linha de status por janela (docs/decisions/0015-windows.md
 /// §4): a ativa no estilo de sempre (vídeo reverso). The inactive
-/// ones get a real dark bar instead — background `INACTIVE_BG`, text
+/// ones get a real dark bar instead — background `INACTIVE_STATUS_BG`, text
 /// `INACTIVE_STATUS_FG`, across the whole line (active-window-style
 /// amendment: `Modifier::DIM` alone read too faintly to tell the
 /// active window apart with several stacked). Essa diferença de
@@ -1838,7 +1806,9 @@ fn draw_status(
     let style = if is_active {
         Style::default().add_modifier(Modifier::REVERSED)
     } else {
-        Style::default().bg(INACTIVE_BG).fg(INACTIVE_STATUS_FG)
+        Style::default()
+            .bg(INACTIVE_STATUS_BG)
+            .fg(INACTIVE_STATUS_FG)
     };
 
     let document = app.document_for_window(window_id);
@@ -1924,11 +1894,11 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     }
 
     if let Some(answer) = app.answer() {
-        return answer_lines(answer, width);
+        return answer_lines(app.theme(), answer, width);
     }
 
     if let Some(hint) = app.modal.pending_hint(app.catalog()) {
-        return which_key_lines(hint, width);
+        return which_key_lines(app.theme(), hint, width);
     }
 
     // A dica de [review] é persistente (docs/decisions/0008-modo-de-revisao.md
@@ -1945,7 +1915,7 @@ fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
                 "esc" => key_text(Key::escape(), false)
             ))];
         }
-        let mut lines = which_key_lines(hint, width);
+        let mut lines = which_key_lines(app.theme(), hint, width);
         lines.push(Line::from(tr!(
             app.catalog(),
             "review-footer-hint",
@@ -1971,7 +1941,11 @@ fn draw_echo_area(frame: &mut Frame, area: Rect, lines: &[Line<'static>]) {
 /// row, the keys in the which-key's colour, on as many lines as it
 /// takes. A part that doesn't fit goes to the next line whole, so a key
 /// stays with its meaning; only one wider than the screen breaks.
-pub(crate) fn answer_lines(answer: &[AnswerPart], width: usize) -> Vec<Line<'static>> {
+pub(crate) fn answer_lines(
+    theme: &ae_config::Theme,
+    answer: &[AnswerPart],
+    width: usize,
+) -> Vec<Line<'static>> {
     const BETWEEN: &str = " · ";
     let length = |text: &str| text.chars().count();
     let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
@@ -1988,7 +1962,7 @@ pub(crate) fn answer_lines(answer: &[AnswerPart], width: usize) -> Vec<Line<'sta
                 used = 0;
             }
         }
-        let keys = Style::default().fg(HINT_KEY_COLOR);
+        let keys = key_style(theme);
         push_span(&mut lines, Span::styled(part.keys.clone(), keys));
         used += length(&part.keys);
         for (i, word) in part.text.split(' ').enumerate() {
@@ -2014,11 +1988,16 @@ fn push_span(lines: &mut [Vec<Span<'static>>], span: Span<'static>) {
     }
 }
 
-/// Uma opção da dica, com a letra em destaque (`HINT_KEY_COLOR`) — o
+/// A key in a hint, as in the lists.
+fn key_style(theme: &ae_config::Theme) -> Style {
+    ui_scope_style(theme, "ui.list.key")
+}
+
+/// Uma opção da dica, com a letra em destaque (`key_style`) — o
 /// texto plano equivalente (pra medir largura) é `{key} {description}`.
-fn entry_spans(key: Key, description: &str) -> Vec<Span<'static>> {
+fn entry_spans(theme: &ae_config::Theme, key: Key, description: &str) -> Vec<Span<'static>> {
     vec![
-        Span::styled(key_text(key, false), Style::default().fg(HINT_KEY_COLOR)),
+        Span::styled(key_text(key, false), key_style(theme)),
         Span::raw(format!(" {description}")),
     ]
 }
@@ -2039,7 +2018,11 @@ fn entry_text(key: Key, description: &str) -> String {
 ///
 /// The entries come from a `HashMap`; they're sorted here, so the hint
 /// never depends on the hash's iteration order.
-fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
+fn which_key_lines(
+    theme: &ae_config::Theme,
+    mut hint: PendingHint,
+    width: usize,
+) -> Vec<Line<'static>> {
     hint.entries
         .sort_by_key(|(key, _, _)| key_text(*key, false));
 
@@ -2056,7 +2039,7 @@ fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
                 spans.push(Span::raw("  ·  "));
                 plain_width += 5;
             }
-            spans.extend(entry_spans(*key, description));
+            spans.extend(entry_spans(theme, *key, description));
             plain_width += entry_text(*key, description).chars().count();
         }
         if plain_width <= width {
@@ -2081,7 +2064,7 @@ fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
         for row in normal.chunks(columns) {
             let mut spans = Vec::new();
             for (i, (key, description, _)) in row.iter().enumerate() {
-                spans.extend(entry_spans(*key, description));
+                spans.extend(entry_spans(theme, *key, description));
                 if i + 1 < row.len() {
                     let pad =
                         col_width.saturating_sub(entry_text(*key, description).chars().count());
@@ -2095,7 +2078,7 @@ fn which_key_lines(mut hint: PendingHint, width: usize) -> Vec<Line<'static>> {
     for (key, description, _) in &destructive {
         lines.push(Line::from(Span::styled(
             entry_text(*key, description),
-            Style::default().fg(HINT_DESTRUCTIVE_COLOR),
+            ui_scope_style(theme, "ui.state.error"),
         )));
     }
 
@@ -2217,7 +2200,7 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
                     && let Some((status, tone)) = app.replace_status()
                 {
                     spans.push(Span::raw("  ·  "));
-                    spans.push(Span::styled(status, replace_tone_style(tone)));
+                    spans.push(Span::styled(status, replace_tone_style(app.theme(), tone)));
                 }
                 lines.push(Line::from(spans));
             }
@@ -2227,7 +2210,7 @@ fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static
     if let Some(message) = app.status_message() {
         lines.push(Line::from(Span::styled(
             message.to_string(),
-            Style::default().fg(HINT_DESTRUCTIVE_COLOR),
+            ui_scope_style(app.theme(), "ui.state.error"),
         )));
     }
     lines.push(Line::from(Span::styled(
@@ -2797,6 +2780,7 @@ mod tests {
 
         let accepted_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
         let line = review_line(
+            &ae_config::Theme::default(),
             accepted_header,
             Some(ae_history::ReviewDecision::Accepted),
             false,
@@ -2810,6 +2794,7 @@ mod tests {
 
         let rejected_header = format!("a.txt:1  autoria desconhecida  {rejected_marker}");
         let line = review_line(
+            &ae_config::Theme::default(),
             rejected_header,
             Some(ae_history::ReviewDecision::Rejected),
             false,
@@ -2824,7 +2809,7 @@ mod tests {
         // Mesmo texto do cabeçalho revisado, mas sem decisão — não
         // deveria ficar em destaque: o texto por si só não basta.
         let plain_header = format!("a.txt:1  autoria desconhecida  {reviewed_marker}");
-        let line = review_line(plain_header, None, false);
+        let line = review_line(&ae_config::Theme::default(), plain_header, None, false);
         assert!(
             !line.spans[0]
                 .style
@@ -2836,6 +2821,7 @@ mod tests {
         // override do usuário que mudasse a palavra) ainda fica em
         // destaque.
         let line = review_line(
+            &ae_config::Theme::default(),
             "a.txt:1  autoria desconhecida".to_string(),
             Some(ae_history::ReviewDecision::Accepted),
             false,
@@ -3025,8 +3011,8 @@ mod tests {
     }
 
     /// The box over the text, in the theme's colours: the text behind
-    /// dimmed, the selected row lighter with a ▌, the matched letters in
-    /// the cursor's colour.
+    /// dimmed, the matched letters in the cursor's colour, the selected
+    /// row yellow with a ▌ and everything on it in dark ink.
     #[test]
     fn the_box_takes_its_colours_from_the_theme() {
         let cell = |terminal: &Terminal<TestBackend>, x: u16, y: u16| {
@@ -3059,17 +3045,23 @@ mod tests {
         let (x, y) = find(&terminal, "▌");
         let selected_bg = rgb(theme.style("ui.list.selected").bg.unwrap());
         let accent = rgb(theme.style("ui.cursor").fg.unwrap());
-        assert_eq!(cell(&terminal, x, y).fg, accent);
-        assert_eq!(cell(&terminal, x + 5, y).bg, selected_bg);
+        let ink = rgb(theme.style("ui.list.selected").fg.unwrap());
+        let row = (x..100).map(|x| (x, cell(&terminal, x, y)));
+        for (x, cell) in row.take_while(|(_, cell)| cell.symbol() != "│") {
+            assert_eq!((cell.fg, cell.bg), (ink, selected_bg), "at {x}");
+        }
         let row: String = (x..x + 40)
             .map(|x| cell(&terminal, x, y).symbol().to_string())
             .collect();
         let w = row.find("win").expect("the best match is a window command") as u16;
-        assert_eq!(cell(&terminal, x + w, y).fg, accent);
-        assert_eq!(
-            cell(&terminal, x + w + 3, y).fg,
-            rgb(theme.style("ui.list.selected").fg.unwrap())
-        );
+        // The matched letters still stand out there: bold.
+        let bold = |x: u16, y: u16| cell(&terminal, x, y).modifier.contains(Modifier::BOLD);
+        assert!(bold(x + w, y) && !bold(x + w + 3, y));
+        let lit = (0..100).any(|x| {
+            let cell = cell(&terminal, x, y + 1);
+            cell.symbol() == "w" && cell.fg == accent
+        });
+        assert!(lit, "the matched letters of the next row");
 
         let (x, y) = find(&terminal, "╭");
         assert_eq!(
@@ -3088,6 +3080,62 @@ mod tests {
         terminal.draw(|frame| draw(frame, &mut app)).unwrap();
         let (x, y) = find(&terminal, "▌");
         assert_eq!(cell(&terminal, x + 3, y).bg, Color::Rgb(0x11, 0x22, 0x33));
+    }
+
+    /// On a dark selected row (console's) each piece keeps its colour.
+    #[test]
+    fn a_dark_selected_row_keeps_the_colours_on_it() {
+        let console = include_str!("../../../contrib/themes/console.toml");
+        let mut app = app_on_some_text();
+        app.attach_theme(ae_config::Theme::over_default(console).unwrap());
+        app.press_keys("* SPC w i n");
+        for size in [(100, 30), (50, 12)] {
+            let mut terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
+            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+            let selected = app.theme().style("ui.list.selected").bg.map(rgb);
+            let cells = &terminal.backend().buffer().content;
+            assert!(cells.iter().any(|cell| Some(cell.bg) == selected));
+            if size.0 == 100 {
+                let bar = cells.iter().find(|cell| cell.symbol() == "▌").unwrap();
+                assert_eq!(Some(bar.fg), app.theme().style("ui.cursor").fg.map(rgb));
+            }
+        }
+    }
+
+    /// On a small screen too, whatever is on the yellow is in dark ink.
+    #[test]
+    fn the_small_list_has_dark_ink_on_the_selected_row() {
+        let mut app = app_on_some_text();
+        app.press_keys("* SPC");
+        let mut terminal = Terminal::new(TestBackend::new(50, 12)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        let cells = &terminal.backend().buffer().content;
+        let yellow: Vec<_> = cells
+            .iter()
+            .filter(|cell| cell.bg == rgb(ponto::SELECTED))
+            .collect();
+        assert!(!yellow.is_empty());
+        for cell in yellow {
+            assert_eq!(cell.fg, rgb(ponto::BG), "{:?}", cell.symbol());
+            assert!(!cell.modifier.contains(Modifier::DIM));
+        }
+    }
+
+    #[test]
+    fn each_author_has_its_colour() {
+        use ae_history::Author;
+        let theme = ae_config::Theme::default();
+        let colours = list::Palette::new(&theme);
+        let of = |author| colours.tone(Tone::of(&author)).fg;
+        assert_eq!(of(Author::User), Some(rgb(ponto::ACCENT)));
+        let agent = Author::Ai {
+            agent: "claude-code".to_string(),
+            session: "s".to_string(),
+        };
+        assert_eq!(of(agent), Some(rgb(ponto::AGENT)));
+        assert_eq!(of(Author::External), Some(rgb(ponto::MUTED)));
+        let name = "fmt".to_string();
+        assert_eq!(of(Author::Extension { name }), Some(rgb(ponto::MUTED)));
     }
 
     /// Esc leaves the screen as it was before the list opened.
@@ -3172,8 +3220,6 @@ mod tests {
     #[test]
     fn selecao_aplica_estilo_reverso_so_no_trecho_selecionado() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-        use ratatui::style::Modifier as StyleModifier;
-
         let mut document = Document::empty();
         let mut scratch_cursor = ae_text::Cursor::at_start();
         for ch in "ola mundo".chars() {
@@ -3205,7 +3251,7 @@ mod tests {
             let is_selected = col < 3; // "ola" são as 3 primeiras colunas
             let cell = &buffer[((gutter_width + col) as u16, 0)];
             assert_eq!(
-                cell.modifier.contains(StyleModifier::REVERSED),
+                cell.bg == rgb(ponto::REGION),
                 is_selected,
                 "coluna {col} ({:?}) deveria{} estar destacada",
                 cell.symbol(),
@@ -3234,14 +3280,14 @@ mod tests {
 
         let gutter_width = 2; // "1 "/"2 "/"3 " — documento de 3 linhas, 1 dígito
         let comment_cell = &buffer[(gutter_width as u16, 0)]; // a primeira "/"
-        assert_eq!(comment_cell.fg, Color::Rgb(0x7A, 0x82, 0x8E));
+        assert_eq!(comment_cell.fg, rgb(ponto::DIM));
         assert!(
             comment_cell.modifier.contains(Modifier::ITALIC),
             "comentário deveria ser itálico"
         );
 
         let plain_cell = &buffer[(gutter_width as u16, 1)]; // o "x" solto
-        assert_eq!(plain_cell.fg, Color::Rgb(0xC9, 0xCD, 0xD2));
+        assert_eq!(plain_cell.fg, rgb(ponto::FG));
         assert!(!plain_cell.modifier.contains(Modifier::ITALIC));
     }
 
@@ -3271,7 +3317,7 @@ mod tests {
         let comment_cell = &buffer[(2u16, 0)];
         assert_eq!(
             comment_cell.fg,
-            Color::Rgb(0xC9, 0xCD, 0xD2),
+            rgb(ponto::FG),
             "com syntax=false, o comentário não deveria ganhar a cor de `comment`"
         );
         assert!(!comment_cell.modifier.contains(Modifier::ITALIC));
@@ -3281,8 +3327,8 @@ mod tests {
     /// em `theme.toml` (`crate::theme::SCOPE_KEYS`, privado) precisam
     /// combinar — um nome digitado errado de um lado faria
     /// `Theme::style` devolver silenciosamente `Style::default()`
-    /// (nenhum destaque) em vez de um erro. Os nove escopos do tema
-    /// "console" (ADR 0010, item 3) todos têm um estilo não-padrão
+    /// (nenhum destaque) em vez de um erro. Os escopos do tema
+    /// padrão (ADR 0010, item 3) todos têm um estilo não-padrão
     /// declarado, então essa comparação pega a divergência.
     #[test]
     fn escopos_de_ae_syntax_tem_estilo_no_tema_padrao() {
@@ -3294,6 +3340,7 @@ mod tests {
             ae_syntax::Scope::Number,
             ae_syntax::Scope::Constant,
             ae_syntax::Scope::Type,
+            ae_syntax::Scope::Punctuation,
             ae_syntax::Scope::Heading,
             ae_syntax::Scope::Code,
             ae_syntax::Scope::Link,
@@ -3348,7 +3395,7 @@ mod tests {
 
         assert_eq!(buffer[(0u16, 0)].symbol(), "1");
         assert_eq!(buffer[(0u16, 1)].symbol(), "↪");
-        assert_eq!(buffer[(0u16, 1)].fg, Color::Rgb(0x5D, 0x66, 0x72));
+        assert_eq!(buffer[(0u16, 1)].fg, GUTTER_COLOR);
 
         assert_eq!(buffer[(2u16, 0)].symbol(), "0");
         assert_eq!(buffer[(2u16, 1)].symbol(), "a");
@@ -3453,8 +3500,6 @@ mod tests {
 
     #[test]
     fn selecao_atravessando_a_quebra_fica_reversa_nas_duas_linhas_visuais() {
-        use ratatui::style::Modifier as StyleModifier;
-
         let mut app = app_with_wrap_on("0123456789 abcdefghij");
         {
             let (doc, cursor) = app.document_and_cursor_mut();
@@ -3468,8 +3513,8 @@ mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        assert!(buffer[(2u16, 0)].modifier.contains(StyleModifier::REVERSED));
-        assert!(buffer[(2u16, 1)].modifier.contains(StyleModifier::REVERSED));
+        assert_eq!(buffer[(2u16, 0)].bg, rgb(ponto::REGION));
+        assert_eq!(buffer[(2u16, 1)].bg, rgb(ponto::REGION));
     }
 
     #[test]
@@ -3496,7 +3541,7 @@ mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let comment_color = Color::Rgb(0x7A, 0x82, 0x8E);
+        let comment_color = rgb(ponto::DIM);
         assert_eq!(
             buffer[(2u16, 0)].fg,
             comment_color,
@@ -3932,7 +3977,7 @@ mod tests {
             "the inactive window's status line should not be reversed"
         );
         assert_eq!(
-            left_status.bg, INACTIVE_BG,
+            left_status.bg, INACTIVE_STATUS_BG,
             "the inactive window's status line should have the dark bar background"
         );
         assert_eq!(left_status.fg, INACTIVE_STATUS_FG);
@@ -3952,8 +3997,7 @@ mod tests {
     /// theme only overrides it field by field, never removes it —
     /// but a theme like that is exactly what would make
     /// `resolved_style` produce the no-fg `Style` this test builds
-    /// directly; `review_line`'s `Color::Red`/`Color::Green` are the
-    /// real, reachable case of the named-color branch.
+    /// directly.
     #[test]
     fn dim_style_without_an_rgb_fg_falls_back_to_modifier_dim() {
         let no_fg = dim_style(Style::default());
@@ -3971,10 +4015,10 @@ mod tests {
         );
         assert!(
             named.add_modifier.contains(Modifier::DIM),
-            "a named color (review_line's Color::Red/Color::Green) should dim via Modifier::DIM"
+            "a named color should dim via Modifier::DIM"
         );
 
-        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let normal_text = rgb(ponto::FG);
         let rgb = dim_style(Style::default().fg(normal_text));
         assert_eq!(rgb.fg, Some(dim_toward_background(normal_text)));
         assert!(
@@ -3986,7 +4030,7 @@ mod tests {
     /// docs/decisions/0015-windows.md, active-window-style amendment
     /// — `dim_inactive_windows` defaults to `true`: the inactive
     /// (left) window's text and gutter number both blend toward
-    /// `INACTIVE_BG`; the active (right) window's don't change at
+    /// `BACKGROUND`; the active (right) window's don't change at
     /// all.
     #[test]
     fn inactive_window_text_and_gutter_are_dimmed_the_active_one_is_not() {
@@ -4006,7 +4050,7 @@ mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let normal_text = rgb(ponto::FG);
         let gutter_width = 2u16; // "1 " — a single-line document, one digit
 
         // Content: the "x", at local column `gutter_width` of each
@@ -4029,17 +4073,10 @@ mod tests {
         let right_gutter = &buffer[(11u16, 0)];
         assert_eq!(
             left_gutter.fg,
-            dim_toward_background(normal_text),
+            dim_toward_background(GUTTER_COLOR),
             "the inactive window's gutter should be dimmed"
         );
-        assert!(
-            !left_gutter.modifier.contains(Modifier::DIM),
-            "the inactive gutter dims via an explicit color, not the DIM modifier"
-        );
-        assert!(
-            right_gutter.modifier.contains(Modifier::DIM),
-            "the active gutter keeps today's Modifier::DIM look, unchanged"
-        );
+        assert_eq!(right_gutter.fg, GUTTER_COLOR, "the active window's gutter");
     }
 
     /// Same amendment — `dim_inactive_windows = false` turns off the
@@ -4073,7 +4110,7 @@ mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let normal_text = Color::Rgb(0xC9, 0xCD, 0xD2);
+        let normal_text = rgb(ponto::FG);
         let gutter_width = 2u16;
 
         let left_text = &buffer[(gutter_width, 0)];
@@ -4085,7 +4122,7 @@ mod tests {
         let status_row = 2;
         let left_status = &buffer[(0u16, status_row)];
         assert_eq!(
-            left_status.bg, INACTIVE_BG,
+            left_status.bg, INACTIVE_STATUS_BG,
             "the dark bar stays even with dim_inactive_windows = false"
         );
     }
@@ -4279,13 +4316,10 @@ mod tests {
         assert!(old.add_modifier.contains(Modifier::CROSSED_OUT));
         assert!(old.add_modifier.contains(Modifier::DIM));
         let current_new = buffer[(gutter + 2, 0)].style();
-        assert!(
-            current_new.add_modifier.contains(Modifier::REVERSED),
-            "current match"
-        );
+        assert_eq!(current_new.bg, Some(rgb(ponto::MATCH)), "current match");
         let other_new = buffer[(gutter + 6, 0)].style();
-        assert!(!other_new.add_modifier.contains(Modifier::REVERSED));
-        assert_eq!(other_new.fg, Some(Color::Rgb(0xA3, 0xC9, 0xA0)));
+        assert_ne!(other_new.bg, Some(rgb(ponto::MATCH)));
+        assert_eq!(other_new.fg, Some(rgb(ponto::LIVE)));
         assert!(
             !buffer[(gutter + 3, 0)]
                 .style()
@@ -4372,8 +4406,8 @@ mod tests {
     }
 
     /// docs/decisions/0018-multiple-selections.md §5: the primary
-    /// selection reversed, another selection on a muted background,
-    /// a secondary cursor as one reversed cell, and "2 sel" in the
+    /// selection on the region's background, another selection on a
+    /// darker one, a secondary cursor as one accent cell, and "2 sel" in the
     /// status line.
     #[test]
     fn primary_and_secondary_selections_and_the_count_in_the_status_line() {
@@ -4396,20 +4430,18 @@ mod tests {
             .find(|&x| buffer[(x, 0)].symbol() == "f")
             .expect("the first line is drawn");
 
+        let scope = |key: &str| ui_scope_style(app.theme(), key);
+
         // Line 1: the secondary selection "foo", then its head's cell.
         for x in x0..x0 + 3 {
-            assert_eq!(buffer[(x, 0)].bg, Color::Rgb(0x51, 0x56, 0x5C));
+            assert_eq!(Some(buffer[(x, 0)].bg), scope("ui.selection.secondary").bg);
             assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::REVERSED));
             assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::UNDERLINED));
         }
-        assert!(
-            buffer[(x0 + 3, 0)]
-                .modifier
-                .contains(StyleModifier::REVERSED)
-        );
-        // Line 2: the primary selection, reversed as before.
+        assert_eq!(buffer[(x0 + 3, 0)].bg, rgb(ponto::ACCENT));
+        // Line 2: the primary selection.
         for x in x0..x0 + 3 {
-            assert!(buffer[(x, 1)].modifier.contains(StyleModifier::REVERSED));
+            assert_eq!(buffer[(x, 1)].bg, rgb(ponto::REGION));
         }
         let screen = render_to_string(&mut app, 30, 5);
         let status = screen.lines().nth(3).unwrap();
@@ -4639,9 +4671,10 @@ mod tests {
         let status = (0..12).map(row).find(|r| r.starts_with("[V]")).unwrap();
         assert!(status.contains("*sponsor*"), "{status}");
         assert!(!status.contains("[+]"), "{status}");
+        let removed = rgb(ponto::ERROR);
         for y in 0..12u16 {
             for x in 0..100u16 {
-                assert_ne!(buffer[(x, y)].fg, Color::Red, "red at {x},{y}: {}", row(y));
+                assert_ne!(buffer[(x, y)].fg, removed, "removed at {x},{y}: {}", row(y));
             }
         }
     }
@@ -4757,7 +4790,7 @@ mod tests {
         let inactive = cells("M-j");
         assert_ne!(active.0, inactive.0, "the border");
         assert!(active.1.add_modifier.contains(Modifier::REVERSED));
-        assert_eq!(inactive.1.bg, Some(INACTIVE_BG));
+        assert_eq!(inactive.1.bg, Some(INACTIVE_STATUS_BG));
     }
 
     #[test]

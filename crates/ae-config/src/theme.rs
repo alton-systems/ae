@@ -2,7 +2,7 @@
 //! (docs/decisions/0010-destaque-de-sintaxe.md). Camada só de usuário,
 //! como `keymap.toml` (ADR 0007 §1/§4): não existe `theme.toml` de
 //! projeto — aparência é de quem edita, não do código. Aplicado por
-//! **campo**, por cima do tema embutido "console"
+//! **campo**, por cima do tema embutido "abissal"
 //! ([`DEFAULT_THEME_TOML`]): `[comment]\nfg = "#112233"` troca só a
 //! cor, mantém o itálico que o padrão já declarava pra aquele escopo.
 
@@ -10,17 +10,20 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::error::{ConfigError, ConfigErrorKind};
+use crate::ponto::{self, Rgb};
 
-/// As três cores reservadas pra estado — IA, falta revisar,
-/// alarme/negação (ADR 0010 §4). O tema padrão nunca as usa (teste
-/// `tema_padrao_nunca_usa_cor_reservada`, abaixo); um tema de usuário
-/// pode, mas `--check-config` e a abertura normal avisam (aviso,
-/// nunca erro — `load_theme` devolve isto em `warnings`, nunca em
-/// `Err`).
-pub const RESERVED_STATE_COLORS: [(u8, u8, u8); 3] = [
-    (0x6E, 0xA8, 0xFF), // azul — IA
-    (0xF2, 0xB7, 0x05), // amarelo — falta revisar
-    (0xFF, 0x6B, 0x5E), // vermelho — alarme/negação
+/// The colours reserved for a state: an agent, another person, added or
+/// ok, an error, something that needs you (ADR 0010 §4, amended by
+/// docs/decisions/0027-ponto.md). The default theme's syntax never uses
+/// them (`the_default_syntax_uses_no_reserved_colour`, below); a user's
+/// theme may, with a warning and never an error (`load_theme` returns it
+/// in `warnings`).
+pub const RESERVED_STATE_COLORS: [Rgb; 5] = [
+    ponto::AGENT,
+    ponto::OTHER,
+    ponto::LIVE,
+    ponto::ERROR,
+    ponto::ATTENTION,
 ];
 
 /// Os escopos que um `theme.toml` pode declarar — `"text"` (texto
@@ -41,7 +44,8 @@ pub const RESERVED_STATE_COLORS: [(u8, u8, u8); 3] = [
 ///
 /// `ui.list*`, `ui.cursor` and `ui.backdrop` are the floating box the
 /// lists open in (crates/zigen/SPEC.md §5.15). [`STATE_SCOPES`] show a
-/// state, so they are where the reserved colours belong.
+/// state, so they are where the reserved colours belong. `ui.author.*`
+/// say who wrote something (docs/ponto.md).
 const SCOPE_KEYS: &[&str] = &[
     "text",
     "comment",
@@ -50,6 +54,7 @@ const SCOPE_KEYS: &[&str] = &[
     "number",
     "constant",
     "type",
+    "punctuation",
     "heading",
     "code",
     "link",
@@ -67,139 +72,202 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.list.key",
     "ui.list.selected",
     "ui.state.ai",
-    "ui.state.alarm",
+    "ui.state.error",
+    "ui.state.attention",
     "ui.diff.added",
     "ui.diff.ai",
     "ui.diff.removed",
     "ui.notice",
     "ui.notice.ai",
     "ui.notice.alarm",
+    "ui.notice.error",
+    "ui.author.you",
+    "ui.author.agent",
+    "ui.author.other",
+    "ui.author.external",
 ];
 
-/// The scopes that stand for a state, the AI's or an alarm: a reserved
-/// colour there is what it is for, and doesn't warn.
+/// A scope's old name: `ui.state.alarm` was errors and destructive
+/// commands until ponto split what "alarm" meant. A theme that still
+/// has it keeps working.
+const RENAMED_SCOPES: &[(&str, &str)] = &[("ui.state.alarm", "ui.state.error")];
+
+/// The scopes that stand for a state or an author: a reserved colour
+/// there is what it is for, and doesn't warn.
 pub const STATE_SCOPES: &[&str] = &[
+    "ui.replace.new",
     "ui.state.ai",
-    "ui.state.alarm",
+    "ui.state.error",
+    "ui.state.attention",
+    "ui.diff.added",
     "ui.diff.ai",
     "ui.diff.removed",
     "ui.notice",
     "ui.notice.ai",
     "ui.notice.alarm",
+    "ui.notice.error",
+    "ui.author.you",
+    "ui.author.agent",
+    "ui.author.other",
+    "ui.author.external",
 ];
 
-/// O tema embutido "console" (item 3 do roadmap da etapa) — único
-/// tema de verdade hoje; um `theme.toml` de usuário só sobrescreve os
-/// campos que quiser, escopo por escopo.
+/// The built-in theme, "abissal": ponto's palette (docs/ponto.md). Each
+/// `ui.*` scope has its role's colour, and syntax only blue-greys. A
+/// user's `theme.toml` overrides the fields it wants, scope by scope.
+/// The theme before it is contrib/themes/console.toml.
 pub const DEFAULT_THEME_TOML: &str = r##"
 [text]
-fg = "#C9CDD2"
+fg = "#D6E4EA"
 
 [comment]
-fg = "#7A828E"
+fg = "#71808B"
 italic = true
 
 [keyword]
-fg = "#E6E8EB"
+fg = "#EEF6F9"
 bold = true
 
 [string]
-fg = "#C9BFAE"
+fg = "#A9BCC6"
 
 [number]
-fg = "#B7C0CA"
+fg = "#B5C3CA"
 
 [constant]
-fg = "#B7C0CA"
+fg = "#B5C3CA"
 
 [type]
-fg = "#D6D9DD"
+fg = "#C4D2D9"
+
+[punctuation]
+fg = "#8A9BA6"
 
 [heading]
 bold = true
 
 [code]
-fg = "#C9BFAE"
+fg = "#A9BCC6"
 
 [link]
 underline = true
 
+# live
 ["ui.replace.new"]
-fg = "#A3C9A0"
+fg = "#86EFAC"
 bold = true
 
+# match
 ["ui.replace.current"]
-reverse = true
+bg = "#134E4A"
 
+# region
 ["ui.selection"]
-reverse = true
+bg = "#23384A"
 
-# The selection's own colour (the reversed text, #C9CDD2) blended about
-# 30% toward the editor background (#1E232A): muted, so the primary
-# stands out. Not underline: that means a link, and diagnostics later.
+# region, darker, so the primary stands out. Not underline: that means a
+# link, and diagnostics later.
 ["ui.selection.secondary"]
-bg = "#51565C"
+bg = "#192A38"
 
+# bg on accent: a cursor that isn't the terminal's own
 ["ui.cursor.secondary"]
-reverse = true
+fg = "#0A0F14"
+bg = "#2DD4BF"
 
-# The accent of the lists: the prompt's », the selected row's ▌ and the
-# letters that match the filter.
+# accent: the prompt's », the selected row's ▌ and the letters that
+# match the filter
 ["ui.cursor"]
-fg = "#E8772E"
+fg = "#2DD4BF"
 bold = true
 
-# The text behind an open list: the same characters, quieter.
+# line: the text behind an open list, the same characters, quieter
 ["ui.backdrop"]
-fg = "#2F353D"
+fg = "#26323C"
 
+# fg on panel
 ["ui.list"]
-fg = "#C9CDD2"
+fg = "#D6E4EA"
+bg = "#0F1419"
 
+# line
 ["ui.list.border"]
-fg = "#5D6672"
+fg = "#26323C"
 
+# fg
 ["ui.list.title"]
-fg = "#E6E8EB"
+fg = "#D6E4EA"
 bold = true
 
+# dim
 ["ui.list.dim"]
-fg = "#7D8692"
+fg = "#71808B"
 
+# fg
 ["ui.list.key"]
-fg = "#E6E8EB"
+fg = "#D6E4EA"
 bold = true
 
+# bg on selected
 ["ui.list.selected"]
-fg = "#E6E8EB"
-bg = "#1C2330"
+fg = "#0A0F14"
+bg = "#F5C26B"
 
+# agent
 ["ui.state.ai"]
-fg = "#6EA8FF"
+fg = "#D49A4A"
 
-["ui.state.alarm"]
-fg = "#FF6B5E"
+# error
+["ui.state.error"]
+fg = "#EF4444"
 
+# attention
+["ui.state.attention"]
+fg = "#A78BFA"
+
+# live
 ["ui.diff.added"]
-fg = "#C9CDD2"
-bg = "#1A1F26"
+fg = "#86EFAC"
 
+# agent
 ["ui.diff.ai"]
-fg = "#6EA8FF"
-bg = "#0F1A2B"
+fg = "#D49A4A"
 
+# error
 ["ui.diff.removed"]
-fg = "#FF6B5E"
-bg = "#241416"
+fg = "#EF4444"
 
+# muted
 ["ui.notice"]
-fg = "#7D8692"
+fg = "#8A9BA6"
 
+# agent
 ["ui.notice.ai"]
+fg = "#D49A4A"
+
+# attention
+["ui.notice.alarm"]
+fg = "#A78BFA"
+
+# error
+["ui.notice.error"]
+fg = "#EF4444"
+
+# accent
+["ui.author.you"]
+fg = "#2DD4BF"
+
+# agent
+["ui.author.agent"]
+fg = "#D49A4A"
+
+# other
+["ui.author.other"]
 fg = "#6EA8FF"
 
-["ui.notice.alarm"]
-fg = "#F2B705"
+# muted
+["ui.author.external"]
+fg = "#8A9BA6"
 "##;
 
 /// O estilo de um escopo — qualquer campo ausente de um
@@ -208,15 +276,12 @@ fg = "#F2B705"
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     pub fg: Option<(u8, u8, u8)>,
-    /// Background — so far only `ui.selection.secondary` sets one
-    /// (docs/decisions/0018-multiple-selections.md §5).
+    /// Background; `None` keeps the terminal's.
     pub bg: Option<(u8, u8, u8)>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
-    /// Swap foreground and background — how `ui.replace.current`
-    /// marks the current match without picking a background color
-    /// that might clash with the terminal's.
+    /// Swap foreground and background.
     pub reverse: bool,
 }
 
@@ -317,7 +382,11 @@ fn parse_theme_toml(
         .ok_or_else(|| ConfigError::new(file, ConfigErrorKind::ExpectedTableAtRoot))?;
 
     let mut styles = HashMap::new();
-    for (scope, scope_value) in table {
+    for (written, scope_value) in table {
+        let scope = &RENAMED_SCOPES
+            .iter()
+            .find(|(old, _)| old == written)
+            .map_or_else(|| written.clone(), |(_, new)| new.to_string());
         if !SCOPE_KEYS.contains(&scope.as_str()) {
             return Err(ConfigError::new(
                 file,
@@ -335,7 +404,12 @@ fn parse_theme_toml(
             )
         })?;
 
-        let mut style = base.get(scope).copied().unwrap_or_default();
+        // A renamed scope's two names are one: `styles` first.
+        let mut style = styles
+            .get(scope)
+            .or_else(|| base.get(scope))
+            .copied()
+            .unwrap_or_default();
         for (field, field_value) in fields {
             match field.as_str() {
                 "fg" | "bg" => {
@@ -348,7 +422,12 @@ fn parse_theme_toml(
                             },
                         )
                     })?;
-                    let color = Some(parse_hex_color(file, scope, field, text)?);
+                    // "none": the terminal's own, where the layer
+                    // below sets a colour.
+                    let color = match text {
+                        "none" => None,
+                        _ => Some(parse_hex_color(file, scope, field, text)?),
+                    };
                     if field == "fg" {
                         style.fg = color;
                     } else {
@@ -421,15 +500,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_scopes_default_to_reverse_and_a_muted_background() {
+    fn selections_are_a_background_and_never_underlined() {
         let theme = Theme::default();
-        assert!(theme.style("ui.selection").reverse);
-        assert_eq!(
-            theme.style("ui.selection.secondary").bg,
-            Some((0x51, 0x56, 0x5C))
-        );
-        assert!(!theme.style("ui.selection.secondary").underline);
-        assert!(theme.style("ui.cursor.secondary").reverse);
+        assert_eq!(theme.style("ui.selection").bg, Some(ponto::REGION));
+        let secondary = theme.style("ui.selection.secondary");
+        assert!(!secondary.underline);
+        let bg = secondary.bg.unwrap();
+        assert!(ponto::luminance(bg) < ponto::luminance(ponto::REGION));
+        assert!(ponto::luminance(bg) > ponto::luminance(ponto::PANEL));
     }
 
     #[test]
@@ -451,56 +529,129 @@ mod tests {
     }
 
     #[test]
-    fn tema_padrao_nunca_usa_cor_reservada() {
-        let (theme, warnings) = load_theme(file(), None).expect("padrão deveria carregar");
+    fn the_default_syntax_uses_no_reserved_colour() {
+        let (theme, warnings) = load_theme(file(), None).expect("the default loads");
         assert!(warnings.is_empty());
         for key in SCOPE_KEYS.iter().filter(|key| !STATE_SCOPES.contains(key)) {
             let style = theme.style(key);
-            if let Some(fg) = style.fg {
-                assert!(
-                    !RESERVED_STATE_COLORS.contains(&fg),
-                    "escopo {key:?} do tema padrão usa uma cor reservada de estado"
-                );
+            for colour in [style.fg, style.bg].into_iter().flatten() {
+                assert!(!RESERVED_STATE_COLORS.contains(&colour), "{key}");
             }
         }
     }
 
+    /// Nor any other role's colour that would say something: only the
+    /// greys, which are text.
     #[test]
-    fn tema_padrao_tem_os_valores_do_item_3_do_roadmap() {
+    fn the_default_syntax_is_only_blue_grey() {
         let theme = Theme::default();
-        assert_eq!(
-            theme.style("comment"),
-            Style {
-                fg: Some((0x7A, 0x82, 0x8E)),
-                italic: true,
-                ..Style::default()
+        for key in SCOPE_KEYS.iter().filter(|key| !key.starts_with("ui.")) {
+            let style = theme.style(key);
+            assert_eq!(style.bg, None, "{key}");
+            let Some((r, g, b)) = style.fg else { continue };
+            assert!(r <= g && g <= b && b - r <= 0x20, "{key}: {r} {g} {b}");
+        }
+    }
+
+    #[test]
+    fn every_interface_colour_is_a_role() {
+        let roles = [
+            ponto::BG,
+            ponto::PANEL,
+            ponto::LINE,
+            ponto::FG,
+            ponto::MUTED,
+            ponto::DIM,
+            ponto::ACCENT,
+            ponto::SELECTED,
+            ponto::AGENT,
+            ponto::OTHER,
+            ponto::LIVE,
+            ponto::ERROR,
+            ponto::ATTENTION,
+            ponto::REGION,
+            ponto::MATCH,
+        ];
+        let theme = Theme::default();
+        for key in SCOPE_KEYS.iter().filter(|key| key.starts_with("ui.")) {
+            let style = theme.style(key);
+            assert_ne!(style, Style::default(), "{key} has no style");
+            // The one shade of its own: a darker region.
+            if *key == "ui.selection.secondary" {
+                continue;
             }
-        );
-        assert_eq!(
-            theme.style("keyword"),
-            Style {
-                fg: Some((0xE6, 0xE8, 0xEB)),
-                bold: true,
-                ..Style::default()
+            for colour in [style.fg, style.bg].into_iter().flatten() {
+                assert!(roles.contains(&colour), "{key}");
             }
-        );
-        assert_eq!(
-            theme.style("text"),
-            Style {
-                fg: Some((0xC9, 0xCD, 0xD2)),
-                ..Style::default()
-            }
-        );
-        assert_eq!(
-            theme.style("link"),
-            Style {
-                underline: true,
-                ..Style::default()
-            }
-        );
-        // Escopo sem destaque nenhum (função, variável, "o resto") —
-        // nenhum escopo do item 3 cobre isto de propósito.
+            assert_eq!(
+                style.bg == Some(ponto::SELECTED),
+                *key == "ui.list.selected"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_styles_what_ponto_says() {
+        let theme = Theme::default();
+        let fg = |r, g, b| Style {
+            fg: Some((r, g, b)),
+            ..Style::default()
+        };
+        let text = fg(0xD6, 0xE4, 0xEA);
+        assert_eq!(theme.style("text"), text);
+        let keyword = Style {
+            bold: true,
+            ..fg(0xEE, 0xF6, 0xF9)
+        };
+        assert_eq!(theme.style("keyword"), keyword);
+        let comment = Style {
+            italic: true,
+            ..fg(0x71, 0x80, 0x8B)
+        };
+        assert_eq!(theme.style("comment"), comment);
+        assert_eq!(theme.style("punctuation"), fg(0x8A, 0x9B, 0xA6));
+        let link = Style {
+            underline: true,
+            ..Style::default()
+        };
+        assert_eq!(theme.style("link"), link);
+        // No scope: functions, variables, the rest.
         assert_eq!(theme.style("function"), Style::default());
+    }
+
+    /// console over abissal is the theme ae had: nothing of abissal's
+    /// shows through.
+    #[test]
+    fn console_leaves_nothing_of_abissal() {
+        let source = include_str!("../../../contrib/themes/console.toml");
+        let (theme, warnings) = load_theme(file(), Some(source)).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let alone = parse_theme_toml(file(), source, &HashMap::new()).unwrap();
+        for key in SCOPE_KEYS {
+            assert_eq!(Some(&theme.style(key)), alone.get(*key), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_renamed_scope_still_works_and_the_new_name_wins() {
+        let old = "[\"ui.state.alarm\"]\nfg = \"#112233\"\nbold = true\n";
+        let (theme, warnings) = load_theme(file(), Some(old)).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(theme.style("ui.state.error").fg, Some((0x11, 0x22, 0x33)));
+
+        let both = format!("{old}[\"ui.state.error\"]\nfg = \"#445566\"\n");
+        let (theme, _) = load_theme(file(), Some(&both)).unwrap();
+        let error = theme.style("ui.state.error");
+        assert_eq!(error.fg, Some((0x44, 0x55, 0x66)));
+        assert!(error.bold);
+    }
+
+    #[test]
+    fn none_is_the_terminals_own_colour() {
+        let source = "[\"ui.list\"]\nbg = \"none\"\n";
+        let (theme, _) = load_theme(file(), Some(source)).unwrap();
+        assert_eq!(theme.style("ui.list").bg, None);
+        assert_eq!(theme.style("ui.list").fg, Some(ponto::FG));
     }
 
     #[test]
@@ -530,27 +681,27 @@ mod tests {
     fn replace_preview_scopes_have_a_default_and_take_quoted_keys() {
         let theme = Theme::default();
         assert!(theme.style("ui.replace.new").fg.is_some());
-        assert!(theme.style("ui.replace.current").reverse);
+        assert_eq!(theme.style("ui.replace.current").bg, Some(ponto::MATCH));
 
         let (theme, warnings) = load_theme(
             file(),
-            Some("[\"ui.replace.current\"]\nreverse = false\nunderline = true\n"),
+            Some("[\"ui.replace.current\"]\nreverse = true\nunderline = true\n"),
         )
         .expect("quoted ui scope should load");
         assert!(warnings.is_empty());
         let current = theme.style("ui.replace.current");
-        assert!(!current.reverse);
+        assert!(current.reverse);
         assert!(current.underline);
     }
 
     #[test]
     fn a_state_scope_takes_a_reserved_colour_without_warning() {
         let theme = Theme::default();
-        assert_eq!(theme.style("ui.state.ai").fg, Some((0x6E, 0xA8, 0xFF)));
+        assert_eq!(theme.style("ui.state.ai").fg, Some(ponto::AGENT));
         let (_, warnings) =
-            load_theme(file(), Some("[\"ui.state.alarm\"]\nfg = \"#F2B705\"\n")).unwrap();
+            load_theme(file(), Some("[\"ui.state.error\"]\nfg = \"#A78BFA\"\n")).unwrap();
         assert!(warnings.is_empty());
-        let (_, warnings) = load_theme(file(), Some("[\"ui.list\"]\nfg = \"#F2B705\"\n")).unwrap();
+        let (_, warnings) = load_theme(file(), Some("[\"ui.list\"]\nfg = \"#A78BFA\"\n")).unwrap();
         assert_eq!(warnings.len(), 1);
     }
 

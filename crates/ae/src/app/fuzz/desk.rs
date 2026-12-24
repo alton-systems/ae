@@ -224,12 +224,14 @@ impl Desk {
             Action::Notify { .. } if self.muted => {}
             Action::Notify {
                 alarm,
+                error,
                 text,
                 action,
             } => {
                 let mut notice = Notice::info("fuzz", text.clone());
                 if *alarm {
                     notice = Notice::alarm("fuzz", text.clone());
+                    notice.error = *error;
                 }
                 match action.as_deref() {
                     Some("review-open") => notice = notice.action("review-open"),

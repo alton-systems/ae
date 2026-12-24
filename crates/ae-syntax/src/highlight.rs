@@ -32,8 +32,8 @@ use crate::input::StrInput;
 use crate::markdown;
 use crate::rust;
 
-/// Um escopo de destaque — o vocabulário inteiro que o tema "console"
-/// (padrão, `ae-config`) e qualquer tema de usuário têm pra
+/// Um escopo de destaque — o vocabulário inteiro que o tema padrão
+/// ("abissal", `ae-config`) e qualquer tema de usuário têm pra
 /// trabalhar. Deliberadamente pequeno (item 3 do roadmap: "tema
 /// contido"): função, variável e qualquer outro identificador comum
 /// não tem escopo nenhum — ficam na cor normal do texto, que é
@@ -47,6 +47,8 @@ pub enum Scope {
     Number,
     Constant,
     Type,
+    /// Brackets and what separates: `( , ; :`.
+    Punctuation,
     /// Título de Markdown (`#`, `##`, ...).
     Heading,
     /// Código de Markdown — bloco cercado (` ``` `) ou span inline
@@ -70,6 +72,7 @@ impl Scope {
             Scope::Number => "number",
             Scope::Constant => "constant",
             Scope::Type => "type",
+            Scope::Punctuation => "punctuation",
             Scope::Heading => "heading",
             Scope::Code => "code",
             Scope::Link => "link",
@@ -84,6 +87,7 @@ impl Scope {
             "number" => Scope::Number,
             "constant" => Scope::Constant,
             "type" => Scope::Type,
+            "punctuation" => Scope::Punctuation,
             "heading" => Scope::Heading,
             "code" => Scope::Code,
             "link" => Scope::Link,
@@ -455,6 +459,7 @@ mod tests {
         assert_eq!(span(&spans, "i32", source).scope, Scope::Type);
         assert_eq!(span(&spans, "1;", source).scope, Scope::Number);
         assert_eq!(span(&spans, "\"a\"", source).scope, Scope::String);
+        assert_eq!(span(&spans, ";", source).scope, Scope::Punctuation);
     }
 
     #[test]
@@ -477,6 +482,23 @@ mod tests {
         assert_eq!(span(&spans, "\"nas\"", source).scope, Scope::String);
         assert_eq!(span(&spans, "1\n", source).scope, Scope::Number);
         assert_eq!(span(&spans, "true", source).scope, Scope::Constant);
+    }
+
+    /// Brackets are punctuation, but not inside a string or a comment,
+    /// and `<` only around types.
+    #[test]
+    fn punctuation_is_only_punctuation() {
+        let marked = |file: &str, source: &str| -> String {
+            Highlighter::new(Some(&PathBuf::from(file)), true, source)
+                .highlights(source, 0..source.len() as u32)
+                .iter()
+                .filter(|span| span.scope == Scope::Punctuation)
+                .map(|span| &source[span.start_byte as usize..span.end_byte as usize])
+                .collect()
+        };
+        let source = "// (a)\nfn f(v: Vec<u8>) { g(\"[;]\", 1 < 2); }\n";
+        assert_eq!(marked("a.rs", source), "(:<>){(,);}");
+        assert_eq!(marked("a.toml", "[t] # [\na.b = [1, 2]\n"), "[].[,]");
     }
 
     #[test]
