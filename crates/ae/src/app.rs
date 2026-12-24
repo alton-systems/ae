@@ -17291,6 +17291,77 @@ mod tests {
         assert_eq!(app.cursor().position, 1, "`| ç` rotates forward, wrapping");
     }
 
+    /// The layout moves bindings, never text: what ABNT2 has in another
+    /// place is typed as the terminal sent it, wherever text goes.
+    #[test]
+    fn every_text_field_takes_the_characters_sent_under_qwerty_abnt() {
+        const TYPED: &str = "ç;:/?";
+        let app = || {
+            let (mut app, dir) = app_with_files(Layout::QwertyAbnt, &["a.txt"]);
+            attached_full_history(&mut app, dir.path(), &dir.path().join("state"));
+            (app, dir)
+        };
+
+        let (mut insert, _dir) = app();
+        insert.press_keys("RET");
+        type_str(&mut insert, TYPED);
+        assert_eq!(insert.document().full_text(), format!("{TYPED}a.txt\n"));
+
+        let (mut line, _dir) = app();
+        line.press_keys(">");
+        type_str(&mut line, TYPED);
+        let typed = |app: &App| {
+            app.command_line
+                .as_ref()
+                .unwrap()
+                .typed()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(typed(&line), TYPED);
+
+        let (mut argument, _dir) = app();
+        argument.press_keys(">");
+        type_str(&mut argument, &format!("search {TYPED}"));
+        assert_eq!(argument.active_arguments().unwrap().arg_input(), TYPED);
+
+        let (mut search, _dir) = app();
+        search.press_keys("SPC f");
+        type_str(&mut search, TYPED);
+        assert_eq!(search.prompt.as_ref().unwrap().input, TYPED);
+
+        let (mut replace, _dir) = app();
+        replace.press_keys("SPC r");
+        type_str(&mut replace, TYPED);
+        replace.press_keys("TAB");
+        type_str(&mut replace, TYPED);
+        let prompt = replace.replace_prompt.as_ref().unwrap();
+        assert_eq!((&*prompt.search, &*prompt.replacement), (TYPED, TYPED));
+
+        let (mut palette, _dir) = app();
+        palette.press_keys("* SPC");
+        type_str(&mut palette, TYPED);
+        assert_eq!(palette.palette.as_ref().unwrap().query, TYPED);
+
+        let (mut buffers, _dir) = app();
+        buffers.press_keys("* b");
+        type_str(&mut buffers, TYPED);
+        assert_eq!(buffers.pick_list.as_ref().unwrap().query, TYPED);
+
+        let (mut files, _dir) = app();
+        files.handle_key(ctrl_key(KeyCode::Char('o')));
+        type_str(&mut files, TYPED);
+        assert_eq!(files.file_selector.as_ref().unwrap().query, TYPED);
+
+        let (mut checkpoints, _dir) = app();
+        checkpoints.press_keys("RET x M-SPC @ n");
+        type_str(&mut checkpoints, TYPED);
+        assert_eq!(checkpoints.prompt.as_ref().unwrap().input, TYPED);
+        checkpoints.press_keys("RET * @");
+        type_str(&mut checkpoints, TYPED);
+        assert_eq!(checkpoints.checkpoint_picker.as_ref().unwrap().query, TYPED);
+    }
+
     #[test]
     fn moves_and_backspace_act_on_every_cursor() {
         let dir = tempfile::tempdir().unwrap();

@@ -1120,6 +1120,16 @@ fn without_destructive(entries: Vec<(Key, String)>) -> Vec<(Key, String, bool)> 
         .collect()
 }
 
+/// A key pressed: where it is and what it types. Bindings look up `key`;
+/// text is only ever `typed`.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    /// In its qwerty position.
+    key: Key,
+    /// As the terminal sent it.
+    typed: Key,
+}
+
 /// A máquina de estados. Testável sem terminal: alimente com [`Key`]s e
 /// confira as [`Action`]s e o estado resultantes. As teclas que cada
 /// estado reconhece vêm do [`Keymap`] — ver [`crate::keymap`].
@@ -1133,7 +1143,7 @@ pub struct Machine {
     layout_table: HashMap<char, char>,
     state: ModalState,
     pending: Option<Pending>,
-    sequence: Vec<Key>,
+    sequence: Vec<Press>,
     /// O último composto verbo+objeto que alterou o texto (Delete ou
     /// Cut — nunca Copy, que não altera nada), pra `.` repetir
     /// (docs/keys.md §4.2). `None` se nenhum composto desses ainda
@@ -1246,8 +1256,8 @@ impl Machine {
 
     /// As teclas acumuladas no estado Sequential (vazio em qualquer outro
     /// estado).
-    pub fn pending_sequence(&self) -> &[Key] {
-        &self.sequence
+    pub fn pending_sequence(&self) -> Vec<Key> {
+        self.sequence.iter().map(|press| press.key).collect()
     }
 
     /// Enquanto um verbo, unidade ou prefixo está pendente: seu rótulo
@@ -1764,7 +1774,7 @@ impl Machine {
                     let keys = self
                         .sequence
                         .iter()
-                        .map(Key::to_string)
+                        .map(|press| press.key.to_string())
                         .collect::<Vec<_>>()
                         .join(" ");
                     format!("S: {keys}")
@@ -1779,13 +1789,14 @@ impl Machine {
     /// sobre ela (docs/keys.md §4.2, "seleção primeiro") ou entra em
     /// espera por um objeto; em qualquer outro contexto é ignorado. A
     /// tecla é traduzida do layout físico configurado para o qwerty
-    /// canônico antes de qualquer outra coisa.
-    pub fn handle_key(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
-        let mut key = layout::to_qwerty(&self.layout_table, key);
+    /// canônico antes de consultar o keymap; what it types in Insert is
+    /// never translated ([`Press`]).
+    pub fn handle_key(&mut self, typed: Key, has_selection: bool) -> Vec<Action> {
+        let mut key = layout::to_qwerty(&self.layout_table, typed);
         if key.code == KeyCode::ShiftEnter && !self.binds_now(&key) {
             key.code = KeyCode::Enter;
         }
-        self.dispatch_key(key, has_selection)
+        self.dispatch_key(Press { key, typed }, has_selection)
     }
 
     /// Whether the table the next key is looked up in has `key`. Only
@@ -1815,15 +1826,15 @@ impl Machine {
         }
     }
 
-    /// [`Machine::handle_key`] for a key already in qwerty positions —
+    /// [`Machine::handle_key`] for a key already translated —
     /// also where a re-armed repeating prefix sends a key it doesn't
     /// claim, to be handled as if nothing were pending.
-    fn dispatch_key(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
+    fn dispatch_key(&mut self, press: Press, has_selection: bool) -> Vec<Action> {
         match self.state {
-            ModalState::Insert => self.handle_insert(key),
-            ModalState::Visual => self.handle_visual(key, has_selection),
-            ModalState::Sequential => self.handle_sequential(key, has_selection),
-            ModalState::Review => self.handle_review(key, has_selection),
+            ModalState::Insert => self.handle_insert(press),
+            ModalState::Visual => self.handle_visual(press, has_selection),
+            ModalState::Sequential => self.handle_sequential(press, has_selection),
+            ModalState::Review => self.handle_review(press, has_selection),
         }
     }
 
@@ -1870,14 +1881,15 @@ impl Machine {
     /// from `[universal]`, docs/decisions/0015-windows.md, split-key
     /// amendment) has to be checked first — nothing else below this
     /// looks at `self.pending`, so it would never resolve otherwise.
-    fn handle_insert(&mut self, key: Key) -> Vec<Action> {
+    fn handle_insert(&mut self, press: Press) -> Vec<Action> {
+        let key = press.key;
         if let Some(pending) = self.pending.clone() {
             // Only Esc leaves a verb, which the palette can start here.
             if key == Key::escape() {
                 self.pending = None;
                 return Vec::new();
             }
-            return self.resolve_pending(pending, key, false);
+            return self.resolve_pending(pending, press, false);
         }
         if let Some(binding) = self.keymap.insert.get(&key).cloned() {
             return self.run_binding(binding);
@@ -1886,9 +1898,9 @@ impl Machine {
         if !universal.is_empty() {
             return universal;
         }
-        match key.code {
+        match press.typed.code {
             KeyCode::Char(c) if !key.alt => vec![Action::InsertChar(c)],
-            KeyCode::Enter => vec![Action::InsertNewline],
+            KeyCode::Enter | KeyCode::ShiftEnter => vec![Action::InsertNewline],
             _ => Vec::new(),
         }
     }
@@ -1896,7 +1908,8 @@ impl Machine {
     /// Em visual, letras são comandos (self-insert suprimido); setas,
     /// Backspace, Delete e Tab não são interceptados pelo nas-map.el e
     /// continuam funcionando normalmente.
-    fn handle_visual(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
+    fn handle_visual(&mut self, press: Press, has_selection: bool) -> Vec<Action> {
+        let key = press.key;
         // Esc cancela qualquer verbo, prefixo ou unidade pendente; sem
         // nada pendente, desfaz uma seleção ativa — docs/keys.md §3
         // (Esc = cancelar). Um cancela de cada vez: se há algo
@@ -1918,7 +1931,7 @@ impl Machine {
         }
 
         if let Some(pending) = self.pending.clone() {
-            return self.resolve_pending(pending, key, has_selection);
+            return self.resolve_pending(pending, press, has_selection);
         }
 
         if let Some(binding) = self.keymap.visual.get(&key).cloned() {
@@ -1945,7 +1958,8 @@ impl Machine {
     /// `paste`, `repeat`), que nunca chega a rodar aqui. `Esc` ganha
     /// um degrau a mais na mesma cascata de sempre: sem nada pendente
     /// e sem seleção, sai da revisão.
-    fn handle_review(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
+    fn handle_review(&mut self, press: Press, has_selection: bool) -> Vec<Action> {
+        let key = press.key;
         if matches!(key.code, KeyCode::Escape) && !key.alt {
             if self.pending.is_some() {
                 self.pending = None;
@@ -1962,7 +1976,7 @@ impl Machine {
         }
 
         if let Some(pending) = self.pending.clone() {
-            return self.resolve_pending(pending, key, has_selection);
+            return self.resolve_pending(pending, press, has_selection);
         }
 
         match self.keymap.review_resolution(&key) {
@@ -2055,7 +2069,13 @@ impl Machine {
         }
     }
 
-    fn resolve_pending(&mut self, pending: Pending, key: Key, has_selection: bool) -> Vec<Action> {
+    fn resolve_pending(
+        &mut self,
+        pending: Pending,
+        press: Press,
+        has_selection: bool,
+    ) -> Vec<Action> {
+        let key = press.key;
         let rearmed = matches!(pending, Pending::RepeatPrefix(_));
         match pending {
             Pending::Prefix(name) | Pending::RepeatPrefix(name) => {
@@ -2095,7 +2115,7 @@ impl Machine {
                         }
                         actions
                     }
-                    None if rearmed => self.dispatch_key(key, has_selection),
+                    None if rearmed => self.dispatch_key(press, has_selection),
                     None => Vec::new(),
                 }
             }
@@ -2178,7 +2198,8 @@ impl Machine {
     /// remove a última tecla acumulada, e qualquer outra tecla (incluindo
     /// setas, Delete, Tab — tudo) é só acumulada, igual ao catch-all `[t]`
     /// do nas-sequential-map.
-    fn handle_sequential(&mut self, key: Key, has_selection: bool) -> Vec<Action> {
+    fn handle_sequential(&mut self, press: Press, has_selection: bool) -> Vec<Action> {
+        let key = press.key;
         match key.code {
             KeyCode::Enter if !key.alt => self.execute_sequential(has_selection),
             KeyCode::Escape if !key.alt => {
@@ -2191,18 +2212,18 @@ impl Machine {
                 Vec::new()
             }
             _ => {
-                self.sequence.push(key);
+                self.sequence.push(press);
                 Vec::new()
             }
         }
     }
 
     fn execute_sequential(&mut self, has_selection: bool) -> Vec<Action> {
-        let keys = std::mem::take(&mut self.sequence);
+        let presses = std::mem::take(&mut self.sequence);
         self.enter_visual();
         let mut actions = Vec::new();
-        for key in keys {
-            actions.extend(self.handle_visual(key, has_selection));
+        for press in presses {
+            actions.extend(self.handle_visual(press, has_selection));
         }
         actions
     }
@@ -3183,6 +3204,92 @@ mod tests {
         let actions = machine.handle_key(Key::new(KeyCode::Left), false);
         assert_eq!(actions, Vec::<Action>::new());
         assert_eq!(machine.pending_sequence(), &[Key::new(KeyCode::Left)]);
+    }
+
+    #[test]
+    fn insert_types_the_character_sent_whatever_the_layout() {
+        for layout in [Layout::Qwerty, Layout::QwertyAbnt] {
+            let mut machine = zigen_on(layout);
+            machine.handle_key(Key::enter(), false);
+            assert_eq!(machine.state(), ModalState::Insert);
+            for c in "ç;:/?Ç~^'\"".chars() {
+                assert_eq!(
+                    machine.handle_key(Key::char(c), false),
+                    vec![Action::InsertChar(c)],
+                    "{layout:?}"
+                );
+            }
+        }
+    }
+
+    /// A repeating prefix still armed hands on the keys it doesn't
+    /// claim: in Insert they are text.
+    #[test]
+    fn a_key_handed_on_by_an_armed_prefix_types_itself() {
+        let mut machine = zigen_on(Layout::QwertyAbnt);
+        machine.handle_key(Key::enter(), false);
+        for c in "ç;:/?".chars() {
+            press(&mut machine, "M-# +");
+            assert!(machine.pending_hint(&english_catalog()).is_some());
+            assert_eq!(
+                machine.handle_key(Key::char(c), false),
+                vec![Action::InsertChar(c)]
+            );
+        }
+    }
+
+    /// One of each kind of binding, by a key that ABNT2 has in another
+    /// place: they go by position, not by what the key types.
+    #[test]
+    fn every_kind_of_binding_goes_by_position_on_abnt() {
+        for (qwerty, abnt) in [
+            (";", "ç"),         // a movement
+            (":", "Ç"),         // with Shift
+            ("d ;", "d ç"),     // a verb and an object
+            ("w ;", "w ç"),     // a unit alone
+            ("d w ;", "d w ç"), // a verb, a unit and a direction
+            ("/ ;", "; ç"),     // a prefix, and its key
+            ("| k ;", "| k ç"), // a prefix that stays armed
+            ("M-;", "M-ç"),     // Alt, in any state
+            ("M-/ ;", "M-; ç"), // a prefix opened with Alt
+            ("? ;", ": ç"),     // asking about a key
+        ] {
+            let expected = press(&mut zigen(), qwerty);
+            assert!(!expected.is_empty(), "{qwerty}");
+            let mut machine = zigen_on(Layout::QwertyAbnt);
+            assert_eq!(press(&mut machine, abnt), expected, "{abnt}");
+        }
+        // A phrase runs the same bindings.
+        let mut machine = zigen_on(Layout::QwertyAbnt);
+        machine.enter_sequential();
+        assert_eq!(press(&mut machine, "d ç"), vec![]);
+        assert_eq!(
+            press(&mut machine, "RET"),
+            press(&mut zigen(), "d ;"),
+            "in Sequential"
+        );
+    }
+
+    /// The tables with no such key of their own: Ctrl and the replace
+    /// prompt's.
+    #[test]
+    fn ctrl_and_the_replace_step_go_by_position_on_abnt() {
+        let keymap = crate::key_system::ZIGEN
+            .keymap
+            .replace("s = \"save\"", "\";\" = \"save\"")
+            .replace("u = \"replace-skip\"", "\";\" = \"replace-skip\"");
+        let system = KeySystem::load(crate::KeySystemFiles {
+            keymap: &keymap,
+            ..crate::key_system::ZIGEN
+        });
+        assert!(system.error().is_none());
+        let machine = Machine::new(&system, Layout::QwertyAbnt);
+        let key = Key::char('ç');
+        assert_eq!(machine.system_action(key), Some(SystemAction::Save));
+        assert_eq!(
+            machine.replace_action(key, true),
+            Some(crate::ReplaceAction::Skip)
+        );
     }
 
     #[test]
