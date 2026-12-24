@@ -10,9 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::list::Tone;
 use ae_config::BufferKind;
 use ae_history::clock;
-use ae_history::{Author, CheckpointManifest, FileChange, Journal, ProjectId, format_timestamp};
+use ae_history::{
+    Author, CheckpointManifest, FileChange, Journal, JournalEntry, ProjectId, format_timestamp,
+};
 use ae_keys::{
     Action, Key, KeyCode as AeKeyCode, KeySystem, Layout, Machine, ModalState, Object,
     SystemAction, Verb,
@@ -22,12 +25,16 @@ use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod agents;
+mod authorship;
 #[cfg(test)]
 mod fuzz;
 mod notify;
 pub(crate) use notify::CONFIG;
 mod placement;
+mod review_screen;
 mod scratchpad;
+
+pub use review_screen::{DiffSign, ReviewCursor, ReviewRow, ReviewScreen, ReviewedHunk, RowState};
 
 use crate::command_line::{
     CommandArgs, CommandLine, CommandLineMode, asks_for_arguments, command_line_spec,
@@ -171,6 +178,8 @@ pub struct Buffer {
     /// `Document` por fora dessa fila — reparse completo em vez de
     /// confiar numa sequência incremental que pode estar errada).
     highlighter_revision: u64,
+    /// The margin's marks, and what they were worked out from.
+    margin: authorship::Margin,
 }
 
 /// A buffer's identity for its whole life — see `Buffer::uid`.
@@ -288,6 +297,7 @@ impl Buffer {
             highlighter,
             highlighted_source,
             highlighter_revision,
+            margin: authorship::Margin::default(),
         }
     }
 
@@ -327,6 +337,7 @@ impl Buffer {
             highlighter,
             highlighted_source,
             highlighter_revision,
+            margin: authorship::Margin::default(),
         }
     }
 
@@ -508,8 +519,24 @@ pub enum PromptKind {
 /// ativa; `j`/`k` (ou as setas) rolam, qualquer outra tecla fecha.
 pub struct Overlay {
     pub title: String,
-    pub lines: Vec<String>,
+    pub lines: Vec<OverlayLine>,
     pub scroll: u16,
+}
+
+/// A line of an [`Overlay`]: its pieces, each in its colour.
+pub type OverlayLine = Vec<(String, Tone)>;
+
+/// An overlay's lines without their colours.
+#[cfg(test)]
+impl Overlay {
+    pub fn texts(&self) -> Vec<String> {
+        let text = |line: &OverlayLine| line.iter().map(|(text, _)| text.as_str()).collect();
+        self.lines.iter().map(text).collect()
+    }
+}
+
+fn plain_line(text: String) -> OverlayLine {
+    vec![(text, Tone::Plain)]
 }
 
 /// Um trecho alterado mostrado na revisão
@@ -537,6 +564,10 @@ struct ReviewHunk {
     /// removido"). `after` é sempre vazio nesse caso; rejeitar recria o
     /// arquivo em vez de editar uma região dele.
     removed_file: bool,
+    /// When the last of its edits was made, if the journal tells.
+    when: Option<u64>,
+    /// The lines around it as they are now, for the review's panel.
+    context: HunkContext,
     /// The journal group this hunk belongs to, when every journal entry
     /// touching it is from that one group
     /// (docs/decisions/0017-search-and-replace.md §7) — a replace, an
@@ -544,6 +575,15 @@ struct ReviewHunk {
     /// accepted/rejected together. Never set on a removed-file hunk.
     group: Option<ReviewGroup>,
 }
+
+/// Up to [`CONTEXT_LINES`] lines before a hunk and after it.
+#[derive(Debug, Clone, Default)]
+struct HunkContext {
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+const CONTEXT_LINES: usize = 3;
 
 /// A journal group as review shows it: one header for all its hunks.
 #[derive(Debug, Clone)]
@@ -588,6 +628,8 @@ impl ReviewHunk {
 /// alone.
 struct ReviewSession {
     from_checkpoint: String,
+    /// The checkpoint as the review's header tells of it.
+    since: review_screen::Since,
     started_at: u64,
     buffer_index: usize,
     window_id: crate::window::WindowId,
@@ -596,6 +638,10 @@ struct ReviewSession {
     total_hunks: usize,
     accepted: usize,
     rejected: usize,
+    /// The hunks rejected in this session, as they were: they aren't
+    /// differences anymore, so `hunks` doesn't have them, and the list
+    /// still shows them.
+    undone: Vec<ReviewHunk>,
     /// Every decision made in this session, by file and hunk hash — a
     /// rejected hunk is gone from `hunks` once the review is rebuilt, so
     /// the summary counts from here. A hunk decided twice counts once,
@@ -689,6 +735,8 @@ pub struct App {
     /// line where its expression ends (`⇒ value`), until the buffer is
     /// edited: it holds the buffer's revision when it was evaluated.
     evaluated: Option<EvaluatedNote>,
+    /// What the margin is worked out from.
+    authorship: authorship::Authorship,
     /// The packages ae ships, by their manifests: loaded on first use.
     official_packages: Vec<crate::packages::Official>,
     /// Every open window, keyed by a monotonic id — docs/decisions/
@@ -1001,6 +1049,7 @@ impl App {
             ashilla: crate::ashilla_host::Session::default(),
             init_looked_for: false,
             evaluated: None,
+            authorship: authorship::Authorship::default(),
             official_packages: crate::packages::official(),
         }
     }
@@ -6409,7 +6458,7 @@ impl App {
                 "checkpoint-diff-now-title",
                 "from" => checkpoint_title(&self.catalog, checkpoint, all)
             ),
-            lines,
+            lines: lines.into_iter().map(plain_line).collect(),
             scroll: 0,
         });
     }
@@ -6449,7 +6498,7 @@ impl App {
                         "from" => checkpoint_title(&self.catalog, from, &checkpoints),
                         "to" => checkpoint_title(&self.catalog, to, &checkpoints)
                     ),
-                    lines,
+                    lines: lines.into_iter().map(plain_line).collect(),
                     scroll: 0,
                 });
             }
@@ -6480,21 +6529,11 @@ impl App {
                 ));
             }
             Ok(entries) => {
-                let lines = entries
-                    .iter()
-                    .rev()
-                    .map(|e| {
-                        format!(
-                            "{}  {} [{}]  {}  [{}, {})",
-                            format_timestamp(e.ts_start),
-                            format_author(&self.catalog, &e.author),
-                            format_evidence(&self.catalog, e.evidence),
-                            e.command,
-                            e.from,
-                            e.to
-                        )
-                    })
-                    .collect();
+                let commits = match self.authorship.commits.is_on() {
+                    true => crate::last_commit::commits_of(Path::new(&key)),
+                    false => Vec::new(),
+                };
+                let lines = blame_lines(&self.catalog, &entries, &commits);
                 self.overlay = Some(Overlay {
                     title: tr!(self.catalog, "checkpoint-blame-title", "file" => file),
                     lines,
@@ -6523,7 +6562,7 @@ impl App {
     /// The hunks, synthetic-buffer text and accept/reject counts for
     /// reviewing `checkpoint` — shared by `open_review` (building a
     /// review session from scratch, or loading a different checkpoint
-    /// into an already-open one) and `rebuild_review_inner` (recomputing
+    /// into an already-open one) and `rebuild_review` (recomputing
     /// the same session's checkpoint after an edit/accept/reject).
     fn compute_review_contents(
         &self,
@@ -6582,6 +6621,8 @@ impl App {
             return;
         };
 
+        let since = review_screen::Since::of(&self.catalog, checkpoint, &checkpoints);
+
         // What you last typed may still be in memory, and the review
         // looks for authors in the journal on disk.
         self.flush_history();
@@ -6591,26 +6632,23 @@ impl App {
         if let Some(session) = &mut self.review {
             if session.from_checkpoint != checkpoint_id {
                 session.decisions.clear();
+                session.undone.clear();
             }
             session.from_checkpoint = checkpoint_id;
+            session.since = since;
             session.hunks = hunks;
             session.total_hunks = total_hunks;
             session.accepted = accepted;
             session.rejected = rejected;
             session.journal_stat = journal_stat(&history_dir);
             let buffer_index = session.buffer_index;
-            let window_id = session.window_id;
             let uid = self.buffers[buffer_index].uid;
             let mut scratch = ae_text::Cursor::at_start();
             self.buffers[buffer_index]
                 .document
                 .replace_all(&mut scratch, &text);
             self.clamp_windows_on_buffer(buffer_index);
-            if let Some(window) = self.windows.get_mut(window_id) {
-                self.buffers[buffer_index]
-                    .document
-                    .set_cursor(window.cursors.collapsed_mut(), 0);
-            }
+            self.select_first_review_hunk();
             self.open_buffer(uid);
             self.status_message = None;
             return;
@@ -6631,6 +6669,7 @@ impl App {
         let journal_stat = journal_stat(&history_dir);
         self.review = Some(ReviewSession {
             from_checkpoint: checkpoint_id,
+            since,
             started_at: ae_history::now_unix(),
             buffer_index,
             window_id: opened.window,
@@ -6639,11 +6678,30 @@ impl App {
             total_hunks,
             accepted,
             rejected,
+            undone: Vec::new(),
             decisions: HashMap::new(),
             journal_stat,
         });
+        self.select_first_review_hunk();
         self.sync_modal_for_active_window();
         self.status_message = None;
+    }
+
+    /// Puts the review's cursor on the first hunk still to decide, or on
+    /// the first there is.
+    fn select_first_review_hunk(&mut self) {
+        let Some(session) = &self.review else {
+            return;
+        };
+        let (window, buffer) = (session.window_id, session.buffer_index);
+        let left = |hunk: &&ReviewHunk| hunk.decision != Some(ae_history::ReviewDecision::Accepted);
+        let first = session.hunks.iter().find(left).or(session.hunks.first());
+        let line = first.map_or(0, ReviewHunk::stop_line);
+        let document = &self.buffers[buffer].document;
+        let offset = document.line_start_offset(line);
+        if let Some(window) = self.windows.get_mut(window) {
+            document.set_cursor(window.cursors.collapsed_mut(), offset);
+        }
     }
 
     /// `* @` and `* h`: the checkpoints, newest first, to pick from.
@@ -6870,20 +6928,7 @@ impl App {
         let mut group_summaries: HashMap<String, Option<ae_history::JournalGroupSummary>> =
             HashMap::new();
         for path in &paths {
-            let old_text =
-                match ae_history::file_text_at_checkpoint(history_dir, &checkpoint.id, path)
-                    .unwrap_or(None)
-                {
-                    Some(text) => text,
-                    None => originals
-                        .iter()
-                        .find(|o| &o.path == path)
-                        .filter(|o| o.existed)
-                        .and_then(|o| o.content_hash.as_deref())
-                        .and_then(|hash| ae_history::read_object(history_dir, hash).ok())
-                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                        .unwrap_or_default(),
-                };
+            let old_text = text_before_review(history_dir, &checkpoint.id, &originals, path);
 
             let Some(new_bytes) = self.current_content_for(path) else {
                 // Arquivo rastreado pelo checkpoint, agora ausente —
@@ -6902,8 +6947,8 @@ impl App {
                 // entrada que removeu o arquivo (tipicamente de
                 // `from=0` até o fim) remapeia pra um span de tamanho
                 // zero bem ali.
-                let authors =
-                    ae_history::attribute_hunk(history_dir, path, checkpoint.created_at, (0, 0))
+                let origin =
+                    ae_history::hunk_origin(history_dir, path, checkpoint.created_at, (0, 0))
                         .unwrap_or_default();
                 let decision = marks
                     .iter()
@@ -6916,11 +6961,13 @@ impl App {
                     after_start_line: 1,
                     before_start_line: 1,
                     hash,
-                    authors,
+                    authors: origin.authors,
                     decision,
                     header_line: 0,
                     body_end_line: 0,
                     removed_file: true,
+                    when: origin.last_ts,
+                    context: HunkContext::default(),
                     group: None,
                 });
                 continue;
@@ -6930,102 +6977,40 @@ impl App {
                 continue;
             }
 
-            let mut file_hunks = Vec::new();
-            let mut since_last_save = None;
-            for hunk in ae_history::text_hunks(&old_text, &new_text) {
-                let hash = ae_history::hunk_hash(
-                    path,
-                    &checkpoint.id,
-                    &hunk.old_text,
-                    &hunk.new_text,
-                    hunk.old_start_line,
-                );
-                let range_start = char_offset_of_line(&new_text, hunk.new_start_line);
-                let range_end = range_start + hunk.new_text.chars().count();
-                let mut origin = ae_history::hunk_origin(
-                    history_dir,
-                    path,
-                    checkpoint.created_at,
-                    (range_start, range_end),
-                )
-                .unwrap_or_default();
-                if origin.authors.is_empty() {
-                    let entries = since_last_save.get_or_insert_with(|| {
-                        ae_history::entries_since_last_save(
-                            history_dir,
-                            path,
-                            checkpoint.created_at,
-                            &old_text,
-                            &new_text,
-                        )
-                        .unwrap_or_default()
-                    });
-                    origin = ae_history::origin_in(entries, (range_start, range_end));
-                }
-                let decision = marks
-                    .iter()
-                    .find(|m| &m.file == path && m.hunk_hash == hash)
-                    .map(|m| m.decision);
-                let group = origin.group.and_then(|id| {
-                    let summary = group_summaries
-                        .entry(id.clone())
-                        .or_insert_with(|| {
-                            ae_history::journal_group_summary(history_dir, &id).unwrap_or(None)
+            let entries = ae_history::file_history(history_dir, path).unwrap_or_default();
+            let entries: Vec<_> = entries.iter().collect();
+            let file_hunks = hunks_since(checkpoint, path, &old_text, &new_text, &entries, &marks)
+                .into_iter()
+                .map(|(hunk, group)| {
+                    let group = group.and_then(|id| {
+                        let summary = group_summaries
+                            .entry(id.clone())
+                            .or_insert_with(|| {
+                                ae_history::journal_group_summary(history_dir, &id).unwrap_or(None)
+                            })
+                            .clone()?;
+                        Some(ReviewGroup {
+                            id,
+                            summary,
+                            header_line: 0,
                         })
-                        .clone()?;
-                    Some(ReviewGroup {
-                        id,
-                        summary,
-                        header_line: 0,
-                    })
-                });
-
-                file_hunks.push(ReviewHunk {
-                    file: path.to_string(),
-                    before: hunk.old_text,
-                    after: hunk.new_text,
-                    after_start_line: hunk.new_start_line,
-                    before_start_line: hunk.old_start_line,
-                    hash,
-                    authors: origin.authors,
-                    decision,
-                    header_line: 0,
-                    body_end_line: 0,
-                    removed_file: false,
-                    group,
-                });
-            }
+                    });
+                    ReviewHunk { group, ..hunk }
+                })
+                .collect();
             hunks.extend(group_hunks_together(file_hunks));
         }
         hunks
     }
 
-    /// Recalcula a revisão aberta a partir do zero (mesmo
-    /// checkpoint), depois de aceitar ou rejeitar um trecho — ADR
-    /// 0008 §3: "a revisão recalcular os trechos". Preserva a mesma
-    /// sessão (início, contagens já persistidas em marcas); o cursor
-    /// volta ao topo, como já era (quem chama já mostra uma mensagem
-    /// de status dizendo o que aconteceu com o trecho sob o cursor,
-    /// então não há "lugar" a perder aqui).
-    fn rebuild_review(&mut self) {
-        self.rebuild_review_inner(false);
-    }
-
-    /// `rebuild_review`, por dentro — `preserve_cursor` separa o
-    /// recálculo comum (aceitar/rejeitar, cursor sempre pro topo, sem
-    /// mudar o comportamento de antes desta etapa) do recálculo da
-    /// revisão viva (`check_review_live_update`, abaixo), onde perder
-    /// o lugar a cada novo trecho do agente seria pior que não
-    /// atualizar nada.
+    /// Works the open review out again, from the same checkpoint: after
+    /// a hunk was accepted or rejected (ADR 0008 §3), or when the
+    /// history changed. The session goes on.
     ///
-    /// Com `preserve_cursor`, tenta manter o cursor no mesmo trecho
-    /// de antes — por `hash` (estável entre reconstruções, ADR 0008
-    /// §5), ou, se ele sumiu, no trecho que ficou na mesma posição da
-    /// lista: como a lista é ordenada por arquivo e depois por
-    /// posição, remover um trecho empurra os seguintes um índice pra
-    /// trás, então o índice antigo já aponta pro "próximo mais
-    /// próximo".
-    fn rebuild_review_inner(&mut self, preserve_cursor: bool) {
+    /// The cursor stays on its hunk, by `hash` (the same in every
+    /// rebuild, ADR 0008 §5). If that one is gone, on the one now in its
+    /// place in the list, which was the next.
+    fn rebuild_review(&mut self) {
         let Some(history_dir) = self.history_dir() else {
             return;
         };
@@ -7058,13 +7043,9 @@ impl App {
         let buffer_index = session.buffer_index;
         let window_id = session.window_id;
 
-        let restore_idx = preserve_cursor
-            .then(|| {
-                current_hash
-                    .and_then(|hash| session.hunks.iter().position(|h| h.hash == hash))
-                    .or(current_idx)
-            })
-            .flatten()
+        let restore_idx = current_hash
+            .and_then(|hash| session.hunks.iter().position(|h| h.hash == hash))
+            .or(current_idx)
             .filter(|_| !session.hunks.is_empty())
             .map(|idx| idx.min(session.hunks.len() - 1));
         let header_line = restore_idx.map(|idx| session.hunks[idx].header_line);
@@ -7075,9 +7056,7 @@ impl App {
 
         // The buffer's own cursor result doesn't matter here — it's
         // a throwaway: the real window cursor is set explicitly right
-        // below, from `header_line`, same as `rebuild_review` always
-        // did ("o cursor volta ao topo") or restoring the preserved
-        // hunk (`check_review_live_update`).
+        // below, from `header_line`.
         let mut scratch = ae_text::Cursor::at_start();
         self.buffers[buffer_index]
             .document
@@ -7109,7 +7088,7 @@ impl App {
     /// usuário fechar e abrir de novo. Mesmo padrão de
     /// `check_external_changes`: `stat` barato (`journal_stat`) antes
     /// de pagar o custo de remontar os trechos de verdade
-    /// (`rebuild_review_inner` relê todo arquivo rastreado). Só
+    /// (`rebuild_review` relê todo arquivo rastreado). Só
     /// chamada pela checagem periódica do laço principal, nunca no
     /// meio do tratamento de uma tecla — então nunca interrompe um
     /// aceitar/rejeitar em andamento (eles terminam, de um jeito ou
@@ -7127,7 +7106,7 @@ impl App {
         }
 
         let old_total = session.total_hunks;
-        self.rebuild_review_inner(true);
+        self.rebuild_review();
 
         let Some(session) = &self.review else {
             return;
@@ -7154,23 +7133,24 @@ impl App {
             .is_some_and(|session| !session.hunks.is_empty())
     }
 
-    /// O trecho sob o cursor na revisão, se houver um — sempre a
-    /// partir do cursor da própria janela de revisão
-    /// (`ReviewSession::window_id`), nunca da janela ativa: as duas
-    /// podem diferir agora que o foco pode se afastar da revisão
-    /// (docs/decisions/0015-windows.md §5, PR 2).
+    /// The review's selected hunk: the one under the cursor of the
+    /// review's own window (`ReviewSession::window_id`), never the active
+    /// one, which may be another (docs/decisions/0015-windows.md §5). On a
+    /// line that is no hunk's, the one before it, or the first. `None`
+    /// only with no hunk at all.
     fn current_review_hunk(&self) -> Option<usize> {
         let session = self.review.as_ref()?;
         let cursor_line = self
             .document_for_window(session.window_id)
             .cursor_position(self.cursor_for_window(session.window_id))
             .line;
-        session.hunks.iter().position(|h| {
+        let under = session.hunks.iter().position(|h| {
             (h.header_line..=h.body_end_line).contains(&cursor_line)
                 || h.group
                     .as_ref()
                     .is_some_and(|g| g.header_line == cursor_line)
-        })
+        });
+        under.or_else(|| self.current_review_hunk_overall())
     }
 
     /// The review decision recorded at `line` (0-indexed, same
@@ -7182,6 +7162,7 @@ impl App {
     /// `~/.config/ae/i18n/<language>.ftl` override can change that
     /// text, and styling must never depend on what a catalog string
     /// says (PR 4b review).
+    #[cfg(test)]
     pub(crate) fn review_decision_at_line(
         &self,
         line: usize,
@@ -7276,6 +7257,11 @@ impl App {
             };
             let _ = ae_history::record_mark(&history_dir, &mark);
             self.note_review_decision(hunk, decision);
+        }
+        if decision == ae_history::ReviewDecision::Rejected
+            && let Some(session) = &mut self.review
+        {
+            session.undone.extend_from_slice(hunks);
         }
     }
 
@@ -8889,6 +8875,93 @@ fn checkpoint_created_message(
     message
 }
 
+/// How far apart two edits by the same author are still one block of
+/// `@ -`, in seconds.
+const BLAME_BLOCK: u64 = 10 * 60;
+
+/// `@ -`'s lines, the newest first: `entries`, one file's in order, and
+/// between them the commits that changed it. Edits one after the other by
+/// the same author are a block, which says who and when on its first line
+/// and goes on with a │ in the author's colour.
+fn blame_lines(
+    catalog: &ae_translations::Catalog,
+    entries: &[JournalEntry],
+    commits: &[crate::last_commit::Commit],
+) -> Vec<OverlayLine> {
+    use unicode_width::UnicodeWidthStr;
+    let minute = |ts: u64| {
+        let mut time = format_timestamp(ts);
+        time.truncate("YYYY-MM-DD HH:MM".len());
+        time
+    };
+    let name = |author: &Author| format!("◆ {}", short_author(catalog, author));
+    let width = |texts: &mut dyn Iterator<Item = usize>| texts.max().unwrap_or(0);
+    let name_width = width(&mut entries.iter().map(|entry| name(&entry.author).width()));
+    let command_width = width(&mut entries.iter().map(|entry| entry.command.width()));
+
+    let mut lines: Vec<OverlayLine> = Vec::new();
+    let mut commits = commits.iter().peekable();
+    let commit_line = |commit: &crate::last_commit::Commit| {
+        let said = format!(
+            "{}  {}  {}",
+            commit.hash,
+            minute(commit.time),
+            commit.subject
+        );
+        vec![(said, Tone::Dim)]
+    };
+    let mut above: Option<&JournalEntry> = None;
+    for entry in entries.iter().rev() {
+        while let Some(commit) = commits.next_if(|commit| commit.time >= entry.ts_end) {
+            lines.push(commit_line(commit));
+            above = None;
+        }
+        let goes_on = above.is_some_and(|above| {
+            above.author == entry.author
+                && above.ts_start.saturating_sub(entry.ts_end) <= BLAME_BLOCK
+        });
+        above = Some(entry);
+        let tone = Tone::of(&entry.author);
+        let when = minute(entry.ts_start);
+        let mut line = if goes_on {
+            let rest = " ".repeat(name_width - 1 + 2 + when.width());
+            vec![("│".to_string(), tone), (rest, Tone::Dim)]
+        } else {
+            let name = name(&entry.author);
+            let pad = " ".repeat(name_width - name.width() + 2);
+            vec![(name, tone), (format!("{pad}{when}"), Tone::Dim)]
+        };
+        let pad = " ".repeat(command_width - entry.command.width());
+        line.push((format!("  {}{pad}", entry.command), Tone::Plain));
+        // Where it was goes last: the first to be cut in a narrow box.
+        let evidence = if goes_on {
+            String::new()
+        } else {
+            format!("  {}", format_evidence(catalog, entry.evidence))
+        };
+        let place = format!("{evidence}  [{}, {})", entry.from, entry.to);
+        line.push((place, Tone::Dim));
+        lines.push(line);
+    }
+    lines.extend(commits.map(commit_line));
+    lines
+}
+
+/// An author's name alone, beside its ◆: the colour says what it is.
+pub(crate) fn short_author(catalog: &ae_translations::Catalog, author: &Author) -> String {
+    match author {
+        Author::Ai { agent, .. } => agent.clone(),
+        Author::Extension { name } => name.clone(),
+        Author::User | Author::External => format_author(catalog, author),
+    }
+}
+
+/// What a session is called where there is little room: its first
+/// letters.
+pub(crate) fn short_session(session: &str) -> String {
+    session.chars().take(4).collect()
+}
+
 /// What a checkpoint is called in the interface. A named one keeps the
 /// name the user gave it. An automatic one is labelled here, in the
 /// interface's language, from what its manifest says it is — its stored
@@ -9080,23 +9153,7 @@ fn render_review_buffer(
         String::new()
     };
 
-    // A rejected hunk still listed is back (its rejection was undone in
-    // the file), so only accepted ones count as dealt with.
-    let nothing_left = hunks
-        .iter()
-        .all(|h| h.decision == Some(ae_history::ReviewDecision::Accepted));
-    let done = match decided {
-        _ if !nothing_left => None,
-        (0, 0) => None,
-        (accepted, 0) => Some(tr!(catalog, "review-done-accepted", "accepted" => accepted)),
-        (0, rejected) => Some(tr!(catalog, "review-done-rejected", "rejected" => rejected)),
-        (accepted, rejected) => Some(tr!(
-            catalog,
-            "review-done-both",
-            "accepted" => accepted,
-            "rejected" => rejected
-        )),
-    };
+    let done = review_done(catalog, hunks, decided);
     let is_done = done.is_some();
     let summary = done.unwrap_or_else(|| {
         tr!(
@@ -9211,6 +9268,32 @@ fn render_review_buffer(
     lines.join("\n")
 }
 
+/// What the review says once this session decided something and nothing
+/// is left, from how many hunks it accepted and rejected (`decided`).
+fn review_done(
+    catalog: &ae_translations::Catalog,
+    hunks: &[ReviewHunk],
+    decided: (usize, usize),
+) -> Option<String> {
+    // A rejected hunk still listed is back (its rejection was undone in
+    // the file), so only accepted ones count as dealt with.
+    let nothing_left = hunks
+        .iter()
+        .all(|h| h.decision == Some(ae_history::ReviewDecision::Accepted));
+    match decided {
+        _ if !nothing_left => None,
+        (0, 0) => None,
+        (accepted, 0) => Some(tr!(catalog, "review-done-accepted", "accepted" => accepted)),
+        (0, rejected) => Some(tr!(catalog, "review-done-rejected", "rejected" => rejected)),
+        (accepted, rejected) => Some(tr!(
+            catalog,
+            "review-done-both",
+            "accepted" => accepted,
+            "rejected" => rejected
+        )),
+    }
+}
+
 /// The replacement that puts back what `hunk` replaced, if its "after"
 /// text is still exactly where the review found it — by position, since
 /// many lines can be identical. `chars` is `text`'s characters.
@@ -9251,6 +9334,98 @@ fn group_decision(hunks: &[ReviewHunk], index: usize) -> Option<ae_history::Revi
         .iter()
         .all(|&member| hunks[member].decision == Some(first))
         .then_some(first)
+}
+
+/// What `path` had when the review of `checkpoint` starts: in the
+/// checkpoint, or, first edited after it, before that edit.
+fn text_before_review(
+    history_dir: &Path,
+    checkpoint: &str,
+    originals: &[ae_history::OriginalEntry],
+    path: &str,
+) -> String {
+    let in_checkpoint = ae_history::file_text_at_checkpoint(history_dir, checkpoint, path);
+    in_checkpoint.unwrap_or(None).unwrap_or_else(|| {
+        originals
+            .iter()
+            .find(|original| original.path == path)
+            .filter(|original| original.existed)
+            .and_then(|original| original.content_hash.as_deref())
+            .and_then(|hash| ae_history::read_object(history_dir, hash).ok())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default()
+    })
+}
+
+/// The hunks from `old_text` to `new_text`, one file's, each with who
+/// wrote it by `entries` (the file's, in order), its mark if it has one,
+/// and the id of its journal group. Their groups and lines in the
+/// review's buffer aren't filled in.
+fn hunks_since(
+    checkpoint: &CheckpointManifest,
+    path: &str,
+    old_text: &str,
+    new_text: &str,
+    entries: &[&JournalEntry],
+    marks: &[ae_history::ReviewMark],
+) -> Vec<(ReviewHunk, Option<String>)> {
+    let since = checkpoint.created_at;
+    // By when an entry ended, and not only after: see `hunk_origin`.
+    let recent = entries.iter().filter(|entry| entry.ts_end >= since);
+    let recent = ae_history::Origins::after(recent.copied());
+    let mut before_the_checkpoint = None;
+    let lines: Vec<&str> = new_text.lines().collect();
+    let shown = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect();
+    let of_hunk = |hunk: ae_history::TextHunk| {
+        let hash = ae_history::hunk_hash(
+            path,
+            &checkpoint.id,
+            &hunk.old_text,
+            &hunk.new_text,
+            hunk.old_start_line,
+        );
+        let start = char_offset_of_line(new_text, hunk.new_start_line);
+        let range = (start, start + hunk.new_text.chars().count());
+        let mut origin = recent.of(range);
+        if origin.authors.is_empty() {
+            let entries = before_the_checkpoint.get_or_insert_with(|| {
+                let entries = entries.iter().copied().cloned().collect();
+                ae_history::since_last_save(entries, since, old_text, new_text)
+            });
+            origin = ae_history::origin_in(entries, range);
+        }
+        let decision = marks
+            .iter()
+            .find(|mark| mark.file == path && mark.hunk_hash == hash)
+            .map(|mark| mark.decision);
+        let first = (hunk.new_start_line - 1).min(lines.len());
+        let end = (first + hunk.new_text.lines().count()).min(lines.len());
+        let context = HunkContext {
+            before: shown(&lines[first.saturating_sub(CONTEXT_LINES)..first]),
+            after: shown(&lines[end..(end + CONTEXT_LINES).min(lines.len())]),
+        };
+        let reviewed = ReviewHunk {
+            file: path.to_string(),
+            before: hunk.old_text,
+            after: hunk.new_text,
+            after_start_line: hunk.new_start_line,
+            before_start_line: hunk.old_start_line,
+            hash,
+            authors: origin.authors,
+            decision,
+            header_line: 0,
+            body_end_line: 0,
+            removed_file: false,
+            when: origin.last_ts,
+            context,
+            group: None,
+        };
+        (reviewed, origin.group)
+    };
+    ae_history::text_hunks(old_text, new_text)
+        .into_iter()
+        .map(of_hunk)
+        .collect()
 }
 
 /// Reorders one file's hunks so each journal group's hunks are
@@ -9324,6 +9499,25 @@ fn review_group_header(
             "count" => summary.entries,
             "authors" => authors
         ),
+    }
+}
+
+/// What a journal group did, for the review's list: a replace says what
+/// it replaced, anything else its command.
+fn review_group_about(
+    catalog: &ae_translations::Catalog,
+    summary: &ae_history::JournalGroupSummary,
+) -> String {
+    match (&summary.command, &summary.removed, &summary.inserted) {
+        (Some(command), Some(removed), Some(inserted)) if command == "replace" => {
+            format!(
+                "{} → {}",
+                review_group_text(removed),
+                review_group_text(inserted)
+            )
+        }
+        (Some(command), ..) => command.clone(),
+        (None, ..) => tr!(catalog, "review-about-multi-cursor"),
     }
 }
 
@@ -11331,7 +11525,7 @@ mod tests {
         app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('=')));
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
-        assert!(overlay.lines.iter().any(|l| l.contains("dois")));
+        assert!(overlay.texts().iter().any(|l| l.contains("dois")));
     }
 
     #[test]
@@ -11350,8 +11544,8 @@ mod tests {
 
         app.press_keys("M-@ -");
         let overlay = app.overlay.as_ref().expect("deveria ter aberto o overlay");
-        assert!(overlay.lines.iter().any(|l| l.contains("you")));
-        assert!(overlay.lines.iter().any(|l| l.contains("insert")));
+        assert!(overlay.texts().iter().any(|l| l.contains("you")));
+        assert!(overlay.texts().iter().any(|l| l.contains("insert")));
     }
 
     #[test]
@@ -11629,10 +11823,10 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
         app.press_keys("M-@ -");
         let overlay = app.overlay.as_ref().expect("overlay de autoria");
-        let ai_lines: Vec<&String> = overlay
-            .lines
+        let texts = overlay.texts();
+        let ai_lines: Vec<&String> = texts
             .iter()
-            .filter(|l| l.contains("AI (claude-code)"))
+            .filter(|l| l.contains("◆ claude-code") || l.starts_with('│'))
             .collect();
         assert_eq!(
             ai_lines.len(),
@@ -11641,7 +11835,7 @@ mod tests {
             overlay.lines
         );
         assert!(
-            !overlay.lines.iter().any(|l| l.contains("external")),
+            !overlay.texts().iter().any(|l| l.contains("external")),
             "não deveria haver nenhuma entrada External pra a.txt: {:?}",
             overlay.lines
         );
@@ -18212,12 +18406,12 @@ mod tests {
         let overlay = app.overlay.as_ref().expect("the comparison opens");
         assert!(overlay.title.contains("first"), "{}", overlay.title);
         assert!(
-            overlay.lines.contains(&"-hello".to_string()),
+            overlay.texts().contains(&"-hello".to_string()),
             "{:?}",
             overlay.lines
         );
         assert!(
-            overlay.lines.contains(&"+hello world".to_string()),
+            overlay.texts().contains(&"+hello world".to_string()),
             "{:?}",
             overlay.lines
         );

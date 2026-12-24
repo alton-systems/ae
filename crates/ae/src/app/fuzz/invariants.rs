@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
 use super::generate::SESSIONS;
-use crate::app::{App, BufferUid, HOOK_WAIT, MESSAGES};
+use crate::app::{App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor};
 use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
 
 pub const NO_PANIC: &str = "no-panic";
@@ -25,6 +25,8 @@ pub const CLOSING_RESTORES_LAYOUT: &str = "closing-restores-layout";
 pub const NOTIFICATIONS_CHANGE_NOTHING: &str = "notifications-change-nothing";
 pub const JOURNAL_AUTHORS_KNOWN: &str = "journal-authors-known";
 pub const HOOK_WAIT_ENDS: &str = "hook-wait-ends";
+pub const MARGIN_MATCHES_TEXT: &str = "margin-matches-text";
+pub const REVIEW_SELECTION_SHOWN: &str = "review-selection-shown";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
@@ -58,6 +60,8 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     cursors_inside_text(&desk.app)?;
     floating_inside_screen(&desk.app)?;
     hook_wait_ends(&desk.app)?;
+    margin_matches_text(&desk.app)?;
+    review_selection_shown(&desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
 }
@@ -219,6 +223,71 @@ fn hook_wait_ends(app: &App) -> Result<(), Broken> {
             app.display_name(buffer)
         );
     }
+    Ok(())
+}
+
+/// Every mark is on a line there is, and there is a change exactly when
+/// the text isn't the last commit's.
+fn margin_matches_text(app: &App) -> Result<(), Broken> {
+    for window in app.arrangement.window_ids() {
+        if !app.window_has_marks(window) {
+            continue;
+        }
+        let buffer = &app.buffers[app.buffer_index_for(window)];
+        let name = app.display_name(buffer);
+        let lines = buffer.document.len_lines();
+        let marks = app.marks_for_window(window);
+        if let Some((line, _)) = marks.last_key_value() {
+            ensure!(
+                MARGIN_MATCHES_TEXT,
+                *line < lines,
+                "a mark on line {line} of {name:?}, which has {lines}"
+            );
+        }
+        let Some(differs) = app.differs_from_last_commit(window) else {
+            continue;
+        };
+        let marked = marks.values().any(|marks| marks.change.is_some());
+        ensure!(
+            MARGIN_MATCHES_TEXT,
+            marked == differs,
+            "{name:?} differs from the last commit: {differs}, and the margin says {marked}"
+        );
+    }
+    Ok(())
+}
+
+/// With hunks to decide on, one is selected, in the list and beside it:
+/// what the review's keys act on is what it shows.
+fn review_selection_shown(app: &App) -> Result<(), Broken> {
+    let (Some(review), Some(screen)) = (&app.review, app.review_screen()) else {
+        return Ok(());
+    };
+    let selected = screen.rows.iter().filter(|row| row.selected).count();
+    ensure!(
+        REVIEW_SELECTION_SHOWN,
+        (selected > 0) == !review.hunks.is_empty() && screen.rows.len() >= review.hunks.len(),
+        "{selected} of {} rows selected, with {} hunks",
+        screen.rows.len(),
+        review.hunks.len()
+    );
+    let shown = match (screen.cursor, &screen.hunk) {
+        (None, None) => review.hunks.is_empty(),
+        (Some(ReviewCursor::Row(row)), Some(_)) => {
+            screen.rows.get(row).is_some_and(|row| row.selected)
+        }
+        (Some(ReviewCursor::Line(line, _)), Some(hunk)) => hunk
+            .lines
+            .get(line)
+            .is_some_and(|line| line.sign != DiffSign::Same),
+        _ => false,
+    };
+    ensure!(
+        REVIEW_SELECTION_SHOWN,
+        shown,
+        "the cursor is at {:?}, which isn't the selected hunk's",
+        screen.cursor
+    );
     Ok(())
 }
 

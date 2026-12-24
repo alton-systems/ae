@@ -2,10 +2,10 @@
 source: crates/ae/src/ui.rs
 expression: "reviewed_screen(&files, \"en\", \"hku\")"
 ---
-1 1 hunk rejected — nothing left to review                                      
-2                                                                               
-                                                                                
-                                                                                
+ 1 hunk rejected — nothing left to review                                       
+╭─ AI hunks ──────────── 1 · 1 file ─╮                                          
+│ ✗ a.txt:1                    +1 -1 │                                          
+╰────────────────────────────────────╯                                          
                                                                                 
                                                                                 
                                                                                 
@@ -13,4 +13,4 @@ expression: "reviewed_screen(&files, \"en\", \"hku\")"
                                                                                 
                                                                                 
 [Review] *review*                                                            1:1
-esc exit the review
+esc exit

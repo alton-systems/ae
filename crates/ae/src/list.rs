@@ -100,6 +100,9 @@ pub(crate) struct ListRow {
     /// a command's area, a checkpoint's author.
     pub area: Option<(String, Tone)>,
     pub tone: Tone,
+    /// `text` in pieces, each in its colour: a line of a text to read
+    /// that isn't broken in two.
+    pub pieces: Option<Vec<(String, Tone)>>,
 }
 
 /// What a piece of a list means, and so which scope of the theme draws
@@ -157,6 +160,18 @@ impl ListRow {
             text,
             area: None,
             tone: Tone::Plain,
+            pieces: None,
+        }
+    }
+
+    /// One line of a text to read. Of a single piece, it is broken in as
+    /// many as it takes.
+    pub fn pieces(pieces: &[(String, Tone)]) -> Self {
+        let text = pieces.iter().map(|(text, _)| text.as_str()).collect();
+        ListRow {
+            tone: pieces.first().map_or(Tone::Plain, |(_, tone)| *tone),
+            pieces: (pieces.len() > 1).then(|| pieces.to_vec()),
+            ..Self::plain(text)
         }
     }
 }
@@ -224,11 +239,11 @@ pub(crate) struct Palette {
     pub title: Style,
     pub dim: Style,
     pub key: Style,
-    selected: Style,
+    pub selected: Style,
     /// The selected row is light with dark text, so everything on it is
     /// in that text's colour.
     inked: bool,
-    accent: Style,
+    pub accent: Style,
     theme_tones: Vec<(Tone, Style)>,
 }
 
@@ -277,7 +292,7 @@ impl Palette {
 
     /// `tone` over a row's own style: only what the tone sets, so a
     /// selected row keeps its background.
-    fn over(&self, row: Style, tone: Tone) -> Style {
+    pub fn over(&self, row: Style, tone: Tone) -> Style {
         match tone {
             Tone::Plain => row,
             _ => self.on(row, self.tone(tone)),
@@ -286,7 +301,7 @@ impl Palette {
 
     /// `piece` drawn on `row`: on the row's background, and in its text's
     /// colour where that is ink.
-    fn on(&self, row: Style, piece: Style) -> Style {
+    pub fn on(&self, row: Style, piece: Style) -> Style {
         let fg = if self.inked && row == self.selected {
             row.fg
         } else {
@@ -372,9 +387,18 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Op
         .clamp(MIN_WIDTH as u32, MAX_BOX_WIDTH as u32)
         .min(area.width as u32) as usize
         - 2;
-    let wrapped: Vec<String> = match view.place {
+    let wrapped: Vec<Vec<(String, Tone)>> = match view.place {
         Place::Scrolled(_) => (0..view.len)
-            .flat_map(|n| wrap(&(view.row)(n).text, text_width - 3))
+            .flat_map(|n| {
+                let row = (view.row)(n);
+                match row.pieces {
+                    Some(pieces) => vec![pieces],
+                    None => wrap(&row.text, text_width - 3)
+                        .into_iter()
+                        .map(|line| vec![(line, row.tone)])
+                        .collect(),
+                }
+            })
             .collect(),
         Place::Selected(_) => Vec::new(),
     };
@@ -411,14 +435,17 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Op
                 .take(rows.height as usize)
                 .enumerate()
             {
-                put(
-                    buffer,
-                    rows.x + 2,
-                    rows.y + i as u16,
-                    line,
-                    rows.width - 2,
-                    colours.base,
-                );
+                let line = PreviewLine {
+                    left: line.clone(),
+                    ..PreviewLine::default()
+                };
+                let row = Rect {
+                    x: rows.x + 1,
+                    y: rows.y + i as u16,
+                    width: rows.width - 1,
+                    height: 1,
+                };
+                draw_preview(buffer, row, &[line], &colours);
             }
         }
     }
@@ -960,7 +987,22 @@ fn draw_full_screen(
         if let Some(lead) = row.lead {
             spans.push(Span::styled(format!("{lead}  "), style));
         }
-        spans.push(Span::styled(row.text, style));
+        match row.pieces {
+            None => spans.push(Span::styled(row.text, style)),
+            Some(pieces) => spans.extend(pieces.into_iter().map(|(text, tone)| {
+                let style = match tone {
+                    Tone::Dim => faded,
+                    tone => colours.over(base, tone),
+                };
+                Span::styled(
+                    text,
+                    Style {
+                        bg: base.bg,
+                        ..style
+                    },
+                )
+            })),
+        }
         // Without a keys' column there is room for the area after the
         // text.
         if key_width.is_none()

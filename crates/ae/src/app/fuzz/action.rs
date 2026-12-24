@@ -42,6 +42,8 @@ pub enum Action {
     },
     /// It leaves a file that isn't text.
     DiskBinary(String),
+    /// A commit of every file as it is on disk, for the margin.
+    Commit,
     /// ae says something on its own.
     Notify {
         alarm: bool,

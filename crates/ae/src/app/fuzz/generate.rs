@@ -274,6 +274,7 @@ impl Generator {
             (9, "clock"),
             (10, "agent"),
             (4, "disk"),
+            (2, "commit"),
             (3, "notify"),
             (3, "open and close"),
         ]);
@@ -286,6 +287,7 @@ impl Generator {
             "clock" => self.clock(),
             "agent" => self.agent(desk),
             "disk" => self.disk(desk),
+            "commit" => Action::Commit,
             "notify" => Action::Notify {
                 alarm: self.random.percent(50),
                 error: self.random.percent(50),

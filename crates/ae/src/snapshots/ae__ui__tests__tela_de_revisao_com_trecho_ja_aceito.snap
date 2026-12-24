@@ -2,12 +2,14 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-1                                       │1 1 hunk accepted — nothing left to rev
-                                        │2                                      
-                                        │3 === /projeto/a.txt ===        
-                                        │4 /projeto/a.txt:1  unknown auth
-                                        │5 -antes                               
-                                        │6 +depois da ia                        
+1                                       │ 1 hunk accepted — nothing left to rev…
+                                        │╭─ AI hunks ───────────── 1 · 1 file ─╮
+                                        ││ ✓ a.txt:1                     +1 -1 │
+                                        │╰─────────────────────────────────────╯
+                                        │╭─ a.txt · 1 ── ◆ unknown authorship ─╮
+                                        ││ 1 - antes                           │
+                                        ││ 1 + depois da ia                    │
+                                        │╰─────────────────────────────────────╯
                                         │                                       
                                         │                                       
                                         │                                       
@@ -18,7 +20,5 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
-                                        │                                       
-                                        │                                       
-[no name]                            1:1│[Review] *review*                   1:1
+[no name]                            1:1│[Review] *review*                   4:1
 Hunk accepted.
