@@ -529,6 +529,16 @@ impl Document {
     /// `Cursor::after_change` a partir do `TextChange` devolvido —
     /// `reload` em si não toca em nenhum cursor.
     pub fn reload(&mut self) -> io::Result<Option<TextChange>> {
+        Ok(self.reload_through(&[])?.map(|(change, _)| change))
+    }
+
+    /// [`Self::reload`], going first through each text of `between`: each
+    /// is an edit of its own to undo. Also the undo revision of each edit,
+    /// the last being the one that leaves what is on disk.
+    pub fn reload_through(
+        &mut self,
+        between: &[&str],
+    ) -> io::Result<Option<(TextChange, Vec<usize>)>> {
         let Some(path) = self.path.clone() else {
             return Ok(None);
         };
@@ -552,9 +562,20 @@ impl Document {
         // this buffer is repositioned by the caller afterward through
         // `Cursor::after_change` on the returned `TextChange`.
         let mut scratch = Cursor::at_start();
-        let change = self.replace_all(&mut scratch, &content);
+        let (to, removed) = (self.rope.len_chars(), self.rope.to_string());
+        let mut revisions = Vec::new();
+        for text in between.iter().copied().chain([content.as_str()]) {
+            self.replace_all(&mut scratch, text);
+            revisions.push(self.history.current_revision());
+        }
         self.saved_revision = self.history.current_revision();
-        Ok(Some(change))
+        let change = TextChange {
+            from: 0,
+            to,
+            removed,
+            inserted: content,
+        };
+        Ok(Some((change, revisions)))
     }
 
     pub fn len_lines(&self) -> usize {

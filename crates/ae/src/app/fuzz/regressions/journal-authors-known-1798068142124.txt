@@ -1,0 +1,6 @@
+# journal-authors-known (seed 1798068142124)
+#   "agent two wrote <6>" is in the journal as an edit by None (external-change)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":{"edit":{"file":"a.txt","text":"agent two wrote <6>"}}}}
+{"disk":{"file":"a.txt","text":"\nagent two wrote <6>"}}
+{"key":"C-s"}
