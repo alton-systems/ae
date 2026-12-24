@@ -66,7 +66,7 @@ de qualquer valor ser aplicado:
 | `keyboard_layout` | `"qwerty"` \| `"qwerty-abnt"` | `"qwerty"` | não | Layout físico do teclado — mesma opção que a variável de ambiente `AE_KEYBOARD_LAYOUT` já controla. Se a variável estiver definida, ela vence (é uma troca rápida, só desta sessão); sem ela, vale o que `config.toml` disser. |
 | `tab_width` | inteiro, 1 a 16 | `4` | **sim** | Quantas colunas `Tab` insere, quando `indent_with_spaces` for `true`. Com `indent_with_spaces = false` (o padrão), esta opção não tem efeito — `Tab` insere um caractere de tabulação, não espaços. |
 | `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
-| `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. |
+| `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. The margin's marks (docs/ponto.md) stay either way. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `/ -` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
@@ -505,6 +505,9 @@ colour means is in [ponto.md](ponto.md).
 | `"ui.selection.secondary"` | `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
 | `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
 | `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched |
+| `"ui.cursor.line"` | `fg = "#26323C"` | The background of the cursor's line. `fg` is drawn faint; a `bg` is drawn as it is, and `fg = "none"` turns it off |
+| `"ui.margin"` | `fg = "#71808B"` | The line numbers, an external change's `┆`, and the time in the line's label |
+| `"ui.margin.current"` | `fg = "#D6E4EA"`, `bold` | The number of the cursor's line |
 | `"ui.backdrop"` | `fg = "#26323C"` | The text behind an open list (its characters stay, in this style alone) |
 | `"ui.list"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The box of the lists, the notifications and the floating windows: its text and its background |
 | `"ui.list.border"` | `fg = "#26323C"` | The box's lines, a preview's rules, the filter's placeholder |
@@ -522,10 +525,10 @@ colour means is in [ponto.md](ponto.md).
 | `"ui.notice.ai"` | `fg = "#D49A4A"` | An AI agent's notification: its `●` and the time left, or its `▲` when it waits for you |
 | `"ui.notice.alarm"` | `fg = "#A78BFA"` | An alarm: its `▲` |
 | `"ui.notice.error"` | `fg = "#EF4444"` | An alarm because something went wrong: its `▲` |
-| `"ui.author.you"` | `fg = "#2DD4BF"` | You, as the author of a checkpoint |
-| `"ui.author.agent"` | `fg = "#D49A4A"` | An AI agent as the author: a checkpoint, the start screen's `●` |
+| `"ui.author.you"` | `fg = "#2DD4BF"` | You, as the author: a checkpoint, an edit, a change in the margin |
+| `"ui.author.agent"` | `fg = "#D49A4A"` | An AI agent as the author: a checkpoint, an edit, the margin and its label, the start screen's `●` |
 | `"ui.author.other"` | `fg = "#6EA8FF"` | Another person as the author. Nothing tells one apart yet |
-| `"ui.author.external"` | `fg = "#8A9BA6"` | An author from outside ae, unknown or mixed: a checkpoint, the start screen's `●` |
+| `"ui.author.external"` | `fg = "#8A9BA6"` | An author from outside ae or unknown: a checkpoint, an edit, the margin's `●`; mixed, only on the start screen |
 
 The `ui.*` scopes style interface marks drawn over the text, not
 syntax. Write them as quoted keys (`["ui.replace.new"]`): a bare

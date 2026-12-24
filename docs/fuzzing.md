@@ -8,7 +8,7 @@ dependency of its own.
 A **seed** makes a **run**: how ae starts (screen, layout, a
 `config.toml`) and up to 300 **actions**, one per turn of the event
 loop. An action is a key, a paste, a resize, focus in or out, the clock
-moving, a Claude Code hook, a file changing on disk, a notification, or a
+moving, a Claude Code hook, a file changing on disk, a commit, a notification, or a
 page opened and closed. Keys come from `zigen`'s keymap, mostly behind a
 prefix. The clock is `ae_history::clock::SetClock`, so the same seed
 makes the same run on any machine.
@@ -31,6 +31,8 @@ dropped before `Enter`.
 | `notifications-change-nothing` | the same run without notifications does the same |
 | `journal-authors-known` | every edit is by you, an extension, the agent's session that wrote it, or nobody ae knows if something else did, or if the agent's hook took more than 10 seconds |
 | `hook-wait-ends` | ae never waits for an agent's hook longer than that, plus the 3 seconds between two checks of the disk |
+| `margin-matches-text` | every mark of the margin is on a line of the text, and there is a change exactly when the text isn't the last commit's |
+| `review-selection-shown` | with hunks to decide on, one is selected, and the review's cursor is on it |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
 | `same-run-twice` | about the fuzzer: two runs of one case are the same |
 
