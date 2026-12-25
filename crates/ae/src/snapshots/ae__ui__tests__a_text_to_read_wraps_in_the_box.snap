@@ -9,13 +9,13 @@ expression: "render_to_string(&mut app, 80, 24)"
  5 line 5 of the text behind the box, which stays there                         
  6 line 6 of the text behind the box, which stays there                         
  7 line 7 of the text behind the box, which stays there                         
- 8 line 8 ╭─ a text ─────────────────────────────────────────────────╮          
- 9 line 9 │  word word word word word word word word word word word  │          
-10 line 10│  word word word word word word word word word word word  │          
-11 line 11│  word word word word word word word word                 │          
+ 8 line 8   a text                                                              
+ 9 line 9 │ word word word word word word word word word word word   │          
+10 line 10│ word word word word word word word word word word word   │          
+11 line 11│ word word word word word word word word                  │          
 12 line 12│                                                          │          
-13 line 13│  the end                                                 │          
-14 line 14├──────────────────────────────────────────────────────────┤          
+13 line 13│ the end                                                  │          
+14 line 14│──────────────────────────────────────────────────────────│          
 15 line 15│ ↑↓ scroll                                      esc close │          
 16 line 16╰──────────────────────────────────────────────────────────╯          
 17 line 17 of the text behind the box, which stays there                        

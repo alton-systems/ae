@@ -894,6 +894,8 @@ key-delete = Delete
 
 ## As listas (crates/zigen/SPEC.md §5.15).
 list-filter = digite para filtrar
+# In a list's title bar, while a filter hides some of its items.
+list-count-filtered = { $shown } de { $total }
 list-key-run = executar
 list-key-explain = explicar
 list-key-open = abrir
@@ -914,16 +916,12 @@ review-preview-more = { $count ->
     [one] mais um arquivo
    *[other] mais { $count } arquivos
 }
-review-preview-hunk = { $file } · trecho { $number }/{ $of }
+review-preview-hunk = { $file } · trecho { $number } de { $of }
 
 # Notifications (docs/decisions/0026-placement-notifications-scratchpad.md
 # §3). Under the last one, when more don't fit; $key opens the messages.
 notice-more = +{ $count } · { $key }
 notice-none = Nenhuma notificação para dispensar.
-# A message's kind, a column of *messages* ("* >").
-notice-kind-echo = eco
-notice-kind-info = info
-notice-kind-alarm = alarme
 # do-not-disturb (alias dnd); $key opens the messages.
 notice-quiet-on = Não perturbe ligado. As mensagens vão para { $key }.
 notice-quiet-for = Não perturbe por { $time }. As mensagens vão para { $key }.

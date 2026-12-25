@@ -50,149 +50,149 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                   ╭─ commands ───────────────────────────────────────────────────────────────────────────── 131/131 ─╮                                   
-                                   │ »   type to filter                                                                               │                                   
-                                   ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
-                                   │  movement                                                                                        │                                   
-                                   │▌ end of line                                                                                  :  │                                   
-                                   │  next character                                                                               ;  │                                   
-                                   │  go to a line                                                                               g -  │                                   
-                                   │  previous character                                                                           j  │                                   
-                                   │  start of line                                                                                J  │                                   
-                                   │  line below                                                                                   k  │                                   
-                                   │  end of file                                                                                  K  │                                   
-                                   │  line above                                                                                   l  │                                   
-                                   │  start of file                                                                                L  │                                   
-                                   │  half a screen down                                                                         p k  │                                   
-                                   │  half a screen up                                                                           p l  │                                   
-                                   │  a screen down                                                                             pgdn  │                                   
-                                   │  a screen up                                                                               pgup  │                                   
-                                   │  previous match of the last search                                                    shift+tab  │                                   
-                                   │  search                                                                                 space f  │                                   
-                                   │  next match of the last search                                                              tab  │                                   
-                                   │  word                                                                                         w  │                                   
-                                   │  next word                                                                                  w ;  │                                   
-                                   │  previous word                                                                              w j  │                                   
-                                   │  paragraph                                                                                    W  │                                   
-                                   │  next paragraph                                                                             W k  │                                   
-                                   │  previous paragraph                                                                         W l  │                                   
-                                   │  editing                                                                                         │                                   
-                                   │  redo                                                                                       ! u  │                                   
-                                   │  redo everything undone                                                                     ! U  │                                   
-                                   │  open a line below                                                                      - enter  │                                   
-                                   │  move the line down                                                                         - k  │                                   
-                                   │  move the line up                                                                           - l  │                                   
-                                   │  open a line above                                                                - shift+enter  │                                   
-                                   │  repeat the last command that changed the text                                                .  │                                   
-                                   │  enter insert mode                                                                    alt+space  │                                   
-                                   │  copy                                                                                         c  │                                   
-                                   │  delete                                                                                       d  │                                   
-                                   │  search and replace                                                                     space r  │                                   
-                                   │  sequential mode                                                                    space space  │                                   
-                                   │  undo                                                                                         u  │                                   
-                                   │  undo back to the last save                                                                   U  │                                   
-                                   │  cut                                                                                          x  │                                   
-                                   │  paste                                                                                        y  │                                   
-                                   │  enter visual mode                                                               > enter-visual  │                                   
-                                   │  selections                                                                                      │                                   
-                                   │  mark selection                                                                               s  │                                   
-                                   │  select all                                                                                   S  │                                   
-                                   │  invert the selections                                                                      | !  │                                   
-                                   │  split the selections into lines                                                            | /  │                                   
-                                   │  next selection becomes primary                                                             | ;  │                                   
-                                   │  select every occurrence                                                                    | a  │                                   
-                                   │  keep the selections matching a pattern                                                 | enter  │                                   
-                                   │  select the matches of a pattern                                                            | f  │                                   
-                                   │  previous selection becomes primary                                                         | j  │                                   
-                                   │  add a cursor below                                                                         | k  │                                   
-                                   │  add a cursor above                                                                         | l  │                                   
-                                   │  select the next occurrence                                                               | tab  │                                   
-                                   │  remove the primary selection                                                               | u  │                                   
-                                   │  remove the selections matching a pattern                                                   | U  │                                   
-                                   │  keep only the primary selection                                       > keep-primary-selection  │                                   
-                                   │  windows                                                                                         │                                   
-                                   │  bring the scratchpad's buffer back to this window                                        # ! S  │                                   
-                                   │  grow this window                                                                           # +  │                                   
-                                   │  shrink this window                                                                         # -  │                                   
-                                   │  flip this split between side-by-side and stacked                                           # /  │                                   
-                                   │  go to window 1                                                                             # 1  │                                   
-                                   │  go to window 2                                                                             # 2  │                                   
-                                   │  go to window 3                                                                             # 3  │                                   
-                                   │  go to window 4                                                                             # 4  │                                   
-                                   │  go to window 5                                                                             # 5  │                                   
-                                   │  go to window 6                                                                             # 6  │                                   
-                                   │  go to window 7                                                                             # 7  │                                   
-                                   │  go to window 8                                                                             # 8  │                                   
-                                   │  go to window 9                                                                             # 9  │                                   
-                                   │  equalize window sizes                                                                      # =  │                                   
-                                   │  zoom this window (fullscreen)                                                          # enter  │                                   
-                                   │  close the other windows                                                                  # q !  │                                   
-                                   │  close window 1                                                                           # q 1  │                                   
-                                   │  close window 2                                                                           # q 2  │                                   
-                                   │  close window 3                                                                           # q 3  │                                   
-                                   │  close window 4                                                                           # q 4  │                                   
-                                   │  close window 5                                                                           # q 5  │                                   
-                                   │  close window 6                                                                           # q 6  │                                   
-                                   │  close window 7                                                                           # q 7  │                                   
-                                   │  close window 8                                                                           # q 8  │                                   
-                                   │  close window 9                                                                           # q 9  │                                   
-                                   │  close the window to the right                                                            # q ;  │                                   
-                                   │  close the window to the left                                                             # q j  │                                   
-                                   │  close the window below                                                                   # q k  │                                   
-                                   │  close the window above                                                                   # q l  │                                   
-                                   │  close this window                                                                        # q q  │                                   
-                                   │  show or hide the scratchpad                                                                # s  │                                   
-                                   │  send this buffer to the scratchpad                                                         # S  │                                   
-                                   │  window list                                                                                * #  │                                   
-                                   │  toggle visual line wrap                                                                    / -  │                                   
-                                   │  split to the right                                                                         / ;  │                                   
-                                   │  split to the left                                                                          / j  │                                   
-                                   │  split below                                                                                / k  │                                   
-                                   │  split above                                                                                / l  │                                   
-                                   │  go to the window on the right                                                            alt+;  │                                   
-                                   │  go to the window on the left                                                             alt+j  │                                   
-                                   │  go to the window below                                                                   alt+k  │                                   
-                                   │  go to the window above                                                                   alt+l  │                                   
-                                   │  grow height                                                               > resize-grow-height  │                                   
-                                   │  grow width                                                                 > resize-grow-width  │                                   
-                                   │  shrink height                                                           > resize-shrink-height  │                                   
-                                   │  shrink width                                                             > resize-shrink-width  │                                   
-                                   │  buffers and files                                                                               │                                   
-                                   │  buffer list                                                                                * b  │                                   
-                                   │  the previous buffer, and back (this window)                                              alt+b  │                                   
-                                   │  open file                                                                               ctrl+o  │                                   
-                                   │  reload the buffer from disk                                                             ctrl+r  │                                   
-                                   │  save                                                                                    ctrl+s  │                                   
-                                   │  close the current buffer                                                        > close-buffer  │                                   
-                                   │  a buffer to try Ashilla in                                                           > scratch  │                                   
-                                   │  history and review                                                                              │                                   
-                                   │  message history                                                                            * >  │                                   
-                                   │  list checkpoints                                                                           * @  │                                   
-                                   │  review — choose the checkpoint                                                             * h  │                                   
-                                   │  authorship (file history)                                                                  @ -  │                                   
-                                   │  diff between checkpoints                                                                   @ =  │                                   
-                                   │  review the most recent AI session                                                          @ h  │                                   
-                                   │  new checkpoint                                                                             @ n  │                                   
-                                   │  restore checkpoint                                                                         @ r  │                                   
-                                   │  ! delete project history                                                                   @ z  │                                   
-                                   │  go to the current hunk                                                                     g h  │                                   
-                                   │  system                                                                                          │                                   
-                                   │  dismiss notifications                                                                      ! >  │                                   
-                                   │  the lists                                                                                  * *  │                                   
-                                   │  command palette                                                                        * space  │                                   
-                                   │  evaluate the expression at the cursor                                                      , ,  │                                   
-                                   │  evaluate the whole buffer                                                                  , a  │                                   
-                                   │  command line                                                                                 >  │                                   
-                                   │  explain keys                                                                                 ?  │                                   
-                                   │  explain a command                                                                      ? space  │                                   
-                                   │  quit the editor                                                                         ctrl+q  │                                   
-                                   │  the manual of the keys                                                                      f1  │                                   
-                                   │  do not disturb  ·  dnd                                                        > do-not-disturb  │                                   
-                                   │  evaluate the selection                                                    > evaluate-selection  │                                   
-                                   │  show the start screen                                                                  > intro  │                                   
-                                   │  how to support ae                                                                    > sponsor  │                                   
-                                   ├──────────────────────────────────────────────────────────────────────────────────────────────────┤                                   
-                                   │ enter run   ↑↓ move   tab name                                                         esc close │                                   
+                                     commands · 131                                                                                                                       
+                                   │ ›   type to filter                                                                               │                                   
+                                   │──────────────────────────────────────────────────────────────────────────────────────────────────│                                   
+                                   │ movement                                                                                         │                                   
+                                   │ end of line                                                                                    : │                                   
+                                   │ next character                                                                                 ; │                                   
+                                   │ go to a line                                                                                 g - │                                   
+                                   │ previous character                                                                             j │                                   
+                                   │ start of line                                                                                  J │                                   
+                                   │ line below                                                                                     k │                                   
+                                   │ end of file                                                                                    K │                                   
+                                   │ line above                                                                                     l │                                   
+                                   │ start of file                                                                                  L │                                   
+                                   │ half a screen down                                                                           p k │                                   
+                                   │ half a screen up                                                                             p l │                                   
+                                   │ a screen down                                                                               pgdn │                                   
+                                   │ a screen up                                                                                 pgup │                                   
+                                   │ previous match of the last search                                                      shift+tab │                                   
+                                   │ search                                                                                   space f │                                   
+                                   │ next match of the last search                                                                tab │                                   
+                                   │ word                                                                                           w │                                   
+                                   │ next word                                                                                    w ; │                                   
+                                   │ previous word                                                                                w j │                                   
+                                   │ paragraph                                                                                      W │                                   
+                                   │ next paragraph                                                                               W k │                                   
+                                   │ previous paragraph                                                                           W l │                                   
+                                   │ editing                                                                                          │                                   
+                                   │ redo                                                                                         ! u │                                   
+                                   │ redo everything undone                                                                       ! U │                                   
+                                   │ open a line below                                                                        - enter │                                   
+                                   │ move the line down                                                                           - k │                                   
+                                   │ move the line up                                                                             - l │                                   
+                                   │ open a line above                                                                  - shift+enter │                                   
+                                   │ repeat the last command that changed the text                                                  . │                                   
+                                   │ enter insert mode                                                                      alt+space │                                   
+                                   │ copy                                                                                           c │                                   
+                                   │ delete                                                                                         d │                                   
+                                   │ search and replace                                                                       space r │                                   
+                                   │ sequential mode                                                                      space space │                                   
+                                   │ undo                                                                                           u │                                   
+                                   │ undo back to the last save                                                                     U │                                   
+                                   │ cut                                                                                            x │                                   
+                                   │ paste                                                                                          y │                                   
+                                   │ enter visual mode                                                                 > enter-visual │                                   
+                                   │ selections                                                                                       │                                   
+                                   │ mark selection                                                                                 s │                                   
+                                   │ select all                                                                                     S │                                   
+                                   │ invert the selections                                                                        | ! │                                   
+                                   │ split the selections into lines                                                              | / │                                   
+                                   │ next selection becomes primary                                                               | ; │                                   
+                                   │ select every occurrence                                                                      | a │                                   
+                                   │ keep the selections matching a pattern                                                   | enter │                                   
+                                   │ select the matches of a pattern                                                              | f │                                   
+                                   │ previous selection becomes primary                                                           | j │                                   
+                                   │ add a cursor below                                                                           | k │                                   
+                                   │ add a cursor above                                                                           | l │                                   
+                                   │ select the next occurrence                                                                 | tab │                                   
+                                   │ remove the primary selection                                                                 | u │                                   
+                                   │ remove the selections matching a pattern                                                     | U │                                   
+                                   │ keep only the primary selection                                         > keep-primary-selection │                                   
+                                   │ windows                                                                                          │                                   
+                                   │ bring the scratchpad's buffer back to this window                                          # ! S │                                   
+                                   │ grow this window                                                                             # + │                                   
+                                   │ shrink this window                                                                           # - │                                   
+                                   │ flip this split between side-by-side and stacked                                             # / │                                   
+                                   │ go to window 1                                                                               # 1 │                                   
+                                   │ go to window 2                                                                               # 2 │                                   
+                                   │ go to window 3                                                                               # 3 │                                   
+                                   │ go to window 4                                                                               # 4 │                                   
+                                   │ go to window 5                                                                               # 5 │                                   
+                                   │ go to window 6                                                                               # 6 │                                   
+                                   │ go to window 7                                                                               # 7 │                                   
+                                   │ go to window 8                                                                               # 8 │                                   
+                                   │ go to window 9                                                                               # 9 │                                   
+                                   │ equalize window sizes                                                                        # = │                                   
+                                   │ zoom this window (fullscreen)                                                            # enter │                                   
+                                   │ close the other windows                                                                    # q ! │                                   
+                                   │ close window 1                                                                             # q 1 │                                   
+                                   │ close window 2                                                                             # q 2 │                                   
+                                   │ close window 3                                                                             # q 3 │                                   
+                                   │ close window 4                                                                             # q 4 │                                   
+                                   │ close window 5                                                                             # q 5 │                                   
+                                   │ close window 6                                                                             # q 6 │                                   
+                                   │ close window 7                                                                             # q 7 │                                   
+                                   │ close window 8                                                                             # q 8 │                                   
+                                   │ close window 9                                                                             # q 9 │                                   
+                                   │ close the window to the right                                                              # q ; │                                   
+                                   │ close the window to the left                                                               # q j │                                   
+                                   │ close the window below                                                                     # q k │                                   
+                                   │ close the window above                                                                     # q l │                                   
+                                   │ close this window                                                                          # q q │                                   
+                                   │ show or hide the scratchpad                                                                  # s │                                   
+                                   │ send this buffer to the scratchpad                                                           # S │                                   
+                                   │ window list                                                                                  * # │                                   
+                                   │ toggle visual line wrap                                                                      / - │                                   
+                                   │ split to the right                                                                           / ; │                                   
+                                   │ split to the left                                                                            / j │                                   
+                                   │ split below                                                                                  / k │                                   
+                                   │ split above                                                                                  / l │                                   
+                                   │ go to the window on the right                                                              alt+; │                                   
+                                   │ go to the window on the left                                                               alt+j │                                   
+                                   │ go to the window below                                                                     alt+k │                                   
+                                   │ go to the window above                                                                     alt+l │                                   
+                                   │ grow height                                                                 > resize-grow-height │                                   
+                                   │ grow width                                                                   > resize-grow-width │                                   
+                                   │ shrink height                                                             > resize-shrink-height │                                   
+                                   │ shrink width                                                               > resize-shrink-width │                                   
+                                   │ buffers and files                                                                                │                                   
+                                   │ buffer list                                                                                  * b │                                   
+                                   │ the previous buffer, and back (this window)                                                alt+b │                                   
+                                   │ open file                                                                                 ctrl+o │                                   
+                                   │ reload the buffer from disk                                                               ctrl+r │                                   
+                                   │ save                                                                                      ctrl+s │                                   
+                                   │ close the current buffer                                                          > close-buffer │                                   
+                                   │ a buffer to try Ashilla in                                                             > scratch │                                   
+                                   │ history and review                                                                               │                                   
+                                   │ message history                                                                              * > │                                   
+                                   │ list checkpoints                                                                             * @ │                                   
+                                   │ review — choose the checkpoint                                                               * h │                                   
+                                   │ authorship (file history)                                                                    @ - │                                   
+                                   │ diff between checkpoints                                                                     @ = │                                   
+                                   │ review the most recent AI session                                                            @ h │                                   
+                                   │ new checkpoint                                                                               @ n │                                   
+                                   │ restore checkpoint                                                                           @ r │                                   
+                                   │ ! delete project history                                                                     @ z │                                   
+                                   │ go to the current hunk                                                                       g h │                                   
+                                   │ system                                                                                           │                                   
+                                   │ dismiss notifications                                                                        ! > │                                   
+                                   │ the lists                                                                                    * * │                                   
+                                   │ command palette                                                                          * space │                                   
+                                   │ evaluate the expression at the cursor                                                        , , │                                   
+                                   │ evaluate the whole buffer                                                                    , a │                                   
+                                   │ command line                                                                                   > │                                   
+                                   │ explain keys                                                                                   ? │                                   
+                                   │ explain a command                                                                        ? space │                                   
+                                   │ quit the editor                                                                           ctrl+q │                                   
+                                   │ the manual of the keys                                                                        f1 │                                   
+                                   │ do not disturb  ·  dnd                                                          > do-not-disturb │                                   
+                                   │ evaluate the selection                                                      > evaluate-selection │                                   
+                                   │ show the start screen                                                                    > intro │                                   
+                                   │──────────────────────────────────────────────────────────────────────────────────────────────────│                                   
+                                   │ enter run · ↑↓ move · tab name                                                         esc close │                                   
+                                   │ = >move-line-end                                                                                 │                                   
                                    ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                                   
                                                                                                                                                                           
                                                                                                                                                                           

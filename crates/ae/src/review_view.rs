@@ -22,7 +22,7 @@ const MIN_HEIGHT: u16 = 9;
 
 /// How much of an author's colour is behind an added line, and of the
 /// error's behind a removed one.
-const DIFF_TINT: f32 = 0.13;
+pub(crate) const DIFF_TINT: f32 = 0.13;
 
 struct View<'a> {
     catalog: &'a Catalog,

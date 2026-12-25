@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/app/notify.rs
+expression: "draw(&mut app, 30).0.join(\"\\n\")"
+---
+1                             
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+                              
+ [no name]                1:1 
+1   disk         notes.md chan
+2 ▲ claude-code  waits for you
+3 ◆ claude-code  4 files chang
+4 ▲ config       It is wrong  
+5 ▲ biji         Call the dent
+6   ae           Saved.       
+ VISUAL  *messages*       1:1

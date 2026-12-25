@@ -2,5 +2,9 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-files  »                                          
-searching…
+ files · 0                                        
+ ›   type to filter                               
+──────────────────────────────────────────────────
+ searching…                                       
+──────────────────────────────────────────────────
+ enter open · ↑↓ move                   esc close

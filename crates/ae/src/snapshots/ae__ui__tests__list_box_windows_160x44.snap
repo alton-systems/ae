@@ -19,14 +19,14 @@ expression: "render_to_string(&mut app, width, height)"
 15 line 15 of the text behind the box, which stays there                        │15 line 15 of the text behind the box, which stays there                       
 16 line 16 of the text behind the box, which stays there                        │16 line 16 of the text behind the box, which stays there                       
 17 line 17 of the text behind the box, which stays there                        │17 line 17 of the text behind the box, which stays there                       
-18 line 18 of the text behind the box, which stays there                        │18 line 18 of the text behind the box, which stays there                       
-19 line 19 of the text behind th╭─ windows ────────────────────────────────────────────────────────────────────────────── 2/2 ─╮ays there                       
-20 line 20 of the text behind th│ »   type to filter                                                                           │ays there                       
-21 line 21 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
-22 line 22 of the text behind th│  [no name] [+]                                                                            1  │ays there                       
-23 line 23 of the text behind th│▌ [no name] [+]                                                                            2  │ays there                       
-24 line 24 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
-25 line 25 of the text behind th│ enter go   ↑↓ move   tab name                                                      esc close │ays there                       
+18 line 18 of the text behind th  windows · 2                                                                                   ays there                       
+19 line 19 of the text behind th│ ›   type to filter                                                                           │ays there                       
+20 line 20 of the text behind th│──────────────────────────────────────────────────────────────────────────────────────────────│ays there                       
+21 line 21 of the text behind th│ [no name] [+]                                                                              1 │ays there                       
+22 line 22 of the text behind th│ [no name] [+]                                                                              2 │ays there                       
+23 line 23 of the text behind th│──────────────────────────────────────────────────────────────────────────────────────────────│ays there                       
+24 line 24 of the text behind th│ enter go · ↑↓ move · tab name                                                      esc close │ays there                       
+25 line 25 of the text behind th│ = >focus-window-2                                                                            │ays there                       
 26 line 26 of the text behind th╰──────────────────────────────────────────────────────────────────────────────────────────────╯ays there                       
 27 line 27 of the text behind the box, which stays there                        │27 line 27 of the text behind the box, which stays there                       
 28 line 28 of the text behind the box, which stays there                        │28 line 28 of the text behind the box, which stays there                       

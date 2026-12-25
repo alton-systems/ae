@@ -203,6 +203,27 @@ pub struct Buffer {
     highlighter_revision: u64,
     /// The margin's marks, and what they were worked out from.
     margin: authorship::Margin,
+    /// The colours of the text ae wrote in a special buffer.
+    painted: Option<Painted>,
+}
+
+/// The colours of a special buffer's text, and what goes at the right
+/// edge of its lines, which isn't text.
+#[derive(Debug, Default)]
+pub(crate) struct Painted {
+    /// In order, none over another.
+    pub pieces: Vec<PaintedPiece>,
+    /// By line, from 0.
+    pub right: Vec<(usize, String)>,
+}
+
+/// Characters `from..to` in a scope of the theme.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PaintedPiece {
+    pub from: usize,
+    pub to: usize,
+    pub scope: &'static str,
+    pub bold: bool,
 }
 
 /// A buffer's identity for its whole life — see `Buffer::uid`.
@@ -321,6 +342,7 @@ impl Buffer {
             highlighted_source,
             highlighter_revision,
             margin: authorship::Margin::default(),
+            painted: None,
         }
     }
 
@@ -361,6 +383,7 @@ impl Buffer {
             highlighted_source,
             highlighter_revision,
             margin: authorship::Margin::default(),
+            painted: None,
         }
     }
 
@@ -728,8 +751,10 @@ pub struct PreviewHunk {
     pub before_start_line: usize,
     pub after: String,
     pub after_start_line: usize,
-    /// Written by the AI, wholly or in part.
-    pub by_ai: bool,
+    /// Of its authors, the one that most needs a review.
+    pub who: crate::margin::Who,
+    /// Their names, each agent's with its session.
+    pub authors: String,
 }
 
 /// Uma linha de entrada ativa na barra de status — equivalente ao
@@ -6878,7 +6903,8 @@ impl App {
         let mut ordered = checkpoints;
         ordered.reverse();
         let selected = default_id
-            .and_then(|id| ordered.iter().position(|c| c.id == id))
+            .as_ref()
+            .and_then(|id| ordered.iter().position(|c| c.id == *id))
             .unwrap_or(0);
         let names = ordered
             .iter()
@@ -6890,7 +6916,9 @@ impl App {
                 )
             })
             .collect();
-        self.checkpoint_picker = Some(CheckpointPicker::new(purpose, ordered, names, selected));
+        let mut picker = CheckpointPicker::new(purpose, ordered, names, selected);
+        picker.default = default_id;
+        self.checkpoint_picker = Some(picker);
         self.refresh_review_preview();
     }
 
@@ -6946,10 +6974,8 @@ impl App {
             before_start_line: hunk.before_start_line,
             after: hunk.after.clone(),
             after_start_line: hunk.after_start_line,
-            by_ai: hunk
-                .authors
-                .iter()
-                .any(|author| matches!(author, Author::Ai { .. })),
+            who: crate::margin::Who::first_of(&hunk.authors),
+            authors: authors_with_sessions(&self.catalog, &hunk.authors),
         });
         let preview = CheckpointPreview {
             checkpoint: checkpoint.id.clone(),
@@ -8337,6 +8363,7 @@ impl App {
         ListItem {
             target: target(buffer.uid),
             key,
+            command: None,
             name: self.display_name(buffer),
             modified: buffer.has_unsaved_changes(),
             special: buffer.special.is_some(),
@@ -8353,15 +8380,22 @@ impl App {
             let index = self.buffer_index_for(id);
             self.buffer_item(index, Some(key), |_| ListTarget::Window(id))
         };
-        let numbered = order
-            .iter()
-            .enumerate()
-            .map(|(n, (id, _))| item(*id, (n + 1).to_string()));
+        let catalog = self.modal.command_catalog(&self.catalog);
+        let command = |name: String| catalog.iter().any(|c| c.name == name).then_some(name);
+        let numbered = order.iter().enumerate().map(|(n, (id, _))| ListItem {
+            command: command(format!("focus-window-{}", n + 1)),
+            ..item(*id, (n + 1).to_string())
+        });
         let show = self.command_key_label("scratchpad-show");
-        let hidden = self
-            .arrangement
-            .hidden_ids()
-            .map(|id| item(id, show.clone()));
+        // `scratchpad-show` shows the next one, when none is on screen.
+        let next = match self.shown_in_scratchpad() {
+            Some(_) => None,
+            None => self.arrangement.next_in_scratchpad(),
+        };
+        let hidden = self.arrangement.hidden_ids().map(|id| ListItem {
+            command: command("scratchpad-show".to_string()).filter(|_| next == Some(id)),
+            ..item(id, show.clone())
+        });
         let items = numbered.chain(hidden).collect();
         self.pick_list = Some(PickList::new(ListKind::Windows, items, active.unwrap_or(0)));
     }
@@ -8385,6 +8419,7 @@ impl App {
                     } else {
                         title
                     },
+                    command: Some(entry.name.clone()),
                     target: ListTarget::Command(entry.name),
                     modified: false,
                     special: false,
@@ -8552,14 +8587,21 @@ impl App {
         self.display_name(&self.buffers[self.buffer_index_for(window_id)])
     }
 
+    /// The colours of what ae wrote in the window's buffer.
+    pub(crate) fn painted_for_window(&self, window: crate::window::WindowId) -> Option<&Painted> {
+        self.buffers[self.buffer_index_for(window)].painted.as_ref()
+    }
+
     fn show_message_history(&mut self) {
         if self.message_history().is_empty() {
             self.say(Said::Note, tr!(self.catalog, "message-history-empty"));
             return;
         }
-        let text = self.messages_text();
+        let (text, painted) = self.messages_text();
         self.notices.see_all();
-        self.open_special_buffer(MESSAGES, &text);
+        let index = self.special_buffer(MESSAGES, &text);
+        self.buffers[index].painted = Some(painted);
+        self.open_buffer(self.buffers[index].uid);
     }
 
     /// `@ r`: restaura o checkpoint cujo nome (ou id) contém
@@ -9126,6 +9168,22 @@ pub(crate) fn short_author(catalog: &ae_translations::Catalog, author: &Author) 
         Author::Extension { name } => name.clone(),
         Author::User | Author::External => format_author(catalog, author),
     }
+}
+
+/// A hunk's authors, each agent with its session: "claude-code · session
+/// a1b2".
+fn authors_with_sessions(catalog: &ae_translations::Catalog, authors: &[Author]) -> String {
+    let name = |author: &Author| match author {
+        Author::Ai { agent, session } if !session.is_empty() => {
+            let session = tr!(catalog, "author-session", "session" => short_session(session));
+            format!("{agent} · {session}")
+        }
+        author => short_author(catalog, author),
+    };
+    if authors.is_empty() {
+        return tr!(catalog, "author-unknown");
+    }
+    authors.iter().map(name).collect::<Vec<_>>().join(" + ")
 }
 
 /// What a session is called where there is little room: its first
