@@ -16,7 +16,7 @@ expression: "rendered(&mut app, 80, 24)"
           │                       │ b.txt                      +1 -0 │          
           │                       │                                  │          
           │                       │ ─ a.txt · hunk 1 of 2 ────────── │          
-          │                       │ ◆ unknown authorship             │          
+          │                       │ unknown authorship               │          
           │───────────────────────┴──────────────────────────────────│          
           │ enter review · ↑↓ move                         esc close │          
           │ = >review-open                                           │          

@@ -43,6 +43,15 @@ impl Who {
             Who::You => "ui.author.you",
         }
     }
+
+    /// `name` as an author line says it: ◆ means an agent, so nobody
+    /// else has it.
+    pub fn signed(self, name: &str) -> String {
+        match self {
+            Who::Agent => format!("◆ {name}"),
+            Who::External | Who::Other | Who::You => name.to_string(),
+        }
+    }
 }
 
 /// What a line is, compared with the last commit.

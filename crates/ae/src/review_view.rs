@@ -306,7 +306,7 @@ impl View<'_> {
             None => hunk.file.clone(),
         };
         let author = ui_scope_style(self.theme, hunk.who.scope());
-        let mut about = vec![(format!("◆ {}", hunk.authors), author)];
+        let mut about = vec![(hunk.who.signed(&hunk.authors), author)];
         if let Some(when) = &hunk.when {
             about.push((format!(" · {when}"), muted));
         }

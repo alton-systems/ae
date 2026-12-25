@@ -8,7 +8,7 @@ expression: rendered
                                         ││ ● a.txt:5                     +1 -1 │
                                         ││ ● b.txt:1                     +1 -1 │
                                         │╰─────────────────────────────────────╯
-                                        │╭─ a.txt · 2 ── ◆ unknown authorship ─╮
+                                        │╭─ a.txt · 2 ──── unknown authorship ─╮
                                         ││ 1   um                              │
                                         ││ 2 - dois                            │
                                         ││ 2 + DOIS                            │
