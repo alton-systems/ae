@@ -808,6 +808,14 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            CONFIG_SCREEN_TRUE,
+            Box::new(|desk| {
+                keys(desk, "> c o n f i g RET");
+                // Not what the screen said.
+                desk.app.config_options.swap(0, 1);
+            }),
+        ),
+        (
             HISTORY_READABLE,
             Box::new(|desk| {
                 append(ae_history::journal_path(&desk.history_dir()), "{\"ts\n");

@@ -42,6 +42,12 @@ pub enum Action {
     },
     /// It leaves a file that isn't text.
     DiskBinary(String),
+    /// Something that isn't ae leaves this text in the run's own
+    /// `config.toml`, or in the project's; `None` deletes it.
+    Config {
+        project: bool,
+        text: Option<String>,
+    },
     /// A commit of every file as it is on disk, for the margin.
     Commit,
     /// ae says something on its own.
@@ -66,6 +72,7 @@ pub enum Page {
     Messages,
     Scratch,
     Review,
+    Config,
 }
 
 /// What an agent's session does, through the hooks.

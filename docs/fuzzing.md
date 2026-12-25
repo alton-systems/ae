@@ -8,7 +8,7 @@ dependency of its own.
 A **seed** makes a **run**: how ae starts (screen, layout, a
 `config.toml`) and up to 300 **actions**, one per turn of the event
 loop. An action is a key, a paste, a resize, focus in or out, the clock
-moving, a Claude Code hook, a file changing on disk, a commit, a notification, or a
+moving, a Claude Code hook, a file changing on disk, the config files too, a commit, a notification, or a
 page opened and closed. Keys come from `zigen`'s keymap, mostly behind a
 prefix. The clock is `ae_history::clock::SetClock`, so the same seed
 makes the same run on any machine.
@@ -39,6 +39,7 @@ dropped before `Enter`.
 | `requests-kept` | an agent's edit says which call made it, its request is one its own session got, and pruning takes none that an edit still answers |
 | `message-kind-true` | only what was done offers `u`, and a message fits in its line |
 | `count-is-fresh` | what ae remembers of each open file's hunks to review is what counting them again gives |
+| `config-screen-true` | `*config*` says what is in use, and that is what the files say since they were read; a number is typed only there, and nothing is chosen while they have an error |
 | `typed-as-sent` | a character typed in Insert or in any line of text goes in as the terminal sent it, on ABNT2 too |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
 | `same-run-twice` | about the fuzzer: two runs of one case are the same |

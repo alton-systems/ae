@@ -137,6 +137,24 @@ share = "pages"
 "#,
 ];
 
+/// What something else leaves in your `config.toml`, besides
+/// [`CONFIGS`]: some have an error.
+const YOURS: [&str; 6] = [
+    "tab_width = 99\n",
+    "line_numbers = false\ntab_width =\n",
+    "line_numbers = false # mine\r\n\r\nnotification_seconds = 9 # s\r\n",
+    "notification_allow = [\n  \"biji\", # calls\n]\n\"wrap\" = 'on'\n",
+    "keyboard_layout = \"qwerty-abnt\"\nlanguage = \"pt-BR\"",
+    "# nothing yet\n",
+];
+const PROJECTS: [&str; 5] = [
+    "",
+    "tab_width = 2\n",
+    "# ours\nindent_with_spaces = true\ntab_width = 8\n",
+    "tab_width = 99\n",
+    "spinner = false\nx =\n",
+];
+
 /// Texts that are easy to get wrong.
 const TEXTS: [&str; 19] = [
     "foo",
@@ -278,6 +296,7 @@ impl Generator {
             (9, "clock"),
             (10, "agent"),
             (4, "disk"),
+            (2, "config"),
             (2, "commit"),
             (3, "notify"),
             (3, "open and close"),
@@ -291,6 +310,7 @@ impl Generator {
             "clock" => self.clock(),
             "agent" => self.agent(desk),
             "disk" => self.disk(desk),
+            "config" => self.config(),
             "commit" => Action::Commit,
             "notify" => Action::Notify {
                 alarm: self.random.percent(50),
@@ -308,8 +328,21 @@ impl Generator {
                 Page::Messages,
                 Page::Scratch,
                 Page::Review,
+                Page::Config,
             ])),
         }
+    }
+
+    fn config(&mut self) -> Action {
+        let random = &mut self.random;
+        let project = random.percent(40);
+        let text = match (project, random.percent(50)) {
+            (true, _) => random.pick(&PROJECTS),
+            (_, true) => random.pick(&YOURS),
+            _ => random.pick(&CONFIGS),
+        };
+        let text = (!random.percent(10)).then(|| text.to_string());
+        Action::Config { project, text }
     }
 
     fn resize(&mut self) -> Action {
@@ -366,8 +399,15 @@ impl Generator {
                 (1, "<delete>"),
                 (1, "TAB"),
                 (1, "M-y"),
+                (2, "SPC"),
             ];
             return key(self.random.weighted(&keys));
+        }
+        if desk.app.is_typing_a_number() {
+            let keys = [
+                "1", "3", "9", "0", "a", "DEL", "RET", "RET", "ESC", "<left>",
+            ];
+            return key(self.random.pick(&keys));
         }
         if desk.line_open() {
             return self.key_in_a_line(desk);
@@ -379,6 +419,20 @@ impl Generator {
         }
         if self.random.percent(3) {
             return self.key_from("system");
+        }
+        if desk.app.shows_config(desk.app.active_window) && self.random.percent(50) {
+            let keys = [
+                (5, "RET"),
+                (4, "k"),
+                (2, "l"),
+                (3, "<down>"),
+                (2, "<up>"),
+                (2, "u"),
+                (1, "K"),
+                (1, "J"),
+                (1, "o"),
+            ];
+            return key(self.random.weighted(&keys));
         }
         match desk.app.modal.state() {
             ModalState::Insert => match self.random.below(10) {
@@ -504,6 +558,9 @@ impl Generator {
                     "checkpoint-restore one",
                     "close-buffer",
                     "review-open",
+                    "config",
+                    "config",
+                    "config",
                     "dnd",
                     "dnd 1m",
                     "scratch",

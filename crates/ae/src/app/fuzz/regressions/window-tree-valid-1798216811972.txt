@@ -1,0 +1,29 @@
+# window-tree-valid (seed 1798216811972)
+#   the review's window doesn't show it
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":"start_screen = false\nwrap = \"on\"\n[[window_rule]]\nkind = \"page\"\nopen = \"here\"\n[[window_rule]]\nkind = \"output\"\nopen = \"here\"\n[[window_rule]]\nkind = \"review\"\nopen = \"here\"\n[[window_rule]]\nkind = \"scratch\"\nopen = \"here\"\n"}
+{"agent":{"session":"one","does":"session-start"}}
+{"config":{"project":true,"text":"tab_width = 2\n"}}
+{"key":">"}
+{"key":"c"}
+{"key":"o"}
+{"key":"n"}
+{"key":"f"}
+{"key":"i"}
+{"key":"g"}
+{"key":"RET"}
+{"key":"RET"}
+{"key":">"}
+{"key":"r"}
+{"key":"e"}
+{"key":"v"}
+{"key":"i"}
+{"key":"e"}
+{"key":"w"}
+{"key":"-"}
+{"key":"o"}
+{"key":"p"}
+{"key":"e"}
+{"key":"n"}
+{"key":"RET"}
+{"key":"M-j"}
+{"key":"RET"}

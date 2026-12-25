@@ -1,0 +1,6 @@
+# closing-restores-layout (seed 1798216573466)
+#   the layout was Arrangement { tree: Leaf(WindowId(0)), left: None, right: None, floating: [] } and is Arrangement { tree: Leaf(WindowId(2)), left: None, right: None, floating: [] }
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"open-and-close":"config"}
+{"key":"M-b"}
+{"open-and-close":"config"}

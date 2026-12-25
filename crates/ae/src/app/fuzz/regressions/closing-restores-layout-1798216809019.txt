@@ -1,0 +1,15 @@
+# closing-restores-layout (seed 1798216809019)
+#   a window was {WindowId(0): (BufferUid(21509), Cursors { ranges: [Cursor { position: 58, selection_anchor: None }], primary: 0 }), WindowId(1): (BufferUid(21512), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })} and is {WindowId(0): (BufferUid(21509), Cursors { ranges: [Cursor { position: 35, selection_anchor: None }], primary: 0 }), WindowId(1): (BufferUid(21512), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })}
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":">"}
+{"key":"c"}
+{"key":"o"}
+{"key":"n"}
+{"key":"f"}
+{"key":"i"}
+{"key":"g"}
+{"key":"RET"}
+{"key":"<down>"}
+{"key":"#"}
+{"key":"RET"}
+{"open-and-close":"scratch"}
