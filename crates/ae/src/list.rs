@@ -634,12 +634,15 @@ pub(crate) fn draw_border(buffer: &mut Buffer, outer: Rect, style: Style) {
 }
 
 /// The bar on top, with the title and the count, the lines around and the
-/// ones across.
+/// ones across. Everything in it is square, as the bar's ends are.
 fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Palette) {
     let outer = parts.outer;
     let rows = parts.rows;
     if parts.framed {
         draw_border(buffer, outer, colours.frame);
+        let bottom = outer.bottom() - 1;
+        buffer[(outer.left(), bottom)].set_symbol("└");
+        buffer[(outer.right() - 1, bottom)].set_symbol("┘");
     }
     if let Some(y) = parts.bar {
         for x in outer.left()..outer.right() {
@@ -667,6 +670,11 @@ fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Pal
         for x in rows.left()..rows.right() {
             let symbol = if parts.split == Some(x) { joint } else { "─" };
             buffer[(x, y)].set_symbol(symbol).set_style(colours.border);
+        }
+        if parts.framed {
+            // The sides' own cells, which keep their colour.
+            buffer[(outer.left(), y)].set_symbol("├");
+            buffer[(outer.right() - 1, y)].set_symbol("┤");
         }
     }
     if let Some(split) = parts.split {

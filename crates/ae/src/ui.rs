@@ -2868,14 +2868,17 @@ pub(crate) mod tests {
             for part in ["\n › ", "esc close", "\n = >move-line-end"] {
                 assert!(screen.contains(part), "{width}x{height}, {part}:\n{screen}");
             }
-            assert!(!screen.contains('╰'));
+            // It has no sides: the lines across go from edge to edge.
+            assert!(!screen.contains(['└', '┘', '├', '┤', '│']), "{screen}");
+            let across = "─".repeat(width.into());
+            assert_eq!(screen.lines().filter(|line| *line == across).count(), 2);
             assert!(!screen.contains("line 1 of"), "nothing behind it");
         }
         let mut app = app_on_some_text();
         app.press_keys("* SPC");
         let screen = render_to_string(&mut app, 60, 15);
         assert!(
-            screen.contains('╰') && screen.contains("line 1 of"),
+            screen.contains('└') && screen.contains("line 1 of"),
             "{screen}"
         );
     }
@@ -2919,9 +2922,10 @@ pub(crate) mod tests {
         assert_eq!(screen[(3, 0)].symbol(), "l");
         assert_eq!(screen[(3, 0)].fg, rgb(fossa::LINE));
 
-        let (left, bottom) = find(&screen, "╰");
-        let (right, _) = find(&screen, "╯");
+        let (left, bottom) = find(&screen, "└");
+        let (right, _) = find(&screen, "┘");
         assert_eq!(screen[(left, bottom)].fg, accent);
+        assert_eq!(screen[(right, bottom)].fg, accent);
         let (x, y) = find(&screen, "commands · ");
         assert_eq!(x, left + 2);
         for x in left + 1..right {
@@ -2940,7 +2944,18 @@ pub(crate) mod tests {
         assert_eq!(screen[(x + 2, query)].fg, rgb(fossa::FG));
         assert_eq!(screen[(x, query + 1)].symbol(), "─");
         assert_eq!(screen[(x, query + 1)].fg, rgb(fossa::LINE));
-        assert_eq!(screen[(left, query + 1)].fg, accent, "the side goes on");
+        // Both lines across join the sides, which keep their colour.
+        let (_, keys) = find(&screen, "enter run · ");
+        for y in [query + 1, keys - 1] {
+            for (x, joint) in [(left, "├"), (right, "┤")] {
+                let cell = &screen[(x, y)];
+                assert_eq!((cell.symbol(), cell.fg), (joint, accent));
+            }
+            for x in left + 1..right {
+                let cell = &screen[(x, y)];
+                assert_eq!((cell.symbol(), cell.fg), ("─", rgb(fossa::LINE)));
+            }
+        }
 
         let y = query + 2;
         for x in left + 1..right {
