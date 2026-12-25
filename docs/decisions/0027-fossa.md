@@ -7,7 +7,7 @@
 
 ## Status
 
-Accepted (2026-12-23). Adopted in stages (§5); stage 1, the colours, is
+Accepted (2026-12-23). Adopted in stages (§5); stages 1 to 4 are
 implemented.
 
 Amends [ADR 0010](0010-destaque-de-sintaxe.md) §4 (the reserved state
@@ -160,3 +160,33 @@ was decided to build them:
   data in ae, not a guess from the text, and draws the `✓` and the `✗`.
 - **A block's ends are Powerline glyphs only where they are sure to be
   drawn**: Kitty draws them itself; elsewhere they are an option.
+
+## Amendment (2026-12-24): stage 4
+
+What the lists and the messages look like is in docs/fossa.md. What was
+decided to build them:
+
+- **One drawing for both sizes.** The list over the whole screen of a
+  small terminal was a second one, with the title and the filter on one
+  line. It is now the box's, without the lines around.
+- **Two new scopes**, `ui.list.bar` and `ui.list.frame`, both `accent`: an
+  open list has the focus. `ui.list.border` stays `line`, for the lines
+  inside and for the boxes that take no focus, as the notifications.
+- **The selected row has no `▌`.** Its background is enough and, without
+  colours, it is reversed. `▌` now only says who changed something.
+- **The `=` line says only what is true.** It is there when a command does
+  exactly what choosing does. No command takes a file, a buffer or a
+  checkpoint to compare, so those lists have no line; giving them one is
+  for when such commands exist.
+- **The file selector computes nothing new for a closed file.** The bar is
+  the margin's, so an open file's; while the selector is open, ae keeps
+  the margin of every open file up to date, not only of those on screen.
+  The `●` count is the modeline's, which already covers the closed ones.
+- **The rule about dim text stands inside a rule across:** its words are in
+  `dim`, on a line in `line`, because `line` isn't readable (1.41).
+- **The messages stay a buffer.** §5 left `* >` for stage 5, and its colours
+  came here, but not the box: ADR 0026 §2 opens `*messages*` in the
+  window along the bottom, where it can be searched and copied. Its
+  columns change from ADR 0026 §3: the kind is now the mark, a message
+  not read is told by its colours and weight and not by a `•`, and the
+  time is drawn beside the text instead of being in it.

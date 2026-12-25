@@ -1235,20 +1235,22 @@ commands, buffers, windows, checkpoints, messages, review.
 characters, centred, about 60% of the screen's width (60 to 100
 columns) and up to 60% of its height. The text behind it stays, the
 same characters in a dimmed colour, and the windows don't move; `Esc`
-leaves the screen as it was. The list's name and its count (shown out
-of all, `9/87`) sit in the top border. Under them, where there is
-something to type, the prompt: `»` and the filter. Then the rows, and
-on the last line the list's own keys, or a question about the list in
-their place. A row is what the item is, the letters the filter matched
-in the cursor's colour; the palette adds its keys on the right, and
-the command's area, dimmed, where no section title says it (§5.9).
-The selected row is light, with a `▌` at its left edge and everything
-on it in dark ink ([docs/fossa.md](../../docs/fossa.md)). A list whose items have something to show has a
+leaves the screen as it was. The list's name and its count (`87`, or
+`9 of 87` while a filter hides some) are in the bar on top. Under it,
+where there is something to type, the prompt: `›` and the filter. Then
+the rows, the list's own keys, or a question about the list in their
+place, and, where a command does the same as choosing the selected item,
+that command as the `>` line takes it: `= >review-open`. A row is what
+the item is, the letters the filter matched in the cursor's colour; the
+palette adds its keys on the right, and the command's area, dimmed, where
+no section title says it (§5.9). The selected row is light, with
+everything on it in dark ink ([docs/fossa.md](../../docs/fossa.md)). A
+list whose items have something to show has a
 preview on the right: the checkpoints (`* @`, `* h`) show who made
 each one, the files changed since and the first hunk in the
 authorship colours. A terminal under 60
-columns or 15 rows gets the list over the whole screen instead, title
-and filter on the first line. Every colour is a `ui.*` scope of the
+columns or 15 rows gets the same parts over the whole screen instead.
+Every colour is a `ui.*` scope of the
 theme (docs/config.md).
 
 A text to read, like the comparison `* @` opens or `@ =`, scrolls with the keys that
@@ -1362,7 +1364,7 @@ line in the echo area, while that has nothing else to say.
 
 | Keys | Command | What it does |
 |---|---|---|
-| `* >` | `list-messages` | every message and notification, with its time, source and kind; `•` marks what you hadn't seen |
+| `* >` | `list-messages` | every message and notification, with its time and source; `▲` marks an alarm, `◆` an agent, and what you hadn't seen stands out |
 | `! >` | `dismiss-notifications` | puts away what is on the screen |
 | none | `do-not-disturb`, alias `dnd` | on, nothing pops up; everything still goes to `* >` |
 
