@@ -688,6 +688,20 @@ fn every_invariant_can_break() {
         fs::write(path, before + text).unwrap();
     };
     let by = |session: &str| format!("{}\n", serde_json::to_string(&an_edit_by(session)).unwrap());
+    let works = |desk: &mut Desk| {
+        for does in [
+            action::AgentStep::SessionStart,
+            action::AgentStep::Edit {
+                file: "a.txt".into(),
+                text: "the agent's\n".into(),
+            },
+        ] {
+            let session = "one".into();
+            desk.step(&Action::Agent { session, does }).unwrap();
+        }
+        // Until the open buffer has it too.
+        desk.step(&Action::Wait(4_000)).unwrap();
+    };
     type Break<'a> = (&'a str, Box<dyn Fn(&mut Desk) + 'a>);
     let breaks: Vec<Break> = vec![
         (
@@ -737,24 +751,37 @@ fn every_invariant_can_break() {
         (
             REVIEW_SELECTION_SHOWN,
             Box::new(|desk| {
-                for does in [
-                    action::AgentStep::SessionStart,
-                    action::AgentStep::Edit {
-                        file: "a.txt".into(),
-                        text: "the agent's\n".into(),
-                    },
-                ] {
-                    let session = "one".into();
-                    desk.step(&Action::Agent { session, does }).unwrap();
-                }
-                // Until the open buffer has it too.
-                desk.step(&Action::Wait(4_000)).unwrap();
+                works(desk);
                 keys(desk, "@ h");
                 let review = desk.app.review.as_mut().expect("a review");
                 review.hunks[0].before.clear();
                 review.hunks[0].after.clear();
                 // On its first line, no more there.
                 desk.app.press_keys("k");
+            }),
+        ),
+        (
+            SPINNER_STANDS_STILL,
+            Box::new(|desk| {
+                works(desk);
+                desk.app.handle_focus_lost();
+            }),
+        ),
+        (
+            MESSAGE_KIND_TRUE,
+            Box::new(|desk| {
+                desk.app.say(crate::app::Said::Done, "Done.");
+                desk.app.offer_undo();
+                let said = desk.app.status_message.as_mut().unwrap();
+                said.kind = crate::app::Said::Error;
+            }),
+        ),
+        (
+            COUNT_IS_FRESH,
+            Box::new(|desk| {
+                works(desk);
+                // The agent's edit undone, and not counted since.
+                desk.app.press_keys("u");
             }),
         ),
         (
@@ -794,6 +821,12 @@ fn every_invariant_can_break() {
     keys(&mut desk, "/ ;");
     let broken = before.is_back(&desk.app).unwrap_err();
     assert_eq!(broken.invariant, CLOSING_RESTORES_LAYOUT);
+
+    let wrong = |line: &str| crate::modeline::wrong_in(line, 36, "1:1", 2);
+    let line = " VISUAL  a.txt           ● 2  1:1    ";
+    assert_eq!(wrong(&format!("{line}!!!!")), None);
+    assert!(wrong(&format!("{line} !!!")).is_some());
+    assert!(wrong(&format!("{}!!!!", line.replace('2', "3"))).is_some());
 
     // Told apart by the character, not by who typed it.
     let mut desk = Desk::new(root.path(), &a_start(), false);

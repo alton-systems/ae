@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
 use super::generate::SESSIONS;
-use crate::app::{App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor};
+use crate::app::{AgentState, App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor, Said};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::replace::ReplaceField;
 use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
@@ -32,6 +32,10 @@ pub const HOOK_WAIT_ENDS: &str = "hook-wait-ends";
 pub const MARGIN_MATCHES_TEXT: &str = "margin-matches-text";
 pub const TYPED_AS_SENT: &str = "typed-as-sent";
 pub const REVIEW_SELECTION_SHOWN: &str = "review-selection-shown";
+pub const MODELINE_FITS: &str = "modeline-fits";
+pub const SPINNER_STANDS_STILL: &str = "spinner-stands-still";
+pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
+pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
@@ -67,6 +71,10 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     hook_wait_ends(&desk.app)?;
     margin_matches_text(&desk.app)?;
     review_selection_shown(&desk.app)?;
+    modeline_fits(&desk.app)?;
+    spinner_stands_still(&desk.app)?;
+    message_kind_true(&desk.app)?;
+    count_is_fresh(&mut desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
 }
@@ -293,6 +301,87 @@ fn review_selection_shown(app: &App) -> Result<(), Broken> {
         "the cursor is at {:?}, which isn't the selected hunk's",
         screen.cursor
     );
+    Ok(())
+}
+
+/// Nothing of a window's line is past its width, at any width; and what
+/// always stays is there.
+fn modeline_fits(app: &App) -> Result<(), Broken> {
+    for window in app.arrangement.window_ids() {
+        for width in [0, 1, 2, 5, 9, 14, 24, 32, 100] {
+            let wrong = crate::modeline::wrong_at(app, window, width);
+            ensure!(
+                MODELINE_FITS,
+                wrong.is_none(),
+                "{}",
+                wrong.unwrap_or_default()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// It moves only with the terminal's focus and `spinner` on, and ae wakes
+/// for its next frame only while an agent works.
+fn spinner_stands_still(app: &App) -> Result<(), Broken> {
+    let may = app.config.spinner && app.notices.is_focused();
+    ensure!(
+        SPINNER_STANDS_STILL,
+        app.spinner.moves == may,
+        "it moves: {}, and may: {may}",
+        app.spinner.moves
+    );
+    let agents = app.agents_now();
+    let works = agents
+        .iter()
+        .any(|(_, state)| *state == AgentState::Working);
+    let next = app.next_spinner_frame(clock::now());
+    ensure!(
+        SPINNER_STANDS_STILL,
+        next.is_some() == (may && works),
+        "the next frame is in {next:?}, with {agents:?}"
+    );
+    ensure!(
+        SPINNER_STANDS_STILL,
+        next.is_none_or(|next| !next.is_zero() && next.as_millis() <= 120),
+        "the next frame is in {next:?}"
+    );
+    Ok(())
+}
+
+/// Only what was done offers to be undone, and a message fits in its
+/// line at any width.
+fn message_kind_true(app: &App) -> Result<(), Broken> {
+    let Some(message) = app.said() else {
+        return Ok(());
+    };
+    ensure!(
+        MESSAGE_KIND_TRUE,
+        !message.can_undo || message.kind == Said::Done,
+        "{message:?} can be undone"
+    );
+    for width in [4, 20, 80] {
+        let line = crate::echo::message_line(app, message, width);
+        ensure!(
+            MESSAGE_KIND_TRUE,
+            line.width() <= width,
+            "{message:?} takes {} columns of {width}",
+            line.width()
+        );
+    }
+    Ok(())
+}
+
+/// What ae remembers of each open file's hunks to review is what counting
+/// them again gives.
+fn count_is_fresh(app: &mut App) -> Result<(), Broken> {
+    for (file, drawn, again) in app.counts_again() {
+        ensure!(
+            COUNT_IS_FRESH,
+            drawn == again,
+            "{file:?} says {drawn:?}, and has {again:?}"
+        );
+    }
     Ok(())
 }
 
@@ -571,9 +660,13 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
             .map(|prompt| (&prompt.search, &prompt.replacement)),
     );
     // Without the name of a temporary file, which is never the same.
-    let says = app
-        .status_message()
-        .map(|message| message.split(" at path ").next());
+    let says = app.said().map(|said| {
+        (
+            said.kind,
+            said.can_undo,
+            said.text.split(" at path ").next(),
+        )
+    });
     Some(vec![
         ("the texts", format!("{texts:?}")),
         ("the windows", format!("{windows:?}")),

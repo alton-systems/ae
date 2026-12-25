@@ -1,0 +1,10 @@
+# count-is-fresh (seed 1798159772519)
+#   "/tmp/.tmpo5T5OV/project/a.txt" says ToReview { count: 0, who: None }, and has ToReview { count: 1, who: Some(External) }
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"session-start"}}
+{"key":"RET"}
+{"key":"RET"}
+{"open-and-close":"review"}
+{"disk":{"file":"a.txt","text":""}}
+{"key":"C-o"}
+{"key":"RET"}
