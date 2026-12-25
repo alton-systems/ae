@@ -18,10 +18,10 @@ expression: "draw(&mut app, 30).0.join(\"\\n\")"
                               
                               
  [no name]                1:1 
-1   disk         notes.md chan
-2 ▲ claude-code  waits for you
-3 ◆ claude-code  4 files chang
-4 ▲ config       It is wrong  
-5 ▲ biji         Call the dent
-6   ae           Saved.       
+1 14:34    disk         notes.
+2 14:33  ▲ claude-code  waits 
+3 14:32  ◆ claude-code  4 file
+4 14:31  ▲ config       It is 
+5 14:30  ▲ biji         Call t
+6 14:29    ae           Saved.
  VISUAL  *messages*       1:1

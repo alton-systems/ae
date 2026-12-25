@@ -188,5 +188,5 @@ decided to build them:
   came here, but not the box: ADR 0026 §2 opens `*messages*` in the
   window along the bottom, where it can be searched and copied. Its
   columns change from ADR 0026 §3: the kind is now the mark, a message
-  not read is told by its colours and weight and not by a `•`, and the
-  time is drawn beside the text instead of being in it.
+  not read is told by its colours and weight and not by a `•`. The time
+  is still the first column, in the text.

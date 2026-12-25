@@ -8,7 +8,6 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use unicode_width::UnicodeWidthStr;
 
 use ae_history::clock;
 use ae_keys::{CatalogEntry, Key, KeyCode};
@@ -188,10 +187,6 @@ struct WindowContent {
     composed_cursor: Option<Option<(usize, usize)>>,
 }
 
-/// The least columns a text keeps beside what is at the right edge of its
-/// lines.
-const LEAST_BESIDE_RIGHT: usize = 32;
-
 /// One window in `window_area`, whichever layer it is on: its text, the
 /// line numbers, and its status line under them.
 fn draw_window(
@@ -217,22 +212,10 @@ fn draw_window(
     let is_review = app.is_review_buffer_for_window(window_id);
     let gutter = Gutter::of(app, window_id);
     let gutter_width = if is_review { 0 } else { gutter.width() };
-    let right = app.painted_for_window(window_id);
-    let right = right.map_or(Vec::new(), |painted| painted.right.clone());
-    // A free column at each side. A narrow window goes without it.
-    let right_width = right.iter().map(|(_, text)| text.width() + 2).max();
-    let right_width = right_width
-        .filter(|width| usize::from(text_area.width) >= gutter_width + width + LEAST_BESIDE_RIGHT)
-        .unwrap_or(0);
-    let cols = Layout::horizontal([
-        Constraint::Length(gutter_width as u16),
-        Constraint::Min(1),
-        Constraint::Length(right_width as u16),
-    ])
-    .split(text_area);
+    let cols = Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
+        .split(text_area);
     let gutter_area = cols[0];
     let content_area = cols[1];
-    let right_area = cols[2].intersection(frame.area());
 
     app.ensure_cursor_visible_for_window(
         window_id,
@@ -291,18 +274,6 @@ fn draw_window(
         &gutter_rows,
         dim,
     );
-    if right_width > 0 {
-        let style = ui_scope_style(app.theme(), "ui.margin");
-        let style = if dim { dim_style(style) } else { style };
-        for (y, (line, is_first)) in (right_area.top()..right_area.bottom()).zip(&gutter_rows) {
-            if let Ok(at) = right.binary_search_by_key(line, |(line, _)| *line)
-                && *is_first
-            {
-                let (x, width) = (right_area.x + 1, right_area.width.saturating_sub(1));
-                list::put(frame.buffer_mut(), x, y, &right[at].1, width, style);
-            }
-        }
-    }
     if is_active && !app.shows_intro(window_id) {
         draw_cursor_line(frame, app, text_area, content_area, &gutter_rows);
     }
@@ -1323,7 +1294,6 @@ fn render_visual_row(
     drop(line_text);
 
     let painted = app.painted_for_window(window_id);
-    let painted = painted.map_or(&[][..], |painted| &painted.pieces);
     let first = painted.partition_point(|piece| piece.to <= seg_start_char);
     let last = painted.partition_point(|piece| piece.from < line_start_char + seg.end_char);
     let painted = &painted[first..last.max(first)];

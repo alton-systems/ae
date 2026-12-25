@@ -203,18 +203,9 @@ pub struct Buffer {
     highlighter_revision: u64,
     /// The margin's marks, and what they were worked out from.
     margin: authorship::Margin,
-    /// The colours of the text ae wrote in a special buffer.
-    painted: Option<Painted>,
-}
-
-/// The colours of a special buffer's text, and what goes at the right
-/// edge of its lines, which isn't text.
-#[derive(Debug, Default)]
-pub(crate) struct Painted {
-    /// In order, none over another.
-    pub pieces: Vec<PaintedPiece>,
-    /// By line, from 0.
-    pub right: Vec<(usize, String)>,
+    /// The colours of the text ae wrote in a special buffer: in order,
+    /// none over another.
+    painted: Vec<PaintedPiece>,
 }
 
 /// Characters `from..to` in a scope of the theme.
@@ -342,7 +333,7 @@ impl Buffer {
             highlighted_source,
             highlighter_revision,
             margin: authorship::Margin::default(),
-            painted: None,
+            painted: Vec::new(),
         }
     }
 
@@ -383,7 +374,7 @@ impl Buffer {
             highlighted_source,
             highlighter_revision,
             margin: authorship::Margin::default(),
-            painted: None,
+            painted: Vec::new(),
         }
     }
 
@@ -8588,8 +8579,8 @@ impl App {
     }
 
     /// The colours of what ae wrote in the window's buffer.
-    pub(crate) fn painted_for_window(&self, window: crate::window::WindowId) -> Option<&Painted> {
-        self.buffers[self.buffer_index_for(window)].painted.as_ref()
+    pub(crate) fn painted_for_window(&self, window: crate::window::WindowId) -> &[PaintedPiece] {
+        &self.buffers[self.buffer_index_for(window)].painted
     }
 
     fn show_message_history(&mut self) {
@@ -8600,7 +8591,7 @@ impl App {
         let (text, painted) = self.messages_text();
         self.notices.see_all();
         let index = self.special_buffer(MESSAGES, &text);
-        self.buffers[index].painted = Some(painted);
+        self.buffers[index].painted = painted;
         self.open_buffer(self.buffers[index].uid);
     }
 
