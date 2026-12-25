@@ -75,6 +75,12 @@ Wherever the palette is shown as a strip, in this order:
   only a reference, for contrast and for what is dimmed toward it. Boxes
   do have one, `panel`.
 
+- **What is said once isn't said again.** The modeline and the echo line
+  leave out what the buffer in their window already shows. Each buffer
+  declares what that is (`Segment`, in `crates/ae/src/app.rs`): `*review*`
+  and `*intro*` show the hunks to review, and `*config*` its files' error.
+  Other windows don't count.
+
 ## The margin
 
 Three columns at the left of a file's text:
@@ -157,7 +163,7 @@ The line under each window, on `panel`. In the active one, from the left:
 | branch | On a chip, in `muted`, only off the default branch: what `refs/remotes/origin/HEAD` points to, or else `main` or `master`. With a detached HEAD, the commit's short hash. Outside a repository, nothing. It comes from the files in `.git`; no `git` runs |
 | name | The file's, in bold `fg`, and a `+` in `accent` when it isn't saved |
 | agents | Each with a session open in the project; see the next table |
-| `● 3` | The hunks to review in the project, in the colour of the author that most needs it: agent, external, other. The same hunks the margin marks, so not the ones that are only yours |
+| `● 3` | Except in the review and the start screen, which show them, the hunks to review in the project, in the colour of the author that most needs it: agent, external, other. The same hunks the margin marks, so not the ones that are only yours |
 | `dnd`, `dnd 2` | Do not disturb, in `attention`, and how many alarms it holds |
 | `zoom · 3 sel` | A zoomed window, and more than one selection, in `muted` |
 | `41:9` | The position, in `muted`, with no chip |
@@ -224,7 +230,8 @@ colour is the only one; the text stays `fg`:
 an agent that asks comes first, in `agent` ("claude-code waits · answer in
 its own terminal": it has no key, because the answer is given there), then the
 hunks to review (`@ h review`, in Visual, where the keys do it), or else
-nothing.
+nothing. In `*config*` with an error, the only hint is the key that goes to
+it.
 
 ## The lists
 
@@ -235,7 +242,7 @@ and the texts to read. It floats over the text, which stays in
 
 | Part | Shows |
 |---|---|
-| title bar | Dark ink on `accent`, bold: the list's name and the count, `commands · 131`, or `commands · 9 of 131` while a filter hides some. It ends at the lines at the sides: the two cells there are half blocks, `▐` and `▌`, in `accent` |
+| title bar | Dark ink on `accent`, bold: the list's name and the count, `commands · 132`, or `commands · 9 of 132` while a filter hides some. It ends at the lines at the sides: the two cells there are half blocks, `▐` and `▌`, in `accent` |
 | the filter | `›` in `accent`, what you typed in `fg`; empty, what to do in `dim` |
 | rows | See below |
 | keys | The list's own, in bold `fg`, what each does in `muted`, ` · ` in `dim`. The way out is at the right end. A message about the list takes this line's place |
@@ -280,6 +287,35 @@ so do the `=` line, the lines across, the keys and the title bar, in this
 order.
 
 **Without colours** the title bar and the selected row are reversed.
+
+### The config screen
+
+`>config` ([config.md](config.md#the-config-screen)) is a buffer too,
+`*config*`, with your `config.toml` beside it:
+
+- A group's name is in bold `muted`, and an option's in `fg`. Its key and
+  the `=` are in `dim`; the value is in `fg`, bold when it isn't the
+  default.
+- At the right, where a value that isn't the default comes from: yours in
+  `muted`. One the project sets always says so, in `attention`, because
+  yours has no effect.
+- The row the cursor is on is a list's selected one.
+- **Its values** open in a list over the screen's own window, so the file
+  they go to isn't dimmed. The `=` line there is what will be written, with
+  the place in `accent`. In a list where several can be marked, `✓` is in
+  `live`.
+- **A number** is typed in its row, with the cursor on it, and the mode's
+  block says INSERT.
+- **What was just written** is marked in the file: `▌` in `accent`, the
+  cursor line's faint background, and "by the screen · now" in `dim` at the
+  end of the line. It goes when you edit the file.
+- **The project's file** is under yours, after a line in `line`: its name,
+  its text, and a `▲` in `attention` that says how many options it wins on.
+- **With an error**, `✗` in `error` with the file, the line and what is
+  wrong; the options are all in `dim` and no row is selected. In the file,
+  the line has `✗` in the margin, a faint `error` background, and the
+  message at its end. The echo line has only the way there: `enter opens
+  line 6`.
 
 ### The messages
 

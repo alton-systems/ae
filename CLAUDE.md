@@ -120,6 +120,12 @@ uma ADR própria decida o contrário.
   else: no git note, no export
   (`docs/decisions/0009-integracao-por-observacao.md`, amendment of
   2026-12-25).
+- **An option of `config.toml` is declared once**, in
+  `crates/ae-config/src/spec.rs`, with its group and what it takes: that
+  puts it on the config screen (`>config`, docs/config.md), which needs its
+  `config-label-…` in both catalogs.
+- **The modeline and the echo line don't repeat what their buffer shows.**
+  A buffer declares it (`Segment`, `crates/ae/src/app.rs`; docs/fossa.md).
 - **`git` is run in one place, `crates/ae/src/last_commit.rs`**: only to
   read, never the network, on a thread for the margin
   (`docs/decisions/0027-fossa.md`, amendment of 2026-12-24).
