@@ -89,7 +89,10 @@ pub enum AgentStep {
     RefusedEdit(String),
     Stop,
     StopFailure,
+    /// It asks you to allow something.
     Notification,
+    /// It finished a while ago and waits for you.
+    Idle,
     /// Made by `user`, `session` or `system`.
     Interrupt(String),
     SessionEnd,

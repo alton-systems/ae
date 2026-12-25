@@ -1,0 +1,6 @@
+# count-is-fresh (seed 1798159675654)
+#   "a.txt" says ToReview { count: 0, who: None }, and has ToReview { count: 1, who: Some(External) }
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"session-start"}}
+{"key":"-"}
+{"key":"RET"}

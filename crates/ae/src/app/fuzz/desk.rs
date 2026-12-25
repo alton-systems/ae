@@ -157,6 +157,8 @@ impl Desk {
     /// The end of the run: what was still in memory is written.
     pub fn finish(&mut self) -> Result<(), Broken> {
         self.app.flush_history();
+        // What is counted from the history is counted at each drawing.
+        self.draw();
         invariants::check(self)
     }
 
@@ -367,6 +369,10 @@ impl Desk {
             }
             AgentStep::Notification => {
                 let waits = serde_json::json!({ "notification_type": "permission_prompt" });
+                self.hook("notification", session, waits);
+            }
+            AgentStep::Idle => {
+                let waits = serde_json::json!({ "notification_type": "idle_prompt" });
                 self.hook("notification", session, waits);
             }
             AgentStep::Interrupt(by) => {

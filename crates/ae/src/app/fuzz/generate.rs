@@ -62,6 +62,7 @@ const CONFIGS: [&str; 6] = [
     "",
     r#"
 notification_seconds = 1
+modeline_arrow = "on"
 [[window_rule]]
 buffer = "*help*"
 open = "right"
@@ -105,6 +106,7 @@ open = "here"
 "#,
     r#"
 line_numbers = false
+spinner = false
 [[window_rule]]
 buffer = "*help*"
 open = "side"
@@ -555,7 +557,8 @@ impl Generator {
             }
             11..15 => AgentStep::Stop,
             15 => AgentStep::StopFailure,
-            16..18 => AgentStep::Notification,
+            16 => AgentStep::Notification,
+            17 => AgentStep::Idle,
             18 => {
                 AgentStep::Interrupt(self.random.pick(&["user", "session", "system"]).to_string())
             }
