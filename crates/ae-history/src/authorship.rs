@@ -242,6 +242,11 @@ impl JournalReader {
         Ok(true)
     }
 
+    /// Every entry read so far, in the order they were written.
+    pub fn all(&self) -> impl Iterator<Item = &JournalEntry> {
+        self.entries.iter()
+    }
+
     /// `file`'s entries read so far, in the order they were written.
     pub fn of<'a>(&'a self, file: &'a str) -> impl Iterator<Item = &'a JournalEntry> {
         self.entries.iter().filter(move |entry| entry.file == file)

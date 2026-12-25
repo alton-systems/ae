@@ -686,6 +686,15 @@ pub fn file_text_at_checkpoint(
         .ok_or_else(|| {
             crate::HistoryError::CheckpointNotFound(checkpoint_id.to_string()).into_io()
         })?;
+    text_in_checkpoint(history_dir, manifest, path)
+}
+
+/// [`file_text_at_checkpoint`] of a manifest already read.
+pub fn text_in_checkpoint(
+    history_dir: &Path,
+    manifest: &CheckpointManifest,
+    path: &str,
+) -> io::Result<Option<String>> {
     match manifest.files.iter().find(|f| f.path == path) {
         Some(file) => Ok(Some(read_file_text(history_dir, file)?)),
         None => Ok(None),
@@ -1727,6 +1736,7 @@ mod tests {
             event,
             error: None,
             by: None,
+            waits_for: None,
         };
         crate::append_agent_event(history_dir, &event).unwrap();
     }
