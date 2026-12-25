@@ -8,7 +8,7 @@ expression: "rendered(&mut app, 100, 30)"
                                                                                                     
                                                                                                     
                                                                                                     
-                      checkpoints · 2                                                               
+                    ▐ checkpoints · 2                                          ▌                    
                     │ ›   type to filter                                       │                    
                     │───────────────────────┬──────────────────────────────────│                    
                     │ 1970-01-01  by hand   │ automatic       AI (claude-code) │                    

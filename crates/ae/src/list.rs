@@ -269,6 +269,10 @@ pub(crate) struct Palette {
     /// The lines around an open list, and its bar on top.
     frame: Style,
     bar: Style,
+    /// The bar's two ends, half a cell each, to meet the lines at the
+    /// sides. `None` where the bar has no background to draw them in: it
+    /// then takes the whole cells.
+    bar_ends: Option<Style>,
     /// What a key does.
     label: Style,
     pub selected: Style,
@@ -299,6 +303,11 @@ impl Palette {
         let inked = selected.fg.zip(selected.bg).is_some_and(|(ink, under)| {
             ae_config::fossa::luminance(under) > ae_config::fossa::luminance(ink)
         });
+        let bar = over("ui.list.bar");
+        let bar_ends = bar
+            .bg
+            .filter(|_| !bar.add_modifier.contains(Modifier::REVERSED))
+            .map(|colour| base.fg(colour));
         Palette {
             base,
             inked,
@@ -307,7 +316,8 @@ impl Palette {
             dim: over("ui.list.dim"),
             key: over("ui.list.key"),
             frame: over("ui.list.frame"),
-            bar: over("ui.list.bar"),
+            bar,
+            bar_ends,
             label: over("ui.label"),
             selected: over("ui.list.selected"),
             accent: over("ui.cursor"),
@@ -333,6 +343,7 @@ impl Palette {
         .add_modifier(Modifier::REVERSED);
         Palette {
             bar: reversed.add_modifier(Modifier::BOLD),
+            bar_ends: None,
             selected: reversed,
             inked: true,
             ..colours
@@ -633,6 +644,14 @@ fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Pal
     if let Some(y) = parts.bar {
         for x in outer.left()..outer.right() {
             buffer[(x, y)].set_symbol(" ").set_style(colours.bar);
+        }
+        if let Some(ends) = colours.bar_ends.filter(|_| parts.framed) {
+            for (x, half) in [(outer.left(), "▐"), (outer.right() - 1, "▌")] {
+                // A style only adds to what the cell has, and the bar's
+                // bold is there.
+                buffer[(x, y)].reset();
+                buffer[(x, y)].set_symbol(half).set_style(ends);
+            }
         }
         let room = usize::from(rows.width).saturating_sub(2);
         let count = view.count.as_ref();
