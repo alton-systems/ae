@@ -1,0 +1,7 @@
+# requests-kept (seed 1798227115690)
+#   an edit answered [Prompt { ts: 1790000000, agent: "claude-code", session: "one", turn: Some("turn 1"), text: Some("asked of one: 1"), by_itself: false, transcript: None }], and now [Prompt { ts: 1790000000, agent: "claude-code", session: "one", turn: Some("turn 2"), text: Some("asked of one: 3"), by_itself: false, transcript: None }]
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"prompt"}}
+{"agent":{"session":"one","does":"prompt-by-itself"}}
+{"agent":{"session":"one","does":{"edit":{"file":"c.rs","text":""}}}}
+{"agent":{"session":"one","does":"prompt"}}

@@ -108,7 +108,12 @@ pub fn requests_behind<'a>(prompts: &'a [Prompt], entry: &JournalEntry) -> Vec<&
     let Some(start) = of_session.iter().position(|prompt| prompt.turn == turn) else {
         return Vec::new();
     };
-    let own = in_turn(&turn);
+    let mut own = in_turn(&turn);
+    if of_session[start].by_itself {
+        // One of yours that joined it in the second of the edit came
+        // after: until then the edit answered the one before.
+        own.retain(|prompt| prompt.ts < entry.ts_end);
+    }
     if !own.is_empty() {
         return own;
     }
@@ -223,6 +228,21 @@ mod tests {
         assert_eq!(texts(&prompts, &edit(25, "a", Some("2"))), asked);
         assert_eq!(texts(&prompts, &edit(35, "a", Some("3"))), asked);
         assert!(requests_behind(&prompts[2..], &edit(35, "a", Some("3"))).is_empty());
+    }
+
+    /// The times are whole seconds.
+    #[test]
+    fn a_prompt_in_the_second_of_an_edit_doesnt_take_it_from_the_one_before() {
+        let prompts = [
+            prompt(10, "a", "1", "first"),
+            prompt(20, "a", "2", ""),
+            prompt(20, "a", "2", "joins the agent's turn"),
+        ];
+        assert_eq!(texts(&prompts, &edit(20, "a", Some("2"))), ["first"]);
+        assert_eq!(
+            texts(&prompts, &edit(21, "a", Some("2"))),
+            ["joins the agent's turn"]
+        );
     }
 
     #[test]
