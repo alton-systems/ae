@@ -149,8 +149,8 @@ pub struct CreatedCheckpoint {
 pub struct PruneReport {
     pub removed_checkpoints: Vec<String>,
     pub removed_objects: usize,
-    /// Checkpoints, objects, and lines of the journal and of the
-    /// permission log.
+    /// Checkpoints, objects, and lines of the journal, of the permission
+    /// log and of the prompts.
     pub freed_bytes: u64,
     /// The total size is still over the limit with every checkpoint
     /// that may go gone: only named ones and the current session's are
@@ -929,6 +929,8 @@ pub(crate) fn prune_with_limits(
     if let Some(oldest) = checkpoints.iter().min_by_key(|m| m.created_at) {
         report.freed_bytes += prune_journal(history_dir, oldest)?;
         report.freed_bytes += prune_permissions_log(history_dir, oldest.created_at)?;
+        let left = read_entries(&journal_path(history_dir))?;
+        report.freed_bytes += crate::prompts::prune_prompts(history_dir, &left, oldest.created_at)?;
     }
     Ok(report)
 }

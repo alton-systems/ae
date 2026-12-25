@@ -464,6 +464,7 @@ mod tests {
             removed: removed.into(),
             inserted: inserted.into(),
             group: None,
+            tool_use: None,
         }
     }
 

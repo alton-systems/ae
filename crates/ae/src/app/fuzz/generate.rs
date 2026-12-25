@@ -530,7 +530,7 @@ impl Generator {
 
     fn agent(&mut self, desk: &Desk) -> Action {
         let session = self.random.pick(&SESSIONS).to_string();
-        let does = match self.random.below(23) {
+        let does = match self.random.below(30) {
             0..3 => AgentStep::SessionStart,
             3..10 => {
                 let (file, text) = self.write(desk, &format!("agent {session}"));
@@ -562,6 +562,11 @@ impl Generator {
             18 => {
                 AgentStep::Interrupt(self.random.pick(&["user", "session", "system"]).to_string())
             }
+            23..26 => AgentStep::Prompt,
+            26 => AgentStep::PromptByItself,
+            27..30 => AgentStep::Tool {
+                failed: self.random.percent(30),
+            },
             22 => AgentStep::RefusedEdit(self.random.pick(&FILES).to_string()),
             _ => AgentStep::SessionEnd,
         };

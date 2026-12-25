@@ -750,6 +750,7 @@ mod tests {
                 removed: removed.into(),
                 inserted: inserted.into(),
                 group: None,
+                tool_use: None,
             };
             assert_eq!(BEFORE.find(removed), Some(from), "{removed}");
             journal.push_str(&serde_json::to_string(&entry).unwrap());
@@ -1075,6 +1076,7 @@ mod tests {
             removed: "ab".into(),
             inserted: String::new(),
             group: None,
+            tool_use: None,
         };
         let entries = [
             entry(NOW - 9_000, agent(), "edit"),

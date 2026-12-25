@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ae_history::{Author, JournalEntry, clock};
+use ae_history::{AgentEvent, AgentEventKind, Author, JournalEntry, Prompt, clock};
 use ae_keys::ModalState;
 use ae_text::Cursors;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -36,6 +36,8 @@ pub const MODELINE_FITS: &str = "modeline-fits";
 pub const SPINNER_STANDS_STILL: &str = "spinner-stands-still";
 pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
 pub const COUNT_IS_FRESH: &str = "count-is-fresh";
+pub const AGENT_STATE_TRUE: &str = "agent-state-true";
+pub const REQUESTS_KEPT: &str = "requests-kept";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
@@ -73,6 +75,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     review_selection_shown(&desk.app)?;
     modeline_fits(&desk.app)?;
     spinner_stands_still(&desk.app)?;
+    agent_state_true(&desk.app)?;
     message_kind_true(&desk.app)?;
     count_is_fresh(&mut desk.app)?;
     let history_dir = desk.history_dir();
@@ -346,6 +349,40 @@ fn spinner_stands_still(app: &App) -> Result<(), Broken> {
         next.is_none_or(|next| !next.is_zero() && next.as_millis() <= 120),
         "the next frame is in {next:?}"
     );
+    Ok(())
+}
+
+/// An agent asks only while a session's last word is that it waits for
+/// you, and works from the prompt on.
+fn agent_state_true(app: &App) -> Result<(), Broken> {
+    let mut last: HashMap<(&str, &str), &AgentEvent> = HashMap::new();
+    for event in app.agent_events() {
+        last.insert((&event.agent, &event.session), event);
+    }
+    // A session that said nothing for a day isn't shown.
+    let now = ae_history::now_unix();
+    last.retain(|_, event| now.saturating_sub(event.ts) <= ae_history::KEPT_FOR);
+    for (name, state) in app.agents_now() {
+        let of_agent = || last.values().filter(|event| event.agent == name);
+        let waits = |event: &&AgentEvent| {
+            event.event == AgentEventKind::Notification
+                && event.waits_for.as_deref() != Some(crate::hook::FINISHED_AND_IDLE)
+        };
+        ensure!(
+            AGENT_STATE_TRUE,
+            (state == AgentState::Asks) == of_agent().any(waits),
+            "{name} is {state:?}, after {:?}",
+            of_agent().collect::<Vec<_>>()
+        );
+        let asked = of_agent().any(|event| {
+            event.event == AgentEventKind::UserPromptSubmit && now.saturating_sub(event.ts) < 30
+        });
+        ensure!(
+            AGENT_STATE_TRUE,
+            !asked || state >= AgentState::Working,
+            "{name} is {state:?}, and was just asked something"
+        );
+    }
     Ok(())
 }
 
@@ -760,12 +797,18 @@ impl Writers {
     }
 }
 
+/// What you ask a session, the `number`th time you ask one.
+pub fn a_request(session: &str, number: impl std::fmt::Display) -> String {
+    format!("asked of {session}: {number}")
+}
+
 /// The history's files, read again only when they change.
 #[derive(Debug, Default)]
 pub struct HistoryWatch {
     seen: HashMap<PathBuf, (SystemTime, u64)>,
     /// The journal as last read.
     journal: String,
+    prompts: Vec<Prompt>,
     /// The files that have the clock's own time already.
     timed: HashSet<PathBuf>,
 }
@@ -801,7 +844,11 @@ impl HistoryWatch {
     }
 
     fn check(&mut self, history_dir: &Path, writers: &Writers) -> Result<(), Broken> {
-        self.check_journal(history_dir, writers)?;
+        // Both are asked.
+        let prompts = self.changed(&ae_history::prompts_path(history_dir));
+        if self.check_journal(history_dir, writers)? || prompts {
+            self.check_prompts(history_dir)?;
+        }
         let lines =
             |path: &Path| -> usize { fs::read_to_string(path).unwrap_or_default().lines().count() };
         let events = ae_history::agent_events_path(history_dir);
@@ -851,10 +898,54 @@ impl HistoryWatch {
         Ok(())
     }
 
-    fn check_journal(&mut self, history_dir: &Path, writers: &Writers) -> Result<(), Broken> {
+    /// Every prompt reads. An edit's request is one its own session got,
+    /// and what an edit could say before a pruning it still can.
+    fn check_prompts(&mut self, history_dir: &Path) -> Result<(), Broken> {
+        let path = ae_history::prompts_path(history_dir);
+        let lines = fs::read_to_string(path).unwrap_or_default().lines().count();
+        let prompts = ae_history::read_prompts(history_dir);
+        read_whole("the prompts", prompts, lines)?;
+        let now = ae_history::read_prompts(history_dir).unwrap();
+        // The history was deleted: nothing is left to compare with.
+        let before = match now.is_empty() {
+            true => Vec::new(),
+            false => std::mem::take(&mut self.prompts),
+        };
+        for line in self.journal.lines() {
+            let entry: JournalEntry = serde_json::from_str(line).expect("read just before");
+            let Author::Ai { session, .. } = &entry.author else {
+                continue;
+            };
+            ensure!(
+                REQUESTS_KEPT,
+                entry.command != ae_history::HOOK_EDIT || entry.tool_use.is_some(),
+                "an agent's edit doesn't say which call made it: {line}"
+            );
+            let requests = ae_history::requests_behind(&now, &entry);
+            for request in &requests {
+                let text = request.text.as_deref().unwrap_or_default();
+                ensure!(
+                    REQUESTS_KEPT,
+                    text.starts_with(&a_request(session, "")),
+                    "an edit by {session:?} answers {text:?}"
+                );
+            }
+            let could = ae_history::requests_behind(&before, &entry);
+            ensure!(
+                REQUESTS_KEPT,
+                could.iter().all(|request| requests.contains(request)),
+                "an edit answered {could:?}, and now {requests:?}"
+            );
+        }
+        self.prompts = now;
+        Ok(())
+    }
+
+    /// Whether it changed.
+    fn check_journal(&mut self, history_dir: &Path, writers: &Writers) -> Result<bool, Broken> {
         let path = ae_history::journal_path(history_dir);
         if !self.changed(&path) {
-            return Ok(());
+            return Ok(false);
         }
         let text = fs::read_to_string(&path)
             .map_err(|err| broken(HISTORY_READABLE, format!("the journal: {err}")))?;
@@ -873,7 +964,7 @@ impl HistoryWatch {
             }
         }
         self.journal = text;
-        Ok(())
+        Ok(true)
     }
 }
 

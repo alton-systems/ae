@@ -568,3 +568,36 @@ comes.
   save as yours.
 - **The hook takes the pending record last**, after the journal and the
   last save, so there is no moment with neither.
+
+## Amendment (2026-12-25, turns and requests)
+
+The hooks told of a turn's end and never of its beginning, and saw only
+the tools that edit: an agent that read for a minute looked idle, and one
+allowed to run a command went on "asking" until its next edit.
+`ae hooks install` now installs two more, and widens a third:
+
+| Hook | `ae hook` | Tells |
+| --- | --- | --- |
+| `UserPromptSubmit` | `user-prompt-submit` | the agent got a prompt: it is at work |
+| `PostToolUse`, of any tool | `post-tool-use` | it goes on |
+| `PostToolUseFailure` | `post-tool-use-failure` | the same, when the tool failed |
+
+- **What you ask is kept**, in `prompts.jsonl`: this changes what the
+  amendment of 2026-12-23 said of the hooks' input, for your words and not
+  for the agent's. It is a file apart from `agent_events.jsonl`, which
+  still holds nothing that was said and is dropped after a day.
+- **It never leaves the machine**: no git note (ADR 0023 §4) and no export
+  may read that file. `record_prompts = false` keeps the text out of it,
+  in your configuration only. With a `config.toml` that doesn't read, no
+  text is kept: a prompt lost is better than one kept against your word.
+- **An edit's link is in the journal**: `tool_use`, the call's id and its
+  turn, Claude Code's `prompt_id`. `requests_behind` goes from an entry to
+  what you asked. By the turn and not by the time: two sessions, or a
+  prompt sent during a turn, would mix.
+- **A turn the agent starts by itself** (something it left running ended)
+  comes through the same hook. Only how its prompt starts tells it from
+  yours; it is kept without the text, and leads to your last request.
+- **Known limit:** nothing says that you answered a permission. The event
+  after it is the tool's end.
+
+What each hook sends, and when, is in `docs/observacao.md`.

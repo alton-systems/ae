@@ -2,6 +2,7 @@
 //! `main::run` does with an event, done here with an [`Action`] and a
 //! clock that only the actions move.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -45,6 +46,14 @@ struct Begun {
     written: Instant,
 }
 
+/// What a session was asked.
+#[derive(Default)]
+struct Turn {
+    /// Its turn's id, while there is one and after.
+    id: Option<String>,
+    open: bool,
+}
+
 pub struct Desk {
     pub app: App,
     root: PathBuf,
@@ -56,6 +65,9 @@ pub struct Desk {
     /// same as with them.
     muted: bool,
     begun: Vec<Begun>,
+    turns: HashMap<String, Turn>,
+    /// How many prompts there were, for a text of its own each.
+    prompts: u32,
     /// How many edits the agents' hooks heard of, for a name of its own
     /// each.
     edits: u32,
@@ -98,6 +110,8 @@ impl Desk {
             terminal: Terminal::new(TestBackend::new(start.width, start.height)).unwrap(),
             muted,
             begun: Vec::new(),
+            turns: HashMap::new(),
+            prompts: 0,
             edits: 0,
             writes: 0,
             writers: Writers::default(),
@@ -334,6 +348,17 @@ impl Desk {
 
     fn agent(&mut self, session: &str, does: &AgentStep) {
         let nothing = serde_json::json!({});
+        let ends = matches!(
+            does,
+            AgentStep::Stop
+                | AgentStep::StopFailure
+                | AgentStep::Interrupt(_)
+                | AgentStep::SessionStart
+                | AgentStep::SessionEnd
+        );
+        if ends && let Some(turn) = self.turns.get_mut(session) {
+            turn.open = false;
+        }
         match does {
             AgentStep::SessionStart => {
                 self.hook("session-start", session, nothing);
@@ -342,6 +367,17 @@ impl Desk {
                 if ae_history::claim_daily_prune(&history_dir, ae_history::now_unix()).unwrap() {
                     ae_history::prune(&history_dir).unwrap();
                 }
+            }
+            AgentStep::Prompt => self.prompt(session, false),
+            AgentStep::PromptByItself => self.prompt(session, true),
+            AgentStep::Tool { failed } => {
+                let event = match failed {
+                    true => "post-tool-use-failure",
+                    false => "post-tool-use",
+                };
+                let id = self.edit_id();
+                let bash = serde_json::json!({ "tool_name": "Bash", "tool_use_id": id });
+                self.hook(event, session, bash);
             }
             AgentStep::Edit { file, text } => {
                 self.begin_edit(session, file, text);
@@ -380,6 +416,24 @@ impl Desk {
             }
             AgentStep::SessionEnd => self.hook("session-end", session, nothing),
         }
+    }
+
+    /// As Claude Code does: a prompt during a turn has that turn's id, and
+    /// one of its own starts another.
+    fn prompt(&mut self, session: &str, by_itself: bool) {
+        self.prompts += 1;
+        let number = self.prompts;
+        let turn = self.turns.entry(session.to_string()).or_default();
+        if !turn.open || by_itself {
+            turn.id = Some(format!("turn {number}"));
+            turn.open = true;
+        }
+        let text = match by_itself {
+            true => "<task-notification> done".to_string(),
+            false => invariants::a_request(session, number),
+        };
+        let prompt = serde_json::json!({ "prompt": text });
+        self.hook("user-prompt-submit", session, prompt);
     }
 
     /// How many edits have a record from before them.
@@ -439,7 +493,12 @@ impl Desk {
     }
 
     fn hook(&self, event: &str, session: &str, more: serde_json::Value) {
-        let mut payload = serde_json::json!({ "session_id": session, "cwd": self.project() });
+        let turn = self.turns.get(session).and_then(|turn| turn.id.clone());
+        let mut payload = serde_json::json!({
+            "session_id": session,
+            "cwd": self.project(),
+            "prompt_id": turn,
+        });
         let more = more.as_object().unwrap().clone();
         payload.as_object_mut().unwrap().extend(more);
         // A failure is only logged, as `hook::run` does; what it leaves

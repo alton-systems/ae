@@ -67,6 +67,10 @@ added behind the user's back): an explicit **`nas notes push`** and
 documented with the feature. Authorship leaves the machine only when
 the user asks.
 
+**What you asked an agent is never in a note**, nor in any other export
+(ADR 0009, amendment of 2026-12-25): ae keeps it in `prompts.jsonl`, for
+this machine only.
+
 ### 5. Layers sharing one presentation
 
 Authorship, review state, notes and — later — diagnostics are

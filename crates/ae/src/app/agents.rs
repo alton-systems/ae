@@ -18,7 +18,7 @@ use crate::notices::Notice;
 /// this long has finished.
 const FINISHED_AFTER: Duration = Duration::from_secs(30);
 
-/// With the hook, a session with no edit for this long, in seconds, may
+/// With the hook, a session with no event for this long, in seconds, may
 /// have died: it isn't said to be at work any more.
 const GONE_AFTER: u64 = 10 * 60;
 
@@ -29,7 +29,7 @@ const GONE_AFTER: u64 = 10 * 60;
 pub enum AgentState {
     /// A session is open, and nothing else is known.
     Idle,
-    /// It edited, and its turn isn't over.
+    /// It got a prompt or used a tool, and its turn isn't over.
     Working,
     /// Its last turn ended on an error.
     Stopped,
@@ -71,7 +71,10 @@ fn sessions(events: &[AgentEvent]) -> Vec<Session> {
         session.ts = event.ts;
         session.ended = event.event == AgentEventKind::SessionEnd;
         session.state = match event.event {
-            AgentEventKind::PreToolUse | AgentEventKind::PostToolUse => AgentState::Working,
+            AgentEventKind::UserPromptSubmit
+            | AgentEventKind::PreToolUse
+            | AgentEventKind::PostToolUse
+            | AgentEventKind::PostToolUseFailure => AgentState::Working,
             AgentEventKind::StopFailure => AgentState::Stopped,
             AgentEventKind::Notification => match event.waits_for.as_deref() {
                 Some(crate::hook::FINISHED_AND_IDLE) | None => session.state.once_over(),
@@ -106,9 +109,9 @@ pub(super) struct Agents {
     /// Whether the `Stop` hook was there at that reading.
     stop_tells: bool,
     stat: Option<(SystemTime, u64)>,
-    /// The last edit of each session still in a turn, and when ae saw
+    /// The last tool each session still in a turn used, and when ae saw
     /// it.
-    editing: HashMap<String, (Instant, AgentEvent)>,
+    active: HashMap<String, (Instant, AgentEvent)>,
     /// Up to when a session's edits were told without a `Stop`.
     told_until: HashMap<String, u64>,
     /// The last pruning of the history, which a session start does.
@@ -124,7 +127,7 @@ impl Default for Agents {
             sessions: Vec::new(),
             stop_tells: true,
             stat: None,
-            editing: HashMap::new(),
+            active: HashMap::new(),
             told_until: HashMap::new(),
             pruned: None,
             installed: crate::hooks_install::installed_events,
@@ -156,6 +159,19 @@ impl App {
     fn follow_sessions(&mut self) {
         self.agents.sessions = sessions(&self.agents.seen);
         self.agents.stop_tells = self.agents.sessions.is_empty() || self.stop_hook_is_installed();
+    }
+
+    #[cfg(test)]
+    pub(super) fn forget_agent_states(&mut self) {
+        for session in &mut self.agents.sessions {
+            session.state = AgentState::Idle;
+        }
+    }
+
+    /// The events ae has read.
+    #[cfg(test)]
+    pub(super) fn agent_events(&self) -> &[AgentEvent] {
+        &self.agents.seen
     }
 
     fn stop_hook_is_installed(&self) -> bool {
@@ -229,11 +245,13 @@ impl App {
         // It goes on, so it isn't stopped or waiting any more.
         self.notices.withdraw_alarm(&about);
         match event.event {
-            AgentEventKind::PostToolUse => {
-                self.agents.editing.insert(about, (now, event));
+            AgentEventKind::PostToolUse | AgentEventKind::PostToolUseFailure => {
+                self.agents.active.insert(about, (now, event));
                 return;
             }
-            AgentEventKind::SessionStart | AgentEventKind::PreToolUse => return,
+            AgentEventKind::SessionStart
+            | AgentEventKind::UserPromptSubmit
+            | AgentEventKind::PreToolUse => return,
             AgentEventKind::Notification => {
                 let text = tr!(self.catalog, "agent-waiting", "agent" => event.agent.as_str());
                 self.notify(Notice::alarm(event.agent, text).by_ai().about(about));
@@ -246,7 +264,7 @@ impl App {
         }
 
         // The turn is over: what the agent did is told as a whole.
-        self.agents.editing.remove(&about);
+        self.agents.active.remove(&about);
         self.notices.withdraw(notify::REVIEW);
         match event.event {
             AgentEventKind::Stop => {
@@ -338,11 +356,11 @@ impl App {
     }
 
     /// Without the `Stop` hook nobody says when a turn ends: a while
-    /// with no new edit does.
+    /// with no tool used does.
     fn tell_agents_gone_quiet(&mut self, history_dir: &Path, now: Instant) {
         let quiet: Vec<String> = self
             .agents
-            .editing
+            .active
             .iter()
             .filter(|(_, (since, _))| now.saturating_duration_since(*since) >= FINISHED_AFTER)
             .map(|(about, _)| about.clone())
@@ -352,7 +370,7 @@ impl App {
         }
         let stop_tells = self.stop_hook_is_installed();
         for about in quiet {
-            let Some((_, last_edit)) = self.agents.editing.remove(&about) else {
+            let Some((_, last)) = self.agents.active.remove(&about) else {
                 continue;
             };
             if stop_tells {
@@ -360,11 +378,11 @@ impl App {
             }
             self.notices.withdraw(notify::REVIEW);
             let closed = self.agents.seen.iter().rfind(|event| {
-                event.is_of(&last_edit) && event.event.closes_the_turn() && event.ts <= last_edit.ts
+                event.is_of(&last) && event.event.closes_the_turn() && event.ts <= last.ts
             });
             let since = closed.map_or(0, |event| event.ts);
-            self.notify_edits(history_dir, &last_edit, since);
-            self.agents.told_until.insert(about, last_edit.ts);
+            self.notify_edits(history_dir, &last, since);
+            self.agents.told_until.insert(about, last.ts);
         }
     }
 }
@@ -519,6 +537,27 @@ mod tests {
             (vec![], None),
             (vec![start], Some(Idle)),
             (vec![start, (1001, "a", PreToolUse, "")], Some(Working)),
+            (
+                vec![start, (1001, "a", UserPromptSubmit, "")],
+                Some(Working),
+            ),
+            (
+                vec![
+                    start,
+                    (1001, "a", UserPromptSubmit, ""),
+                    (1002, "a", Stop, ""),
+                ],
+                Some(Idle),
+            ),
+            // You allowed a command, and it ended or failed.
+            (
+                vec![
+                    start,
+                    (1001, "a", Notification, "permission_prompt"),
+                    (1002, "a", PostToolUseFailure, ""),
+                ],
+                Some(Working),
+            ),
             (vec![start, edit], Some(Working)),
             (vec![start, edit, (1002, "a", Stop, "")], Some(Idle)),
             (vec![start, edit, (1002, "a", Interrupt, "")], Some(Idle)),
@@ -699,6 +738,30 @@ mod tests {
         }
     }
 
+    /// What a permission is asked for is often no edit.
+    #[test]
+    fn a_command_you_allowed_answers_the_alarm_too() {
+        let mut desk = Desk::new();
+        let asks = serde_json::json!({ "notification_type": "permission_prompt" });
+        for event in ["post-tool-use", "post-tool-use-failure"] {
+            desk.hook("notification", "s", asks.clone());
+            assert_eq!(desk.shown(), [alarm("claude-code is waiting for you")]);
+            assert_eq!(desk.app.agents_now(), [("claude-code", AgentState::Asks)]);
+            let bash = serde_json::json!({
+                "tool_name": "Bash",
+                "tool_use_id": "t",
+                "tool_input": { "command": "SECRET" },
+            });
+            desk.hook(event, "s", bash);
+            assert_eq!(desk.shown(), [], "{event}");
+            assert_eq!(
+                desk.app.agents_now(),
+                [("claude-code", AgentState::Working)]
+            );
+        }
+        assert!(!ae_history::journal_path(&desk.history()).exists());
+    }
+
     #[test]
     fn an_interrupted_turn_is_silent_and_its_edits_arent_the_next_ones() {
         let mut desk = Desk::new();
@@ -777,11 +840,13 @@ mod tests {
     }
 
     #[test]
-    fn nothing_that_was_said_is_ever_kept() {
+    fn nothing_that_was_said_is_ever_in_the_events() {
         let desk = Desk::new();
         for event in ["session-start", "stop", "interrupt", "session-end"] {
             desk.plain_hook(event, "s");
         }
+        let prompt = serde_json::json!({ "prompt": "SECRET" });
+        desk.hook("user-prompt-submit", "s", prompt);
         desk.edits("s", "SECRET.txt", "SECRET");
         let waiting = serde_json::json!({ "notification_type": "idle_prompt" });
         desk.hook("notification", "s", waiting);
@@ -793,7 +858,7 @@ mod tests {
         );
         desk.hook("interrupt", "s", serde_json::json!({ "source": sentence }));
         let kept = std::fs::read_to_string(ae_history::agent_events_path(&desk.history())).unwrap();
-        assert_eq!(kept.lines().count(), 9);
+        assert_eq!(kept.lines().count(), 10);
         assert!(!kept.contains("SECRET"), "{kept}");
     }
 

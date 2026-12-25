@@ -41,6 +41,7 @@ mod originals;
 mod path;
 mod permissions;
 mod project;
+mod prompts;
 mod pruning;
 mod restore;
 mod review;
@@ -91,6 +92,7 @@ pub use permissions::{
     record_decision as record_permission_decision,
 };
 pub use project::{ProjectId, delete_project_history, state_home};
+pub use prompts::{Prompt, ToolUse, append_prompt, prompts_path, read_prompts, requests_behind};
 pub use pruning::{LastPrune, claim_daily_prune, last_prune, prune};
 pub use restore::{RestoreFailure, RestoreReport, RestoreTarget, restore};
 pub use review::{

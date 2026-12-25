@@ -20,7 +20,7 @@ pub use config::{AutoSwitch, Config};
 pub use error::{
     ConfigError, ConfigErrorKind, OptionProblem, WindowRuleProblem, format_errors_for_log,
 };
-pub use loader::{Loaded, load};
+pub use loader::{Loaded, load, records_prompts};
 pub use paths::{config_home, project_config_path, user_config_dir};
 pub use theme::{RESERVED_STATE_COLORS, STATE_SCOPES, Style, Theme};
 pub use window_rules::{

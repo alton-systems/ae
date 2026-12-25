@@ -768,6 +768,29 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            AGENT_STATE_TRUE,
+            Box::new(|desk| {
+                let session = "one".into();
+                let does = action::AgentStep::Notification;
+                desk.step(&Action::Agent { session, does }).unwrap();
+                desk.step(&Action::Wait(4_000)).unwrap();
+                desk.app.forget_agent_states();
+            }),
+        ),
+        (
+            REQUESTS_KEPT,
+            Box::new(|desk| {
+                let session = "one".into();
+                let does = action::AgentStep::Prompt;
+                desk.step(&Action::Agent { session, does }).unwrap();
+                works(desk);
+                // Another prompt where the first was.
+                let path = ae_history::prompts_path(&desk.history_dir());
+                let kept = fs::read_to_string(&path).unwrap();
+                fs::write(path, kept.replace("asked", "never asked")).unwrap();
+            }),
+        ),
+        (
             MESSAGE_KIND_TRUE,
             Box::new(|desk| {
                 desk.app.say(crate::app::Said::Done, "Done.");
@@ -860,6 +883,7 @@ fn an_edit_by(session: &str) -> ae_history::JournalEntry {
         inserted: "agent two wrote <1>".into(),
         evidence: ae_history::Evidence::Confirmed,
         group: None,
+        tool_use: None,
     }
 }
 

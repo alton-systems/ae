@@ -79,12 +79,13 @@ de qualquer valor ser aplicado:
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether notifications also go to the desktop while the terminal is out of focus. `"auto"`: when ae runs in Kitty. See "Desktop notifications" below. |
 | `modeline_arrow` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether the modeline's blocks end in an arrow (docs/fossa.md, "The modeline"). The arrows are the Powerline glyphs U+E0B0 and U+E0B2, which the font must have, or the terminal draw. `"auto"`: in Kitty, which draws them itself (`KITTY_WINDOW_ID` is set, or `TERM` is `xterm-kitty`). Off, the same blocks have straight edges. |
 | `spinner` | boolean | `true` | no | Whether the modeline's sign of an agent at work moves, about eight times a second. Off, or with the terminal out of focus, it stands still (`⣿`). |
+| `record_prompts` | boolean | `true` | no | Whether ae keeps the text of what you ask an agent, in the project's local history, so that a hunk can say which request made it (docs/observacao.md, "`prompts.jsonl`"). Off, it keeps only that there was a request, and when. It counts from the next prompt, with no need to open anything again; what was kept before stays. While `config.toml` has an error, no text is kept: it may say `false`. |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | no | The size a floating window opens with, the scratchpad's (`# s`, crates/zigen/SPEC.md §5.8) or a rule's `float`, in percent of the windows' area. `# +` and `# -` resize one that is open; a new value here is for the next to open |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows`, `start_screen`, `scratch_at_start`,
 `notification_seconds`, `notification_allow`, `desktop_notifications`,
-`modeline_arrow`, `spinner`,
+`modeline_arrow`, `spinner`, `record_prompts`,
 `scratchpad_width`, `scratchpad_height` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.

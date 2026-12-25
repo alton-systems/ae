@@ -20,7 +20,8 @@ use serde_json::{Map, Value};
 /// The events `docs/observacao.md` installs, always together: without
 /// the pre/post pair every edit silently falls to "unknown" (ADR 0009
 /// §5), and without the others nobody tells that a turn or a session
-/// ended (the same ADR, amendment of 2026-12-23).
+/// ended (the same ADR, amendment of 2026-12-23), or began and goes on
+/// (amendment of 2026-12-25).
 struct EventSpec {
     /// O nome do evento na chave de `hooks` do Claude Code.
     name: &'static str,
@@ -37,10 +38,15 @@ const WATCHED_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit";
 const WAITING_MATCHER: &str =
     "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
 
-const EVENTS: [EventSpec; 8] = [
+const EVENTS: [EventSpec; 10] = [
     EventSpec {
         name: "SessionStart",
         suffix: "session-start",
+        matcher: None,
+    },
+    EventSpec {
+        name: "UserPromptSubmit",
+        suffix: "user-prompt-submit",
         matcher: None,
     },
     EventSpec {
@@ -51,7 +57,13 @@ const EVENTS: [EventSpec; 8] = [
     EventSpec {
         name: "PostToolUse",
         suffix: "post-tool-use",
-        matcher: Some(WATCHED_MATCHER),
+        // Any tool: it says that the agent went on.
+        matcher: None,
+    },
+    EventSpec {
+        name: "PostToolUseFailure",
+        suffix: "post-tool-use-failure",
+        matcher: None,
     },
     EventSpec {
         name: "Stop",
@@ -495,12 +507,28 @@ fn apply_install(
             let group_obj = group.as_object_mut().ok_or_else(
                 || tr!(catalog, "hooks-error-group-not-object", "event" => spec.name),
             )?;
+            let group_matcher = group_obj
+                .get("matcher")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             let Some(hook_list) = group_obj.get_mut("hooks") else {
                 continue;
             };
             let hook_list = hook_list.as_array_mut().ok_or_else(
                 || tr!(catalog, "hooks-error-group-hooks-not-array", "event" => spec.name),
             )?;
+            // The matcher is the whole group's: with another tool's hook
+            // in it, ae's leaves for a group of its own instead.
+            let matcher = group_matcher.as_deref();
+            let is_shared = hook_list
+                .iter()
+                .any(|hook| !hook_command_matches(hook, spec.suffix));
+            if matcher != spec.matcher && is_shared {
+                let before = hook_list.len();
+                hook_list.retain(|hook| !hook_command_matches(hook, spec.suffix));
+                changed |= hook_list.len() != before;
+                continue;
+            }
             let mut found_in_group = false;
             for hook in hook_list.iter_mut() {
                 if !hook_command_matches(hook, spec.suffix) {
@@ -522,8 +550,7 @@ fn apply_install(
             // Só corrige o `matcher` de um grupo que já tem uma
             // entrada do ae (acima) — nunca de um grupo de outra
             // ferramenta, mesmo que compartilhe o mesmo evento.
-            let current_matcher = group_obj.get("matcher").and_then(Value::as_str);
-            if current_matcher != spec.matcher {
+            if group_matcher.as_deref() != spec.matcher {
                 match spec.matcher {
                     Some(matcher) => {
                         group_obj.insert("matcher".to_string(), Value::String(matcher.to_string()));
@@ -1332,6 +1359,35 @@ mod tests {
         uninstall_at(&test_catalog(), &path, true).unwrap();
         assert!(installed().is_empty());
         assert!(!lacks_newer_events(&installed()), "never installed");
+    }
+
+    /// Before 2026-12-25 `PostToolUse` was only for the tools that edit.
+    #[test]
+    fn a_wider_matcher_is_never_given_to_another_tools_hook() {
+        let command = |command: &str| serde_json::json!({"type": "command", "command": command});
+        let ae = command("'/bin/ae' hook post-tool-use");
+        let format = command("format");
+        let install = |hooks: Value| {
+            let group = serde_json::json!({"matcher": WATCHED_MATCHER, "hooks": hooks});
+            let settings = serde_json::json!({"hooks": {"PostToolUse": [group]}});
+            let Value::Object(mut root) = settings else {
+                unreachable!();
+            };
+            assert!(apply_install(&test_catalog(), &mut root, "/bin/ae").unwrap());
+            let once = root.clone();
+            assert!(!apply_install(&test_catalog(), &mut root, "/bin/ae").unwrap());
+            assert_eq!(root, once);
+            root["hooks"]["PostToolUse"].clone()
+        };
+        let own = serde_json::json!({"hooks": [ae.clone()]});
+        assert_eq!(
+            install(serde_json::json!([ae.clone()])),
+            serde_json::json!([own])
+        );
+        assert_eq!(
+            install(serde_json::json!([format.clone(), ae])),
+            serde_json::json!([{"matcher": WATCHED_MATCHER, "hooks": [format]}, own])
+        );
     }
 
     #[test]

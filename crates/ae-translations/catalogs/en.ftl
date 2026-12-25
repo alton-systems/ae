@@ -973,7 +973,7 @@ agent-stopped-on-error = { $agent } stopped: { $error }
 agent-stopped-by = { $agent } was stopped by { $who }
 agent-stopped-by-session = another session
 agent-stopped-by-hook = a hook
-hooks-newer-events = ae can tell when claude-code finishes, stops or waits for you: run ae hooks install
+hooks-newer-events = ae can tell when claude-code starts, finishes, stops or waits for you: run ae hooks install
 # The kinds of error Claude Code tells (StopFailure's "error").
 agent-error-rate-limit = rate limit
 agent-error-authentication-failed = authentication failed

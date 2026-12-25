@@ -48,11 +48,17 @@ corrige — só nesse grupo, nunca no de outra ferramenta, mesmo que
 compartilhe o mesmo evento. Um JSON já inválido no arquivo nunca é
 tocado — o comando explica o erro e sai com código diferente de zero.
 
-Installed before 2026-12-23, only `SessionStart`, `PreToolUse` and
-`PostToolUse` are there: run `ae hooks install` again to add the others.
-ae says so once per project, and `ae hooks status` lists what is
-missing. Until then ae takes 30 seconds without a new edit for the end
-of a turn, and can't tell when the agent stops on an error or waits.
+Hooks installed before 2026-12-25 lack `UserPromptSubmit` and
+`PostToolUseFailure`, and their `PostToolUse` sees only the tools that
+edit: run `ae hooks install` again. ae says so once per project, and `ae
+hooks status` lists what is missing. Until then an agent is at work only
+from its first edit, and no request is kept. Those from before 2026-12-23
+have only `SessionStart`, `PreToolUse` and `PostToolUse`: ae also takes 30
+seconds without a new edit for the end of a turn, and can't tell when the
+agent stops on an error or waits.
+
+If ae's `PostToolUse` shares its group with another tool's hook, `install`
+moves ae's to a group of its own: the other one keeps its matcher.
 
 Entries that still call `nas hook`, from before the editor was renamed
 (`docs/decisions/0024-the-name.md`), show as outdated in `status`.
@@ -110,6 +116,13 @@ E grave os eventos **juntos** em `.claude/settings.local.json`
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook user-prompt-submit" }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
@@ -120,9 +133,15 @@ E grave os eventos **juntos** em `.claude/settings.local.json`
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           { "type": "command", "command": "/caminho/para/ae hook post-tool-use" }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook post-tool-use-failure" }
         ]
       }
     ],
@@ -195,6 +214,13 @@ desta etapa.
   essa prova (ADR 0009 §4). `NotebookEdit` manda o arquivo em
   `tool_input.notebook_path`, não `tool_input.file_path` como as
   outras três — o hook aceita os dois nomes.
+  `PostToolUse` runs after every other tool too, and then only tells that
+  the agent went on.
+- **`UserPromptSubmit`**: the agent got a prompt and is at work. What you
+  asked is kept in `prompts.jsonl`, below. It prints nothing, ever:
+  Claude Code would add it to your prompt.
+- **`PostToolUseFailure`**: a tool failed, a command that exits with an
+  error for example. Claude Code sends this one instead of `PostToolUse`.
 - **`Stop`**: the turn ended. If it edited files, ae notifies: "4 files
   changed, 6 hunks · @ h", with the hunks of those files still to
   review.
@@ -234,7 +260,7 @@ project's history folder: when, which agent, which session, which event,
 for an error its kind (`rate_limit`), for an interruption who made
 it (`user`, `session` or `system`), and for a notification which one it
 was (`permission_prompt`). **Nothing that was said is
-kept**: no message, no error details, no text of the agent's. ae reads
+in it**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
 `SessionStart` drops what is older than a day.
 
@@ -243,24 +269,81 @@ the file every 3 seconds, and tells only what came after it opened.
 The modeline (docs/fossa.md) shows each agent with a session open in this
 project, and its state comes from these events alone:
 
-- **at work**: from the first edit of a turn until `Stop`,
-  `StopFailure`, `Interrupt`, `Notification` or `SessionEnd`. No event
-  says that a turn began, and the hooks only see the tools that edit:
-  while the agent reads, thinks or runs a command before its first edit,
-  its name is quiet, as when idle. A turn whose session died without
-  saying so is given up after 10 minutes with no edit, or after 30
-  seconds if the `Stop` hook isn't installed.
+- **at work**: from your prompt until `Stop`, `StopFailure`, `Interrupt`,
+  `Notification` or `SessionEnd`. A turn whose session died without
+  saying so is given up after 10 minutes with no event, or after 30
+  seconds if the `Stop` hook isn't installed. One command that takes
+  longer than 10 minutes looks the same, until it ends.
 - **asks**: from a `Notification` until the session's next event.
   `idle_prompt` doesn't count: the agent finished, and nothing holds it.
-  Once you allow something that isn't an edit, a command for example,
-  nothing tells ae before the next edit or the end of the turn, so it
-  still says that the agent asks.
+  Claude Code sends it about 6 seconds after it asks, and nothing when
+  you answer. Allow a command, and the next event is that the command
+  **ended**: while a long one runs, ae still says that the agent asks.
+  Refuse it, and `Interrupt` comes at once. When several tools run at the
+  same time, the first to end takes "asks" away, even if another is still
+  waiting for you: no event says which tool a question is about.
 - **stopped on an error**: from `StopFailure` until the session goes on.
   If the session ends there, until the agent's next one starts.
 - **idle**: a session open, and nothing else known.
 
 Several sessions of an agent are one name, with the state that most
 needs you. A session with no event for 24 hours isn't shown.
+
+## `prompts.jsonl`
+
+What you ask an agent, one line per prompt, in the project's history
+folder (`~/.local/state/ae/`), readable only by you: when, which agent and
+session, the turn (Claude Code's `prompt_id`), the text, and where the
+agent's own transcript of the session is. Each edit in the journal has the
+turn it was made in and the call of the tool that made it
+(`tool_use_id`), so a hunk can say which request it came from. Nothing in
+ae shows it yet.
+
+**It never leaves the machine.** It isn't part of any export, nor of the
+git notes planned in `docs/decisions/0023-authorship-beyond-the-commit.md`,
+whatever they come to have.
+
+- `record_prompts = false` in your `config.toml` (docs/config.md) keeps the
+  line and not the text. A project's `.ae/config.toml` can't change it.
+- A prompt you send while the agent works joins the turn it is in. An edit
+  answers the ones its turn had by then.
+- Claude Code also sends itself prompts, when a command or an agent it left
+  running ends. Those are kept without the text, which isn't yours, and
+  the edits of that turn answer your last request.
+- Pruning drops the prompts from before the oldest checkpoint that no edit
+  still in the journal answers. Deleting the project's history deletes
+  them all.
+- An agent's edit you undo and redo in ae is still the agent's, and no
+  longer says which request it came from.
+
+## What Claude Code sends
+
+Looked at in Claude Code 2.1.358, on 2026-12-25, with a hook on every event
+that wrote down what it got. All of them have `session_id`,
+`transcript_path`, `cwd` and `hook_event_name`.
+
+| Hook | When | Also has |
+|---|---|---|
+| `SessionStart` | it opens | `source`; no `prompt_id` |
+| `UserPromptSubmit` | at `Enter`, before the model gets it | `prompt_id`, `prompt`, `permission_mode` |
+| `PreToolUse` | before the permission is asked | `prompt_id`, `tool_name`, `tool_input`, `tool_use_id` |
+| `PermissionRequest` | at once, with the question (ae doesn't use it) | `prompt_id`, `tool_name`, `tool_input`; no `tool_use_id` |
+| `Notification` | about 6 s after the question | `prompt_id`, `notification_type`, `message`; not which tool |
+| `PostToolUse` | the tool ended | as `PreToolUse`, with `tool_response`, `duration_ms` |
+| `PostToolUseFailure` | it ended with an error; no `PostToolUse` then | as `PreToolUse`, with `error`, `is_interrupt`, `duration_ms` |
+| `Interrupt` | at `Esc`, or a permission refused with it | `prompt_id`, `source`, `reason` (`stop`, `permission_denied`) |
+| `Stop` | the turn ended | `prompt_id`, `last_assistant_message` |
+| `SessionEnd` | it closes | `prompt_id`, `reason` |
+
+- `prompt_id` is the turn's: the same in all its events, in those of the
+  agents it starts (which have an `agent_id` too), and in a prompt sent
+  while it works.
+- A slash command comes as you typed it (`/fruit bye`), not expanded.
+- A command you run yourself with `!` ends in a `Stop` whose `prompt_id` no
+  `UserPromptSubmit` had.
+- When something left running in the background ends, a
+  `UserPromptSubmit` comes with a new `prompt_id` and a `prompt` that
+  starts with `<task-notification>`. No field says that it isn't yours.
 
 ## Chave de histórico: caminho canônico
 
@@ -322,7 +405,7 @@ aberta.
 
 1. Com `ae` já compilado (`cargo build --release`), rode
    `ae hooks install --yes` num projeto de teste — confira que
-   `ae hooks status` mostra os três eventos com "caminho confere" e
+   `ae hooks status` mostra todos os eventos com "caminho confere" e
    "binário existe".
 2. Abra uma sessão do Claude Code nesse projeto e peça para ele editar
    (ou criar) um arquivo de texto qualquer — qualquer pedido que use
