@@ -10,6 +10,9 @@ pub type Rgb = (u8, u8, u8);
 pub const BG: Rgb = (0x0A, 0x0F, 0x14);
 /// Boxes, the modeline, notifications.
 pub const PANEL: Rgb = (0x0F, 0x14, 0x19);
+/// The modeline's segments, on [`PANEL`]. Not under [`DIM`] or
+/// [`ERROR`]: neither is readable on it.
+pub const CHIP: Rgb = (0x1A, 0x22, 0x29);
 /// An idle border.
 pub const LINE: Rgb = (0x26, 0x32, 0x3C);
 pub const FG: Rgb = (0xD6, 0xE4, 0xEA);
@@ -89,6 +92,29 @@ mod tests {
             }
         }
         assert!(contrast(BG, SELECTED) >= 4.5, "the ink on the chosen item");
+    }
+
+    #[test]
+    fn what_the_modeline_draws_on_a_chip_is_readable() {
+        for (name, colour) in [
+            ("fg", FG),
+            ("muted", MUTED),
+            ("accent", ACCENT),
+            ("agent", AGENT),
+            ("other", OTHER),
+            ("live", LIVE),
+            ("attention", ATTENTION),
+        ] {
+            let ratio = contrast(colour, CHIP);
+            assert!(ratio >= 4.5, "{name} on chip: {ratio:.2}");
+        }
+        for (name, block) in [("agent", AGENT), ("error", ERROR), ("accent", ACCENT)] {
+            let ratio = contrast(BG, block);
+            assert!(ratio >= 4.5, "the ink on {name}: {ratio:.2}");
+        }
+        // Why an idle agent is muted and a stopped one is a block.
+        assert!(contrast(DIM, CHIP) < 4.5);
+        assert!(contrast(ERROR, CHIP) < 4.5);
     }
 
     #[test]

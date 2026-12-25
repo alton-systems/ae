@@ -45,7 +45,9 @@ pub const RESERVED_STATE_COLORS: [Rgb; 5] = [
 /// `ui.list*`, `ui.cursor` and `ui.backdrop` are the floating box the
 /// lists open in (crates/zigen/SPEC.md §5.15). [`STATE_SCOPES`] show a
 /// state, so they are where the reserved colours belong. `ui.author.*`
-/// say who wrote something (docs/ponto.md).
+/// say who wrote something, and `ui.modeline*` are the line under each
+/// window (docs/ponto.md). `ui.label` is a hint's words, and whatever
+/// stands beside what matters.
 const SCOPE_KEYS: &[&str] = &[
     "text",
     "comment",
@@ -74,6 +76,14 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.list.dim",
     "ui.list.key",
     "ui.list.selected",
+    "ui.label",
+    "ui.modeline",
+    "ui.modeline.inactive",
+    "ui.modeline.mode",
+    "ui.modeline.chip",
+    "ui.modeline.agent",
+    "ui.modeline.error",
+    "ui.state.ok",
     "ui.state.ai",
     "ui.state.error",
     "ui.state.attention",
@@ -99,6 +109,9 @@ const RENAMED_SCOPES: &[(&str, &str)] = &[("ui.state.alarm", "ui.state.error")];
 /// there is what it is for, and doesn't warn.
 pub const STATE_SCOPES: &[&str] = &[
     "ui.replace.new",
+    "ui.modeline.agent",
+    "ui.modeline.error",
+    "ui.state.ok",
     "ui.state.ai",
     "ui.state.error",
     "ui.state.attention",
@@ -228,6 +241,46 @@ bold = true
 ["ui.list.selected"]
 fg = "#0A0F14"
 bg = "#F5C26B"
+
+# muted
+["ui.label"]
+fg = "#8A9BA6"
+
+# fg on panel
+["ui.modeline"]
+fg = "#D6E4EA"
+bg = "#0F1419"
+
+# dim on panel
+["ui.modeline.inactive"]
+fg = "#71808B"
+bg = "#0F1419"
+
+# bg on accent
+["ui.modeline.mode"]
+fg = "#0A0F14"
+bg = "#2DD4BF"
+bold = true
+
+# chip: only the background, each thing on it has its own colour
+["ui.modeline.chip"]
+bg = "#1A2229"
+
+# bg on agent: it asks for permission
+["ui.modeline.agent"]
+fg = "#0A0F14"
+bg = "#D49A4A"
+bold = true
+
+# bg on error: it stopped on an error
+["ui.modeline.error"]
+fg = "#0A0F14"
+bg = "#EF4444"
+bold = true
+
+# live
+["ui.state.ok"]
+fg = "#86EFAC"
 
 # agent
 ["ui.state.ai"]
@@ -574,6 +627,7 @@ mod tests {
         let roles = [
             ponto::BG,
             ponto::PANEL,
+            ponto::CHIP,
             ponto::LINE,
             ponto::FG,
             ponto::MUTED,
