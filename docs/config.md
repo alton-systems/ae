@@ -70,18 +70,21 @@ de qualquer valor ser aplicado:
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `/ -` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
-| `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). A barra escura da linha de status inativa (sempre presente, reversa só na ativa) não depende desta opção — desligada, ela é o único sinal que sobra. |
+| `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). The modeline doesn't depend on it: only the active window's has the mode's block (docs/ponto.md, "The modeline"). |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
 | `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, floating, in the scratchpad, in the active window. See "Window rules" below. |
 | `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. Either way `>scratch` shows it in the scratchpad, by the built-in rule. |
 | `notification_seconds` | integer, 1 to 60 | `5` | no | How long an info notification stays on the screen, in seconds (an alarm stays until you see it) |
 | `notification_allow` | list of strings | `[]` | no | The sources whose notifications get through `do-not-disturb` (alias `dnd`), as their title shows them: `["claude-code", "disk"]` |
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether notifications also go to the desktop while the terminal is out of focus. `"auto"`: when ae runs in Kitty. See "Desktop notifications" below. |
+| `modeline_arrow` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether the modeline's blocks end in an arrow (docs/ponto.md, "The modeline"). The arrows are the Powerline glyphs U+E0B0 and U+E0B2, which the font must have, or the terminal draw. `"auto"`: in Kitty, which draws them itself (`KITTY_WINDOW_ID` is set, or `TERM` is `xterm-kitty`). Off, the same blocks have straight edges. |
+| `spinner` | boolean | `true` | no | Whether the modeline's sign of an agent at work moves, about eight times a second. Off, or with the terminal out of focus, it stands still (`⣿`). |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | no | The size a floating window opens with, the scratchpad's (`# s`, crates/zigen/SPEC.md §5.8) or a rule's `float`, in percent of the windows' area. `# +` and `# -` resize one that is open; a new value here is for the next to open |
 
 `keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
 `dim_inactive_windows`, `start_screen`, `scratch_at_start`,
 `notification_seconds`, `notification_allow`, `desktop_notifications`,
+`modeline_arrow`, `spinner`,
 `scratchpad_width`, `scratchpad_height` e `[[window_rule]]` não valem em
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
@@ -504,10 +507,17 @@ colour means is in [ponto.md](ponto.md).
 | `"ui.selection"` | `bg = "#23384A"` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
 | `"ui.selection.secondary"` | `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
 | `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
-| `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched |
+| `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched. In the echo line, the `>` and a pending prefix; in the modeline, the `+` |
 | `"ui.cursor.line"` | `fg = "#26323C"` | The background of the cursor's line. `fg` is drawn faint; a `bg` is drawn as it is, and `fg = "none"` turns it off |
 | `"ui.margin"` | `fg = "#71808B"` | The line numbers, an external change's `┆`, and the time in the line's label |
 | `"ui.margin.current"` | `fg = "#D6E4EA"`, `bold` | The number of the cursor's line |
+| `"ui.label"` | `fg = "#8A9BA6"` | What a key does and a prompt's label, in the echo line; the branch, an idle agent and the position in the modeline |
+| `"ui.modeline"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The active window's modeline (docs/ponto.md), and the file's name on it |
+| `"ui.modeline.inactive"` | `fg = "#71808B"`, `bg = "#0F1419"` | Any other window's |
+| `"ui.modeline.mode"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"`, `bold` | The mode's block |
+| `"ui.modeline.chip"` | `bg = "#1A2229"` | The background of the segments |
+| `"ui.modeline.agent"` | `fg = "#0A0F14"`, `bg = "#D49A4A"` | The block of an agent that asks for permission |
+| `"ui.modeline.error"` | `fg = "#0A0F14"`, `bg = "#EF4444"` | The block of an agent that stopped on an error |
 | `"ui.backdrop"` | `fg = "#26323C"` | The text behind an open list (its characters stay, in this style alone) |
 | `"ui.list"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The box of the lists, the notifications and the floating windows: its text and its background |
 | `"ui.list.border"` | `fg = "#26323C"` | The box's lines, a preview's rules, the filter's placeholder |
@@ -515,9 +525,10 @@ colour means is in [ponto.md](ponto.md).
 | `"ui.list.dim"` | `fg = "#71808B"` | The count, a command's area, a checkpoint's time, what each key does |
 | `"ui.list.key"` | `fg = "#D6E4EA"`, `bold` | Keys: a command's on the right, the list's own on its last line, those of the hints in the echo area |
 | `"ui.list.selected"` | `fg = "#0A0F14"`, `bg = "#F5C26B"` | The selected row |
-| `"ui.state.ai"` | `fg = "#D49A4A"` | A state of the AI's. Nothing shows one yet: who wrote something is `ui.author.agent` |
-| `"ui.state.error"` | `fg = "#EF4444"` | An error, a destructive command, a question about a list. Its old name, `ui.state.alarm`, still works |
-| `"ui.state.attention"` | `fg = "#A78BFA"` | Something that needs you and isn't an error: a search with no match |
+| `"ui.state.ai"` | `fg = "#D49A4A"` | A state of the AI's: an agent at work in the modeline, one that waits for you in the echo line. Who wrote something is `ui.author.agent` |
+| `"ui.state.ok"` | `fg = "#86EFAC"` | The `✓` of what was done |
+| `"ui.state.error"` | `fg = "#EF4444"` | An error and its `✗`, a destructive command, a question about a list. Its old name, `ui.state.alarm`, still works |
+| `"ui.state.attention"` | `fg = "#A78BFA"` | Something that needs you and isn't an error: a search with no match, `dnd` in the modeline |
 | `"ui.diff.added"` | `fg = "#86EFAC"` | An added line, in the review and in a preview |
 | `"ui.diff.ai"` | `fg = "#D49A4A"` | A line the AI added, in a preview |
 | `"ui.diff.removed"` | `fg = "#EF4444"` | A removed line, in the review and in a preview |

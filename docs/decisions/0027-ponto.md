@@ -121,3 +121,37 @@ docs/ponto.md. What was decided to build them:
   stays on that hunk, or on the next if it is gone.
 - **Left out for lack of data:** the request behind a hunk, and another
   person as an author.
+
+## Amendment (2026-12-24): stage 3
+
+What the modeline and the echo line look like is in docs/ponto.md. What
+was decided to build them:
+
+- **A new role, `chip`** (`#1a2229`): the background of the modeline's
+  segments, a step above `panel`. `dim` and `error` aren't readable on it
+  (3.96 and 4.28), so a quiet name there is in `muted`, and an agent that
+  stopped on an error is a block of `error` with dark ink, not red text.
+  The console theme has no chip (`"none"`).
+- **The mode is a word**, VISUAL, INSERT, REVIEW or SEQ, from the
+  translation catalogs, and its first letter in a narrow window. ae has no
+  "normal" mode, and never says so.
+- **`●` is only for hunks to review.** An agent's state is said by its
+  colour, a spinner or a block with a word, never by a `●`; and the `●` is
+  never inside an agent's block. (An agent's notification still has one
+  until stage 5.)
+- **The count is the margin's**: the hunks since the review's checkpoint
+  that aren't accepted and aren't only yours, in every file of the
+  project, open or not. A closed file is read again only when it, the
+  journal or the review changed.
+- **An agent's state is only what its hooks said.** They say when a turn
+  ends, not when it begins, so an agent is "at work" from its first edit;
+  before that its name is quiet. For telling a request for permission from
+  "finished, and waiting", the events keep the notification's type.
+- **Do not disturb is the word `dnd`**, with how many alarms it holds, in
+  `attention`, and not the `◐` of ADR 0026.
+- **The branch is read from the files in `.git`**, like the rest of
+  `last_commit.rs` that needs no `git`.
+- **A message says what it is**: done, an error, or neither. That is new
+  data in ae, not a guess from the text, and draws the `✓` and the `✗`.
+- **A block's ends are Powerline glyphs only where they are sure to be
+  drawn**: Kitty draws them itself; elsewhere they are an option.

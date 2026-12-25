@@ -119,7 +119,8 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    barra de status, nunca na própria barra.
 
    A barra de status mostra só o estado **persistente** (estado
-   modal, nome do buffer, `[+]`, posição do cursor) e nunca é
+   modal, nome do buffer, `+`, os agentes, o que há a revisar, posição do
+   cursor: docs/ponto.md, "The modeline") e nunca é
    substituída por nada — mensagens, prompts (buscar, abrir arquivo,
    ir para linha, nome do checkpoint, restaurar,
    confirmações) e a dica de tecla pendente são todos **passageiros**,
@@ -131,10 +132,13 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    histórico de mensagens consultável (como o `*Messages*` do Emacs).
 
    A dica em si segue o estilo *which-key*: cabendo numa linha só
-   (`rótulo  »  tecla descrição  ·  tecla descrição  ...`), é só isso;
-   quando não cabe, a echo area **cresce temporariamente** — o rótulo
-   isolado na primeira linha, as opções em colunas nas seguintes, sem
+   (`@  h revisar…  n novo checkpoint  …`, the keys so far and then each
+   option, with `esc cancela` at the right end), é só isso;
+   quando não cabe, a echo area **cresce temporariamente** — as teclas e o
+   rótulo na primeira linha, as opções em colunas nas seguintes, sem
    cortar nenhuma — e volta a uma linha só na tecla seguinte (ou Esc).
+   A destructive option comes last, in the colour of an error. What each
+   symbol and colour says is in docs/ponto.md, "The echo line".
 
    Keys read one way wherever ae shows them (the hints, the lists'
    rows and footers, the answers of `?`, the start screen): lowercase
@@ -275,7 +279,7 @@ and changes nothing. `U` and `! U` are one change in the authored
 history each, whatever they cross; a redo is recorded with the author of
 the edit it brings back, which for a change reloaded from the disk isn't
 you. So `! U` across edits by different authors records one change for
-each run. `[+]` means "differs from the last save or load": going back
+each run. `+` in the status line means "differs from the last save or load": going back
 to that text, by `u`, `U` or a redo, clears it.
 
 **The line** (`-`). `- k` and `- l` re-arm the prefix: `- k k k` moves
@@ -660,7 +664,7 @@ pending verb. A command without a key, by default (`intro`) or because
 the user removed it in `keymap.toml` (`key = false`, docs/config.md),
 shows its command-line form in the key column (`> intro`), and `Enter`
 runs it directly. A destructive command (e.g. deleting the project's
-history) uses the which-key's alarm colour, with a `!` prefix.
+history) uses the error colour, with a `!` prefix.
 
 **Order.** With an empty search, the commands used lately come first,
 then one titled section per area, following the classes of §4:
@@ -899,8 +903,8 @@ mensagem salvo/pendente acima); `g h` não tem arquivo real pra abrir
 A dica which-key de `[review]` é **persistente** na echo area
 enquanto o estado for `Review` — ao contrário da dica de um
 verbo/prefixo/unidade pendente (regra 8), que só aparece até a tecla
-seguinte. A barra de status mostra `[Revisão]` no lugar de `[Visual]`/
-`[Insert]`.
+seguinte. A barra de status mostra `REVISÃO` no lugar de `VISUAL`/
+`INSERIR`.
 
 **When nothing is left.** Once every hunk was dealt with in this review
 session, the summary says what was decided ("1 hunk accepted, 2
@@ -1127,7 +1131,7 @@ in the middle — no backgrounds, boxes or headings:
 read-only page, "How to support ae": star the repository, report problems and
 suggest ideas, contribute code, and "sponsorship is coming soon". Like
 every read-only buffer ae generates, it refuses edits ("This buffer
-is read-only"), never shows `[+]`, and is drawn as plain text — only
+is read-only"), never shows `+`, and is drawn as plain text — only
 the review buffer is drawn as a diff. Its
 URL lives in one constant (`SUPPORT_URL`, `crates/ae/src/
 sponsor.rs`), so it can later point to GitHub Sponsors.
@@ -1364,8 +1368,8 @@ line in the echo area, while that has nothing else to say.
 
 `>dnd` turns do not disturb on, and off again. `>dnd 30m` turns it on for
 that long (`90s`, `2h`, `1h30m`), and again sets a new end. It lasts for
-the session. While it is on, the active window's status line shows `◐`,
-with how many alarms it holds: `◐ 2`. They show when it ends; infos that
+the session. While it is on, the active window's status line shows `dnd`,
+with how many alarms it holds: `dnd 2`. They show when it ends; infos that
 passed don't. The `notification_allow` option (docs/config.md) lists who
 gets through anyway.
 
