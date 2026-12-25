@@ -17,20 +17,26 @@ Contrast is WCAG 2's ratio against `bg` and against `panel`. Text needs
 |---|---|---|---|---|
 | `bg` | `#0a0f14` | – | 1.04 | Reference only. Ink on `selected` and on a secondary cursor |
 | `panel` | `#0f1419` | 1.04 | – | Boxes: lists, notifications, floating windows (`ui.list`); an inactive modeline |
+| `chip` | `#1a2229` | 1.20 | 1.15 | The background of the modeline's segments (`ui.modeline.chip`). Never under `dim` (3.96) nor `error` (4.28) |
 | `line` | `#26323c` | 1.47 | 1.41 | An idle border (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
 | `fg` | `#d6e4ea` | 14.79 | 14.23 | Text (`text`, `ui.list`), titles and keys (`ui.list.title`, `ui.list.key`), the cursor line's number (`ui.margin.current`) |
-| `muted` | `#8a9ba6` | 6.71 | 6.45 | A notification of background work (`ui.notice`), an external author (`ui.author.external`), punctuation |
-| `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text, comments |
-| `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`); later the focus and the mode |
+| `muted` | `#8a9ba6` | 6.71 | 6.45 | A notification of background work (`ui.notice`), an external author (`ui.author.external`), what a key does and other labels (`ui.label`), punctuation |
+| `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text (`ui.modeline.inactive`), comments |
+| `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`), the mode's block (`ui.modeline.mode`); later the focus |
 | `teal-dark` | `#1e8a9a` | 4.73 | 4.55 | The logo's gradient |
 | `selected` | `#f5c26b` | 11.74 | 11.29 | The background of the chosen list item, only (`ui.list.selected`) |
-| `agent` | `#d49a4a` | 7.81 | 7.51 | What an AI agent wrote or says (`ui.author.agent`, `ui.diff.ai`, `ui.notice.ai`, `ui.state.ai`) |
+| `agent` | `#d49a4a` | 7.81 | 7.51 | What an AI agent wrote or says (`ui.author.agent`, `ui.diff.ai`, `ui.notice.ai`, `ui.state.ai`), and the block of one that asks (`ui.modeline.agent`) |
 | `other` | `#6ea8ff` | 7.98 | 7.68 | Another person (`ui.author.other`) |
-| `live` | `#86efac` | 13.70 | 13.18 | Added, accepted, ok (`ui.diff.added`, `ui.replace.new`) |
-| `error` | `#ef4444` | 5.11 | 4.92 | An error, a denial, something removed or destructive (`ui.state.error`, `ui.notice.error`, `ui.diff.removed`) |
+| `live` | `#86efac` | 13.70 | 13.18 | Added, accepted, ok (`ui.diff.added`, `ui.replace.new`, `ui.state.ok`) |
+| `error` | `#ef4444` | 5.11 | 4.92 | An error, a denial, something removed or destructive (`ui.state.error`, `ui.notice.error`, `ui.diff.removed`), and the block of an agent that stopped (`ui.modeline.error`) |
 | `attention` | `#a78bfa` | 7.07 | 6.80 | Needs you and isn't the AI: an alarm, a search with no match (`ui.notice.alarm`, `ui.state.attention`) |
 | `region` | `#23384a` | 1.59 | 1.53 | The background of marked text (`ui.selection`) |
 | `match` | `#134e4a` | 2.03 | 1.95 | The background of the current search result (`ui.replace.current`) |
+
+What is drawn on `chip` has its own test: `fg` 12.37, `live` 11.46,
+`accent` 8.65, `other` 6.67, `agent` 6.53, `attention` 5.91, `muted` 5.61.
+Dark ink (`bg`) is 10.34 on an `accent` block, 7.81 on `agent`, 5.11 on
+`error`.
 
 The logo (`teal-dark`) comes in stage 6, and nothing tells another person
 apart yet, so `other` has a scope and no use.
@@ -48,7 +54,8 @@ Wherever the palette is shown as a strip, in this order:
 ## Rules
 
 - **Shape says the state, colour says who.** `●` always means "to
-  review", in its author's colour.
+  review", in its author's colour: hunks, and never that an agent works
+  or waits.
 - **The author is shown in four ways:** you in `accent`, an agent in
   `agent`, another person in `other`, and external in `muted`, dashed
   where there is a bar (the margin's `┆`, in `dim`). A plugin's edit
@@ -136,6 +143,85 @@ other under that:
 The keys are on one line, the key in bold and what it does in `muted`. The
 last ones go when there is no room; how to go to the hunk and the way out
 always stay.
+
+## The modeline
+
+The line under each window, on `panel`. In the active one, from the left:
+
+| Part | Shows |
+|---|---|
+| mode | A block, dark ink on `accent`, bold: VISUAL, INSERT, REVIEW or SEQ, in the interface's language |
+| branch | On a chip, in `muted`, only off the default branch: what `refs/remotes/origin/HEAD` points to, or else `main` or `master`. With a detached HEAD, the commit's short hash. Outside a repository, nothing. It comes from the files in `.git`; no `git` runs |
+| name | The file's, in bold `fg`, and a `+` in `accent` when it isn't saved |
+| agents | Each with a session open in the project; see the next table |
+| `● 3` | The hunks to review in the project, in the colour of the author that most needs it: agent, external, other. The same hunks the margin marks, so not the ones that are only yours |
+| `dnd`, `dnd 2` | Do not disturb, in `attention`, and how many alarms it holds |
+| `zoom · 3 sel` | A zoomed window, and more than one selection, in `muted` |
+| `41:9` | The position, in `muted`, with no chip |
+
+What is on the right before the position shares one chip, which isn't
+there with nothing to say.
+
+| An agent | Is drawn |
+|---|---|
+| idle | its name, in `muted` |
+| at work | the spinner and its name, in `agent` |
+| asks for permission | a block, dark ink on `agent`: `claude-code asks` |
+| stopped on an error | a block, dark ink on `error`: `claude-code stopped` |
+
+What ae can tell of an agent, and what it can't, is in
+[observacao.md](observacao.md#what-the-modeline-knows-of-an-agent). The
+muted name says only that a session is open. After a block, the rest goes
+on the line itself: the `●` is never inside one.
+
+**The spinner** is a braille frame every 120 ms, only while an agent works.
+It stands still, as `⣿`, while the terminal is out of focus or with
+`spinner = false`.
+
+**The arrows** at the ends of the blocks are Powerline's glyphs
+(`modeline_arrow`, [config.md](config.md)). Without them the blocks are
+the same, with straight edges.
+
+**A narrow window** drops, in this order: the branch, the agents' names
+(the spinner and the blocks' words stay), and the mode's word for its first
+letter. If that isn't enough, `dnd`, `zoom` and `sel`, then the agents. The
+mode, the file, the `●` and the position stay; the name keeps its end,
+after a `…`. Nothing is drawn past the window's width.
+
+**An inactive window** has the name and the position in `dim`, and its own
+file's `●`, in the author's colour with the DIM modifier. A `+` says that
+it isn't saved, in `dim` too.
+
+**Without colours** the active line is reversed as a whole, the mode is
+`[VISUAL]`, there are no arrows, and `*` is the `●`. With `NO_COLOR` ae
+sends no colour at all, only bold, reversed and the like.
+
+## The echo line
+
+The last line, with no background. What it shows, by its symbol, whose
+colour is the only one; the text stays `fg`:
+
+| | |
+|---|---|
+| `✓` in `live` | what you asked was done |
+| `✗` in `error` | it wasn't, or not all of it. What you typed, in bold |
+| no symbol | a value, a question, something to know |
+| `>`, or a pending prefix like `@`, in `accent` | the command line, the keys so far |
+
+- A key is bold, in `fg`, and what it does is in `muted`. A prompt's label
+  is in `muted` too.
+- `u undo` follows a message only when `u` in that window does undo it:
+  after a replace. In the review `u` rejects a hunk, so nothing there says
+  so.
+- The way out (`esc`) of a pending prefix and of the review is at the
+  right end.
+- A destructive option is last, in `error`.
+
+**One hint, at the right**, only while there is nothing else on the line:
+an agent that asks comes first, in `agent` ("claude-code waits · answer in
+its own terminal": it has no key, because the answer is given there), then the
+hunks to review (`@ h review`, in Visual, where the keys do it), or else
+nothing.
 
 ## The authorship list
 
