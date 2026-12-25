@@ -24,4 +24,4 @@ expression: "render_to_string(&mut app, width, height)"
                                                                                 
                                                                                 
                                                                                 
-[V] *scratch* [zoom]                                                         2:8
+ VISUAL  *scratch*                                                    zoom  2:8

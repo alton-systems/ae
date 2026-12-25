@@ -3,7 +3,7 @@ source: crates/ae/src/ui.rs
 expression: rendered
 ---
 1                                       │ session sess · 1970-01-01 · claude-co…
-                                        │╭─ AI hunks ───────────── 1 · 1 file ─╮
+                                        │╭─ session hunks ──────── 1 · 1 file ─╮
                                         ││ ● a.txt:1                     +1 -1 │
                                         │╰─────────────────────────────────────╯
                                         │╭─ a.txt · 1 ── ◆ unknown authorship ─╮
@@ -14,5 +14,5 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
-[no name]                            1:1│[Review] *review*                   4:1
-enter accept · u reject · h k next · h l previous · g h go there · esc exit
+ [no name]                          1:1 │ REVIEW  *review*             ● 1  4:1 
+ enter accept  u reject  h k next  h l previous  g h go there          esc exit

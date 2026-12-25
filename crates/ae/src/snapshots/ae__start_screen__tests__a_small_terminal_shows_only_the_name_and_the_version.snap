@@ -8,4 +8,4 @@ expression: "render(&mut app, 30, 8)"
 ~        version 0.1.0        
 ~                             
 ~                             
-[V] *intro*                1:1
+ VISUAL  *intro*          1:1

@@ -1,0 +1,22 @@
+---
+source: crates/ae/src/modeline.rs
+expression: rows
+---
+# nothing to say
+[VISUAL] registry.rs                                               41:9 |
+# off the default branch, unsaved, an idle agent
+[VISUAL] ⎇ fix/retry registry.rs +               claude-code  * 2  41:9 |
+# an agent at work
+[INSERIR] registry.rs                          ⠹ claude-code  * 2  41:9 |
+# asks for permission
+[VISUAL] registry.rs                        claude-code pede  * 6  41:9 |
+# stopped on an error
+[VISUAL] registry.rs                       claude-code parou  * 6  41:9 |
+# two agents, one at work
+[VISUAL] registry.rs                    claude-code  ⠹ codex  * 3  41:9 |
+# two agents, the second asks
+[VISUAL] registry.rs               ⠹ claude-code  codex pede  * 3  41:9 |
+# what you turned on
+[REVISÃO] registry.rs                      * 1  dnd  zoom · 3 sel  41:9 |
+# another window
+ retry.rs                                                     * 2  41:9 |

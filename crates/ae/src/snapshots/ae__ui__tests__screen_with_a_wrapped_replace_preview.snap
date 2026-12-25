@@ -7,6 +7,6 @@ expression: "render_to_string(&mut app, 30, 8)"
 2 next line                   
                               
                               
-[V] [no name] [+]          1:5
-replace  hi  →  hello there, w
-alt+r regex  ·  alt+c case: sm
+ VISUAL  [no name] +      1:5 
+ replace  hi  →  hello there, 
+ alt+r regex  alt+c case: smar

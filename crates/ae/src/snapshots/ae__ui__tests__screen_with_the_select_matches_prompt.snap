@@ -6,6 +6,6 @@ expression: "render_to_string(&mut app, 60, 7)"
 2 baz foo                                                   
                                                             
                                                             
-[V] [no name] [+]                                        1:1
-select  foo                                     3 selections
-alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  enter s
+ VISUAL  [no name] +                                    1:1 
+ select  foo                                    3 selections
+ alt+r regex  alt+c case: smart  alt+w word  enter select

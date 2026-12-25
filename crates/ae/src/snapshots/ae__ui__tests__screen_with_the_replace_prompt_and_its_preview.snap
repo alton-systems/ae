@@ -6,6 +6,6 @@ expression: "render_to_string(&mut app, 60, 7)"
 2 baz fooqux                                                
                                                             
                                                             
-[V] [no name] [+]                                        1:1
-replace  foo  →  qux                                  1 of 3
-alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  enter a
+ VISUAL  [no name] +                                    1:1 
+ replace  foo  →  qux                                 1 of 3
+ alt+r regex  alt+c case: smart  alt+w word  enter all  alt+

@@ -280,6 +280,7 @@ pub(crate) fn line(app: &App, width: usize, now: Instant) -> Option<Line<'static
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Said;
     use ae_history::clock;
     use std::time::Duration;
 
@@ -465,16 +466,16 @@ mod tests {
             assert!(!drawn.contains('╭'));
             drawn.lines().last().unwrap().to_string()
         };
-        let agent = "claude-code: 4 files changed, 6 hunks · @ h";
+        let agent = " claude-code: 4 files changed, 6 hunks · @ h";
         assert_eq!(last(&mut screen), agent);
-        screen.app.set_status_message("Saved.");
-        assert_eq!(last(&mut screen), "Saved.");
+        screen.app.say(Said::Done, "Saved.");
+        assert_eq!(last(&mut screen), " ✓ Saved.");
         screen.press("k");
         assert_eq!(last(&mut screen), agent, "back after the answer");
         screen.alarm();
-        assert_eq!(last(&mut screen), "biji: Call the dentist");
+        assert_eq!(last(&mut screen), " biji: Call the dentist");
         screen.now += Duration::from_secs(60);
-        assert_eq!(last(&mut screen), "biji: Call the dentist");
+        assert_eq!(last(&mut screen), " biji: Call the dentist");
         screen.app.notices.see_all();
         assert_eq!(last(&mut screen), "");
     }

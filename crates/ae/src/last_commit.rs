@@ -1,7 +1,8 @@
 //! What each open file had in the last commit, for the margin
-//! (docs/ponto.md, "The margin"), and the commits of a file, for `@ -`.
+//! (docs/ponto.md, "The margin"), the commits of a file, for `@ -`, and
+//! the branch, for the modeline.
 //!
-//! Read with `git` itself, on a thread: a big repository or a slow disk
+//! The branch is read from the repository's own files. The rest is read with `git` itself, on a thread: a big repository or a slow disk
 //! never holds the editor. Only the repository on disk is read, never the
 //! network, not even in a partial clone (`GIT_NO_LAZY_FETCH`), and
 //! nothing the repository's configuration could run.
@@ -55,6 +56,8 @@ pub struct LastCommits {
     on: bool,
     files: HashMap<String, Known>,
     asked: usize,
+    /// The file on screen and the branch it is on, for the modeline.
+    branch: Option<(PathBuf, Option<String>)>,
     answers: Option<(Sender<Answer>, Receiver<Answer>)>,
 }
 
@@ -96,7 +99,22 @@ impl LastCommits {
             for file in moved {
                 self.ask(&file);
             }
+            if let Some((file, branch)) = &mut self.branch {
+                *branch = branch_off_default(file);
+            }
         }
+    }
+
+    /// [`branch_off_default`] of `file`, read again at each [`Self::check`].
+    pub fn follow_branch(&mut self, file: &Path) {
+        let known = self.branch.as_ref().is_some_and(|(of, _)| of == file);
+        if self.on && !known {
+            self.branch = Some((file.to_path_buf(), branch_off_default(file)));
+        }
+    }
+
+    pub fn branch(&self) -> Option<&str> {
+        self.branch.as_ref()?.1.as_deref()
     }
 
     /// Whether `git` still has to answer something.
@@ -163,10 +181,7 @@ impl Head {
         let Some(git) = repository(file).and_then(|root| git_dir(&root)) else {
             return Head::default();
         };
-        // A worktree's branches are in the main repository.
-        let common = fs::read_to_string(git.join("commondir"))
-            .map(|common| git.join(common.trim()))
-            .unwrap_or_else(|_| git.clone());
+        let common = common_dir(&git);
         let head = fs::read_to_string(git.join("HEAD")).ok();
         let branch = head
             .as_deref()
@@ -203,6 +218,42 @@ fn git_dir(root: &Path) -> Option<PathBuf> {
     }
     let says = fs::read_to_string(git).ok()?;
     Some(root.join(says.trim().strip_prefix("gitdir: ")?))
+}
+
+/// Where a repository's branches are: for a worktree, in the main one.
+fn common_dir(git: &Path) -> PathBuf {
+    fs::read_to_string(git.join("commondir"))
+        .map(|common| git.join(common.trim()))
+        .unwrap_or_else(|_| git.to_path_buf())
+}
+
+/// The branch the repository of `file` is on, only when it isn't the
+/// default one: what `origin/HEAD` points to or, not knowing it, `main`
+/// or `master`. The start of the commit's hash when it is on no branch;
+/// `None` outside a repository.
+pub fn branch_off_default(file: &Path) -> Option<String> {
+    let git = git_dir(&repository(file)?)?;
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = head.trim();
+    let Some(branch) = head.strip_prefix("ref: ") else {
+        let is_hash = head.len() >= 40 && head.bytes().all(|b| b.is_ascii_hexdigit());
+        return is_hash.then(|| head[..7].to_string());
+    };
+    // Where the branches are in a table (`reftable`), HEAD says this and
+    // the files don't tell.
+    let branch = branch.strip_prefix("refs/heads/")?;
+    if branch == ".invalid" {
+        return None;
+    }
+    let origin = fs::read_to_string(common_dir(&git).join("refs/remotes/origin/HEAD")).ok();
+    let default = origin
+        .as_deref()
+        .and_then(|says| says.trim().strip_prefix("ref: refs/remotes/origin/"));
+    let is_default = match default {
+        Some(default) => branch == default,
+        None => matches!(branch, "main" | "master"),
+    };
+    (!is_default).then(|| branch.to_string())
 }
 
 /// Runs `git` in `root`, never looking above it; what it printed, if it
@@ -331,6 +382,79 @@ pub(crate) mod tests {
 
     fn path(folder: &tempfile::TempDir, name: &str) -> PathBuf {
         folder.path().canonicalize().unwrap().join(name)
+    }
+
+    #[test]
+    fn the_branch_is_told_only_off_the_default_one() {
+        let folder = committed(&[("a.txt", "a\n")]);
+        let root = folder.path();
+        let file = root.join("a.txt");
+        let branch = || branch_off_default(&file);
+        run(root, &["checkout", "--quiet", "-B", "main"]);
+        assert_eq!(branch(), None);
+        run(root, &["checkout", "--quiet", "-b", "fix/retry"]);
+        assert_eq!(branch().as_deref(), Some("fix/retry"));
+        // Where the branches are packed too.
+        run(root, &["pack-refs", "--all"]);
+        assert_eq!(branch().as_deref(), Some("fix/retry"));
+
+        // What origin says wins over the names.
+        let origin = ["symbolic-ref", "refs/remotes/origin/HEAD"];
+        run(
+            root,
+            &[&origin[..], &["refs/remotes/origin/fix/retry"]].concat(),
+        );
+        assert_eq!(branch(), None);
+        run(root, &["checkout", "--quiet", "main"]);
+        assert_eq!(branch().as_deref(), Some("main"));
+
+        run(root, &["checkout", "--quiet", "--detach"]);
+        let hash = branch().unwrap();
+        assert_eq!(commits_of(&file)[0].hash[..7], hash);
+
+        let bare = tempfile::tempdir().unwrap();
+        assert_eq!(branch_off_default(&bare.path().join("a.txt")), None);
+    }
+
+    #[test]
+    fn a_worktree_has_its_own_branch_and_the_main_ones_default() {
+        let folder = committed(&[("a.txt", "a\n")]);
+        let root = folder.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        let main = folder.path();
+        run(main, &["checkout", "--quiet", "-B", "trunk"]);
+        run(
+            main,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/trunk",
+            ],
+        );
+        let beside = root.join("beside");
+        let path = beside.to_str().unwrap();
+        run(main, &["worktree", "add", "--quiet", "-b", "side", path]);
+        let file = beside.join("a.txt");
+        assert_eq!(branch_off_default(&file).as_deref(), Some("side"));
+        assert_eq!(branch_off_default(&main.join("a.txt")), None);
+    }
+
+    #[test]
+    fn the_branch_is_followed_at_each_check() {
+        let folder = committed(&[("a.txt", "a\n")]);
+        let file = folder.path().join("a.txt");
+        run(folder.path(), &["checkout", "--quiet", "-B", "one"]);
+        let mut commits = LastCommits::default();
+        commits.follow_branch(&file);
+        assert_eq!(commits.branch(), None, "off until it is turned on");
+        commits.turn_on();
+        commits.follow_branch(&file);
+        assert_eq!(commits.branch(), Some("one"));
+        run(folder.path(), &["checkout", "--quiet", "-b", "two"]);
+        commits.follow_branch(&file);
+        assert_eq!(commits.branch(), Some("one"));
+        commits.check();
+        assert_eq!(commits.branch(), Some("two"));
     }
 
     #[test]

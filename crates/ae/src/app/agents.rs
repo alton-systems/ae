@@ -3,7 +3,7 @@
 //! (docs/decisions/0026-placement-notifications-scratchpad.md §3, "The AI
 //! finished, stopped, or waits for you").
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -18,10 +18,93 @@ use crate::notices::Notice;
 /// this long has finished.
 const FINISHED_AFTER: Duration = Duration::from_secs(30);
 
+/// With the hook, a session with no edit for this long, in seconds, may
+/// have died: it isn't said to be at work any more.
+const GONE_AFTER: u64 = 10 * 60;
+
+/// What an agent does, as far as its hooks tell (docs/observacao.md,
+/// "What the modeline knows of an agent"). In the order they need you:
+/// of an agent's several sessions, the last one here is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AgentState {
+    /// A session is open, and nothing else is known.
+    Idle,
+    /// It edited, and its turn isn't over.
+    Working,
+    /// Its last turn ended on an error.
+    Stopped,
+    /// It waits for your answer, in its own terminal.
+    Asks,
+}
+
+/// A session, from its events.
+struct Session {
+    agent: String,
+    session: String,
+    state: AgentState,
+    /// Its last event.
+    ts: u64,
+    ended: bool,
+}
+
+/// The sessions `events` tell of, in the order they appeared.
+fn sessions(events: &[AgentEvent]) -> Vec<Session> {
+    let mut sessions: Vec<Session> = Vec::new();
+    for event in events {
+        if event.event == AgentEventKind::SessionStart {
+            sessions.retain(|known| !(known.ended && known.agent == event.agent));
+        }
+        let known = sessions
+            .iter()
+            .position(|known| (&known.agent, &known.session) == (&event.agent, &event.session));
+        let index = known.unwrap_or_else(|| {
+            sessions.push(Session {
+                agent: event.agent.clone(),
+                session: event.session.clone(),
+                state: AgentState::Idle,
+                ts: event.ts,
+                ended: false,
+            });
+            sessions.len() - 1
+        });
+        let session = &mut sessions[index];
+        session.ts = event.ts;
+        session.ended = event.event == AgentEventKind::SessionEnd;
+        session.state = match event.event {
+            AgentEventKind::PreToolUse | AgentEventKind::PostToolUse => AgentState::Working,
+            AgentEventKind::StopFailure => AgentState::Stopped,
+            AgentEventKind::Notification => match event.waits_for.as_deref() {
+                Some(crate::hook::FINISHED_AND_IDLE) | None => session.state.once_over(),
+                Some(_) => AgentState::Asks,
+            },
+            AgentEventKind::SessionEnd => session.state.once_over(),
+            AgentEventKind::SessionStart | AgentEventKind::Stop | AgentEventKind::Interrupt => {
+                AgentState::Idle
+            }
+        };
+    }
+    sessions.retain(|known| !known.ended || known.state == AgentState::Stopped);
+    sessions
+}
+
+impl AgentState {
+    /// When nothing goes on any more: an error is still to be seen.
+    fn once_over(self) -> Self {
+        match self {
+            AgentState::Stopped => AgentState::Stopped,
+            _ => AgentState::Idle,
+        }
+    }
+}
+
 /// What ae has read of the agents' events.
 pub(super) struct Agents {
     /// The whole file, at the last reading.
     seen: Vec<AgentEvent>,
+    /// What `seen` says of each session.
+    sessions: Vec<Session>,
+    /// Whether the `Stop` hook was there at that reading.
+    stop_tells: bool,
     stat: Option<(SystemTime, u64)>,
     /// The last edit of each session still in a turn, and when ae saw
     /// it.
@@ -38,6 +121,8 @@ impl Default for Agents {
     fn default() -> Self {
         Agents {
             seen: Vec::new(),
+            sessions: Vec::new(),
+            stop_tells: true,
             stat: None,
             editing: HashMap::new(),
             told_until: HashMap::new(),
@@ -64,7 +149,41 @@ impl App {
             self.agents.stat = stat_of(&history_dir);
             self.agents.seen = ae_history::read_agent_events(&history_dir).unwrap_or_default();
             self.agents.pruned = ae_history::last_prune(&history_dir);
+            self.follow_sessions();
         }
+    }
+
+    fn follow_sessions(&mut self) {
+        self.agents.sessions = sessions(&self.agents.seen);
+        self.agents.stop_tells = self.agents.sessions.is_empty() || self.stop_hook_is_installed();
+    }
+
+    fn stop_hook_is_installed(&self) -> bool {
+        self.project_root()
+            .is_some_and(|root| (self.agents.installed)(root).contains(&"Stop"))
+    }
+
+    /// Each agent with a session open here, by name, and what it does.
+    pub fn agents_now(&self) -> Vec<(&str, AgentState)> {
+        let now = ae_history::now_unix();
+        let working_for = match self.agents.stop_tells {
+            true => GONE_AFTER,
+            false => FINISHED_AFTER.as_secs(),
+        };
+        let mut agents: BTreeMap<&str, AgentState> = BTreeMap::new();
+        for session in &self.agents.sessions {
+            let quiet = now.saturating_sub(session.ts);
+            if quiet > ae_history::KEPT_FOR {
+                continue;
+            }
+            let state = match session.state {
+                AgentState::Working if quiet >= working_for => AgentState::Idle,
+                state => state,
+            };
+            let shown = agents.entry(&session.agent).or_insert(state);
+            *shown = state.max(*shown);
+        }
+        agents.into_iter().collect()
     }
 
     /// Tells what the agents' hooks wrote since the last time. Called by
@@ -82,6 +201,7 @@ impl App {
                 for index in first..self.agents.seen.len() {
                     self.agent_did(&history_dir, index, now);
                 }
+                self.follow_sessions();
             }
         }
         self.tell_agents_gone_quiet(&history_dir, now);
@@ -230,9 +350,7 @@ impl App {
         if quiet.is_empty() {
             return;
         }
-        let stop_tells = self
-            .project_root()
-            .is_some_and(|root| (self.agents.installed)(root).contains(&"Stop"));
+        let stop_tells = self.stop_hook_is_installed();
         for about in quiet {
             let Some((_, last_edit)) = self.agents.editing.remove(&about) else {
                 continue;
@@ -329,6 +447,7 @@ mod tests {
                 event,
                 error: None,
                 by: None,
+                waits_for: None,
             };
             ae_history::append_agent_event(&self.history(), &event).unwrap();
         }
@@ -364,6 +483,112 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    /// The states that `events` leave `claude-code` in, at `now`.
+    fn state_after(now: u64, events: &[(u64, &str, AgentEventKind, &str)]) -> Option<AgentState> {
+        let desk = Desk::new();
+        let _clock = clock::SetClock::at(std::time::UNIX_EPOCH + Duration::from_secs(now));
+        for (ts, session, event, waits_for) in events {
+            let event = AgentEvent {
+                ts: *ts,
+                agent: "claude-code".to_string(),
+                session: session.to_string(),
+                event: *event,
+                error: None,
+                by: None,
+                waits_for: (!waits_for.is_empty()).then(|| waits_for.to_string()),
+            };
+            ae_history::append_agent_event(&desk.history(), &event).unwrap();
+        }
+        let mut app = desk.app;
+        app.start_watching_agents();
+        let agents = app.agents_now();
+        assert!(agents.len() <= 1, "one name for all its sessions");
+        agents.first().map(|(_, state)| *state)
+    }
+
+    #[test]
+    fn a_state_is_only_what_the_hooks_tell() {
+        use AgentEventKind::*;
+        use AgentState::*;
+        let start = (1000, "a", SessionStart, "");
+        let edit = (1001, "a", PostToolUse, "");
+        let failed = (1002, "a", StopFailure, "");
+        for (events, state) in [
+            (vec![], None),
+            (vec![start], Some(Idle)),
+            (vec![start, (1001, "a", PreToolUse, "")], Some(Working)),
+            (vec![start, edit], Some(Working)),
+            (vec![start, edit, (1002, "a", Stop, "")], Some(Idle)),
+            (vec![start, edit, (1002, "a", Interrupt, "")], Some(Idle)),
+            (vec![start, edit, (1002, "a", SessionEnd, "")], None),
+            (
+                vec![start, edit, (1002, "a", Notification, "permission_prompt")],
+                Some(Asks),
+            ),
+            (
+                vec![start, edit, (1002, "a", Notification, "idle_prompt")],
+                Some(Idle),
+            ),
+            // Written before ae kept which: it could be either.
+            (vec![start, edit, (1002, "a", Notification, "")], Some(Idle)),
+            (vec![start, edit, failed], Some(Stopped)),
+            (
+                vec![start, failed, (1003, "a", Notification, "idle_prompt")],
+                Some(Stopped),
+            ),
+            (
+                vec![start, failed, (1003, "a", SessionEnd, "")],
+                Some(Stopped),
+            ),
+            (
+                vec![
+                    start,
+                    failed,
+                    (1003, "a", SessionEnd, ""),
+                    (1004, "b", SessionStart, ""),
+                ],
+                Some(Idle),
+            ),
+            (
+                vec![start, failed, (1003, "a", PreToolUse, "")],
+                Some(Working),
+            ),
+            // Of two sessions, the one that needs you more.
+            (
+                vec![start, edit, (1002, "b", Notification, "permission_prompt")],
+                Some(Asks),
+            ),
+        ] {
+            assert_eq!(state_after(1010, &events), state, "{events:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_died_isnt_at_work_for_ever() {
+        let events = [(1000, "a", AgentEventKind::PostToolUse, "")];
+        assert_eq!(state_after(1599, &events), Some(AgentState::Working));
+        assert_eq!(state_after(1600, &events), Some(AgentState::Idle));
+        let day = ae_history::KEPT_FOR;
+        assert_eq!(state_after(1000 + day, &events), Some(AgentState::Idle));
+        assert_eq!(state_after(1001 + day, &events), None);
+    }
+
+    #[test]
+    fn the_hook_keeps_which_notification_it_was() {
+        let mut desk = Desk::new();
+        for (kind, state) in [
+            ("permission_prompt", AgentState::Asks),
+            ("idle_prompt", AgentState::Idle),
+        ] {
+            let payload = serde_json::json!({ "notification_type": kind });
+            desk.hook("notification", "s", payload);
+            desk.check();
+            assert_eq!(desk.app.agents_now(), [("claude-code", state)]);
+        }
+        let events = ae_history::read_agent_events(&desk.history()).unwrap();
+        assert_eq!(events[0].waits_for.as_deref(), Some("permission_prompt"));
     }
 
     fn info(text: &str) -> (Kind, String) {

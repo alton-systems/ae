@@ -3,10 +3,10 @@ source: crates/ae/src/ui.rs
 expression: "render_to_string(&mut app, 70, 8)"
 ---
 2 baz fooqux                                                          
-[V] [no name] [+]                                                  2:5
-replace  foo  →  qux                  3 of 3  ·  1 accepted, 1 skipped
-  search and replace                                                  
-U skip all the rest       a replace all the rest                      
-enter replace this match  k next match                                
-l previous match          tab back to the fields                      
-u skip this match
+ VISUAL  [no name] +                                              2:5 
+ replace  foo  →  qux                 3 of 3  ·  1 accepted, 1 skipped
+ search and replace                                        esc cancel 
+ U skip all the rest       a replace all the rest                     
+ enter replace this match  k next match                               
+ l previous match          tab back to the fields                     
+ u skip this match

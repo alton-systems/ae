@@ -8,17 +8,17 @@ expression: labelled
                               │           ██████            
                 ██            │           ██                
                 ██            │           ██████            
-                ██            │[no name]                 1:1
+                ██            │ [no name]               1:1 
                 ██            │1                            
                 ██            │                             
                               │              3              
                               │                             
                               │                             
-[no name]                  1:1│[V] [no name]             1:1
-# q  close a window                                         
-! close the other windows                                   
-; close the window to the right                             
-j close the window to the left                              
-k close the window below                                    
-l close the window above                                    
-q close this window
+ [no name]                1:1 │ VISUAL  [no name]       1:1 
+ # q  close a window                             esc cancel 
+ ! close the other windows                                  
+ ; close the window to the right                            
+ j close the window to the left                             
+ k close the window below                                   
+ l close the window above                                   
+ q close this window

@@ -356,6 +356,10 @@ impl Notices {
 
     /// The terminal got or lost the focus. An info's time runs only with
     /// it, so it is still there when you come back.
+    pub fn is_focused(&self) -> bool {
+        self.focused
+    }
+
     pub fn set_focused(&mut self, focused: bool, now: Instant) {
         self.tick(now);
         if self.focused == focused {

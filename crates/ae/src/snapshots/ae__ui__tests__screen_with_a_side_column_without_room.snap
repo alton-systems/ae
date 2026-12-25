@@ -14,4 +14,4 @@ expression: "render_to_string(&mut app, width, 14)"
 10 line 10 of the text behind t│                              
 11 line 11 of the text behind t│                              
 12 line 12 of the text behind t│                              
-[no name] [+]               1:1│[V] *sponsor*              1:1
+ [no name] +               1:1 │ VISUAL  *sponsor*        1:1

@@ -446,6 +446,7 @@ mod tests {
 
     use super::*;
     use crate::app::AnswerPart;
+    use crate::app::Said;
     use crate::window::{Arrangement, WindowTree};
 
     const SCREEN: Rect = Rect::new(0, 0, 100, 30);
@@ -606,7 +607,7 @@ open = "right"
     fn messages_values_and_answers_share_one_window_at_the_bottom() {
         let mut app = app();
         let text = app.active_window;
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
 
         app.press_keys("* >");
         let bottom = app.active_window;
@@ -652,7 +653,7 @@ open = "right"
     fn a_buffer_you_chose_in_the_bottom_window_is_never_replaced() {
         let mut app = app();
         let text = app.active_window;
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
         app.press_keys("* >");
         let yours = app.active_window;
         app.press_keys("* b RET");
@@ -766,7 +767,7 @@ columns = 25
         app.press_keys("/ ;");
         let right = app.active_window;
         app.run_command("help");
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
         app.press_keys("* >");
         assert_eq!(
             app.arrangement.tree.sibling(right),
@@ -825,7 +826,7 @@ columns = 25
     fn a_created_window_closes_whatever_a_rule_put_in_it_since() {
         let mut app = app();
         let text = app.active_window;
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
         app.press_keys("* >");
         app.run_command("help"); // here: in the bottom window
         assert_eq!(all_shown(&app), ["[no name]", "*help*"]);
@@ -840,7 +841,7 @@ columns = 25
         let first = app.active_window;
         app.press_keys("/ ;");
         let second = app.active_window;
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
         app.press_keys("* >");
         app.set_active_window(first);
         app.press_keys("* >"); // already on screen, now from the first
@@ -984,7 +985,7 @@ columns = 25
     #[test]
     fn the_window_you_keep_alone_is_yours() {
         let mut app = app();
-        app.set_status_message("something happened");
+        app.say(Said::Done, "something happened");
         app.press_keys("* > # q !");
         assert_eq!(all_shown(&app), ["*messages*"]);
         evaluate_something_long(&mut app);

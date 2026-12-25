@@ -14,10 +14,10 @@ expression: "render_to_string(&mut app, 60, 20)"
 10 line 10 of the text behind the box, which stays there    
 11 line 11 of the text behind the box, which stays there    
 12 line 12 of the text behind the box, which stays there    
-[no name] [+]                                            1:1
+ [no name] +                                            1:1 
 1   14:31  ae  echo  Saved.                                 
 2                                                           
                                                             
                                                             
                                                             
-[V] *messages*                                           1:1
+ VISUAL  *messages*                                     1:1

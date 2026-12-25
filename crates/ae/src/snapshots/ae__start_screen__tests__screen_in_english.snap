@@ -26,4 +26,4 @@ expression: "render(&mut app, 80, 26)"
 ~                                                                               
 ~                                                                               
 ~                                                                               
-[V] *intro*                                                                  1:1
+ VISUAL  *intro*                                                            1:1

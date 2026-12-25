@@ -6,9 +6,9 @@ expression: rendered
                                                   
                                                   
                                                   
-[V] [no name]                                  1:1
-checkpoint-blame                                  
-checkpoint-diff                                   
-checkpoint-new                                    
-checkpoint-restore                                
-> checkpoint-
+ VISUAL  [no name]                            1:1 
+ checkpoint-blame                                 
+ checkpoint-diff                                  
+ checkpoint-new                                   
+ checkpoint-restore                               
+ > checkpoint-
