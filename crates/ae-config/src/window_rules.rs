@@ -13,7 +13,9 @@ use std::sync::LazyLock;
 
 use toml_edit::{ImDocument, Item, TableLike};
 
-use crate::error::{ConfigError, ConfigErrorKind, OptionProblem, WindowRuleProblem, line_col};
+use crate::error::{
+    ConfigError, ConfigErrorKind, OptionProblem, WindowRuleProblem, line_col, not_toml,
+};
 use crate::suggest;
 
 /// The key the rules are under.
@@ -27,8 +29,10 @@ pub enum BufferKind {
     /// What ae says that needs more than the echo area: `*messages*`,
     /// `*ashilla*`, `*answer*`.
     Output,
-    /// A page ae writes: `*intro*`, `*help*`, `*sponsor*`.
+    /// A page ae writes: `*intro*`, `*help*`, `*sponsor*`, `*config*`.
     Page,
+    /// A file a command opens beside its page: `config.toml`.
+    File,
     /// `*scratch*`.
     Scratch,
     /// A buffer a package opened.
@@ -44,6 +48,8 @@ const AE_BUFFERS: &[(&str, BufferKind)] = &[
     ("*intro*", BufferKind::Page),
     ("*help*", BufferKind::Page),
     ("*sponsor*", BufferKind::Page),
+    ("*config*", BufferKind::Page),
+    ("config.toml", BufferKind::File),
     ("*scratch*", BufferKind::Scratch),
 ];
 
@@ -61,6 +67,7 @@ impl BufferKind {
         ("review", BufferKind::Review),
         ("output", BufferKind::Output),
         ("page", BufferKind::Page),
+        ("file", BufferKind::File),
         ("scratch", BufferKind::Scratch),
         ("package", BufferKind::Package),
     ];
@@ -205,18 +212,9 @@ impl Open {
 /// `file`, whatever else is in it. Every error it finds, each with its
 /// line and column.
 pub fn parse_window_rules(file: &Path, source: &str) -> Result<ParsedRules, Vec<ConfigError>> {
-    let doc: ImDocument<String> = source.parse().map_err(|err: toml_edit::TomlError| {
-        let (line, column) = err
-            .span()
-            .map_or((1, 1), |span| line_col(source, span.start));
-        let details = err.message().to_string();
-        vec![ConfigError::at(
-            file,
-            line,
-            column,
-            ConfigErrorKind::InvalidToml { details },
-        )]
-    })?;
+    let doc: ImDocument<String> = source
+        .parse()
+        .map_err(|error| vec![not_toml(file, source, &error)])?;
     let Some((key, item)) = doc.get_key_value(WINDOW_RULE) else {
         return Ok(ParsedRules::default());
     };
@@ -434,7 +432,8 @@ impl Reader<'_> {
             (Some(item), None) => {
                 let name = self.text("buffer", item, header, errors)?;
                 let bare = name.trim_matches('*');
-                if bare.is_empty() || name != format!("*{bare}*") {
+                let is_file = AE_BUFFERS.contains(&(name, BufferKind::File));
+                if !is_file && (bare.is_empty() || name != format!("*{bare}*")) {
                     let problem = WindowRuleProblem::BufferName {
                         value: name.to_string(),
                     };

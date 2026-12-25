@@ -9,7 +9,7 @@ use std::path::Path;
 
 use toml_edit::ImDocument;
 
-use crate::error::{ConfigError, ConfigErrorKind, line_col};
+use crate::error::{ConfigError, ConfigErrorKind, line_col, not_toml};
 use crate::spec;
 use crate::suggest;
 use crate::value::OptionValue;
@@ -30,20 +30,9 @@ pub(crate) fn parse_config_toml(
     source: &str,
     is_project: bool,
 ) -> Result<HashMap<String, OptionValue>, Vec<ConfigError>> {
-    let doc: ImDocument<String> = source.parse().map_err(|err: toml_edit::TomlError| {
-        let (line, column) = err
-            .span()
-            .map(|span| line_col(source, span.start))
-            .unwrap_or((1, 1));
-        vec![ConfigError::at(
-            file,
-            line,
-            column,
-            ConfigErrorKind::InvalidToml {
-                details: err.message().to_string(),
-            },
-        )]
-    })?;
+    let doc: ImDocument<String> = source
+        .parse()
+        .map_err(|error| vec![not_toml(file, source, &error)])?;
 
     let mut errors = Vec::new();
     let mut values = HashMap::new();
@@ -100,7 +89,7 @@ pub(crate) fn parse_config_toml(
             continue;
         }
 
-        match (option.parse)(item) {
+        match option.parse(item) {
             Ok(value) => {
                 values.insert(key.to_string(), value);
             }
@@ -252,6 +241,27 @@ mod tests {
         let errors = parse_config_toml(&file(), "tab_width = [\n", false).unwrap_err();
         assert_eq!(errors.len(), 1);
         assert!(errors[0].line.is_some());
+    }
+
+    #[test]
+    fn a_key_with_no_value_says_so() {
+        for source in [
+            "a = 1\ntab_width =\n",
+            "a = 1\ntab_width = # x\n",
+            "a = 1\ntab_width =",
+        ] {
+            let errors = parse_config_toml(&file(), source, false).unwrap_err();
+            assert!(
+                matches!(*errors[0].kind, ConfigErrorKind::MissingValue),
+                "{source:?}"
+            );
+            assert_eq!(errors[0].line, Some(2), "{source:?}");
+        }
+        for source in ["tab_width = [\n", "tab_width = x\n", "tab_width\n"] {
+            let errors = parse_config_toml(&file(), source, false).unwrap_err();
+            let is_other = matches!(*errors[0].kind, ConfigErrorKind::InvalidToml { .. });
+            assert!(is_other, "{source:?}");
+        }
     }
 
     #[test]

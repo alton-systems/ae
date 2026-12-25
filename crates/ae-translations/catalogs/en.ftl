@@ -137,6 +137,7 @@ command-desc-dismiss-notifications = dismiss notifications
 command-desc-do-not-disturb = do not disturb
 command-desc-sponsor = how to support ae
 command-desc-intro = show the start screen
+command-desc-config = change the options of config.toml
 command-desc-review = review
 command-desc-review-accept = accept the hunk
 command-desc-review-reject = reject the hunk
@@ -241,6 +242,7 @@ keymap-error-prefix-loop = prefix { $name } opens itself
 # by the renderer when ConfigError::suggestion is set — it isn't a
 # ConfigErrorKind variant, since any kind can carry one.
 config-error-invalid-toml = invalid TOML: { $details }
+config-error-missing-value = expected a value after =
 config-error-unknown-key = unknown key: { $key }
 config-error-project-only-option = option { $key } is only valid in the user configuration, not in the project
 config-error-read-failed = couldn't read: { $details }
@@ -986,3 +988,68 @@ agent-error-server-error = server error
 agent-error-max-output-tokens = output limit reached
 agent-error-cloud-credential-error = cloud credential error
 agent-error-unknown = unknown error
+
+# The config screen, >config (docs/config.md, "The config screen").
+config-group-editor = editor
+config-group-screen = screen
+config-group-agents = agents and notifications
+config-group-keyboard = keyboard
+## An option's name there: config-label-<option>.
+config-label-tab-width = tab width
+config-label-indent-with-spaces = spaces for tabs
+config-label-wrap = line wrapping
+config-label-line-numbers = line numbers
+config-label-syntax = syntax colours
+config-label-dim-inactive-windows = dim inactive windows
+config-label-modeline-arrow = arrow in the modeline
+config-label-spinner = agent's spinner
+config-label-start-screen = start screen
+config-label-scratch-at-start = *scratch* at startup
+config-label-scratchpad-width = scratchpad width
+config-label-scratchpad-height = scratchpad height
+config-label-record-prompts = keep your requests
+config-label-desktop-notifications = desktop notifications
+config-label-notification-seconds = notification time
+config-label-notification-allow = pass do not disturb
+config-label-keyboard-layout = keyboard layout
+config-label-language = language
+## What a choice does, where its name doesn't tell:
+## config-about-<option>-<value>.
+config-about-keyboard-layout-qwerty = as the keys are printed
+config-about-keyboard-layout-qwerty-abnt = shortcuts by their place on ABNT2
+config-about-wrap-auto = in Markdown and text files
+config-about-wrap-on = in every file
+config-about-wrap-off = in none
+config-about-desktop-notifications-auto = in Kitty
+config-about-desktop-notifications-on = in every terminal
+config-about-desktop-notifications-off = never
+config-about-modeline-arrow-auto = in Kitty
+config-about-modeline-arrow-on = the font must have it
+config-about-modeline-arrow-off = straight blocks
+config-about-language-en = English
+config-about-language-pt-br = português do Brasil
+config-value-yes = yes
+config-value-no = no
+config-value-none = none
+config-value-system = the system's
+config-current-value = current
+config-from-you = yours :{ $line }
+config-from-project = project :{ $line }
+config-problem-note = ae goes on with the last config that worked; nothing is written until this is fixed
+config-no-file = There is no config.toml to write to: ae runs without configuration.
+config-file-has-changes = { $file } has changes that aren't saved: save it or reload it first.
+config-undo-file-changed = config.toml was edited since; undo it there.
+config-undone = back to { $name } = { $value }
+config-by-screen-now = by the screen · now
+config-by-screen = by the screen · { $ago }
+config-project-file = this project's
+config-project-wins = { $count ->
+    [one] the project wins on this one
+    [2] the project wins on these two
+   *[other] the project wins on these { $count }
+}
+echo-open-line = opens line { $line }
+echo-open-file = opens the file
+list-key-choose = choose
+list-key-write = write
+list-key-mark = mark

@@ -41,6 +41,11 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// The names `from_name` knows.
+    pub fn names() -> Vec<&'static str> {
+        vec!["qwerty", "qwerty-abnt"]
+    }
+
     /// Nomes aceitos como configuração (ex.: variável de ambiente).
     pub fn from_name(name: &str) -> Option<Self> {
         match name {

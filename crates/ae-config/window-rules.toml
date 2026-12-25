@@ -7,6 +7,13 @@ buffer = "*review*"
 open = "right"
 size = 50
 
+# Your file beside *config*, which >config opens where you are.
+[[window_rule]]
+buffer = "config.toml"
+open = "right"
+size = 41
+focus = false
+
 # Only when >scratch opens it: at startup it is just in the buffer list.
 [[window_rule]]
 buffer = "*scratch*"

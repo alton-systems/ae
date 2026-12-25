@@ -16,6 +16,8 @@ pub enum AutoSwitch {
 }
 
 impl AutoSwitch {
+    pub(crate) const NAMES: [&str; 3] = ["auto", "on", "off"];
+
     pub(crate) fn from_name(name: &str) -> Option<AutoSwitch> {
         match name {
             "auto" => Some(AutoSwitch::Auto),

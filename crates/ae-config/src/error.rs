@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Um erro de configuração, sempre com onde ele aconteceu — nunca só
 /// "chave inválida" sem dizer em qual arquivo e onde (ADR 0007 §3).
@@ -107,6 +107,9 @@ pub enum ConfigErrorKind {
     /// `details` é o texto do erro do parser (`toml`/`toml_edit`), já
     /// em inglês.
     InvalidToml { details: String },
+    /// The commonest of those: a key with nothing after its `=`, which
+    /// the parser describes as a string it didn't find.
+    MissingValue,
     /// `config.toml`: uma chave que `crate::spec::OPTIONS` não
     /// conhece — `crate::suggest` pode anexar um `ConfigError::suggestion`
     /// à parte.
@@ -190,6 +193,7 @@ impl ConfigErrorKind {
     pub fn catalog_key(&self) -> &'static str {
         match self {
             ConfigErrorKind::InvalidToml { .. } => "config-error-invalid-toml",
+            ConfigErrorKind::MissingValue => "config-error-missing-value",
             ConfigErrorKind::UnknownKey { .. } => "config-error-unknown-key",
             ConfigErrorKind::ProjectOnlyOption { .. } => "config-error-project-only-option",
             ConfigErrorKind::Option { problem, .. } => problem.catalog_key(),
@@ -218,6 +222,7 @@ impl ConfigErrorKind {
     pub fn catalog_args(&self) -> Vec<(&'static str, ae_translations::FluentValue<'static>)> {
         match self {
             ConfigErrorKind::InvalidToml { details } => vec![("details", details.clone().into())],
+            ConfigErrorKind::MissingValue => vec![],
             ConfigErrorKind::UnknownKey { key } => vec![("key", key.clone().into())],
             ConfigErrorKind::ProjectOnlyOption { key } => vec![("key", key.clone().into())],
             ConfigErrorKind::Option { key, problem } => {
@@ -273,6 +278,7 @@ impl fmt::Display for ConfigErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConfigErrorKind::InvalidToml { details } => write!(f, "invalid TOML: {details}"),
+            ConfigErrorKind::MissingValue => write!(f, "expected a value after ="),
             ConfigErrorKind::UnknownKey { key } => write!(f, "unknown key: {key:?}"),
             ConfigErrorKind::ProjectOnlyOption { key } => write!(
                 f,
@@ -588,6 +594,25 @@ pub fn format_errors_for_log(errors: &[ConfigError]) -> String {
 /// Converte um offset de byte em `source` pra linha/coluna
 /// 1-indexadas — `toml_edit` dá spans em bytes; echo area e terminal
 /// querem linha/coluna.
+/// Why `source`, a file called `file`, isn't TOML.
+pub(crate) fn not_toml(file: &Path, source: &str, error: &toml_edit::TomlError) -> ConfigError {
+    let at = error.span().map(|span| span.start);
+    let (line, column) = at.map_or((1, 1), |at| line_col(source, at));
+    let is_missing = at.and_then(|at| source.split_at_checked(at));
+    let is_missing = is_missing.is_some_and(|(before, after)| {
+        let rest = after.lines().next().unwrap_or_default().trim_start();
+        (rest.is_empty() || rest.starts_with('#'))
+            && before.trim_end_matches([' ', '\t']).ends_with('=')
+    });
+    let kind = if is_missing {
+        ConfigErrorKind::MissingValue
+    } else {
+        let details = error.message().to_string();
+        ConfigErrorKind::InvalidToml { details }
+    };
+    ConfigError::at(file, line, column, kind)
+}
+
 pub(crate) fn line_col(source: &str, byte_offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
@@ -624,6 +649,7 @@ mod tests {
             ConfigErrorKind::InvalidToml {
                 details: "x".to_string(),
             },
+            ConfigErrorKind::MissingValue,
             ConfigErrorKind::UnknownKey {
                 key: "x".to_string(),
             },
@@ -682,6 +708,7 @@ mod tests {
         fn exhaustive(kind: &ConfigErrorKind) {
             match kind {
                 ConfigErrorKind::InvalidToml { .. }
+                | ConfigErrorKind::MissingValue
                 | ConfigErrorKind::UnknownKey { .. }
                 | ConfigErrorKind::ProjectOnlyOption { .. }
                 | ConfigErrorKind::Option { .. }
