@@ -10,7 +10,7 @@ use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, Painted, PaintedPiece, Said, history_key};
+use super::{App, PaintedPiece, Said, history_key};
 use crate::notices::{Kind, Notice};
 
 /// Sources, as shown.
@@ -115,18 +115,16 @@ impl App {
     }
 
     /// `*messages*`: every message, newest first, one under another in
-    /// columns: what it is, its source and what it says, with its time at
-    /// the right edge. A message of several lines goes on under its own
-    /// text.
-    pub(super) fn messages_text(&self) -> (String, Painted) {
+    /// columns: its time, what it is, its source and what it says. A
+    /// message of several lines goes on under its own text.
+    pub(super) fn messages_text(&self) -> (String, Vec<PaintedPiece>) {
         let messages = self.message_history().iter().rev();
         let widths = messages.clone().map(|m| m.notice.source.width());
         let source_width = widths.max().unwrap_or(0);
 
         let mut text = String::new();
-        let mut painted = Painted::default();
+        let mut painted = Vec::new();
         let mut at = 0;
-        let mut line = 0;
         for message in messages {
             let notice = &message.notice;
             let mut write = |piece: &str, scope: Option<&'static str>, bold: bool| {
@@ -140,9 +138,11 @@ impl App {
                         scope,
                         bold,
                     };
-                    painted.pieces.push(piece);
+                    painted.push(piece);
                 }
             };
+            write(&message.clock, Some("ui.margin"), false);
+            write("  ", None, false);
             // The shape says what it is, the colour whose. Only an alarm
             // or an agent's has one.
             let (mark, scope) = match (notice.kind, notice.ai) {
@@ -160,7 +160,8 @@ impl App {
             write(&notice.source, Some(source), !message.read);
             let pad = source_width - notice.source.width() + 2;
             write(&" ".repeat(pad), None, false);
-            let below = format!("\n{}", " ".repeat(2 + source_width + 2));
+            let start = message.clock.width() + 2 + 2 + source_width + 2;
+            let below = format!("\n{}", " ".repeat(start));
             let said = notice.text.trim_end().replace('\n', &below);
             write(&said, muted, false);
             if let Some(command) = notice.action {
@@ -169,8 +170,6 @@ impl App {
                 write(&key, Some(muted.unwrap_or("ui.list.key")), false);
             }
             write("\n", None, false);
-            painted.right.push((line, message.clock.clone()));
-            line += said.matches('\n').count() + 1;
         }
         (text, painted)
     }
@@ -220,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_are_in_columns_with_their_time_beside_them() {
+    fn messages_are_in_columns_with_their_time_first() {
         let mut app = app();
         tell(&mut app, Notice::alarm("biji", "Call the dentist"), "14:30");
         app.notices.echo("Saved.".into(), "14:31".into());
@@ -229,9 +228,9 @@ mod tests {
         assert_eq!(
             text(&app),
             "\
-◆ claude-code  4 files changed, 6 hunks · @ h
-  ae           Saved.
-▲ biji         Call the dentist
+14:32  ◆ claude-code  4 files changed, 6 hunks · @ h
+14:31    ae           Saved.
+14:30  ▲ biji         Call the dentist
 "
         );
         assert_eq!(app.notices.on_screen(9, clock::now()).0.len(), 0);
@@ -240,16 +239,11 @@ mod tests {
         press(&mut app, "*>");
         let again = text(&app);
         assert!(
-            again.starts_with("  disk         a\n               b\n◆ claude-code"),
+            again.starts_with(
+                "14:33    disk         a\n                      b\n14:32  ◆ claude-code"
+            ),
             "{again}"
         );
-        let window = app.active_window;
-        let right = &app.painted_for_window(window).unwrap().right;
-        let times = [(0, "14:33"), (2, "14:32"), (3, "14:31"), (4, "14:30")];
-        assert_eq!(right.len(), times.len());
-        for ((line, clock), (at, time)) in right.iter().zip(times) {
-            assert_eq!((*line, clock.as_str()), (at, time));
-        }
     }
 
     /// What is new has its source in bold, in its colour, and its text
@@ -281,7 +275,7 @@ mod tests {
             let y = rows.iter().position(|row| row.contains(text)).unwrap();
             let at = rows[y].find(text).unwrap();
             let at = rows[y][..at].chars().count() as u16;
-            [2, 4, at].map(|x| {
+            [9, 11, at].map(|x| {
                 let cell = &screen[(x, y as u16)];
                 (cell.fg, cell.modifier.contains(Modifier::BOLD))
             })
@@ -304,11 +298,8 @@ mod tests {
         }
         assert_eq!(looks(&mut app, "Saved")[1..], [(muted, false); 2]);
         let (rows, screen) = draw(&mut app, 70);
-        let time = rows
-            .iter()
-            .position(|row| row.ends_with(" 14:30 "))
-            .unwrap();
-        assert_eq!(screen[(64, time as u16)].fg, rgb(fossa::DIM));
+        let time = rows.iter().position(|row| row.contains("14:30  ")).unwrap();
+        assert_eq!(screen[(2, time as u16)].fg, rgb(fossa::DIM));
         insta::assert_snapshot!("messages_70", rows.join("\n"));
         insta::assert_snapshot!("messages_30", draw(&mut app, 30).0.join("\n"));
 

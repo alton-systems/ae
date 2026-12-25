@@ -277,13 +277,12 @@ order.
 `* >` is a buffer, `*messages*`, and not one of these lists: you can
 search it, select in it and copy from it. Each message is a line:
 
+- The time, `14:31`, in `dim`.
 - `▲` for an alarm: in `attention`, an agent's in `agent`, an error's in
   `error`. `◆` in `agent` for the rest of what an agent says. The others
   have no mark.
 - The source and what it said. New, the source is bold, in the mark's
   colour or in `fg`, and the text is in `fg`. Read, both are in `muted`.
-- The time, in `dim`, at the window's right edge. It isn't part of the
-  text, and a narrow window goes without it.
 
 ## The authorship list
 
