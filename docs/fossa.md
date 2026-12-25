@@ -232,7 +232,7 @@ and the texts to read. It floats over the text, which stays in
 
 | Part | Shows |
 |---|---|
-| title bar | Dark ink on `accent`, bold: the list's name and the count, `commands · 131`, or `commands · 9 of 131` while a filter hides some |
+| title bar | Dark ink on `accent`, bold: the list's name and the count, `commands · 131`, or `commands · 9 of 131` while a filter hides some. It ends at the lines at the sides: the two cells there are half blocks, `▐` and `▌`, in `accent` |
 | the filter | `›` in `accent`, what you typed in `fg`; empty, what to do in `dim` |
 | rows | See below |
 | keys | The list's own, in bold `fg`, what each does in `muted`, ` · ` in `dim`. The way out is at the right end. A message about the list takes this line's place |

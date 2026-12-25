@@ -19,7 +19,7 @@ expression: "render_to_string(&mut app, width, height)"
 15 line 15 of the text behind the box, which stays there                        │15 line 15 of the text behind the box, which stays there                       
 16 line 16 of the text behind the box, which stays there                        │16 line 16 of the text behind the box, which stays there                       
 17 line 17 of the text behind the box, which stays there                        │17 line 17 of the text behind the box, which stays there                       
-18 line 18 of the text behind th  windows · 2                                                                                   ays there                       
+18 line 18 of the text behind th▐ windows · 2                                                                                  ▌ays there                       
 19 line 19 of the text behind th│ ›   type to filter                                                                           │ays there                       
 20 line 20 of the text behind th│──────────────────────────────────────────────────────────────────────────────────────────────│ays there                       
 21 line 21 of the text behind th│ [no name] [+]                                                                              1 │ays there                       

@@ -2924,10 +2924,16 @@ pub(crate) mod tests {
         assert_eq!(screen[(left, bottom)].fg, accent);
         let (x, y) = find(&screen, "commands · ");
         assert_eq!(x, left + 2);
-        for x in left..=right {
+        for x in left + 1..right {
             let cell = &screen[(x, y)];
             assert_eq!((cell.fg, cell.bg), (ink, accent), "the bar at {x}");
             assert!(bold(x, y));
+        }
+        // It ends in the middle of the border's cells, as the lines do.
+        for (x, half) in [(left, "▐"), (right, "▌")] {
+            let cell = &screen[(x, y)];
+            assert_eq!((cell.symbol(), cell.fg), (half, accent));
+            assert_eq!(cell.bg, screen[(x, y + 1)].bg);
         }
         let (x, query) = find(&screen, "› win");
         assert_eq!(screen[(x, query)].fg, accent);
@@ -3010,6 +3016,9 @@ pub(crate) mod tests {
                 assert_eq!(rows, [bar, selected]);
                 assert!(selected == query + 1 || selected == query + 2);
                 let end = if width == 100 { 79 } else { 50 };
+                // The bar has the border's columns too: it has no half cells.
+                let edges = if width == 100 { (x - 2, end) } else { (0, 49) };
+                assert!(is_reversed(edges.0, bar) && is_reversed(edges.1, bar));
                 for x in x..end {
                     assert!(is_reversed(x, bar) && is_reversed(x, selected), "at {x}");
                 }

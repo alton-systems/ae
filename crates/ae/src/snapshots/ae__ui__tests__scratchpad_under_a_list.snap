@@ -10,7 +10,7 @@ expression: "render_to_string(&mut app, width, height)"
  6 line 06 of th╭─ *scratch* ──────────────────────────────────╮of the text of t
  7 line 07 of th│1 ;; scratch: Ashilla that isn't saved. Type a│of the text of t
  8 line 08 of th│2 (+ 1 2)                                     │of the text of t
- 9 line 09  buffers · 2                                                text of t
+ 9 line 09▐ buffers · 2                                              ▌ text of t
 10 line 10│ ›   type to filter                                       │ text of t
 11 line 11│──────────────────────────────────────────────────────────│ text of t
 12 line 12│ *scratch*                                            # 3 │ text of t
