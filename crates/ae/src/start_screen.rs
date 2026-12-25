@@ -47,7 +47,7 @@ pub struct PendingReview {
 }
 
 impl PendingReview {
-    /// The scope of its ●: whose the hunks are (docs/ponto.md). Not the
+    /// The scope of its ●: whose the hunks are (docs/fossa.md). Not the
     /// agent's unless all of them are known to be.
     fn author_scope(&self) -> &'static str {
         if self.by_agent == self.hunks {

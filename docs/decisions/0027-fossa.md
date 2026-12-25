@@ -1,4 +1,9 @@
-# 0027 — ponto, the family's design system
+# 0027 — fossa, the family's design system
+
+> **Note (2026-12-24):** the design system was called **ponto**, and its
+> palette and built-in theme **abissal**, until 2026-12-24. Both are now
+> called **fossa**, after the abyssal trench. Only the names changed; the
+> text below uses the new one throughout.
 
 ## Status
 
@@ -16,16 +21,16 @@ ae's colours grew one feature at a time: three reserved for a state
 notifications. "Alarm" came to mean two things, an error in red and
 something that needs you in yellow, and the AI was the only author with
 a colour. Meanwhile the ishell family, which ae belongs to, got a design
-system of its own: ponto.
+system of its own: fossa.
 
 ## Decision
 
-### 1. ae follows ponto, with the "abissal" palette
+### 1. ae follows fossa, and its palette
 
 **The roles are fixed; themes change only their values.** A role is what
 a colour means (`agent`, `error`, `selected`, ...), and it means the same
-in every program of the family. abissal is the palette, and ae's
-built-in theme. [docs/ponto.md](../ponto.md) is the living reference:
+in every program of the family. fossa is also the name of the palette,
+and of ae's built-in theme. [docs/fossa.md](../fossa.md) is the living reference:
 each role, its value, its contrast, and where ae uses it.
 
 ### 2. The philosophy that binds ae
@@ -84,16 +89,16 @@ Each is designed and approved before it's built.
 
 ## Consequences
 
-- The built-in theme is abissal. The one before it, console, is
+- The built-in theme is fossa. The one before it, console, is
   `contrib/themes/console.toml`, a `theme.toml` to copy. For it to take
-  back what abissal sets, `fg` and `bg` accept `"none"`: the terminal's
+  back what fossa sets, `fg` and `bg` accept `"none"`: the terminal's
   own colour.
 - ae still doesn't paint the editor's background. For the terminal's own
-  colours to be abissal's too, `contrib/themes/abissal/` has a Kitty
+  colours to be fossa's too, `contrib/themes/fossa/` has a Kitty
   theme and a base16 scheme.
 - Syntax has a new scope, `punctuation`.
-- The contrast ponto asks for is computed by the tests
-  (`ae_config::ponto`), so a value can't change to one that's hard to
+- The contrast fossa asks for is computed by the tests
+  (`ae_config::fossa`), so a value can't change to one that's hard to
   read.
 - Until its stage, a part of the interface keeps its shape and layout:
   an agent's notification still has a `●` even with nothing to review
@@ -103,7 +108,7 @@ Each is designed and approved before it's built.
 ## Amendment (2026-12-24): stage 2
 
 What the margin, the line's label, the review and `@ -` look like is in
-docs/ponto.md. What was decided to build them:
+docs/fossa.md. What was decided to build them:
 
 - **The last commit is read by running `git`**, not with a library: ae
   needs one file's text and its log, and `git` reads every repository
@@ -124,7 +129,7 @@ docs/ponto.md. What was decided to build them:
 
 ## Amendment (2026-12-24): stage 3
 
-What the modeline and the echo line look like is in docs/ponto.md. What
+What the modeline and the echo line look like is in docs/fossa.md. What
 was decided to build them:
 
 - **A new role, `chip`** (`#1a2229`): the background of the modeline's

@@ -120,7 +120,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
 
    A barra de status mostra só o estado **persistente** (estado
    modal, nome do buffer, `+`, os agentes, o que há a revisar, posição do
-   cursor: docs/ponto.md, "The modeline") e nunca é
+   cursor: docs/fossa.md, "The modeline") e nunca é
    substituída por nada — mensagens, prompts (buscar, abrir arquivo,
    ir para linha, nome do checkpoint, restaurar,
    confirmações) e a dica de tecla pendente são todos **passageiros**,
@@ -138,7 +138,7 @@ significam, e o que `d` significa, já sabe o que `d :` faz.
    rótulo na primeira linha, as opções em colunas nas seguintes, sem
    cortar nenhuma — e volta a uma linha só na tecla seguinte (ou Esc).
    A destructive option comes last, in the colour of an error. What each
-   symbol and colour says is in docs/ponto.md, "The echo line".
+   symbol and colour says is in docs/fossa.md, "The echo line".
 
    Keys read one way wherever ae shows them (the hints, the lists'
    rows and footers, the answers of `?`, the start screen): lowercase
@@ -1243,7 +1243,7 @@ their place. A row is what the item is, the letters the filter matched
 in the cursor's colour; the palette adds its keys on the right, and
 the command's area, dimmed, where no section title says it (§5.9).
 The selected row is light, with a `▌` at its left edge and everything
-on it in dark ink ([docs/ponto.md](../../docs/ponto.md)). A list whose items have something to show has a
+on it in dark ink ([docs/fossa.md](../../docs/fossa.md)). A list whose items have something to show has a
 preview on the right: the checkpoints (`* @`, `* h`) show who made
 each one, the files changed since and the first hunk in the
 authorship colours. A terminal under 60

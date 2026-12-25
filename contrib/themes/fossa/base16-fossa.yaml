@@ -1,5 +1,5 @@
-scheme: "abissal"
-author: "ponto, the ishell family's design system"
+scheme: "fossa"
+author: "fossa, the ishell family's design system"
 base00: "0a0f14" # bg
 base01: "0f1419" # panel
 base02: "26323c" # line

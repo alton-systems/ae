@@ -237,7 +237,7 @@ fn draw_card(
 }
 
 fn look(notice: &Notice, theme: &Theme, colours: &Palette) -> (&'static str, Style) {
-    // The shape says what it is, the colour whose (docs/ponto.md): the
+    // The shape says what it is, the colour whose (docs/fossa.md): the
     // alarm's own colour is for what needs you and isn't the AI.
     let mark = match (notice.kind, notice.ai) {
         (Kind::Alarm, _) => "▲",

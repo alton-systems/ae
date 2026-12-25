@@ -66,18 +66,18 @@ de qualquer valor ser aplicado:
 | `keyboard_layout` | `"qwerty"` \| `"qwerty-abnt"` | `"qwerty"` | não | Layout físico do teclado — mesma opção que a variável de ambiente `AE_KEYBOARD_LAYOUT` já controla. Se a variável estiver definida, ela vence (é uma troca rápida, só desta sessão); sem ela, vale o que `config.toml` disser. |
 | `tab_width` | inteiro, 1 a 16 | `4` | **sim** | Quantas colunas `Tab` insere, quando `indent_with_spaces` for `true`. Com `indent_with_spaces = false` (o padrão), esta opção não tem efeito — `Tab` insere um caractere de tabulação, não espaços. |
 | `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
-| `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. The margin's marks (docs/ponto.md) stay either way. |
+| `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. The margin's marks (docs/fossa.md) stay either way. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `/ -` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
-| `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). The modeline doesn't depend on it: only the active window's has the mode's block (docs/ponto.md, "The modeline"). |
+| `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). The modeline doesn't depend on it: only the active window's has the mode's block (docs/fossa.md, "The modeline"). |
 | `start_screen` | boolean | `true` | no | Whether ae opens on the start screen when no file is given on the command line (crates/zigen/SPEC.md §5.13). Off, ae opens straight on the empty buffer. |
 | `[[window_rule]]` | array of tables | the built-in rules | no | Where a buffer that ae opens goes: beside, below, in a column on the edge, floating, in the scratchpad, in the active window. See "Window rules" below. |
 | `scratch_at_start` | boolean | `true` | no | Whether `*scratch*`, the buffer to try Ashilla in, exists from startup, as in Emacs, in the buffer list (`* b`) behind what ae opened on (crates/zigen/SPEC.md §5.17). Off, it exists only once `>scratch` opens it. Either way `>scratch` shows it in the scratchpad, by the built-in rule. |
 | `notification_seconds` | integer, 1 to 60 | `5` | no | How long an info notification stays on the screen, in seconds (an alarm stays until you see it) |
 | `notification_allow` | list of strings | `[]` | no | The sources whose notifications get through `do-not-disturb` (alias `dnd`), as their title shows them: `["claude-code", "disk"]` |
 | `desktop_notifications` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether notifications also go to the desktop while the terminal is out of focus. `"auto"`: when ae runs in Kitty. See "Desktop notifications" below. |
-| `modeline_arrow` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether the modeline's blocks end in an arrow (docs/ponto.md, "The modeline"). The arrows are the Powerline glyphs U+E0B0 and U+E0B2, which the font must have, or the terminal draw. `"auto"`: in Kitty, which draws them itself (`KITTY_WINDOW_ID` is set, or `TERM` is `xterm-kitty`). Off, the same blocks have straight edges. |
+| `modeline_arrow` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | no | Whether the modeline's blocks end in an arrow (docs/fossa.md, "The modeline"). The arrows are the Powerline glyphs U+E0B0 and U+E0B2, which the font must have, or the terminal draw. `"auto"`: in Kitty, which draws them itself (`KITTY_WINDOW_ID` is set, or `TERM` is `xterm-kitty`). Off, the same blocks have straight edges. |
 | `spinner` | boolean | `true` | no | Whether the modeline's sign of an agent at work moves, about eight times a second. Off, or with the terminal out of focus, it stands still (`⣿`). |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | no | The size a floating window opens with, the scratchpad's (`# s`, crates/zigen/SPEC.md §5.8) or a rule's `float`, in percent of the windows' area. `# +` and `# -` resize one that is open; a new value here is for the next to open |
 
@@ -479,15 +479,15 @@ w = "save"           # "w" na linha de comando acha/executa "save"
 
 Destaque de sintaxe (`docs/decisions/0010-destaque-de-sintaxe.md`) e as
 cores da interface — um mapa escopo → estilo, aplicado **por cima** do
-tema embutido "abissal", **campo a campo**: uma tabela só com `fg` troca
+tema embutido "fossa", **campo a campo**: uma tabela só com `fg` troca
 a cor e mantém qualquer `bold`/`italic`/`underline` que o padrão já
 declarava pra aquele escopo. Your `theme.toml` still overrides any field
 of any scope.
 
-abissal is the palette of ponto, the family's design system: what each
-colour means is in [ponto.md](ponto.md).
+fossa is the family's design system and its palette: what each colour
+means is in [fossa.md](fossa.md).
 
-### Escopos e o tema "abissal" (padrão)
+### Escopos e o tema "fossa" (padrão)
 
 | Escopo | Estilo padrão | Onde aparece |
 |---|---|---|
@@ -512,7 +512,7 @@ colour means is in [ponto.md](ponto.md).
 | `"ui.margin"` | `fg = "#71808B"` | The line numbers, an external change's `┆`, and the time in the line's label |
 | `"ui.margin.current"` | `fg = "#D6E4EA"`, `bold` | The number of the cursor's line |
 | `"ui.label"` | `fg = "#8A9BA6"` | What a key does and a prompt's label, in the echo line; the branch, an idle agent and the position in the modeline |
-| `"ui.modeline"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The active window's modeline (docs/ponto.md), and the file's name on it |
+| `"ui.modeline"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The active window's modeline (docs/fossa.md), and the file's name on it |
 | `"ui.modeline.inactive"` | `fg = "#71808B"`, `bg = "#0F1419"` | Any other window's |
 | `"ui.modeline.mode"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"`, `bold` | The mode's block |
 | `"ui.modeline.chip"` | `bg = "#1A2229"` | The background of the segments |
@@ -552,13 +552,13 @@ background), was added for `ui.replace.current`; it works in any
 scope. A sixth, `bg` (`"#RRGGBB"`, the background), was added for
 `ui.selection.secondary`; it also works in any scope, and a reserved
 state colour there warns like one in `fg`. `fg` and
-`bg` also take `"none"`: the terminal's own colour, where abissal sets
+`bg` also take `"none"`: the terminal's own colour, where fossa sets
 one. Um escopo ou campo fora dessa lista é um **erro de
 validação** (o arquivo inteiro falha a carregar), não um valor
 ignorado em silêncio.
 
 In a list, when `ui.list.selected` is a light `bg` with a darker `fg`, as
-in abissal, everything on that row takes that `fg`. On a dark `bg` each
+in fossa, everything on that row takes that `fg`. On a dark `bg` each
 piece keeps its own colour. So set both fields when you change that row.
 
 ### Cores reservadas pra estado
@@ -578,26 +578,26 @@ Um
 
 ### The "console" theme
 
-ae's theme before abissal is in the repository, as a `theme.toml`:
+ae's theme before fossa is in the repository, as a `theme.toml`:
 
 ```sh
 mkdir -p ~/.config/ae
 cp contrib/themes/console.toml ~/.config/ae/theme.toml
 ```
 
-Delete `~/.config/ae/theme.toml` to go back to abissal.
+Delete `~/.config/ae/theme.toml` to go back to fossa.
 
-### The terminal in abissal
+### The terminal in fossa
 
 ae doesn't paint the background: it keeps the terminal's.
-`contrib/themes/abissal/` gives the terminal itself abissal's background
+`contrib/themes/fossa/` gives the terminal itself fossa's background
 and colours.
 
 **Kitty:** in `~/.config/kitty/kitty.conf`, with the path of your copy of
 the repository,
 
 ```
-include /path/to/ae/contrib/themes/abissal/kitty.conf
+include /path/to/ae/contrib/themes/fossa/kitty.conf
 ```
 
 then reload it with `Ctrl+Shift+F5`. To see it in one window without
@@ -605,12 +605,18 @@ changing your configuration:
 
 ```sh
 kitty --config ~/.config/kitty/kitty.conf \
-      --config /path/to/ae/contrib/themes/abissal/kitty.conf ae
+      --config /path/to/ae/contrib/themes/fossa/kitty.conf ae
 ```
 
-**Anything else:** `base16-abissal.yaml` is a
+**Anything else:** `base16-fossa.yaml` is a
 [base16](https://github.com/tinted-theming/home) scheme, for a base16
 builder or a program that reads one.
+
+**The old name:** fossa was called abissal until 2026-12-24. The old name
+is an alias that loads fossa: a `kitty.conf` that includes
+`contrib/themes/abissal/kitty.conf` keeps working. Only that path needs
+it, since ae itself never loads a theme by name. The base16 scheme has no
+alias: `base16-abissal.yaml` is now `contrib/themes/fossa/base16-fossa.yaml`.
 
 ### Exemplo
 

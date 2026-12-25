@@ -2,7 +2,7 @@
 //! de `ratatui::Frame` — por isso pode ser testada com `TestBackend` sem
 //! abrir um terminal de verdade.
 
-use ae_config::ponto;
+use ae_config::fossa;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -819,15 +819,15 @@ pub(crate) fn key_text(key: Key, ctrl: bool) -> String {
     ae_keys::key_label(key, ctrl)
 }
 
-const fn rgb((r, g, b): ae_config::ponto::Rgb) -> Color {
+const fn rgb((r, g, b): ae_config::fossa::Rgb) -> Color {
     Color::Rgb(r, g, b)
 }
 
 /// The background every inactive window's text and gutter colors blend
-/// toward (`dim_toward_background`): ponto's `bg`, which ae never
+/// toward (`dim_toward_background`): fossa's `bg`, which ae never
 /// paints. docs/decisions/0015-windows.md, active-window-style
 /// amendment.
-const BACKGROUND: Color = rgb(ponto::BG);
+const BACKGROUND: Color = rgb(fossa::BG);
 
 /// Blends `color` toward [`BACKGROUND`], landing around 55-60% of its
 /// normal distance from it — enough to read as dimmed while keeping
@@ -889,7 +889,7 @@ fn dim_style(style: Style) -> Style {
     }
 }
 
-/// The columns at the left of a window's text (docs/ponto.md, "The
+/// The columns at the left of a window's text (docs/fossa.md, "The
 /// margin"): the marker's and the change's only beside a file, and the
 /// line numbers unless `line_numbers` turned them off.
 #[derive(Clone, Copy)]
@@ -2896,11 +2896,11 @@ pub(crate) mod tests {
         let cells = &terminal.backend().buffer().content;
         let yellow: Vec<_> = cells
             .iter()
-            .filter(|cell| cell.bg == rgb(ponto::SELECTED))
+            .filter(|cell| cell.bg == rgb(fossa::SELECTED))
             .collect();
         assert!(!yellow.is_empty());
         for cell in yellow {
-            assert_eq!(cell.fg, rgb(ponto::BG), "{:?}", cell.symbol());
+            assert_eq!(cell.fg, rgb(fossa::BG), "{:?}", cell.symbol());
             assert!(!cell.modifier.contains(Modifier::DIM));
         }
     }
@@ -2911,15 +2911,15 @@ pub(crate) mod tests {
         let theme = ae_config::Theme::default();
         let colours = list::Palette::new(&theme);
         let of = |author| colours.tone(Tone::of(&author)).fg;
-        assert_eq!(of(Author::User), Some(rgb(ponto::ACCENT)));
+        assert_eq!(of(Author::User), Some(rgb(fossa::ACCENT)));
         let agent = Author::Ai {
             agent: "claude-code".to_string(),
             session: "s".to_string(),
         };
-        assert_eq!(of(agent), Some(rgb(ponto::AGENT)));
-        assert_eq!(of(Author::External), Some(rgb(ponto::MUTED)));
+        assert_eq!(of(agent), Some(rgb(fossa::AGENT)));
+        assert_eq!(of(Author::External), Some(rgb(fossa::MUTED)));
         let name = "fmt".to_string();
-        assert_eq!(of(Author::Extension { name }), Some(rgb(ponto::MUTED)));
+        assert_eq!(of(Author::Extension { name }), Some(rgb(fossa::MUTED)));
     }
 
     /// Esc leaves the screen as it was before the list opened.
@@ -3038,7 +3038,7 @@ pub(crate) mod tests {
             let is_selected = col < 3; // "ola" são as 3 primeiras colunas
             let cell = &buffer[((gutter_width + col) as u16, 0)];
             assert_eq!(
-                cell.bg == rgb(ponto::REGION),
+                cell.bg == rgb(fossa::REGION),
                 is_selected,
                 "coluna {col} ({:?}) deveria{} estar destacada",
                 cell.symbol(),
@@ -3067,14 +3067,14 @@ pub(crate) mod tests {
 
         let gutter_width = 6; // the marker's 2, "1 ", the change's 2
         let comment_cell = &buffer[(gutter_width as u16, 0)]; // a primeira "/"
-        assert_eq!(comment_cell.fg, rgb(ponto::DIM));
+        assert_eq!(comment_cell.fg, rgb(fossa::DIM));
         assert!(
             comment_cell.modifier.contains(Modifier::ITALIC),
             "comentário deveria ser itálico"
         );
 
         let plain_cell = &buffer[(gutter_width as u16, 1)]; // o "x" solto
-        assert_eq!(plain_cell.fg, rgb(ponto::FG));
+        assert_eq!(plain_cell.fg, rgb(fossa::FG));
         assert!(!plain_cell.modifier.contains(Modifier::ITALIC));
     }
 
@@ -3104,7 +3104,7 @@ pub(crate) mod tests {
         let comment_cell = &buffer[(2u16, 0)];
         assert_eq!(
             comment_cell.fg,
-            rgb(ponto::FG),
+            rgb(fossa::FG),
             "com syntax=false, o comentário não deveria ganhar a cor de `comment`"
         );
         assert!(!comment_cell.modifier.contains(Modifier::ITALIC));
@@ -3182,7 +3182,7 @@ pub(crate) mod tests {
 
         assert_eq!(buffer[(0u16, 0)].symbol(), "1");
         assert_eq!(buffer[(0u16, 1)].symbol(), "↪");
-        assert_eq!(buffer[(0u16, 1)].fg, rgb(ponto::DIM));
+        assert_eq!(buffer[(0u16, 1)].fg, rgb(fossa::DIM));
 
         assert_eq!(buffer[(2u16, 0)].symbol(), "0");
         assert_eq!(buffer[(2u16, 1)].symbol(), "a");
@@ -3300,8 +3300,8 @@ pub(crate) mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        assert_eq!(buffer[(2u16, 0)].bg, rgb(ponto::REGION));
-        assert_eq!(buffer[(2u16, 1)].bg, rgb(ponto::REGION));
+        assert_eq!(buffer[(2u16, 0)].bg, rgb(fossa::REGION));
+        assert_eq!(buffer[(2u16, 1)].bg, rgb(fossa::REGION));
     }
 
     #[test]
@@ -3328,7 +3328,7 @@ pub(crate) mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let comment_color = rgb(ponto::DIM);
+        let comment_color = rgb(fossa::DIM);
         assert_eq!(
             buffer[(6u16, 0)].fg,
             comment_color,
@@ -3723,11 +3723,11 @@ pub(crate) mod tests {
         let right_status = &buffer[(11u16, status_row)];
         assert_eq!(
             left_status.bg,
-            rgb(ponto::PANEL),
+            rgb(fossa::PANEL),
             "the inactive window's status line should have the dark bar background"
         );
-        assert_eq!(left_status.fg, rgb(ponto::DIM));
-        assert_eq!(right_status.bg, rgb(ponto::ACCENT), "the mode's block");
+        assert_eq!(left_status.fg, rgb(fossa::DIM));
+        assert_eq!(right_status.bg, rgb(fossa::ACCENT), "the mode's block");
     }
 
     /// Review finding on the active-window-style amendment (PR 63):
@@ -3761,7 +3761,7 @@ pub(crate) mod tests {
             "a named color should dim via Modifier::DIM"
         );
 
-        let normal_text = rgb(ponto::FG);
+        let normal_text = rgb(fossa::FG);
         let rgb = dim_style(Style::default().fg(normal_text));
         assert_eq!(rgb.fg, Some(dim_toward_background(normal_text)));
         assert!(
@@ -3793,7 +3793,7 @@ pub(crate) mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let normal_text = rgb(ponto::FG);
+        let normal_text = rgb(fossa::FG);
         let gutter_width = 2u16; // "1 " — a single-line document, one digit
 
         // Content: the "x", at local column `gutter_width` of each
@@ -3816,12 +3816,12 @@ pub(crate) mod tests {
         let right_gutter = &buffer[(11u16, 0)];
         assert_eq!(
             left_gutter.fg,
-            dim_toward_background(rgb(ponto::DIM)),
+            dim_toward_background(rgb(fossa::DIM)),
             "the inactive window's gutter should be dimmed"
         );
         assert_eq!(
             right_gutter.fg,
-            rgb(ponto::FG),
+            rgb(fossa::FG),
             "the active window's, on the cursor's line"
         );
     }
@@ -3857,7 +3857,7 @@ pub(crate) mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let normal_text = rgb(ponto::FG);
+        let normal_text = rgb(fossa::FG);
         let gutter_width = 2u16;
 
         let left_text = &buffer[(gutter_width, 0)];
@@ -3870,7 +3870,7 @@ pub(crate) mod tests {
         let left_status = &buffer[(0u16, status_row)];
         assert_eq!(
             left_status.bg,
-            rgb(ponto::PANEL),
+            rgb(fossa::PANEL),
             "the dark bar stays even with dim_inactive_windows = false"
         );
     }
@@ -4064,10 +4064,10 @@ pub(crate) mod tests {
         assert!(old.add_modifier.contains(Modifier::CROSSED_OUT));
         assert!(old.add_modifier.contains(Modifier::DIM));
         let current_new = buffer[(gutter + 2, 0)].style();
-        assert_eq!(current_new.bg, Some(rgb(ponto::MATCH)), "current match");
+        assert_eq!(current_new.bg, Some(rgb(fossa::MATCH)), "current match");
         let other_new = buffer[(gutter + 6, 0)].style();
-        assert_ne!(other_new.bg, Some(rgb(ponto::MATCH)));
-        assert_eq!(other_new.fg, Some(rgb(ponto::LIVE)));
+        assert_ne!(other_new.bg, Some(rgb(fossa::MATCH)));
+        assert_eq!(other_new.fg, Some(rgb(fossa::LIVE)));
         assert!(
             !buffer[(gutter + 3, 0)]
                 .style()
@@ -4186,10 +4186,10 @@ pub(crate) mod tests {
             assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::REVERSED));
             assert!(!buffer[(x, 0)].modifier.contains(StyleModifier::UNDERLINED));
         }
-        assert_eq!(buffer[(x0 + 3, 0)].bg, rgb(ponto::ACCENT));
+        assert_eq!(buffer[(x0 + 3, 0)].bg, rgb(fossa::ACCENT));
         // Line 2: the primary selection.
         for x in x0..x0 + 3 {
-            assert_eq!(buffer[(x, 1)].bg, rgb(ponto::REGION));
+            assert_eq!(buffer[(x, 1)].bg, rgb(fossa::REGION));
         }
         let screen = render_to_string(&mut app, 30, 5);
         let status = screen.lines().nth(3).unwrap();
@@ -4419,7 +4419,7 @@ pub(crate) mod tests {
         let status = (0..12).map(row).find(|r| r.starts_with(" VISUAL")).unwrap();
         assert!(status.contains("*sponsor*"), "{status}");
         assert!(!status.contains('+'), "{status}");
-        let removed = rgb(ponto::ERROR);
+        let removed = rgb(fossa::ERROR);
         for y in 0..12u16 {
             for x in 0..100u16 {
                 assert_ne!(buffer[(x, y)].fg, removed, "removed at {x},{y}: {}", row(y));
@@ -4537,8 +4537,8 @@ pub(crate) mod tests {
         let active = cells("");
         let inactive = cells("M-j");
         assert_ne!(active.0, inactive.0, "the border");
-        assert_eq!(active.1.bg, Some(rgb(ponto::ACCENT)));
-        assert_eq!(inactive.1.bg, Some(rgb(ponto::PANEL)));
+        assert_eq!(active.1.bg, Some(rgb(fossa::ACCENT)));
+        assert_eq!(inactive.1.bg, Some(rgb(fossa::PANEL)));
     }
 
     #[test]

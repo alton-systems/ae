@@ -1,4 +1,4 @@
-//! The echo line, at the bottom (docs/ponto.md, "The echo line"): what
+//! The echo line, at the bottom (docs/fossa.md, "The echo line"): what
 //! ae answers, asks and hints. A symbol's colour says what a line is,
 //! the text stays as text, and a key is always bold with what it does
 //! beside it, quieter.

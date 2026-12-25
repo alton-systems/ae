@@ -1,5 +1,5 @@
 //! Who wrote each part of a file's text as it is now, for the margin
-//! (docs/ponto.md, "The margin").
+//! (docs/fossa.md, "The margin").
 //!
 //! The journal is walked backward from the text: each entry says what it
 //! inserted and where, so it is taken only if that is really there. One

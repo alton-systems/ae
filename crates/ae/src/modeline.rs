@@ -1,4 +1,4 @@
-//! The line under each window (docs/ponto.md, "The modeline"): what it
+//! The line under each window (docs/fossa.md, "The modeline"): what it
 //! says, and how that fits in the window's width. What each part knows
 //! comes from `App`.
 
@@ -482,7 +482,7 @@ pub(crate) fn wrong_in(line: &str, width: u16, position: &str, count: usize) -> 
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use ae_config::{Theme, ponto};
+    use ae_config::{Theme, fossa};
     use ratatui::style::Color;
 
     use super::*;
@@ -540,18 +540,18 @@ pub(crate) mod tests {
     pub(crate) fn board(cells: &[ratatui::buffer::Cell]) -> String {
         let role = |colour: Color| {
             let roles = [
-                (ponto::PANEL, '.'),
-                (ponto::FG, '.'),
-                (ponto::BG, 'i'),
-                (ponto::CHIP, 'c'),
-                (ponto::ACCENT, 'A'),
-                (ponto::AGENT, 'G'),
-                (ponto::ERROR, 'E'),
-                (ponto::ATTENTION, 'T'),
-                (ponto::OTHER, 'O'),
-                (ponto::LIVE, 'L'),
-                (ponto::MUTED, 'm'),
-                (ponto::DIM, 'd'),
+                (fossa::PANEL, '.'),
+                (fossa::FG, '.'),
+                (fossa::BG, 'i'),
+                (fossa::CHIP, 'c'),
+                (fossa::ACCENT, 'A'),
+                (fossa::AGENT, 'G'),
+                (fossa::ERROR, 'E'),
+                (fossa::ATTENTION, 'T'),
+                (fossa::OTHER, 'O'),
+                (fossa::LIVE, 'L'),
+                (fossa::MUTED, 'm'),
+                (fossa::DIM, 'd'),
             ];
             let is = |(r, g, b)| colour == Color::Rgb(r, g, b);
             let known = roles.into_iter().find(|(role, _)| is(*role));

@@ -1,6 +1,6 @@
-//! ponto, the ishell family's design system
-//! (docs/decisions/0027-ponto.md), in its "abissal" palette: the
-//! colours by role. docs/ponto.md says what each is for. The built-in
+//! fossa, the ishell family's design system
+//! (docs/decisions/0027-fossa.md), and its palette: the colours
+//! by role. docs/fossa.md says what each is for. The built-in
 //! theme (`crate::theme`) gives each `ui.*` scope its role.
 
 pub type Rgb = (u8, u8, u8);

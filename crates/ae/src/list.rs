@@ -125,7 +125,7 @@ pub(crate) enum Tone {
 }
 
 impl Tone {
-    /// The authorship colour (docs/ponto.md). A plugin isn't a person:
+    /// The authorship colour (docs/fossa.md). A plugin isn't a person:
     /// its edits come from outside, like another program's.
     pub fn of(author: &ae_history::Author) -> Self {
         use ae_history::Author;
@@ -265,7 +265,7 @@ impl Palette {
         ];
         let selected = theme.style("ui.list.selected");
         let inked = selected.fg.zip(selected.bg).is_some_and(|(ink, under)| {
-            ae_config::ponto::luminance(under) > ae_config::ponto::luminance(ink)
+            ae_config::fossa::luminance(under) > ae_config::fossa::luminance(ink)
         });
         Palette {
             base,

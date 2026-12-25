@@ -1,4 +1,4 @@
-//! Keeps the margin's marks up to date (docs/ponto.md, "The margin"):
+//! Keeps the margin's marks up to date (docs/fossa.md, "The margin"):
 //! for each file on screen, from the journal, the last commit and the
 //! review's checkpoint. Each source is read again only when it changed,
 //! and the marks are worked out again only when a source or the text did.
@@ -246,7 +246,7 @@ impl App {
         &self.buffers[self.buffer_index_for(window)].margin.marks
     }
 
-    /// The label of the active window's line `line` (docs/ponto.md, "The
+    /// The label of the active window's line `line` (docs/fossa.md, "The
     /// line's label"): only when it isn't as in the last commit, and the
     /// change isn't yours.
     pub fn line_label(&self, line: usize) -> Option<LineLabel> {
@@ -746,7 +746,7 @@ mod tests {
         );
         let buffer = desk.draw(40);
         let rgb = |(r, g, b)| Color::Rgb(r, g, b);
-        use ae_config::ponto::{ACCENT, AGENT, DIM, FG, MUTED};
+        use ae_config::fossa::{ACCENT, AGENT, DIM, FG, MUTED};
         for (x, y, colour) in [
             (4, 1, ACCENT),
             (0, 3, AGENT),

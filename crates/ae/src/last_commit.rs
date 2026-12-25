@@ -1,5 +1,5 @@
 //! What each open file had in the last commit, for the margin
-//! (docs/ponto.md, "The margin"), the commits of a file, for `@ -`, and
+//! (docs/fossa.md, "The margin"), the commits of a file, for `@ -`, and
 //! the branch, for the modeline.
 //!
 //! The branch is read from the repository's own files. The rest is read with `git` itself, on a thread: a big repository or a slow disk
