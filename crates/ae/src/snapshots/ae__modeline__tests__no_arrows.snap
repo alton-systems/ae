@@ -1,0 +1,40 @@
+---
+source: crates/ae/src/modeline.rs
+expression: "rows.collect::<String>()"
+---
+# nothing to say
+ VISUAL  registry.rs                                               41:9 |
+AAAAAAAA................................................................
+ iiiiii  ...........                                               mmmm
+# off the default branch, unsaved, an idle agent
+ VISUAL  ⎇ fix/retry  registry.rs +              claude-code  ● 2  41:9 |
+AAAAAAAAccccccccccccc...........................cccccccccccccccccc......
+ iiiiii  m mmmmmmmmm  ........... A              mmmmmmmmmmm  G G  mmmm
+# an agent at work
+ INSERIR  registry.rs                          ⠹ claude-code  ● 2  41:9 |
+AAAAAAAAA.....................................cccccccccccccccccccc......
+ iiiiiii  ...........                          G GGGGGGGGGGG  G G  mmmm
+# asks for permission
+ VISUAL  registry.rs                        claude-code pede  ● 6  41:9 |
+AAAAAAAA...................................GGGGGGGGGGGGGGGGGG...........
+ iiiiii  ...........                        iiiiiiiiiii iiii  G G  mmmm
+# stopped on an error
+ VISUAL  registry.rs                       claude-code parou  ● 6  41:9 |
+AAAAAAAA..................................EEEEEEEEEEEEEEEEEEE...........
+ iiiiii  ...........                       iiiiiiiiiii iiiii  G G  mmmm
+# two agents, one at work
+ VISUAL  registry.rs                    claude-code  ⠹ codex  ● 3  41:9 |
+AAAAAAAA...............................ccccccccccccccccccccccccccc......
+ iiiiii  ...........                    mmmmmmmmmmm  G GGGGG  m m  mmmm
+# two agents, the second asks
+ VISUAL  registry.rs               ⠹ claude-code  codex pede  ● 3  41:9 |
+AAAAAAAA..........................cccccccccccccccGGGGGGGGGGGG...........
+ iiiiii  ...........               G GGGGGGGGGGG  iiiii iiii  G G  mmmm
+# what you turned on
+ REVISÃO  registry.rs                      ● 1  dnd  zoom · 3 sel  41:9 |
+AAAAAAAAA.................................cccccccccccccccccccccccc......
+ iiiiiii  ...........                      O O  TTT  mmmm m m mmm  mmmm
+# another window
+ retry.rs                                                     ● 2  41:9 |
+........................................................................
+ dddddddd                                                     G G  dddd

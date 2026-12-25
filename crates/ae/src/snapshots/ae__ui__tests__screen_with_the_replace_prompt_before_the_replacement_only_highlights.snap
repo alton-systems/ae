@@ -4,6 +4,6 @@ expression: "render_to_string(&mut app, 60, 5)"
 ---
 1 foo bar foo                                               
                                                             
-[V] [no name] [+]                                        1:1
-replace  foo  →                                       1 of 2
-alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  enter r
+ VISUAL  [no name] +                                    1:1 
+ replace  foo  →                                      1 of 2
+ alt+r regex  alt+c case: smart  alt+w word  enter replaceme

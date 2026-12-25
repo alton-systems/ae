@@ -4,5 +4,5 @@ expression: rendered
 ---
 1 ola mundo                             
                                         
-[V] [no name] [+]                   1:10
-No buffer found for "xxxxxxxxxxxxxxxxxx…
+ VISUAL  [no name] +               1:10 
+ ✓ No buffer found for "xxxxxxxxxxxxxxx…

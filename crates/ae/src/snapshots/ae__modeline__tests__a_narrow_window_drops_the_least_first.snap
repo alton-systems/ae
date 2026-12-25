@@ -1,0 +1,14 @@
+---
+source: crates/ae/src/modeline.rs
+expression: rows
+---
+100  VISUAL  ⎇ fix/retry  crates/ae/src/registry.rs +                     ⠹ claude-code  ● 2  dnd  41:9 |
+ 68  VISUAL  …ates/ae/src/registry.rs +   ⠹ claude-code  ● 2  dnd  41:9 |
+ 55  VISUAL  …tes/ae/src/registry.rs +   ⠹  ● 2  dnd  41:9 |
+ 38  V  …src/registry.rs +   ⠹  ● 2  41:9 |
+ 33  V  …c/registry.rs +   ● 2  41:9 |
+ 19  V  …y.rs +   41:9 |
+ 14  V  …ry.rs +  |
+  6  V   +|
+  5  V   |
+  1  |

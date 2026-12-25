@@ -34,6 +34,8 @@ mod placement;
 mod review_screen;
 mod scratchpad;
 
+pub use agents::AgentState;
+pub use authorship::ToReview;
 pub use review_screen::{DiffSign, ReviewCursor, ReviewRow, ReviewScreen, ReviewedHunk, RowState};
 
 use crate::command_line::{
@@ -79,6 +81,27 @@ pub type SharedJournal = Arc<Mutex<Option<Journal>>>;
 /// conta própria — docs/keys.md regra 8. A outra forma de sumir é a
 /// tecla seguinte, qualquer uma (ver `App::handle_key`).
 const STATUS_MESSAGE_LIFETIME: Duration = Duration::from_secs(4);
+
+/// What a message in the echo area is: its symbol says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    /// What you asked for was done.
+    Done,
+    /// It wasn't, or not all of it, or something failed.
+    Error,
+    /// Neither: a question, a value, something to know.
+    Note,
+}
+
+#[derive(Debug, Clone)]
+pub struct StatusMessage {
+    pub kind: Said,
+    pub text: String,
+    /// The `undo` command takes back what it says was done.
+    pub can_undo: bool,
+    /// What you typed, in the text: it stands out.
+    pub name: Option<String>,
+}
 
 /// How long ae waits for the hook after an agent's edit, from when it saw
 /// the file change (docs/decisions/0009-integracao-por-observacao.md).
@@ -781,11 +804,15 @@ pub struct App {
     /// mesma combinação repetir. Limpo por qualquer ação que não seja
     /// essa mesma repetição.
     whole_buffer_confirm_pending: Option<Verb>,
-    status_message: Option<String>,
+    status_message: Option<StatusMessage>,
     /// Quando `status_message` foi definida — pra `ui::draw` saber
     /// quando ela expirou (docs/keys.md regra 8: "somem depois de
     /// alguns segundos"). `None` junto com `status_message == None`.
     status_message_set_at: Option<Instant>,
+    /// The modeline's sign of an agent at work.
+    pub(crate) spinner: crate::modeline::Spinner,
+    /// Whether `modeline_arrow = "auto"` is on. `main` says.
+    pub(crate) terminal_has_arrows: bool,
     /// Every message, like Emacs's `*Messages*`, and the notifications
     /// on the screen (docs/decisions/
     /// 0026-placement-notifications-scratchpad.md §3).
@@ -1006,6 +1033,8 @@ impl App {
             whole_buffer_confirm_pending: None,
             status_message: None,
             status_message_set_at: None,
+            spinner: crate::modeline::Spinner::new(clock::now()),
+            terminal_has_arrows: false,
             notices: Notices::default(),
             notices_low: false,
             notice_columns: 1,
@@ -1115,7 +1144,7 @@ impl App {
     /// sem erro, `self.config`/`self.modal` (o keymap) são trocados
     /// de uma vez. `None` quando `path` não é nenhum dos arquivos de
     /// configuração — o `save()` comum, sem nada especial.
-    fn reload_config_if_relevant(&mut self, path: &str) -> Option<String> {
+    fn reload_config_if_relevant(&mut self, path: &str) -> Option<(Said, String)> {
         let paths = self.config_paths.clone()?;
         // Caminho **canônico** dos dois lados — `path` pode ter sido
         // aberto relativo (ou com `.`/`..`), e os caminhos guardados
@@ -1132,10 +1161,14 @@ impl App {
             // It answers the save: a notification about it is over.
             self.notices.withdraw(notify::INIT);
             return Some(match self.load_init() {
-                Err(error) => tr!(self.catalog, "ashilla-init-failed", "error" => error),
-                Ok(()) => {
-                    tr!(self.catalog, "ashilla-init-reloaded", "count" => self.ashilla.commands().len())
-                }
+                Err(error) => (
+                    Said::Error,
+                    tr!(self.catalog, "ashilla-init-failed", "error" => error),
+                ),
+                Ok(()) => (
+                    Said::Done,
+                    tr!(self.catalog, "ashilla-init-reloaded", "count" => self.ashilla.commands().len()),
+                ),
             });
         }
         let is_config_file = [
@@ -1173,23 +1206,27 @@ impl App {
                 // vencendo, ADR 0007, Parte 2).
                 self.modal
                     .set_layout(crate::keyboard_layout(self.config.keyboard_layout));
-                if loaded.warnings.is_empty() {
-                    Some(tr!(self.catalog, "config-saved-and-reloaded"))
+                let message = if loaded.warnings.is_empty() {
+                    tr!(self.catalog, "config-saved-and-reloaded")
                 } else {
-                    Some(tr!(
+                    tr!(
                         self.catalog,
                         "config-saved-and-reloaded-with-warnings",
                         "warnings" => crate::config_render::render_config_errors(
                             &self.catalog,
                             &loaded.warnings
                         )
-                    ))
-                }
+                    )
+                };
+                Some((Said::Done, message))
             }
-            Err(errors) => Some(tr!(
-                self.catalog,
-                "config-saved-not-reloaded",
-                "errors" => crate::config_render::render_config_errors(&self.catalog, &errors)
+            Err(errors) => Some((
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "config-saved-not-reloaded",
+                    "errors" => crate::config_render::render_config_errors(&self.catalog, &errors)
+                ),
             )),
         }
     }
@@ -1458,7 +1495,10 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.window_id == self.active_window)
         {
-            self.set_status_message(tr!(self.catalog, "window-split-review-refused"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "window-split-review-refused"),
+            );
             return;
         }
         if self.refuse_outside_the_splits() {
@@ -1486,11 +1526,14 @@ impl App {
             return false;
         }
         let floats = self.arrangement.floating(self.active_window).is_some();
-        self.set_status_message(if floats {
-            tr!(self.catalog, "window-floating-not-a-split")
-        } else {
-            tr!(self.catalog, "window-not-a-split")
-        });
+        self.say(
+            Said::Error,
+            if floats {
+                tr!(self.catalog, "window-floating-not-a-split")
+            } else {
+                tr!(self.catalog, "window-not-a-split")
+            },
+        );
         true
     }
 
@@ -1555,11 +1598,14 @@ impl App {
         let back = self.focus_after(closing);
         if !self.arrangement.remove(closing) {
             let only = self.arrangement.window_ids().len() == 1;
-            self.set_status_message(if only {
-                tr!(self.catalog, "window-close-only-window")
-            } else {
-                tr!(self.catalog, "window-close-last-split")
-            });
+            self.say(
+                Said::Error,
+                if only {
+                    tr!(self.catalog, "window-close-only-window")
+                } else {
+                    tr!(self.catalog, "window-close-last-split")
+                },
+            );
             return;
         }
         let was_review_window = self
@@ -1588,7 +1634,7 @@ impl App {
             direction,
         ) {
             Some(target) => self.close_window_by_id(target),
-            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+            None => self.say(Said::Error, tr!(self.catalog, "window-close-no-window")),
         }
     }
 
@@ -1598,7 +1644,7 @@ impl App {
     fn close_numbered_window(&mut self, number: u8) {
         match self.numbered_window(number) {
             Some(target) => self.close_window_by_id(target),
-            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+            None => self.say(Said::Error, tr!(self.catalog, "window-close-no-window")),
         }
     }
 
@@ -1606,7 +1652,7 @@ impl App {
     fn focus_numbered_window(&mut self, number: u8) {
         match self.numbered_window(number) {
             Some(target) => self.focus_window_by_id(target),
-            None => self.set_status_message(tr!(self.catalog, "window-close-no-window")),
+            None => self.say(Said::Error, tr!(self.catalog, "window-close-no-window")),
         }
     }
 
@@ -1704,7 +1750,7 @@ impl App {
         }
         let active = self.active_window;
         if !self.arrangement.tree.resize_on_axis(active, axis, grow) {
-            self.set_status_message(tr!(self.catalog, "window-resize-no-border"));
+            self.say(Said::Error, tr!(self.catalog, "window-resize-no-border"));
         }
     }
 
@@ -1719,7 +1765,10 @@ impl App {
         }
         let active = self.active_window;
         if !self.arrangement.tree.toggle_split_axis(active) {
-            self.set_status_message(tr!(self.catalog, "window-toggle-axis-only-window"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "window-toggle-axis-only-window"),
+            );
         }
     }
 
@@ -2149,7 +2198,11 @@ impl App {
     /// de expirar (ver `expire_status_message_if_needed`) ou de uma
     /// tecla qualquer tê-la descartado.
     pub fn status_message(&self) -> Option<&str> {
-        self.status_message.as_deref()
+        self.status_message.as_ref().map(|said| said.text.as_str())
+    }
+
+    pub fn said(&self) -> Option<&StatusMessage> {
+        self.status_message.as_ref()
     }
 
     /// O histórico de mensagens, mais antiga primeiro — como o
@@ -2164,11 +2217,45 @@ impl App {
     /// expirar por conta própria, e acrescenta ao histórico
     /// consultável (guardando a mensagem inteira, mesmo que a echo
     /// area mostre uma versão cortada).
-    pub(crate) fn set_status_message(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        self.notices.echo(message.clone(), notify::time_of_day());
-        self.status_message = Some(message);
+    pub(crate) fn say(&mut self, kind: Said, text: impl Into<String>) {
+        let text = text.into();
+        self.notices.echo(text.clone(), notify::time_of_day());
+        self.status_message = Some(StatusMessage {
+            kind,
+            text,
+            can_undo: false,
+            name: None,
+        });
         self.status_message_set_at = Some(clock::now());
+    }
+
+    /// What was just said to be done, `undo` in this window undoes.
+    fn offer_undo(&mut self) {
+        if let Some(said) = &mut self.status_message {
+            said.can_undo = true;
+        }
+    }
+
+    /// Whether the modeline's blocks end in an arrow.
+    pub fn has_arrows(&self) -> bool {
+        match self.config.modeline_arrow {
+            ae_config::AutoSwitch::Auto => self.terminal_has_arrows,
+            ae_config::AutoSwitch::On => true,
+            ae_config::AutoSwitch::Off => false,
+        }
+    }
+
+    pub fn tick_spinner(&mut self, now: Instant) {
+        let moves = self.config.spinner && self.notices.is_focused();
+        self.spinner.tick(now, moves);
+    }
+
+    /// How long until the spinner needs the screen drawn again. `None`
+    /// when it stands still or no agent works.
+    pub fn next_spinner_frame(&self, now: Instant) -> Option<Duration> {
+        let works = |(_, state): &(&str, AgentState)| *state == AgentState::Working;
+        let moves = self.config.spinner && self.notices.is_focused();
+        (moves && self.agents_now().iter().any(works)).then(|| self.spinner.next_frame(now))
     }
 
     /// Limpa a mensagem da echo area se já se passou
@@ -2544,7 +2631,7 @@ impl App {
             Action::ReviewPrevFile => self.review_move_file(-1),
             Action::ReviewExit => self.close_review(),
             Action::ReviewActionBlocked => {
-                self.set_status_message(tr!(self.catalog, "review-action-blocked"));
+                self.say(Said::Error, tr!(self.catalog, "review-action-blocked"));
             }
             Action::GotoHunk => self.review_goto(),
             Action::ToggleWrap => self.toggle_wrap(),
@@ -2574,7 +2661,7 @@ impl App {
             Action::ShowExplanation => self.show_explanation(),
             Action::OnlyWindow => self.only_this_window(),
             Action::ReservedKey => {
-                self.set_status_message(tr!(self.catalog, "key-reserved"));
+                self.say(Said::Error, tr!(self.catalog, "key-reserved"));
             }
             Action::EqualizeWindows => self.arrangement.tree.equalize(),
             Action::GrowWindow => self.resize_active_window(true),
@@ -2597,7 +2684,7 @@ impl App {
             }
             Action::RemovePrimarySelection => {
                 if !self.document_and_cursors_mut().1.remove_primary() {
-                    self.set_status_message(tr!(self.catalog, "selections-only-one"));
+                    self.say(Said::Error, tr!(self.catalog, "selections-only-one"));
                 }
             }
             Action::KeepPrimarySelection => self.document_and_cursors_mut().1.collapse(),
@@ -2641,7 +2728,7 @@ impl App {
         } else {
             "Quebra de linha ligada neste buffer."
         };
-        self.set_status_message(message.to_string());
+        self.say(Said::Done, message.to_string());
     }
 
     /// `p k`/`p l` (`half`) and `P k`/`P l`/`Page Down`/`Page Up`:
@@ -2932,7 +3019,7 @@ impl App {
             _ => None,
         };
         if let Some(key) = key {
-            self.set_status_message(self.catalog.get(key));
+            self.say(Said::Error, self.catalog.get(key));
         }
     }
 
@@ -3210,7 +3297,7 @@ impl App {
             return;
         }
         if let Some(message) = args.validation_error(&self.catalog) {
-            self.set_status_message(message);
+            self.say(Said::Error, message);
             return;
         }
         if args.command_name() == "replace" {
@@ -3316,7 +3403,7 @@ impl App {
     /// shows the value at the end of the line where it ends.
     fn evaluate_in_buffer(&mut self, what: EvaluateWhat) {
         if !self.active_buffer_is_ashilla() {
-            self.set_status_message(self.catalog.get("ashilla-not-here"));
+            self.say(Said::Error, self.catalog.get("ashilla-not-here"));
             return;
         }
         let document = self.document();
@@ -3334,7 +3421,7 @@ impl App {
         };
         let Some((from, to)) = range.filter(|(from, to)| !source[*from..*to].trim().is_empty())
         else {
-            self.set_status_message(self.catalog.get("ashilla-nothing-at-cursor"));
+            self.say(Said::Error, self.catalog.get("ashilla-nothing-at-cursor"));
             return;
         };
         let end_line = document.char_to_line(
@@ -3380,11 +3467,17 @@ impl App {
         match outcome {
             crate::ashilla_host::Outcome::Value(value) => self.show_ashilla_value(&value),
             crate::ashilla_host::Outcome::Failed(message) => {
-                self.set_status_message(tr!(self.catalog, "ashilla-failed", "error" => message));
+                self.say(
+                    Said::Error,
+                    tr!(self.catalog, "ashilla-failed", "error" => message),
+                );
             }
             crate::ashilla_host::Outcome::Bug(message) => {
                 tracing::error!(error = %message, "a bug in the Ashilla VM");
-                self.set_status_message(tr!(self.catalog, "ashilla-bug", "error" => message));
+                self.say(
+                    Said::Error,
+                    tr!(self.catalog, "ashilla-bug", "error" => message),
+                );
             }
         }
     }
@@ -3524,7 +3617,7 @@ impl App {
         };
         let multi_line = matches!(value, ashilla::Data::Str(s) if s.contains('\n'));
         if !multi_line && unicode_width::UnicodeWidthStr::width(written.as_str()) <= width {
-            self.set_status_message(written);
+            self.say(Said::Note, written);
             return;
         }
         let text = match value {
@@ -3532,7 +3625,7 @@ impl App {
             _ => written,
         };
         self.open_special_buffer(ASHILLA, &text);
-        self.set_status_message(tr!(self.catalog, "ashilla-value-in-buffer"));
+        self.say(Said::Note, tr!(self.catalog, "ashilla-value-in-buffer"));
     }
 
     fn execute_command_line_name(&mut self) {
@@ -3554,9 +3647,13 @@ impl App {
         }
         let catalog = self.modal.command_catalog(&self.catalog);
         if !catalog.iter().any(|entry| entry.name == real_name) {
-            self.set_status_message(
+            self.say(
+                Said::Error,
                 tr!(self.catalog, "command-line-unknown-command", "typed" => typed.clone()),
             );
+            if let Some(said) = &mut self.status_message {
+                said.name = Some(typed);
+            }
             return;
         }
         self.command_line = None;
@@ -3704,11 +3801,11 @@ impl App {
         if !message.contains('\n')
             && unicode_width::UnicodeWidthStr::width(message.as_str()) <= width
         {
-            self.set_status_message(message);
+            self.say(Said::Note, message);
             return;
         }
         self.open_special_buffer(ASHILLA, &message);
-        self.set_status_message(tr!(self.catalog, "ashilla-value-in-buffer"));
+        self.say(Said::Note, tr!(self.catalog, "ashilla-value-in-buffer"));
     }
 
     /// `Enter` na paleta, no modo de busca: fecha a sobreposição e
@@ -3748,6 +3845,7 @@ impl App {
             0 => 80,
             width => usize::from(width),
         };
+        let screen = screen.saturating_sub(crate::echo::INDENT.len());
         if crate::ui::answer_lines(&self.theme, &parts, screen).len() <= ANSWER_LINES {
             self.answer = Some(parts);
             return;
@@ -3863,7 +3961,7 @@ impl App {
     /// `? ?`, `F1`, `>help`: the key system's manual, read-only.
     fn open_help(&mut self) {
         let Some(manual) = self.modal.manual().map(str::to_string) else {
-            self.set_status_message(tr!(self.catalog, "help-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "help-not-available"));
             return;
         };
         self.open_special_buffer(HELP, &manual);
@@ -3898,7 +3996,7 @@ impl App {
                     Verb::Cut => "buffer-confirm-cut-whole",
                     _ => "buffer-confirm-delete-whole",
                 };
-                self.set_status_message(self.catalog.get(key));
+                self.say(Said::Note, self.catalog.get(key));
                 return;
             }
         }
@@ -4030,7 +4128,7 @@ impl App {
                 } else {
                     "selections-no-line-above"
                 };
-                self.set_status_message(self.catalog.get(key));
+                self.say(Said::Error, self.catalog.get(key));
             }
         }
     }
@@ -4087,7 +4185,7 @@ impl App {
                     position: end,
                     selection_anchor: Some(start),
                 }),
-            None => self.set_status_message(tr!(self.catalog, "selections-all-occurrences")),
+            None => self.say(Said::Note, tr!(self.catalog, "selections-all-occurrences")),
         }
     }
 
@@ -4124,7 +4222,7 @@ impl App {
             R::NoSelections => tr!(self.catalog, "selections-none"),
             R::NoWord => tr!(self.catalog, "selections-no-word"),
         };
-        self.set_status_message(message);
+        self.say(Said::Error, message);
     }
 
     /// `| f`, `| Enter`, `| U` (docs/decisions/0018-multiple-selections.md
@@ -4192,7 +4290,7 @@ impl App {
             .map(|range| self.document().word_at(range.position))
             .collect();
         if words.iter().all(Option::is_none) {
-            self.set_status_message(tr!(self.catalog, "selections-no-word"));
+            self.say(Said::Error, tr!(self.catalog, "selections-no-word"));
             return;
         }
         let (_, cursors) = self.document_and_cursors_mut();
@@ -4477,14 +4575,17 @@ impl App {
                         }
                         crate::ashilla_host::Outcome::Value(_) => unreachable!(),
                     };
-                    self.set_status_message(tr!(
-                        self.catalog,
-                        "ashilla-pasted-failed",
-                        "number" => number + 1,
-                        "count" => count,
-                        "expression" => shortened(expression, PASTED_EXPRESSION_SHOWN),
-                        "error" => error
-                    ));
+                    self.say(
+                        Said::Error,
+                        tr!(
+                            self.catalog,
+                            "ashilla-pasted-failed",
+                            "number" => number + 1,
+                            "count" => count,
+                            "expression" => shortened(expression, PASTED_EXPRESSION_SHOWN),
+                            "error" => error
+                        ),
+                    );
                     return;
                 }
             }
@@ -4592,7 +4693,7 @@ impl App {
     /// match of the last search, wrapping around.
     fn search_again(&mut self, forward: bool) {
         let Some(query) = self.last_search.clone() else {
-            self.set_status_message(tr!(self.catalog, "search-none-yet"));
+            self.say(Said::Error, tr!(self.catalog, "search-none-yet"));
             return;
         };
         let here = self.cursor().position;
@@ -4606,7 +4707,10 @@ impl App {
                 let (doc, cursor) = self.document_and_cursor_mut();
                 doc.set_cursor(cursor, pos);
             }
-            None => self.set_status_message(tr!(self.catalog, "search-no-match", "query" => query)),
+            None => self.say(
+                Said::Error,
+                tr!(self.catalog, "search-no-match", "query" => query),
+            ),
         }
     }
 
@@ -4679,7 +4783,7 @@ impl App {
     /// review — like any other edit there.
     fn open_replace_prompt(&mut self) {
         if self.buffers[self.active_buffer_index()].read_only {
-            self.set_status_message(tr!(self.catalog, "replace-read-only"));
+            self.say(Said::Error, tr!(self.catalog, "replace-read-only"));
             return;
         }
         self.start_replace_preview();
@@ -5256,7 +5360,10 @@ impl App {
             }
             None => tr!(self.catalog, "replace-done", "count" => count),
         };
-        self.set_status_message(message);
+        self.say(Said::Done, message);
+        if count > 0 {
+            self.offer_undo();
+        }
     }
 
     /// While `>replace` (or the palette's `replace `) has its argument
@@ -5318,7 +5425,7 @@ impl App {
                     err.catalog_key(),
                     Some(&ae_translations::args_from(err.catalog_args())),
                 );
-                self.set_status_message(text);
+                self.say(Said::Error, text);
                 return;
             }
         };
@@ -5326,7 +5433,7 @@ impl App {
             self.palette = None;
             self.command_line = None;
             self.cancel_replace();
-            self.set_status_message(tr!(self.catalog, "replace-read-only"));
+            self.say(Said::Error, tr!(self.catalog, "replace-read-only"));
             return;
         }
         let matches = match expression.query.compile() {
@@ -5344,12 +5451,12 @@ impl App {
                     err.catalog_key(),
                     Some(&ae_translations::args_from(err.catalog_args())),
                 );
-                self.set_status_message(text);
+                self.say(Said::Error, text);
                 return;
             }
         };
         if matches.is_empty() {
-            self.set_status_message(tr!(self.catalog, "replace-no-matches"));
+            self.say(Said::Error, tr!(self.catalog, "replace-no-matches"));
             return;
         }
         self.palette = None;
@@ -5368,7 +5475,7 @@ impl App {
     fn open_file(&mut self, path: &str) {
         let path = path.trim();
         if path.is_empty() {
-            self.set_status_message(tr!(self.catalog, "buffer-no-file-given"));
+            self.say(Said::Error, tr!(self.catalog, "buffer-no-file-given"));
             return;
         }
         match self.resolve_or_open_buffer(path) {
@@ -5376,7 +5483,7 @@ impl App {
                 self.set_active_buffer_index(index);
                 self.notify_external_change_active();
             }
-            Err(err) => self.set_status_message(err),
+            Err(err) => self.say(Said::Error, err),
         }
     }
 
@@ -5505,7 +5612,10 @@ impl App {
         if looks_like_path(&query) {
             self.open_file(&query);
         } else {
-            self.set_status_message(tr!(self.catalog, "buffer-selector-no-file-found"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "buffer-selector-no-file-found"),
+            );
         }
     }
 
@@ -5565,7 +5675,7 @@ impl App {
                 let (doc, cursor) = self.document_and_cursor_mut();
                 doc.goto_line(cursor, line);
             }
-            _ => self.set_status_message(tr!(self.catalog, "goto-invalid-line-number")),
+            _ => self.say(Said::Error, tr!(self.catalog, "goto-invalid-line-number")),
         }
     }
 
@@ -5591,12 +5701,15 @@ impl App {
         let uid = buffer.uid;
         if buffer.has_unsaved_changes() && self.close_confirm_pending != Some(uid) {
             self.close_confirm_pending = Some(uid);
-            self.set_status_message(tr!(
-                self.catalog,
-                "buffer-close-unsaved-confirm",
-                "name" => buffer_name(&self.buffers[removed].document, &self.catalog),
-                "close" => again
-            ));
+            self.say(
+                Said::Note,
+                tr!(
+                    self.catalog,
+                    "buffer-close-unsaved-confirm",
+                    "name" => buffer_name(&self.buffers[removed].document, &self.catalog),
+                    "close" => again
+                ),
+            );
             return;
         }
         self.close_confirm_pending = None;
@@ -5800,13 +5913,16 @@ impl App {
             return;
         }
         self.quit_confirm_pending = true;
-        self.set_status_message(tr!(
-            self.catalog,
-            "buffer-quit-unsaved-confirm",
-            "names" => modified.join(", "),
-            "quit" => self.command_key_label("quit"),
-            "save" => self.command_key_label("save")
-        ));
+        self.say(
+            Said::Note,
+            tr!(
+                self.catalog,
+                "buffer-quit-unsaved-confirm",
+                "names" => modified.join(", "),
+                "quit" => self.command_key_label("quit"),
+                "save" => self.command_key_label("save")
+            ),
+        );
     }
 
     /// What a question about the active buffer is about, right now.
@@ -5831,7 +5947,7 @@ impl App {
         self.close_confirm_pending = None;
 
         if self.buffers[self.active_buffer_index()].read_only {
-            self.set_status_message(tr!(self.catalog, "buffer-read-only"));
+            self.say(Said::Error, tr!(self.catalog, "buffer-read-only"));
             return;
         }
 
@@ -5845,13 +5961,16 @@ impl App {
             && self.external_overwrite_confirm_pending != Some(about)
         {
             self.external_overwrite_confirm_pending = Some(about);
-            self.set_status_message(tr!(
-                self.catalog,
-                "buffer-save-overwrite-confirm",
-                "name" => buffer_name(self.document(), &self.catalog),
-                "save" => self.command_key_label("save"),
-                "reload" => self.command_key_label("reload-buffer")
-            ));
+            self.say(
+                Said::Note,
+                tr!(
+                    self.catalog,
+                    "buffer-save-overwrite-confirm",
+                    "name" => buffer_name(self.document(), &self.catalog),
+                    "save" => self.command_key_label("save"),
+                    "reload" => self.command_key_label("reload-buffer")
+                ),
+            );
             return;
         }
         self.external_overwrite_confirm_pending = None;
@@ -5866,20 +5985,21 @@ impl App {
         }
 
         let file = buffer_name(self.document(), &self.catalog);
-        let message = match self.save_buffer(self.active_buffer_index()) {
+        let (kind, message) = match self.save_buffer(self.active_buffer_index()) {
             Ok(true) => {
-                let saved = self
+                let (kind, saved) = self
                     .reload_config_if_relevant(&file)
-                    .unwrap_or_else(|| tr!(self.catalog, "buffer-save-ok"));
+                    .unwrap_or_else(|| (Said::Done, tr!(self.catalog, "buffer-save-ok")));
                 let not_kept = self.document().permissions_not_kept();
-                saved_message(&self.catalog, saved, not_kept)
+                (kind, saved_message(&self.catalog, saved, not_kept))
             }
-            Ok(false) => tr!(self.catalog, "buffer-save-no-name"),
-            Err(err) => {
-                tr!(self.catalog, "buffer-save-error", "error" => error_text(&self.catalog, &err))
-            }
+            Ok(false) => (Said::Error, tr!(self.catalog, "buffer-save-no-name")),
+            Err(err) => (
+                Said::Error,
+                tr!(self.catalog, "buffer-save-error", "error" => error_text(&self.catalog, &err)),
+            ),
         };
-        self.set_status_message(message);
+        self.say(kind, message);
         self.flush_history();
     }
 
@@ -5926,19 +6046,22 @@ impl App {
         self.close_confirm_pending = None;
 
         if self.buffers[self.active_buffer_index()].read_only {
-            self.set_status_message(tr!(self.catalog, "buffer-read-only"));
+            self.say(Said::Error, tr!(self.catalog, "buffer-read-only"));
             return;
         }
 
         let about = self.asked_about_active();
         if self.document().is_modified() && self.reload_confirm_pending != Some(about) {
             self.reload_confirm_pending = Some(about);
-            self.set_status_message(tr!(
-                self.catalog,
-                "buffer-reload-confirm",
-                "name" => buffer_name(self.document(), &self.catalog),
-                "reload" => self.command_key_label("reload-buffer")
-            ));
+            self.say(
+                Said::Note,
+                tr!(
+                    self.catalog,
+                    "buffer-reload-confirm",
+                    "name" => buffer_name(self.document(), &self.catalog),
+                    "reload" => self.command_key_label("reload-buffer")
+                ),
+            );
             return;
         }
         self.reload_confirm_pending = None;
@@ -5964,10 +6087,10 @@ impl App {
                     change.removed,
                     change.inserted,
                 );
-                self.set_status_message(tr!(self.catalog, "buffer-reload-ok"));
+                self.say(Said::Done, tr!(self.catalog, "buffer-reload-ok"));
             }
-            Ok(None) => self.set_status_message(tr!(self.catalog, "buffer-reload-already-synced")),
-            Err(err) => self.set_status_message(
+            Ok(None) => self.say(Said::Note, tr!(self.catalog, "buffer-reload-already-synced")),
+            Err(err) => self.say(Said::Error,
                 tr!(self.catalog, "buffer-reload-error", "error" => error_text(&self.catalog, &err)),
             ),
         }
@@ -6225,7 +6348,7 @@ impl App {
         let (doc, cursors) = self.document_and_cursors_mut();
         match doc.undo_cursors(cursors) {
             Some(changes) => self.record_history_travel(Author::User, "undo", changes),
-            None => self.set_status_message(tr!(self.catalog, "buffer-undo-none")),
+            None => self.say(Said::Error, tr!(self.catalog, "buffer-undo-none")),
         }
     }
 
@@ -6235,7 +6358,7 @@ impl App {
         let (doc, cursors) = self.document_and_cursors_mut();
         match doc.undo_to_saved(cursors) {
             Some(changes) => self.record_history_travel(Author::User, "undo", changes),
-            None => self.set_status_message(tr!(self.catalog, "buffer-undo-to-saved-none")),
+            None => self.say(Said::Error, tr!(self.catalog, "buffer-undo-to-saved-none")),
         }
     }
 
@@ -6264,7 +6387,7 @@ impl App {
             }
         }
         if !redone {
-            self.set_status_message(tr!(self.catalog, "buffer-redo-none"));
+            self.say(Said::Error, tr!(self.catalog, "buffer-redo-none"));
         }
     }
 
@@ -6373,11 +6496,11 @@ impl App {
     fn checkpoint_new(&mut self, name: &str) {
         let name = name.trim();
         if name.is_empty() {
-            self.set_status_message(tr!(self.catalog, "checkpoint-no-name-given"));
+            self.say(Said::Error, tr!(self.catalog, "checkpoint-no-name-given"));
             return;
         }
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         self.flush_history();
@@ -6395,19 +6518,26 @@ impl App {
             .collect();
 
         if files.is_empty() {
-            self.set_status_message(tr!(self.catalog, "checkpoint-no-tracked-files"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "checkpoint-no-tracked-files"),
+            );
             return;
         }
 
         match ae_history::create_checkpoint(&history_dir, name, Author::User, now, false, &files) {
-            Ok(created) => {
-                self.set_status_message(checkpoint_created_message(&self.catalog, &created))
-            }
-            Err(err) => self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-create-error",
-                "error" => error_text(&self.catalog, &err)
-            )),
+            Ok(created) => self.say(
+                Said::Done,
+                checkpoint_created_message(&self.catalog, &created),
+            ),
+            Err(err) => self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "checkpoint-create-error",
+                    "error" => error_text(&self.catalog, &err)
+                ),
+            ),
         }
     }
 
@@ -6427,7 +6557,7 @@ impl App {
         all: &[CheckpointManifest],
     ) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let mut hunks = self.gather_review_hunks(checkpoint, &history_dir);
@@ -6470,12 +6600,12 @@ impl App {
     /// tarefa.
     fn checkpoint_diff(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap_or_default();
         if checkpoints.len() < 2 {
-            self.set_status_message(tr!(self.catalog, "checkpoint-diff-need-two"));
+            self.say(Said::Error, tr!(self.catalog, "checkpoint-diff-need-two"));
             return;
         }
         let from = &checkpoints[checkpoints.len() - 2];
@@ -6502,11 +6632,14 @@ impl App {
                     scroll: 0,
                 });
             }
-            Err(err) => self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-diff-error",
-                "error" => error_text(&self.catalog, &err)
-            )),
+            Err(err) => self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "checkpoint-diff-error",
+                    "error" => error_text(&self.catalog, &err)
+                ),
+            ),
         }
     }
 
@@ -6514,7 +6647,7 @@ impl App {
     /// buffer ativo, num `Overlay` — ver `ae_history::file_history`.
     fn checkpoint_blame(&mut self) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let file = buffer_name(self.document(), &self.catalog);
@@ -6522,11 +6655,14 @@ impl App {
         self.flush_history();
         match ae_history::file_history(&history_dir, &key) {
             Ok(entries) if entries.is_empty() => {
-                self.set_status_message(tr!(
-                    self.catalog,
-                    "checkpoint-blame-empty",
-                    "file" => file
-                ));
+                self.say(
+                    Said::Note,
+                    tr!(
+                        self.catalog,
+                        "checkpoint-blame-empty",
+                        "file" => file
+                    ),
+                );
             }
             Ok(entries) => {
                 let commits = match self.authorship.commits.is_on() {
@@ -6540,11 +6676,14 @@ impl App {
                     scroll: 0,
                 });
             }
-            Err(err) => self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-blame-error",
-                "error" => error_text(&self.catalog, &err)
-            )),
+            Err(err) => self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "checkpoint-blame-error",
+                    "error" => error_text(&self.catalog, &err)
+                ),
+            ),
         }
     }
 
@@ -6598,7 +6737,7 @@ impl App {
     /// `* h`) na janela já existente e só dá foco a ela.
     fn open_review(&mut self, checkpoint_override: Option<String>) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap_or_default();
@@ -6607,17 +6746,20 @@ impl App {
             None => match Self::default_review_checkpoint(&checkpoints) {
                 Some(id) => id,
                 None => {
-                    self.set_status_message(tr!(self.catalog, "review-no-ai-session"));
+                    self.say(Said::Error, tr!(self.catalog, "review-no-ai-session"));
                     return;
                 }
             },
         };
         let Some(checkpoint) = checkpoints.iter().find(|c| c.id == checkpoint_id) else {
-            self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-not-found-by-id",
-                "id" => checkpoint_id
-            ));
+            self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "checkpoint-not-found-by-id",
+                    "id" => checkpoint_id
+                ),
+            );
             return;
         };
 
@@ -6708,22 +6850,25 @@ impl App {
     /// The review's starts on its default one (above).
     fn open_checkpoint_picker(&mut self, purpose: CheckpointPurpose) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = match ae_history::list_checkpoints(&history_dir) {
             Ok(checkpoints) => checkpoints,
             Err(err) => {
-                self.set_status_message(tr!(
-                    self.catalog,
-                    "checkpoint-list-error",
-                    "error" => error_text(&self.catalog, &err)
-                ));
+                self.say(
+                    Said::Error,
+                    tr!(
+                        self.catalog,
+                        "checkpoint-list-error",
+                        "error" => error_text(&self.catalog, &err)
+                    ),
+                );
                 return;
             }
         };
         if checkpoints.is_empty() {
-            self.set_status_message(tr!(self.catalog, "checkpoint-list-empty"));
+            self.say(Said::Note, tr!(self.catalog, "checkpoint-list-empty"));
             return;
         }
         let default_id = match purpose {
@@ -6928,7 +7073,7 @@ impl App {
         let mut group_summaries: HashMap<String, Option<ae_history::JournalGroupSummary>> =
             HashMap::new();
         for path in &paths {
-            let old_text = text_before_review(history_dir, &checkpoint.id, &originals, path);
+            let old_text = text_before_review(history_dir, checkpoint, &originals, path);
 
             let Some(new_bytes) = self.current_content_for(path) else {
                 // Arquivo rastreado pelo checkpoint, agora ausente —
@@ -6940,36 +7085,13 @@ impl App {
                 if old_text.is_empty() {
                     continue;
                 }
-                let hash = ae_history::hunk_hash(path, &checkpoint.id, &old_text, "", 1);
-                // Sem texto atual (o arquivo não existe), a autoria é
-                // a de quem fez a remoção em si — o mesmo mecanismo de
-                // `attribute_hunk`, consultado no ponto (0, 0): a
-                // entrada que removeu o arquivo (tipicamente de
-                // `from=0` até o fim) remapeia pra um span de tamanho
-                // zero bem ali.
-                let origin =
-                    ae_history::hunk_origin(history_dir, path, checkpoint.created_at, (0, 0))
-                        .unwrap_or_default();
-                let decision = marks
-                    .iter()
-                    .find(|m| &m.file == path && m.hunk_hash == hash)
-                    .map(|m| m.decision);
-                hunks.push(ReviewHunk {
-                    file: path.to_string(),
-                    before: old_text,
-                    after: String::new(),
-                    after_start_line: 1,
-                    before_start_line: 1,
-                    hash,
-                    authors: origin.authors,
-                    decision,
-                    header_line: 0,
-                    body_end_line: 0,
-                    removed_file: true,
-                    when: origin.last_ts,
-                    context: HunkContext::default(),
-                    group: None,
-                });
+                hunks.push(removed_file_hunk(
+                    history_dir,
+                    checkpoint,
+                    path,
+                    old_text,
+                    &marks,
+                ));
                 continue;
             };
             let new_text = String::from_utf8_lossy(&new_bytes).into_owned();
@@ -7186,7 +7308,10 @@ impl App {
     /// marca como revisado (persiste), sem tocar em nenhum arquivo.
     fn review_accept(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "review-no-hunk-under-cursor"),
+            );
             return;
         };
         let Some(history_dir) = self.history_dir() else {
@@ -7224,7 +7349,7 @@ impl App {
         } else {
             tr!(self.catalog, "review-hunk-accepted")
         };
-        self.set_status_message(message);
+        self.say(Said::Done, message);
     }
 
     /// The hunks of the review not dealt with yet. A rejected one that
@@ -7270,12 +7395,15 @@ impl App {
     fn review_accept_rest(&mut self) {
         let left = self.review_hunks_left();
         if left.is_empty() {
-            self.set_status_message(tr!(self.catalog, "review-nothing-left"));
+            self.say(Said::Note, tr!(self.catalog, "review-nothing-left"));
             return;
         }
         self.mark_review_hunks(&left, ae_history::ReviewDecision::Accepted);
         self.rebuild_review();
-        self.set_status_message(tr!(self.catalog, "review-rest-accepted", "count" => left.len()));
+        self.say(
+            Said::Done,
+            tr!(self.catalog, "review-rest-accepted", "count" => left.len()),
+        );
     }
 
     /// `U` in the review: rejects every hunk left. Each file gets one
@@ -7287,7 +7415,7 @@ impl App {
     fn review_reject_rest(&mut self) {
         let left = self.review_hunks_left();
         if left.is_empty() {
-            self.set_status_message(tr!(self.catalog, "review-nothing-left"));
+            self.say(Said::Note, tr!(self.catalog, "review-nothing-left"));
             return;
         }
         let mut rejected = 0;
@@ -7341,7 +7469,11 @@ impl App {
                 "files" => refused_files.join(", ")
             ));
         }
-        self.set_status_message(message.join(" "));
+        let kind = match refused {
+            0 => Said::Done,
+            _ => Said::Error,
+        };
+        self.say(kind, message.join(" "));
     }
 
     /// The hunks a review of the same checkpoint would list now.
@@ -7417,7 +7549,10 @@ impl App {
     /// — recriar um arquivo não é "achar o texto depois e substituir".
     fn review_reject(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "review-no-hunk-under-cursor"),
+            );
             return;
         };
         let Some(session) = &self.review else {
@@ -7440,26 +7575,35 @@ impl App {
 
         let hunk = self.follow_moved_hunk(hunk);
         if self.current_content_for(&hunk.file).is_none() {
-            self.set_status_message(tr!(self.catalog, "review-file-gone", "file" => hunk.file));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "review-file-gone", "file" => hunk.file),
+            );
             return;
         }
         if self
             .review_hunks_intact(std::slice::from_ref(&hunk))
             .is_empty()
         {
-            self.set_status_message(tr!(
-                self.catalog,
-                "review-file-changed-since-review",
-                "file" => hunk.file
-            ));
+            self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "review-file-changed-since-review",
+                    "file" => hunk.file
+                ),
+            );
             return;
         }
         match self.restore_review_hunks(&[hunk]) {
             Ok(already_open) => {
                 self.rebuild_review();
-                self.set_status_message(review_reject_message(&self.catalog, already_open));
+                self.say(
+                    Said::Done,
+                    review_reject_message(&self.catalog, already_open),
+                );
             }
-            Err(message) => self.set_status_message(message),
+            Err(message) => self.say(Said::Error, message),
         }
     }
 
@@ -7500,17 +7644,20 @@ impl App {
         if self.current_content_for(&members[0].file).is_some()
             && self.review_hunks_intact(&members).len() < members.len()
         {
-            self.set_status_message(tr!(
-                self.catalog,
-                "review-file-changed-since-review",
-                "file" => members[0].file.clone()
-            ));
+            self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "review-file-changed-since-review",
+                    "file" => members[0].file.clone()
+                ),
+            );
             return;
         }
         let already_open = match self.restore_review_hunks(&members) {
             Ok(already_open) => already_open,
             Err(message) => {
-                self.set_status_message(message);
+                self.say(Said::Error, message);
                 return;
             }
         };
@@ -7520,7 +7667,7 @@ impl App {
         } else {
             tr!(self.catalog, "review-group-reject-saved", "count" => members.len())
         };
-        self.set_status_message(message);
+        self.say(Said::Done, message);
     }
 
     /// Puts back what `members`, hunks of one file, replaced, as one
@@ -7591,9 +7738,12 @@ impl App {
         match self.recreate_removed_file(&hunk) {
             Ok(already_open) => {
                 self.rebuild_review();
-                self.set_status_message(review_reject_message(&self.catalog, already_open));
+                self.say(
+                    Said::Done,
+                    review_reject_message(&self.catalog, already_open),
+                );
             }
-            Err(message) => self.set_status_message(message),
+            Err(message) => self.say(Said::Error, message),
         }
     }
 
@@ -7660,14 +7810,20 @@ impl App {
     /// não existe (ADR 0008, revisão do PR).
     fn review_goto(&mut self) {
         let Some(idx) = self.current_review_hunk() else {
-            self.set_status_message(tr!(self.catalog, "review-no-hunk-under-cursor"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "review-no-hunk-under-cursor"),
+            );
             return;
         };
         let Some(session) = &self.review else {
             return;
         };
         if session.hunks[idx].removed_file {
-            self.set_status_message(tr!(self.catalog, "review-removed-file-no-destination"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "review-removed-file-no-destination"),
+            );
             return;
         }
         let file = session.hunks[idx].file.clone();
@@ -7678,7 +7834,7 @@ impl App {
         let buffer_index = match self.resolve_or_open_buffer(&file) {
             Ok(index) => index,
             Err(err) => {
-                self.set_status_message(err);
+                self.say(Said::Error, err);
                 return;
             }
         };
@@ -8005,7 +8161,7 @@ impl App {
         if !self.buffers[self.active_buffer_index()].read_only {
             return false;
         }
-        self.set_status_message(tr!(self.catalog, "buffer-read-only"));
+        self.say(Said::Error, tr!(self.catalog, "buffer-read-only"));
         true
     }
 
@@ -8109,7 +8265,7 @@ impl App {
             .and_then(|uid| self.buffer_index_by_uid(uid));
         match target {
             Some(index) => self.switch_active_window_to(index),
-            None => self.set_status_message(tr!(self.catalog, "buffer-no-previous")),
+            None => self.say(Said::Error, tr!(self.catalog, "buffer-no-previous")),
         }
     }
 
@@ -8398,7 +8554,7 @@ impl App {
 
     fn show_message_history(&mut self) {
         if self.message_history().is_empty() {
-            self.set_status_message(tr!(self.catalog, "message-history-empty"));
+            self.say(Said::Note, tr!(self.catalog, "message-history-empty"));
             return;
         }
         let text = self.messages_text();
@@ -8413,22 +8569,28 @@ impl App {
     fn restore_checkpoint(&mut self, query: &str) {
         let query = query.trim();
         if query.is_empty() {
-            self.set_status_message(tr!(self.catalog, "checkpoint-no-checkpoint-given"));
+            self.say(
+                Said::Error,
+                tr!(self.catalog, "checkpoint-no-checkpoint-given"),
+            );
             return;
         }
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let checkpoints = ae_history::list_checkpoints(&history_dir).unwrap_or_default();
         let Some(checkpoint) = checkpoints.iter().rev().find(|c| {
             checkpoint_title(&self.catalog, c, &checkpoints).contains(query) || c.id.contains(query)
         }) else {
-            self.set_status_message(tr!(
-                self.catalog,
-                "checkpoint-not-found-by-query",
-                "query" => query.to_string()
-            ));
+            self.say(
+                Said::Error,
+                tr!(
+                    self.catalog,
+                    "checkpoint-not-found-by-query",
+                    "query" => query.to_string()
+                ),
+            );
             return;
         };
         let checkpoint = checkpoint.clone();
@@ -8449,7 +8611,7 @@ impl App {
         again: String,
     ) -> bool {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return false;
         };
         let title = checkpoint_title(&self.catalog, &checkpoint, checkpoints);
@@ -8485,7 +8647,7 @@ impl App {
                 ));
             }
             warning.push(again);
-            self.set_status_message(warning.join(" "));
+            self.say(Said::Note, warning.join(" "));
             return false;
         }
         self.restore_confirm_pending = None;
@@ -8512,7 +8674,7 @@ impl App {
         title: &str,
     ) {
         let Some(project_root) = self.project_root().map(Path::to_path_buf) else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let report = ae_history::restore(
@@ -8528,14 +8690,21 @@ impl App {
         .unwrap_or_default();
 
         self.flush_history();
-        self.set_status_message(restore_summary_message(
-            &self.catalog,
-            title,
-            &report.restored,
-            &report.trashed,
-            &report.skipped,
-            &report.failed,
-        ));
+        let kind = match report.skipped.is_empty() && report.failed.is_empty() {
+            true => Said::Done,
+            false => Said::Error,
+        };
+        self.say(
+            kind,
+            restore_summary_message(
+                &self.catalog,
+                title,
+                &report.restored,
+                &report.trashed,
+                &report.skipped,
+                &report.failed,
+            ),
+        );
     }
 
     /// O conteúdo atual de `path` — do buffer aberto, se houver um; senão,
@@ -8641,13 +8810,13 @@ impl App {
     /// sendo registradas.
     fn confirm_delete_history(&mut self, input: &str) {
         let Some(history_dir) = self.history_dir() else {
-            self.set_status_message(tr!(self.catalog, "history-not-available"));
+            self.say(Said::Error, tr!(self.catalog, "history-not-available"));
             return;
         };
         let expected = history_delete_confirm_word(&self.catalog);
         match ae_history::delete_project_history(&history_dir, input.trim(), &expected) {
             Ok(()) => {
-                self.set_status_message(tr!(self.catalog, "history-deleted"));
+                self.say(Said::Done, tr!(self.catalog, "history-deleted"));
                 // `delete_project_history` removeu a pasta inteira —
                 // `history_dir()` de novo a recria (ensure_history_dir
                 // é idempotente) antes de abrir o journal nela.
@@ -8659,7 +8828,10 @@ impl App {
                 }
             }
             Err(_) => {
-                self.set_status_message(tr!(self.catalog, "history-delete-wrong-confirmation"));
+                self.say(
+                    Said::Error,
+                    tr!(self.catalog, "history-delete-wrong-confirmation"),
+                );
             }
         }
     }
@@ -9340,11 +9512,11 @@ fn group_decision(hunks: &[ReviewHunk], index: usize) -> Option<ae_history::Revi
 /// checkpoint, or, first edited after it, before that edit.
 fn text_before_review(
     history_dir: &Path,
-    checkpoint: &str,
+    checkpoint: &CheckpointManifest,
     originals: &[ae_history::OriginalEntry],
     path: &str,
 ) -> String {
-    let in_checkpoint = ae_history::file_text_at_checkpoint(history_dir, checkpoint, path);
+    let in_checkpoint = ae_history::text_in_checkpoint(history_dir, checkpoint, path);
     in_checkpoint.unwrap_or(None).unwrap_or_else(|| {
         originals
             .iter()
@@ -9355,6 +9527,41 @@ fn text_before_review(
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default()
     })
+}
+
+/// The hunk of a file that is gone: all it had.
+fn removed_file_hunk(
+    history_dir: &Path,
+    checkpoint: &CheckpointManifest,
+    path: &str,
+    old_text: String,
+    marks: &[ae_history::ReviewMark],
+) -> ReviewHunk {
+    let hash = ae_history::hunk_hash(path, &checkpoint.id, &old_text, "", 1);
+    // Nothing is left to say who wrote it: whoever removed it did, by
+    // the entry that ends at (0, 0).
+    let origin = ae_history::hunk_origin(history_dir, path, checkpoint.created_at, (0, 0))
+        .unwrap_or_default();
+    let decision = marks
+        .iter()
+        .find(|mark| mark.file == path && mark.hunk_hash == hash)
+        .map(|mark| mark.decision);
+    ReviewHunk {
+        file: path.to_string(),
+        before: old_text,
+        after: String::new(),
+        after_start_line: 1,
+        before_start_line: 1,
+        hash,
+        authors: origin.authors,
+        decision,
+        header_line: 0,
+        body_end_line: 0,
+        removed_file: true,
+        when: origin.last_ts,
+        context: HunkContext::default(),
+        group: None,
+    }
 }
 
 /// The hunks from `old_text` to `new_text`, one file's, each with who
@@ -10094,7 +10301,7 @@ mod tests {
             app.palette.as_ref().and_then(Palette::argument_state),
             Some(("goto-line", "abc"))
         );
-        assert_eq!(app.status_message.as_deref(), Some("Invalid line number."));
+        assert_eq!(app.status_message(), Some("Invalid line number."));
     }
 
     /// "(" fica reservado só como primeiro caractere, com a paleta
@@ -10113,7 +10320,7 @@ mod tests {
         );
         type_str(&mut app, "+ 1 2)");
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.status_message.as_deref(), Some("3"));
+        assert_eq!(app.status_message(), Some("3"));
     }
 
     #[test]
@@ -10445,10 +10652,7 @@ mod tests {
             app.command_line.is_some(),
             "nome desconhecido não deveria fechar a linha de comando"
         );
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("unknown command: \"zzz\"")
-        );
+        assert_eq!(app.status_message(), Some("unknown command: \"zzz\""));
     }
 
     /// Item 4 da ADR 0014: nome exato **com** `ArgSpec`, sem o espaço
@@ -10665,7 +10869,7 @@ mod tests {
 
         assert!(app.file_selector.is_none());
         assert_eq!(app.buffers.len(), 1, "não deveria ter aberto nada");
-        assert!(app.status_message.is_some());
+        assert!(app.status_message().is_some());
     }
 
     #[test]
@@ -10800,7 +11004,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('q')));
 
         assert!(!app.should_quit);
-        let message = app.status_message.as_ref().unwrap();
+        let message = app.status_message().unwrap();
         assert!(message.contains("[no name]"));
         assert!(message.contains(path.to_str().unwrap()));
 
@@ -10840,7 +11044,7 @@ mod tests {
 
         app.run_command("close-buffer");
         assert_eq!(app.buffers.len(), 1, "não deveria ter fechado ainda");
-        assert!(app.status_message.is_some());
+        assert!(app.status_message().is_some());
 
         app.run_command("close-buffer"); // confirma
         assert_eq!(app.buffers.len(), 1);
@@ -11149,7 +11353,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('d')));
         app.handle_key(key(KeyCode::Char('a'))); // primeiro "d a": só avisa
         assert_eq!(text(&app), "ola mundo", "não deveria ter apagado ainda");
-        assert!(app.status_message.is_some());
+        assert!(app.status_message().is_some());
 
         app.handle_key(key(KeyCode::Char('d')));
         app.handle_key(key(KeyCode::Char('a'))); // segundo "d a": confirma
@@ -11438,7 +11642,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         assert!(
-            app.status_message.as_ref().unwrap().contains("created"),
+            app.status_message().unwrap().contains("created"),
             "{:?}",
             app.status_message
         );
@@ -11583,7 +11787,7 @@ mod tests {
             "quebrado",
             "a primeira tentativa deveria só avisar, sem restaurar ainda"
         );
-        assert!(app.status_message.as_ref().unwrap().contains("@ r again"));
+        assert!(app.status_message().unwrap().contains("@ r again"));
 
         app.handle_key(alt_key(KeyCode::Char('@')));
         app.handle_key(key(KeyCode::Char('r')));
@@ -13492,7 +13696,7 @@ mod tests {
         );
         assert!(app.document().is_modified());
         assert!(
-            app.status_message.as_ref().unwrap().contains("@ r again"),
+            app.status_message().unwrap().contains("@ r again"),
             "{:?}",
             app.status_message
         );
@@ -13588,8 +13792,7 @@ mod tests {
         app.handle_key(key(KeyCode::Enter));
 
         let message = app
-            .status_message
-            .as_ref()
+            .status_message()
             .expect("deveria ter uma mensagem de status");
         assert!(message.contains("FAILED"), "{message:?}");
         assert!(message.contains("arquivo.txt"), "{message:?}");
@@ -13696,10 +13899,7 @@ mod tests {
 
         app.handle_key(ctrl_key(KeyCode::Char('s'))); // primeira tentativa: só avisa
         assert!(
-            app.status_message
-                .as_ref()
-                .unwrap()
-                .contains("ctrl+s again"),
+            app.status_message().unwrap().contains("ctrl+s again"),
             "{:?}",
             app.status_message
         );
@@ -13741,10 +13941,7 @@ mod tests {
         app.handle_key(ctrl_key(KeyCode::Char('r'))); // primeira vez: avisa
         assert_eq!(text(&app), "original edicao local");
         assert!(
-            app.status_message
-                .as_ref()
-                .unwrap()
-                .contains("ctrl+r again"),
+            app.status_message().unwrap().contains("ctrl+r again"),
             "{:?}",
             app.status_message
         );
@@ -14043,7 +14240,7 @@ mod tests {
     #[test]
     fn mensagem_expira_depois_do_tempo_mas_nao_antes() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.set_status_message("ola");
+        app.say(Said::Done, "ola");
 
         app.expire_status_message_at(clock::now() + STATUS_MESSAGE_LIFETIME / 2);
         assert_eq!(
@@ -14059,7 +14256,7 @@ mod tests {
     #[test]
     fn qualquer_tecla_descarta_a_mensagem_pendente() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.set_status_message("ola");
+        app.say(Said::Done, "ola");
         assert!(app.status_message().is_some());
 
         app.handle_key(key(KeyCode::Char('j'))); // qualquer tecla, sem relação com a mensagem
@@ -14073,9 +14270,9 @@ mod tests {
     #[test]
     fn historico_de_mensagens_guarda_cada_mensagem_definida() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.set_status_message("primeira");
+        app.say(Said::Done, "primeira");
         app.handle_key(key(KeyCode::Char('j'))); // descarta "primeira" da tela, não do histórico
-        app.set_status_message("segunda");
+        app.say(Said::Done, "segunda");
 
         let texts: Vec<&str> = app
             .message_history()
@@ -18289,7 +18486,7 @@ mod tests {
     #[test]
     fn special_buffers_are_named_with_stars() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
-        app.set_status_message("hello");
+        app.say(Said::Done, "hello");
         app.press_keys("* >");
         assert!(app.overlay.is_none(), "message history is a buffer now");
         assert_eq!(active_name(&app), "*messages*");
@@ -19138,15 +19335,15 @@ mod tests {
     fn an_ashilla_line_shows_its_value_in_the_echo_area() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         eval_line(&mut app, "(+ 1 2)");
-        assert_eq!(app.status_message.as_deref(), Some("3"));
+        assert_eq!(app.status_message(), Some("3"));
         assert!(app.command_line.is_none());
         eval_line(&mut app, "(list \"a\" 'b #t)");
-        assert_eq!(app.status_message.as_deref(), Some("(\"a\" b #t)"));
+        assert_eq!(app.status_message(), Some("(\"a\" b #t)"));
         // A definition shows nothing, and stays for the next line.
         eval_line(&mut app, "(define (twice x) (* 2 x))");
-        assert_eq!(app.status_message.as_deref(), None);
+        assert_eq!(app.status_message(), None);
         eval_line(&mut app, "(twice 21)");
-        assert_eq!(app.status_message.as_deref(), Some("42"));
+        assert_eq!(app.status_message(), Some("42"));
     }
 
     #[test]
@@ -19155,16 +19352,16 @@ mod tests {
         eval_line(&mut app, "(define n 5)");
         eval_line(&mut app, "(define (spin) (spin))");
         eval_line(&mut app, "(spin)");
-        let message = app.status_message.clone().unwrap();
+        let message = app.status_message().map(str::to_string).unwrap();
         assert!(
             message.contains("out of fuel") || message.contains("interrupted"),
             "{message}"
         );
         eval_line(&mut app, "(car 1)");
-        let message = app.status_message.clone().unwrap();
+        let message = app.status_message().map(str::to_string).unwrap();
         assert!(message.starts_with("Ashilla: error: car"), "{message}");
         eval_line(&mut app, "(+ n 1)");
-        assert_eq!(app.status_message.as_deref(), Some("6"));
+        assert_eq!(app.status_message(), Some("6"));
     }
 
     #[test]
@@ -19175,10 +19372,7 @@ mod tests {
         app.set_active_window(app.arrangement.window_ids()[1]);
         assert_eq!(app.active_buffer_special(), Some(ASHILLA));
         assert!(text(&app).starts_with("(12 12 12"));
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("the value is in *ashilla*")
-        );
+        assert_eq!(app.status_message(), Some("the value is in *ashilla*"));
         // A string with lines is shown as its text.
         eval_line(
             &mut app,
@@ -19233,7 +19427,7 @@ mod tests {
             .expect("in the palette");
         assert_eq!(entry.description, "Quote the whole buffer");
         assert_eq!(entry.group.as_ref().unwrap().name, "yours");
-        assert_eq!(app.status_message, None);
+        assert_eq!(app.status_message(), None);
     }
 
     #[test]
@@ -19259,13 +19453,13 @@ mod tests {
         type_text(&mut app, "hello");
         app.ensure_init_loaded();
         app.run_user_command("sneaky");
-        let message = app.status_message.clone().unwrap();
+        let message = app.status_message().map(str::to_string).unwrap();
         assert!(message.starts_with("Ashilla:"), "{message}");
         assert_eq!(text(&app), "hello");
 
         app.run_user_command("keep");
         app.run_user_command("use-kept");
-        let message = app.status_message.clone().unwrap();
+        let message = app.status_message().map(str::to_string).unwrap();
         assert!(message.contains("revoked"), "{message}");
         assert_eq!(text(&app), "hello");
     }
@@ -19294,7 +19488,7 @@ mod tests {
         for quiet in ["shout", "count", "listed"] {
             app.status_message = None;
             app.run_user_command(quiet);
-            assert_eq!(app.status_message, None, "{quiet}");
+            assert_eq!(app.status_message(), None, "{quiet}");
         }
         assert_eq!(
             text(&app),
@@ -19303,7 +19497,7 @@ mod tests {
         );
         app.run_user_command("tell");
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some("Told."),
             "its text, not \"Told.\""
         );
@@ -19373,7 +19567,8 @@ mod tests {
         )
         .unwrap();
         let message = app.reload_config_if_relevant(init.to_str().unwrap());
-        assert_eq!(message.as_deref(), Some("init.ashl reloaded: 1 command(s)"));
+        let reloaded = "init.ashl reloaded: 1 command(s)".to_string();
+        assert_eq!(message, Some((Said::Done, reloaded)));
         let names: Vec<_> = app
             .modal
             .host_commands()
@@ -19383,9 +19578,10 @@ mod tests {
         assert_eq!(names, vec!["f"]);
 
         std::fs::write(&init, "(define (f").unwrap();
-        let message = app
+        let (kind, message) = app
             .reload_config_if_relevant(init.to_str().unwrap())
             .unwrap();
+        assert_eq!(kind, Said::Error);
         assert!(message.starts_with("init.ashl: syntax"), "{message}");
         assert!(app.modal.host_commands().is_empty());
     }
@@ -19415,7 +19611,7 @@ mod tests {
             None,
         );
         app.press_keys("* SPC");
-        assert_eq!(app.status_message, None);
+        assert_eq!(app.status_message(), None);
     }
 
     // --- `,`: evaluating in a buffer ---
@@ -19525,13 +19721,13 @@ mod tests {
         // Just after `(+ 1 (sq 3))`, before `sq` is defined.
         app.press_keys(", ,");
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some("Ashilla: error: unbound variable: sq")
         );
         app.press_keys("g g , , k :");
-        assert_eq!(app.status_message, None, "a define is quiet");
+        assert_eq!(app.status_message(), None, "a define is quiet");
         app.press_keys(", ,");
-        assert_eq!(app.status_message.as_deref(), Some("10"));
+        assert_eq!(app.status_message(), Some("10"));
         let window = app.active_window;
         assert_eq!(app.evaluated_note_for(window, 1), Some("10"));
         assert_eq!(app.evaluated_note_for(window, 0), None);
@@ -19539,14 +19735,14 @@ mod tests {
         // On `(sq 3)`: the innermost list.
         app.press_keys("j j j");
         app.press_keys(", ,");
-        assert_eq!(app.status_message.as_deref(), Some("9"));
+        assert_eq!(app.status_message(), Some("9"));
     }
 
     #[test]
     fn comma_a_evaluates_the_whole_buffer_and_comma_the_selection() {
         let mut app = scratch_app(&["(define n 4)", "(* n 10)"]);
         app.press_keys("g g , a");
-        assert_eq!(app.status_message.as_deref(), Some("40"));
+        assert_eq!(app.status_message(), Some("40"));
         let window = app.active_window;
         assert_eq!(app.evaluated_note_for(window, 1), Some("40"));
 
@@ -19555,7 +19751,7 @@ mod tests {
         assert!(app.cursors().primary().selection_anchor.is_some());
         app.status_message = None;
         app.press_keys(",");
-        assert_eq!(app.status_message.as_deref(), Some("40"));
+        assert_eq!(app.status_message(), Some("40"));
     }
 
     #[test]
@@ -19572,7 +19768,7 @@ mod tests {
     fn an_error_is_a_message_and_no_note() {
         let mut app = scratch_app(&["(car 1)"]);
         app.press_keys(", ,");
-        let message = app.status_message.clone().unwrap();
+        let message = app.status_message().map(str::to_string).unwrap();
         assert!(message.starts_with("Ashilla:"), "{message}");
         assert_eq!(app.evaluated_note_for(app.active_window, 0), None);
     }
@@ -19583,7 +19779,7 @@ mod tests {
         type_text(&mut app, "(+ 1 2)");
         app.press_keys(", ,");
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some(", evaluates Ashilla: only in a .ashl buffer or in *scratch*")
         );
 
@@ -19592,7 +19788,7 @@ mod tests {
         std::fs::write(&path, "(* 6 7)").unwrap();
         let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
         app.press_keys(", a");
-        assert_eq!(app.status_message.as_deref(), Some("42"));
+        assert_eq!(app.status_message(), Some("42"));
     }
 
     #[test]
@@ -19611,10 +19807,7 @@ mod tests {
     fn nothing_at_the_cursor_says_so() {
         let mut app = scratch_app(&["   "]);
         app.press_keys(", ,");
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("No expression at the cursor.")
-        );
+        assert_eq!(app.status_message(), Some("No expression at the cursor."));
     }
 
     // --- Pasting into text lines ---
@@ -19677,7 +19870,7 @@ mod tests {
         app.press_keys(">");
         alt_y(&mut app);
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.status_message.as_deref(), Some("42"));
+        assert_eq!(app.status_message(), Some("42"));
         assert_eq!(text(&app), "(* 6 7)", "the buffer is untouched");
     }
 
@@ -19687,16 +19880,16 @@ mod tests {
         app.press_keys("> (");
         app.handle_paste("define (sq x) (* x x))\n(define n 3) ; a comment\n(sq n)\n".into());
         assert!(app.command_line.is_none());
-        assert_eq!(app.status_message.as_deref(), Some("9"));
+        assert_eq!(app.status_message(), Some("9"));
 
         // From an empty line, or the empty palette.
         app.press_keys(">");
         app.handle_paste("(define n 4)\n(sq n)".into());
-        assert_eq!(app.status_message.as_deref(), Some("16"));
+        assert_eq!(app.status_message(), Some("16"));
         app.press_keys("* SPC");
         app.handle_paste("(define n 5)\n(sq n)".into());
         assert!(app.palette.is_none());
-        assert_eq!(app.status_message.as_deref(), Some("25"));
+        assert_eq!(app.status_message(), Some("25"));
     }
 
     #[test]
@@ -19705,17 +19898,13 @@ mod tests {
         app.press_keys(">");
         app.handle_paste("(define n 1)\n(car n)\n(define n 2)".into());
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some("Ashilla, expression 2 of 3, (car n): error: car: expected a pair, got 1")
         );
         app.press_keys("> (");
         type_str(&mut app, "+ n 0)");
         app.handle_key(key(KeyCode::Enter));
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("1"),
-            "the third never ran"
-        );
+        assert_eq!(app.status_message(), Some("1"), "the third never ran");
     }
 
     #[test]
@@ -19771,7 +19960,7 @@ mod tests {
         assert_eq!(app.document().full_text(), "bb\nc\na\n");
         assert!(!move_lines(&mut app, true), "not past the final line break");
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some("The line is already at the edge.")
         );
         move_lines(&mut app, false);
@@ -19834,11 +20023,11 @@ mod tests {
         app.press_keys("g g - k");
         assert!(app.ashilla.package_loaded("lines"));
         assert_eq!(text(&app), "two\none");
-        assert_eq!(app.status_message, None, "nothing to say when it moved");
+        assert_eq!(app.status_message(), None, "nothing to say when it moved");
         // `- k` stays armed: `k` again moves it again (to the edge).
         app.press_keys("k");
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some("The line is already at the edge.")
         );
         app.flush_history();
@@ -19854,10 +20043,7 @@ mod tests {
         let mut app = lines_app("a", &[(0, None)]);
         app.attach_catalog(ae_translations::Catalog::load("pt-BR", None).0);
         move_lines(&mut app, true);
-        assert_eq!(
-            app.status_message.as_deref(),
-            Some("A linha já está na ponta.")
-        );
+        assert_eq!(app.status_message(), Some("A linha já está na ponta."));
     }
 
     #[test]
@@ -19868,7 +20054,7 @@ mod tests {
         app.apply_action(Action::MoveLineDown);
         assert_eq!(text(&app), before);
         assert_eq!(
-            app.status_message.as_deref(),
+            app.status_message(),
             Some(app.catalog().get("buffer-read-only").as_str())
         );
         assert!(

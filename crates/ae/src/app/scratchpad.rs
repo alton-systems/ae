@@ -6,7 +6,7 @@
 use ae_config::BufferKind;
 use ae_translations::tr;
 
-use super::{App, BufferUid, INTRO};
+use super::{App, BufferUid, INTRO, Said};
 use crate::window::{Covered, FloatKind, Floating, Window, WindowId};
 
 const HIDDEN: FloatKind = FloatKind::Scratchpad { shown: false };
@@ -33,7 +33,7 @@ impl App {
     pub(super) fn send_to_scratchpad(&mut self) {
         let window = self.active_window;
         if self.is_review_buffer_for_window(window) {
-            self.set_status_message(tr!(self.catalog, "scratchpad-review-refused"));
+            self.say(Said::Error, tr!(self.catalog, "scratchpad-review-refused"));
             return;
         }
         let index = self.active_buffer_index();
@@ -65,12 +65,15 @@ impl App {
             self.show_what_it_had(window, self.buffers[index].uid);
         }
         let show = self.command_key_label("scratchpad-show");
-        self.set_status_message(tr!(
-            self.catalog,
-            "scratchpad-sent",
-            "name" => name,
-            "show" => show
-        ));
+        self.say(
+            Said::Done,
+            tr!(
+                self.catalog,
+                "scratchpad-sent",
+                "name" => name,
+                "show" => show
+            ),
+        );
     }
 
     /// `scratchpad-return` (`# ! S`): the scratchpad's buffer, the one on
@@ -238,7 +241,10 @@ impl App {
 
     fn say_scratchpad_is_empty(&mut self) {
         let send = self.command_key_label("scratchpad-send");
-        self.set_status_message(tr!(self.catalog, "scratchpad-empty", "send" => send));
+        self.say(
+            Said::Note,
+            tr!(self.catalog, "scratchpad-empty", "send" => send),
+        );
     }
 }
 

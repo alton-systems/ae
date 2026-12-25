@@ -6,6 +6,7 @@ mod command_effects;
 mod command_line;
 mod config_render;
 mod desktop;
+mod echo;
 mod file_selector;
 mod history_cli;
 mod hook;
@@ -16,6 +17,7 @@ mod last_commit;
 mod list;
 mod logging;
 mod margin;
+mod modeline;
 mod notice_view;
 mod notices;
 mod pace;
@@ -252,6 +254,7 @@ async fn main() -> io::Result<()> {
         app.modal.set_keymap(keymap);
     }
     app.watch_commits(margin::no_colour());
+    app.terminal_has_arrows = modeline::terminal_has_arrows();
     if let Some((project, state_home)) = project {
         app.attach_project(project, state_home);
     }
@@ -682,6 +685,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
                 .then_some(FILE_SELECTOR_POLL_INTERVAL),
             app.is_waiting_for_git().then_some(GIT_POLL_INTERVAL),
             app.next_notice_change(now),
+            app.next_spinner_frame(now),
         ];
         if !event::poll(checks.wait(sooner.into_iter().flatten(), now))? {
             app.poll_file_selector();

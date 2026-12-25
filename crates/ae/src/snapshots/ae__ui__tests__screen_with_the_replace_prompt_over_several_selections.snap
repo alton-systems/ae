@@ -6,6 +6,6 @@ expression: screen
 2 baz foo                                                                       
                                                                                 
                                                                                 
-[V] [no name] [+]                                                            2:5
-replace  foo  →                                                           2 of 2
-alt+r regex  ·  alt+c case: smart  ·  alt+w word  ·  in 2 selections  ·  enter r
+ VISUAL  [no name] +                                                        2:5 
+ replace  foo  →                                                          2 of 2
+ alt+r regex  alt+c case: smart  alt+w word  in 2 selections  enter replacement

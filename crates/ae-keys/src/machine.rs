@@ -1758,31 +1758,6 @@ impl Machine {
         self.keymap.system_action(&key)
     }
 
-    /// Equivalente a `nas--lighter`: um rótulo curto para a barra de
-    /// status, mostrando as teclas acumuladas quando em Sequential.
-    /// The one-letter states (I, V, S) are symbols, the same in every
-    /// language; the two worded ones come from `catalog`.
-    pub fn status_label(&self, catalog: &ae_translations::Catalog) -> String {
-        match self.state {
-            ModalState::Insert => "I".to_string(),
-            ModalState::Visual => "V".to_string(),
-            ModalState::Review => catalog.get("state-label-review"),
-            ModalState::Sequential => {
-                if self.sequence.is_empty() {
-                    "S".to_string()
-                } else {
-                    let keys = self
-                        .sequence
-                        .iter()
-                        .map(|press| press.key.to_string())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    format!("S: {keys}")
-                }
-            }
-        }
-    }
-
     /// Processa uma tecla e devolve as ações resultantes. `has_selection`
     /// diz se há uma seleção ativa *agora*, no documento de quem chama —
     /// só importa pra decidir se um verbo (`d`/`c`/`x`) age na hora
@@ -2622,21 +2597,22 @@ mod tests {
     }
 
     #[test]
-    fn status_label_por_estado() {
+    fn the_keys_of_a_sequence_are_pending_only_in_it() {
         let mut machine = zigen();
         machine.handle_key(Key::enter(), false);
-        assert_eq!(machine.status_label(&english_catalog()), "I");
+        assert_eq!(machine.state(), ModalState::Insert);
 
         machine.handle_key(Key::alt_char(' '), false);
-        assert_eq!(machine.status_label(&english_catalog()), "V");
+        assert_eq!(machine.state(), ModalState::Visual);
 
         run(&mut machine, " "); // entra no leader
         machine.handle_key(Key::char(' '), false); // resolve o leader -> sequential
-        assert_eq!(machine.status_label(&english_catalog()), "S");
+        assert_eq!(machine.state(), ModalState::Sequential);
+        assert_eq!(machine.pending_sequence(), []);
 
         machine.handle_key(Key::char('j'), false);
         machine.handle_key(Key::char('k'), false);
-        assert_eq!(machine.status_label(&english_catalog()), "S: j k");
+        assert_eq!(machine.pending_sequence(), [Key::char('j'), Key::char('k')]);
     }
 
     #[test]
@@ -4305,7 +4281,6 @@ mod tests {
         assert!(machine.review_hint(&english_catalog()).is_none());
         machine.enter_review();
         assert_eq!(machine.state(), ModalState::Review);
-        assert_eq!(machine.status_label(&english_catalog()), "Review");
         let hint = machine
             .review_hint(&english_catalog())
             .expect("deveria ter dica em Review");

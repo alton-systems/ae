@@ -67,7 +67,7 @@ pub fn draw(
     let hunk_height = screen.hunk.as_ref().map_or(0, |hunk| hunk.lines.len() + 2);
     let hunk_height = u16::try_from(hunk_height).unwrap_or(u16::MAX);
     let (list, hunk) = if area.width >= SIDE_BY_SIDE {
-        let width = (area.width * 2 / 5).clamp(38, 64);
+        let width = (area.width * 2 / 5).clamp(40, 64);
         let list = Rect {
             width,
             height: rows.saturating_add(2).min(below.height),

@@ -359,8 +359,23 @@ buffer-confirm-cut-whole = Cut the whole file? Repeat to confirm.
 config-saved-and-reloaded = Saved, and the configuration was reloaded.
 config-saved-and-reloaded-with-warnings = Saved, and the configuration was reloaded. Warnings — { $warnings }
 config-saved-not-reloaded = Saved, but the configuration was not reloaded — { $errors }
-# The worded state labels in the status line ("[V]", "[I]" stay symbols).
-state-label-review = Review
+# The modeline (docs/ponto.md, "The modeline"): the mode, whose first
+# letter stands for it in a narrow window; and beside an agent's name,
+# that it asks for permission, or stopped on an error.
+mode-visual = VISUAL
+mode-insert = INSERT
+mode-review = REVIEW
+mode-sequential = SEQ
+agent-state-asks = asks
+agent-state-stopped = stopped
+status-zoom = zoom
+# The echo line (docs/ponto.md, "The echo line"): the hints on the right,
+# and what the undo and cancel keys do.
+echo-agent-waits = { $agent } waits
+echo-answer-there = answer in its own terminal
+echo-review = review
+echo-undo = undo
+hint-cancel = cancel
 buffer-unnamed = [no name]
 # Multiple selections (docs/decisions/0018-multiple-selections.md §2).
 selections-only-one = Only one selection — nothing to remove.
@@ -533,7 +548,7 @@ review-hunk-removed-file = { $file }  removed file  { $authors }
 review-hunk-at = { $file }:{ $line }  { $authors }
 review-marker-reviewed = [reviewed]
 review-marker-rejected = [rejected]
-review-list-title = AI hunks
+review-list-title = session hunks
 review-list-count = { $count } · { $files ->
         [one] 1 file
        *[other] { $files } files

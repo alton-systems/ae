@@ -3,7 +3,7 @@ source: crates/ae/src/ui.rs
 expression: rendered
 ---
   1   linha1                            │ session sess · 1970-01-01–2026-09-21 …
-● 2   LINHA2X                           │╭─ AI hunks ───────────── 1 · 1 file ─╮
+● 2   LINHA2X                           │╭─ session hunks ──────── 1 · 1 file ─╮
   3   linha3                            ││ ● a.txt:2                     +1 -1 │
   4                                     │╰─────────────────────────────────────╯
                                         │╭─ a.txt · 2 ─────────────────────────╮
@@ -20,5 +20,5 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
-/projeto/a.txt                2:8│[Review] *review*                   4:1
-enter accept · u reject · h k next · h l previous · g h go there · esc exit
+ /projeto/a.txt         ● 1  2:8 │ REVIEW  *review*             ● 1  4:1 
+ enter accept  u reject  h k next  h l previous  g h go there          esc exit

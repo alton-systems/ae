@@ -47,8 +47,8 @@ expression: rendered
 ~                                                                                                                                                                                                       
 ~                                                                                                                                                                                                       
 ~                                                                                                                                                                                                       
-[V] *intro*                                                                                                                                                                                          1:1
-#  windows                                                                                                                                                                                              
-! not                                               + grow this window                                  - shrink this window                                                                            
-/ flip this split between side-by-side and stacked  = equalize window sizes                             S send this buffer to the scratchpad                                                            
-enter zoom this window (fullscreen)                 q close a window                                    s show or hide the scratchpad
+ VISUAL  *intro*                                                                                                                                                                                    1:1 
+ #  windows                                                                                                                                                                                  esc cancel 
+ ! not                                               + grow this window                                  - shrink this window                                                                           
+ / flip this split between side-by-side and stacked  = equalize window sizes                             S send this buffer to the scratchpad                                                           
+ enter zoom this window (fullscreen)                 q close a window                                    s show or hide the scratchpad

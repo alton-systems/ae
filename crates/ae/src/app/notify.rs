@@ -10,7 +10,7 @@ use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, history_key};
+use super::{App, Said, history_key};
 use crate::notices::{Kind, Notice};
 
 /// Sources, as shown.
@@ -73,7 +73,7 @@ impl App {
     /// `! >`.
     pub(super) fn dismiss_notifications(&mut self) {
         if !self.notices.dismiss() {
-            self.set_status_message(tr!(self.catalog, "notice-none"));
+            self.say(Said::Note, tr!(self.catalog, "notice-none"));
         }
     }
 
@@ -84,7 +84,7 @@ impl App {
         let time = time.trim();
         if time.is_empty() && self.notices.is_quiet() {
             self.notices.end_quiet(now);
-            self.set_status_message(tr!(self.catalog, "notice-quiet-off"));
+            self.say(Said::Done, tr!(self.catalog, "notice-quiet-off"));
             return;
         }
         let key = self.command_key_label("list-messages");
@@ -99,18 +99,18 @@ impl App {
                 tr!(self.catalog, "notice-quiet-on", "key" => key)
             }
         };
-        self.set_status_message(message);
+        self.say(Said::Done, message);
     }
 
-    /// The status line's mark while do not disturb is on, with how many
+    /// The modeline's word while do not disturb is on, with how many
     /// alarms it holds.
     pub(crate) fn quiet_label(&self) -> Option<String> {
         if !self.notices.is_quiet() {
             return None;
         }
         Some(match self.notices.held() {
-            0 => "◐".to_string(),
-            held => format!("◐ {held}"),
+            0 => "dnd".to_string(),
+            held => format!("dnd {held}"),
         })
     }
 

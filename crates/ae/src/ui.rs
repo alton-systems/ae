@@ -10,16 +10,17 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use ae_history::clock;
-use ae_keys::{CatalogEntry, Key, KeyCode, PendingHint};
+use ae_keys::{CatalogEntry, Key, KeyCode};
 use ae_translations::tr;
 
-use crate::app::{AnswerPart, App, CheckpointPreview, PromptKind, checkpoint_label};
-use crate::command_line::{CommandLine, CommandLineMode};
+use crate::app::{AnswerPart, App, CheckpointPreview, checkpoint_label};
+use crate::echo;
 use crate::list::{
     self, CheckpointPicker, CheckpointPurpose, ListKind, ListRow, ListView, PickList, Place,
     PreviewLine, Tone,
 };
 use crate::margin::{Change, Marker, Who};
+use crate::modeline;
 use crate::palette::{Palette, PalettePurpose};
 use crate::replace::{MarkKind, PreviewMark, ReplaceField, ReplaceTone};
 use crate::review_view;
@@ -31,7 +32,20 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 /// [`draw`], with "now" given: what the notifications' time runs
 /// against.
 pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
+    draw_all(frame, app, now);
+    // With `NO_COLOR` crossterm writes a change of colour as an empty one,
+    // which a terminal takes for the end of bold and reversed too: with no
+    // colour in the frame there is none to write.
+    if app.shows_no_colour() {
+        for cell in &mut frame.buffer_mut().content {
+            (cell.fg, cell.bg) = (Color::Reset, Color::Reset);
+        }
+    }
+}
+
+fn draw_all(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
     app.notices.tick(now);
+    app.tick_spinner(now);
     // Mantém o destaque de sintaxe de todo buffer em sincronia com
     // as últimas edições (docs/decisions/0010) antes de qualquer
     // outra coisa ser desenhada — não só o ativo (revisão do PR #47:
@@ -50,11 +64,19 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
         vec![Line::default()]
     } else {
         app.expire_status_message_if_needed();
-        let mut lines = echo_area_lines(app, root.width as usize);
+        let mut lines = echo::lines(app, root.width as usize);
         // No room for boxes: a notification has the echo area while
         // nothing else needs it.
         if lines.is_empty() && list::is_small(root) {
-            lines.extend(crate::notice_view::line(app, root.width as usize, now));
+            let width = usize::from(root.width).saturating_sub(echo::INDENT.len());
+            let mut line = crate::notice_view::line(app, width, now);
+            if let Some(line) = &mut line {
+                line.spans.insert(0, Span::raw(echo::INDENT));
+            }
+            lines.extend(line);
+        }
+        if lines.is_empty() {
+            lines.extend(echo::hint(app, root.width as usize));
         }
         lines
     };
@@ -112,7 +134,7 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
         drawn.push((window_id, outer));
     }
 
-    draw_echo_area(frame, echo_area, &echo_lines);
+    echo::draw(frame, echo_area, &echo_lines);
 
     // A lone window has no other to pick by number: no label over its
     // text (it used to clear a box in the middle of the start screen).
@@ -123,11 +145,11 @@ pub(crate) fn draw_at(frame: &mut Frame, app: &mut App, now: std::time::Instant)
     let cursor = if list_open {
         draw_open_list(frame, root, app)
     } else if app.command_line.is_some() {
-        command_line_cursor(echo_area, app)
+        echo::command_line_cursor(echo_area, app)
     } else if app.replace_prompt.is_some() && !app.replace_stepping() {
         Some(replace_cursor(echo_area, app))
     } else if app.prompt.is_some() {
-        prompt_cursor(echo_area, app)
+        echo::prompt_cursor(echo_area, app)
     } else if let Some(content) = active_content {
         // O terminal só tem um cursor de verdade — fica sempre na
         // janela ativa (docs/decisions/0015-windows.md §4).
@@ -213,7 +235,7 @@ fn draw_window(
         if dim {
             dim_area(buffer, text_area);
         }
-        draw_status(frame, status_area, app, window_id, is_active);
+        modeline::draw(frame.buffer_mut(), status_area, app, window_id, is_active);
         return WindowContent {
             area: text_area,
             rows: Vec::new(),
@@ -255,7 +277,7 @@ fn draw_window(
     if is_active && !app.shows_intro(window_id) {
         draw_cursor_line(frame, app, text_area, content_area, &gutter_rows);
     }
-    draw_status(frame, status_area, app, window_id, is_active);
+    modeline::draw(frame.buffer_mut(), status_area, app, window_id, is_active);
 
     // *intro*: the start screen, drawn over its empty buffer in
     // whichever window shows it (docs/keys.md §5.13).
@@ -782,7 +804,7 @@ fn with_aliases(description: &str, aliases: &[String]) -> String {
 /// (`CatalogEntry::ctrl`): today every Ctrl shortcut is a single key.
 fn shortcut_label(entry: &CatalogEntry) -> String {
     if entry.keys.is_empty() {
-        return format!("{COMMAND_LINE_PROMPT}{}", entry.name);
+        return format!("{}{}", echo::COMMAND_LINE_PROMPT, entry.name);
     }
     keys_text(&entry.keys, entry.ctrl)
 }
@@ -807,11 +829,6 @@ const fn rgb((r, g, b): ae_config::ponto::Rgb) -> Color {
 /// amendment.
 const BACKGROUND: Color = rgb(ponto::BG);
 
-/// An inactive status line (same amendment): independent of the theme,
-/// which shouldn't change how window focus reads.
-const INACTIVE_STATUS_BG: Color = rgb(ponto::PANEL);
-const INACTIVE_STATUS_FG: Color = rgb(ponto::DIM);
-
 /// Blends `color` toward [`BACKGROUND`], landing around 55-60% of its
 /// normal distance from it — enough to read as dimmed while keeping
 /// each scope's color distinct from every other (a linear blend
@@ -820,7 +837,7 @@ const INACTIVE_STATUS_FG: Color = rgb(ponto::DIM);
 /// `Color::Rgb` — every color this dims is either resolved from the
 /// theme (always `Rgb`, `ae_config::Theme::style` only ever stores
 /// an `(u8, u8, u8)` triple) or one of this file's own `Rgb`
-/// constants (`INACTIVE_STATUS_FG` and the like); a named or
+/// constants; a named or
 /// indexed `Color` passes through unchanged — `dim_style`, below, is
 /// what callers actually want when the color in hand might be one of
 /// those, or none.
@@ -1795,7 +1812,7 @@ fn composed_preview_rows(
     }
 }
 
-fn replace_tone_style(theme: &ae_config::Theme, tone: ReplaceTone) -> Style {
+pub(crate) fn replace_tone_style(theme: &ae_config::Theme, tone: ReplaceTone) -> Style {
     match tone {
         ReplaceTone::Count => Style::default(),
         ReplaceTone::Warning => ui_scope_style(theme, "ui.state.attention"),
@@ -1811,9 +1828,14 @@ fn replace_fields_prefix(app: &App, up_to_focus: bool) -> String {
     };
     let label = replace_prompt_label(app.catalog(), prompt.purpose);
     if !prompt.replaces() || (up_to_focus && prompt.field == ReplaceField::Search) {
-        return format!("{label}  {}", prompt.search);
+        return format!("{}{label}  {}", echo::INDENT, prompt.search);
     }
-    format!("{label}  {}  →  {}", prompt.search, prompt.replacement)
+    format!(
+        "{}{label}  {}  →  {}",
+        echo::INDENT,
+        prompt.search,
+        prompt.replacement
+    )
 }
 
 /// The prompt's first word: what it does.
@@ -1835,7 +1857,7 @@ fn replace_prompt_label(
 /// the first line; the options under it — each with the key that
 /// toggles it, as the keymap has it now, and highlighted when on — or,
 /// in the confirm step, the `[replace_step]` which-key hint.
-fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+pub(crate) fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     use ae_keys::ReplaceAction as A;
     use unicode_width::UnicodeWidthStr;
 
@@ -1855,7 +1877,8 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
 
     let label = replace_prompt_label(catalog, prompt.purpose);
     let mut first = vec![
-        Span::styled(label, Style::default().add_modifier(Modifier::DIM)),
+        Span::raw(echo::INDENT),
+        Span::styled(label, ui_scope_style(app.theme(), "ui.label")),
         Span::raw("  "),
         Span::styled(prompt.search.clone(), field_style(ReplaceField::Search)),
     ];
@@ -1875,8 +1898,8 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(first)];
 
     if stepping {
-        lines.extend(which_key_lines(
-            app.theme(),
+        lines.extend(echo::which_key_lines(
+            app,
             app.modal.replace_step_hint(catalog),
             width,
         ));
@@ -1931,7 +1954,7 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             false,
         ),
     ];
-    let mut second: Vec<Span<'static>> = Vec::new();
+    let mut second: Vec<Span<'static>> = vec![Span::raw(echo::INDENT)];
     for (action, text, on) in options {
         // "in selection" has no key: it's shown only when it applies.
         let key = match action {
@@ -1942,8 +1965,8 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             None if on => None,
             None => continue,
         };
-        if !second.is_empty() {
-            second.push(Span::raw("  ·  "));
+        if second.len() > 1 {
+            second.push(Span::raw("  "));
         }
         if let Some(key) = key {
             second.push(Span::styled(key_text(key, false), key_style(app.theme())));
@@ -1952,7 +1975,7 @@ fn replace_prompt_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         let style = if on {
             Style::default().add_modifier(Modifier::REVERSED)
         } else {
-            Style::default()
+            ui_scope_style(app.theme(), "ui.label")
         };
         second.push(Span::styled(text, style));
     }
@@ -1967,194 +1990,6 @@ fn replace_cursor(echo_area: Rect, app: &App) -> Position {
     let text_width = replace_fields_prefix(app, true).width();
     let x = echo_area.x + (text_width as u16).min(echo_area.width.saturating_sub(1));
     Position { x, y: echo_area.y }
-}
-
-/// Só o estado **persistente** do buffer ativo — nome, `[+]` se
-/// modificado, posição do cursor. Nunca substituída por mensagem,
-/// prompt ou dica — essas são passageiras, e vivem na echo area,
-/// abaixo (docs/keys.md regra 8).
-/// Uma linha de status por janela (docs/decisions/0015-windows.md
-/// §4): a ativa no estilo de sempre (vídeo reverso). The inactive
-/// ones get a real dark bar instead — background `INACTIVE_STATUS_BG`, text
-/// `INACTIVE_STATUS_FG`, across the whole line (active-window-style
-/// amendment: `Modifier::DIM` alone read too faintly to tell the
-/// active window apart with several stacked). Essa diferença de
-/// estilo é o que distingue qual janela está ativa, não uma borda. O
-/// rótulo de modo (`[V]`/`[I]`/...) só aparece na ativa: o modo
-/// (Insert/Visual/...) é global, uma propriedade de "com qual janela
-/// você está interagindo agora", não de toda janela ao mesmo tempo.
-/// This bar always applies when inactive, even with
-/// `dim_inactive_windows = false` — only the content's text/syntax
-/// and the gutter follow that option.
-fn draw_status(
-    frame: &mut Frame,
-    area: Rect,
-    app: &App,
-    window_id: crate::window::WindowId,
-    is_active: bool,
-) {
-    let style = if is_active {
-        Style::default().add_modifier(Modifier::REVERSED)
-    } else {
-        Style::default()
-            .bg(INACTIVE_STATUS_BG)
-            .fg(INACTIVE_STATUS_FG)
-    };
-
-    let document = app.document_for_window(window_id);
-    let name = app.buffer_display_name_for_window(window_id);
-    // A read-only buffer is generated by ae, never edited, and
-    // `*scratch*` is not a file: no "[+]".
-    let modified = if app.buffer_unsaved_for_window(window_id) {
-        " [+]"
-    } else {
-        ""
-    };
-    // A visible marker for the zoomed window (docs/decisions/
-    // 0015-windows.md, i3 amendment) — same bracket convention as
-    // the modal-state label below, not translated either.
-    let zoomed = if app.zoomed == Some(window_id) {
-        " [zoom]"
-    } else {
-        ""
-    };
-    let name = if is_active {
-        format!(
-            "[{}] {name}{modified}{zoomed}",
-            app.modal.status_label(app.catalog())
-        )
-    } else {
-        format!("{name}{modified}{zoomed}")
-    };
-
-    let position = document.cursor_position(app.cursor_for_window(window_id));
-    let position_text = format!("{}:{}", position.line + 1, position.column + 1);
-    // "3 sel" whenever the window has several cursors
-    // (docs/decisions/0018-multiple-selections.md §5).
-    let count = app.cursors_for_window(window_id).len();
-    let position_text = if count > 1 {
-        format!(
-            "{}  {position_text}",
-            tr!(app.catalog(), "status-selections", "count" => count)
-        )
-    } else {
-        position_text
-    };
-    let position_text = match app.quiet_label().filter(|_| is_active) {
-        Some(quiet) => format!("{quiet}  {position_text}"),
-        None => position_text,
-    };
-    let position_width = (position_text.chars().count() as u16).min(area.width);
-
-    let cols =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(position_width)]).split(area);
-    let name_area = cols[0];
-    let position_area = cols[1];
-
-    let gap: usize = 2;
-    let name_budget = (name_area.width as usize).saturating_sub(gap);
-    let truncated_name = truncate_left(&name, name_budget);
-
-    frame.render_widget(Paragraph::new(truncated_name).style(style), name_area);
-    frame.render_widget(Paragraph::new(position_text).style(style), position_area);
-}
-
-/// O que a echo area mostra agora — linha de comando direta, prompt,
-/// mensagem ou dica de verbo/prefixo/unidade pendente, nessa ordem de
-/// prioridade; vazia (nenhuma linha) se não há nada a dizer, o que
-/// `draw` interpreta como uma linha em branco (docs/keys.md regra 8).
-/// `width` é o que `which_key_lines` usa pra decidir se cabe numa
-/// linha só ou precisa crescer em colunas.
-fn echo_area_lines(app: &App, width: usize) -> Vec<Line<'static>> {
-    if let Some(command_line) = &app.command_line {
-        return command_line_lines(app, command_line);
-    }
-
-    if app.replace_prompt.is_some() {
-        return replace_prompt_lines(app, width);
-    }
-
-    if let Some(prompt) = &app.prompt {
-        let label = prompt_label(app, prompt.kind);
-        return vec![Line::from(format!("{label}: {}", prompt.input))];
-    }
-
-    if let Some(message) = app.status_message() {
-        return vec![Line::from(truncate_right(message, width))];
-    }
-
-    if let Some(answer) = app.answer() {
-        return answer_lines(app.theme(), answer, width);
-    }
-
-    if let Some(hint) = app.modal.pending_hint(app.catalog()) {
-        return which_key_lines(app.theme(), hint, width);
-    }
-
-    // The review's keys stay in sight while it has the focus
-    // (docs/decisions/0008-modo-de-revisao.md §4).
-    if app.modal.state() == ae_keys::ModalState::Review {
-        return vec![review_keys_line(app, width)];
-    }
-
-    Vec::new()
-}
-
-/// The review's keys, on one line: each key in bold and what it does
-/// beside it. Of the ones that don't fit the last go first, but how to
-/// go to the hunk and the way out always stay. With no hunk, only the
-/// way out does something.
-fn review_keys_line(app: &App, width: usize) -> Line<'static> {
-    const COMMANDS: [(&str, &str); 7] = [
-        ("review-accept", "accept"),
-        ("review-reject", "reject"),
-        ("review-next-hunk", "next-hunk"),
-        ("review-prev-hunk", "prev-hunk"),
-        ("review-accept-rest", "accept-rest"),
-        ("review-reject-rest", "reject-rest"),
-        ("review-next-file", "next-file"),
-    ];
-    const BETWEEN: &str = " · ";
-    let catalog = app.catalog();
-    let entry = |key: String, what: &str| (key, catalog.get(&format!("review-key-{what}")));
-    let length = |(key, what): &(String, String)| {
-        use unicode_width::UnicodeWidthStr;
-        key.width() + 1 + what.width() + BETWEEN.width()
-    };
-    let mut always = vec![entry(key_text(Key::escape(), false), "exit")];
-    let mut shown = Vec::new();
-    if app.review_has_hunks() {
-        always.insert(0, entry(app.command_key_label("goto-hunk"), "goto"));
-        let mut room = (width + BETWEEN.len()).saturating_sub(always.iter().map(length).sum());
-        for (command, what) in COMMANDS {
-            let entry = entry(app.command_key_label(command), what);
-            let Some(left) = room.checked_sub(length(&entry)) else {
-                break;
-            };
-            room = left;
-            shown.push(entry);
-        }
-    }
-    shown.extend(always);
-    let muted = ui_scope_style(app.theme(), "ui.notice");
-    let mut spans = Vec::new();
-    for (n, (key, what)) in shown.into_iter().enumerate() {
-        if n > 0 {
-            spans.push(Span::styled(BETWEEN, muted));
-        }
-        spans.push(Span::styled(key, key_style(app.theme())));
-        spans.push(Span::styled(format!(" {what}"), muted));
-    }
-    Line::from(spans)
-}
-
-/// Desenha a echo area já computada por `echo_area_lines` — nunca
-/// decide o conteúdo, só a apresenta; `area.height` já reflete
-/// `lines.len()` (calculado por `draw` antes de montar o layout). Usa
-/// o fundo do editor (não o invertido da status line, acima): a echo
-/// area é conteúdo passageiro, não estado fixo — ver `draw_status`.
-fn draw_echo_area(frame: &mut Frame, area: Rect, lines: &[Line<'static>]) {
-    frame.render_widget(Paragraph::new(lines.to_vec()), area);
 }
 
 /// The answer to "what is this?" (docs/keys.md §5.16): its parts in a
@@ -2209,120 +2044,8 @@ fn push_span(lines: &mut [Vec<Span<'static>>], span: Span<'static>) {
 }
 
 /// A key in a hint, as in the lists.
-fn key_style(theme: &ae_config::Theme) -> Style {
+pub(crate) fn key_style(theme: &ae_config::Theme) -> Style {
     ui_scope_style(theme, "ui.list.key")
-}
-
-/// Uma opção da dica, com a letra em destaque (`key_style`) — o
-/// texto plano equivalente (pra medir largura) é `{key} {description}`.
-fn entry_spans(theme: &ae_config::Theme, key: Key, description: &str) -> Vec<Span<'static>> {
-    vec![
-        Span::styled(key_text(key, false), key_style(theme)),
-        Span::raw(format!(" {description}")),
-    ]
-}
-
-fn entry_text(key: Key, description: &str) -> String {
-    format!("{} {description}", key_text(key, false))
-}
-
-/// Uma dica de verbo/prefixo/unidade pendente (docs/keys.md regra 8),
-/// no estilo which-key: numa linha só (`tecla  rótulo  »  tecla
-/// descrição  · ...`) se couber em `width`; senão, o título isolado na
-/// primeira linha e as opções em colunas nas seguintes, sem cortar
-/// nenhuma — a echo area cresce temporariamente pra caber. Opções
-/// destrutivas (`entry.2`) nunca entram na linha única nem nas
-/// colunas: ficam isoladas, cada uma na própria linha, no fim, na cor
-/// de alerta — o que também força o layout crescido mesmo quando o
-/// resto caberia numa linha só.
-///
-/// The entries come from a `HashMap`; they're sorted here, so the hint
-/// never depends on the hash's iteration order.
-fn which_key_lines(
-    theme: &ae_config::Theme,
-    mut hint: PendingHint,
-    width: usize,
-) -> Vec<Line<'static>> {
-    hint.entries
-        .sort_by_key(|(key, _, _)| key_text(*key, false));
-
-    let (destructive, normal): (Vec<_>, Vec<_>) =
-        hint.entries.into_iter().partition(|(_, _, d)| *d);
-
-    let title = format!("{}  {}", hint.keys, hint.label);
-
-    if destructive.is_empty() {
-        let mut spans = vec![Span::raw(format!("{title}  »  "))];
-        let mut plain_width = title.chars().count() + 5;
-        for (i, (key, description, _)) in normal.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::raw("  ·  "));
-                plain_width += 5;
-            }
-            spans.extend(entry_spans(theme, *key, description));
-            plain_width += entry_text(*key, description).chars().count();
-        }
-        if plain_width <= width {
-            return vec![Line::from(spans)];
-        }
-    }
-
-    let mut lines = vec![Line::from(Span::styled(
-        title,
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-
-    if !normal.is_empty() {
-        let col_width = normal
-            .iter()
-            .map(|(key, description, _)| entry_text(*key, description).chars().count())
-            .max()
-            .unwrap_or(0)
-            + 2;
-        let columns = (width / col_width.max(1)).max(1);
-
-        for row in normal.chunks(columns) {
-            let mut spans = Vec::new();
-            for (i, (key, description, _)) in row.iter().enumerate() {
-                spans.extend(entry_spans(theme, *key, description));
-                if i + 1 < row.len() {
-                    let pad =
-                        col_width.saturating_sub(entry_text(*key, description).chars().count());
-                    spans.push(Span::raw(" ".repeat(pad)));
-                }
-            }
-            lines.push(Line::from(spans));
-        }
-    }
-
-    for (key, description, _) in &destructive {
-        lines.push(Line::from(Span::styled(
-            entry_text(*key, description),
-            ui_scope_style(theme, "ui.state.error"),
-        )));
-    }
-
-    lines
-}
-
-/// Corta `s` pela direita para caber em `max_width` caracteres,
-/// marcando o corte com "…" — ao contrário de `truncate_left` (usada
-/// no nome do buffer, onde o fim do caminho é o que importa manter
-/// visível), numa mensagem é o começo que importa. A versão inteira
-/// continua em `App::message_history`.
-fn truncate_right(s: &str, max_width: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= max_width {
-        return s.to_string();
-    }
-    if max_width == 0 {
-        return String::new();
-    }
-    if max_width == 1 {
-        return "…".to_string();
-    }
-    let keep = max_width - 1;
-    chars[..keep].iter().collect::<String>() + "…"
 }
 
 /// Corta `s` pela esquerda para caber em `max_width` caracteres, marcando
@@ -2392,120 +2115,6 @@ fn text_cursor(content_area: Rect, app: &App, rows: &[crate::wrap::VisualRow]) -
 
 fn number_width(n: usize) -> usize {
     n.to_string().len()
-}
-
-/// A linha de comando direta (`/`, docs/decisions/0014-linha-de-
-/// comando-direta.md) na echo area — nunca em tela cheia, ao
-/// contrário da paleta: o texto do buffer continua visível por cima.
-/// A lista de candidatos do `Tab` (modo `Name`, mais de um candidato)
-/// vem **antes** da linha de entrada — ela sempre fica por último,
-/// encostada embaixo, no estilo Helix — e um erro/aviso
-/// (`App::status_message`, ex.: "comando desconhecido" ou "Número de
-/// linha inválido.") entra entre os dois quando houver algum.
-fn command_line_lines(app: &App, command_line: &CommandLine) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    match command_line.mode() {
-        CommandLineMode::Name { completions, .. } => {
-            lines.extend(completions.iter().map(|name| Line::from(name.clone())));
-        }
-        CommandLineMode::Arguments(args) => {
-            if let Some(signature) = args.signature(app.catalog()) {
-                let mut spans = vec![Span::styled(
-                    signature,
-                    Style::default().add_modifier(Modifier::DIM),
-                )];
-                // `>replace` shows the same count/error as the prompt
-                // (docs/decisions/0017-search-and-replace.md §4/§8).
-                if args.command_name() == "replace"
-                    && let Some((status, tone)) = app.replace_status()
-                {
-                    spans.push(Span::raw("  ·  "));
-                    spans.push(Span::styled(status, replace_tone_style(app.theme(), tone)));
-                }
-                lines.push(Line::from(spans));
-            }
-        }
-        CommandLineMode::Ashilla(_) | CommandLineMode::Shell(_) | CommandLineMode::Ai(_) => {}
-    }
-    if let Some(message) = app.status_message() {
-        lines.push(Line::from(Span::styled(
-            message.to_string(),
-            ui_scope_style(app.theme(), "ui.state.error"),
-        )));
-    }
-    lines.push(Line::from(Span::styled(
-        command_line_display_text(command_line),
-        Style::default().add_modifier(Modifier::BOLD),
-    )));
-    lines
-}
-
-/// O texto da linha de entrada em si — sempre com o `>` que a abriu
-/// na frente (split-key amendment, docs/decisions/0014-linha-de-
-/// comando-direta.md and docs/decisions/0015-windows.md: this was
-/// `/` before that key became the window-split prefix instead),
-/// mesmo que o sinal de cada submodo (`(`/`!`/`?`) já tenha sido
-/// digitado e decidido o modo (`CommandLine::push_char` não guarda o
-/// sinal, só o texto depois dele — ver o comentário de
-/// `CommandLineMode`). Reaproveitado por `place_command_line_cursor`
-/// pra medir onde o cursor cai.
-///
-/// The space after `>` is only drawn: it's never part of the input, the
-/// history or what completion sees.
-fn command_line_display_text(command_line: &CommandLine) -> String {
-    let typed = match command_line.mode() {
-        CommandLineMode::Name { typed, .. } => typed.clone(),
-        CommandLineMode::Arguments(args) => {
-            format!("{} {}", args.command_name(), args.arg_input())
-        }
-        CommandLineMode::Ashilla(text) => format!("({text}"),
-        CommandLineMode::Shell(text) => format!("!{text}"),
-        CommandLineMode::Ai(text) => format!("?{text}"),
-    };
-    format!("{COMMAND_LINE_PROMPT}{typed}")
-}
-
-/// What the direct command line shows before the typed text.
-const COMMAND_LINE_PROMPT: &str = "> ";
-
-/// Mesmo papel de `place_prompt_cursor`, pra linha de comando direta
-/// — só que `echo_area` pode ter mais de uma linha agora (a lista de
-/// candidatos do `Tab`, acima), então o cursor mira a **última**
-/// linha (`echo_area.y + echo_area.height - 1`), não `echo_area.y`
-/// fixo.
-fn command_line_cursor(echo_area: Rect, app: &App) -> Option<Position> {
-    let command_line = app.command_line.as_ref()?;
-    let text_len = command_line_display_text(command_line).chars().count();
-    let x = echo_area.x + (text_len as u16).min(echo_area.width.saturating_sub(1));
-    let y = echo_area.y + echo_area.height.saturating_sub(1);
-    Some(Position { x, y })
-}
-
-/// Where the terminal's cursor goes: no fim do texto digitado na linha de
-/// entrada, na echo area — não no documento, que fica em segundo
-/// plano enquanto o prompt está ativo. Um prompt sempre ocupa só a
-/// primeira linha da echo area (nunca cresce como a dica which-key),
-/// então `echo_area.y` é sempre a linha certa.
-fn prompt_cursor(echo_area: Rect, app: &App) -> Option<Position> {
-    let prompt = app.prompt.as_ref()?;
-    let label = prompt_label(app, prompt.kind);
-    let text_len = label.chars().count() + 2 + prompt.input.chars().count(); // "label: input"
-    let x = echo_area.x + (text_len as u16).min(echo_area.width.saturating_sub(1));
-    Some(Position { x, y: echo_area.y })
-}
-
-/// Rótulo exibido na echo area enquanto um prompt está ativo.
-fn prompt_label(app: &App, kind: PromptKind) -> String {
-    match kind {
-        PromptKind::Search => tr!(app.catalog(), "prompt-search"),
-        PromptKind::GotoLine => tr!(app.catalog(), "prompt-goto-line"),
-        PromptKind::CheckpointName => tr!(app.catalog(), "prompt-checkpoint-name"),
-        PromptKind::RestoreCheckpoint => tr!(app.catalog(), "prompt-restore-checkpoint"),
-        PromptKind::DeleteHistoryConfirm => {
-            let word = crate::app::history_delete_confirm_word(app.catalog());
-            tr!(app.catalog(), "prompt-delete-history-confirm", "word" => word)
-        }
-    }
 }
 
 /// The digits of the window labels, 3 cells wide and 5 tall, drawn
@@ -2618,9 +2227,9 @@ fn draw_window_labels(frame: &mut Frame, app: &App, drawn: &[(crate::window::Win
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::app::App;
+    use crate::app::{App, Said};
     use ae_keys::Layout;
     use ae_text::Document;
     use ratatui::Terminal;
@@ -2755,7 +2364,7 @@ mod tests {
     /// (`before`) e o conteúdo atual em disco (`after`), um por
     /// arquivo em `files` — sem abrir a revisão ainda (quem chama
     /// decide `@ h`/`* h`).
-    fn setup_review_project(
+    pub(crate) fn setup_review_project(
         files: &[(&str, &str, &str)],
     ) -> (tempfile::TempDir, tempfile::TempDir, App) {
         let project_dir = tempfile::tempdir().expect("diretório temporário");
@@ -3342,7 +2951,10 @@ mod tests {
 
         // A message far longer than any reasonable terminal (the old
         // Ctrl+b prompt's "no buffer found" message, kept as the text).
-        app.set_status_message(format!("No buffer found for \"{}\".", "x".repeat(80)));
+        app.say(
+            Said::Done,
+            format!("No buffer found for \"{}\".", "x".repeat(80)),
+        );
 
         let full_message = app
             .status_message()
@@ -3858,43 +3470,6 @@ mod tests {
         insta::assert_snapshot!(rendered);
     }
 
-    /// Bug fix (PR #64's review): `command_line_display_text` kept
-    /// hardcoding `/` in front of the typed text, in every one of
-    /// its five branches, even after the split-key amendment moved
-    /// the key that opens the command line to `>` — the function
-    /// never actually looked at which key opened it (it can't; by
-    /// the time `CommandLine::push_char` sees a character, the
-    /// opening key is long gone), so it just always drew the old
-    /// one. Covers all five `CommandLineMode` variants, and the space
-    /// drawn after `>`.
-    #[test]
-    fn command_line_display_text_always_starts_with_greater_than() {
-        let mut name_mode = CommandLine::new();
-        for c in "goto".chars() {
-            name_mode.push_char(c);
-        }
-        assert_eq!(command_line_display_text(&name_mode), "> goto");
-
-        let mut arguments_mode = CommandLine::new();
-        arguments_mode.enter_arguments("goto-line".to_string(), "5".to_string());
-        assert_eq!(command_line_display_text(&arguments_mode), "> goto-line 5");
-
-        let mut ashilla_mode = CommandLine::new();
-        ashilla_mode.push_char('(');
-        ashilla_mode.push_char('+');
-        assert_eq!(command_line_display_text(&ashilla_mode), "> (+");
-
-        let mut shell_mode = CommandLine::new();
-        shell_mode.push_char('!');
-        shell_mode.push_char('l');
-        assert_eq!(command_line_display_text(&shell_mode), "> !l");
-
-        let mut ai_mode = CommandLine::new();
-        ai_mode.push_char('?');
-        ai_mode.push_char('q');
-        assert_eq!(command_line_display_text(&ai_mode), "> ?q");
-    }
-
     /// The terminal cursor sits right after the typed text, past the
     /// space drawn after `>`, which the input itself doesn't have.
     #[test]
@@ -3908,8 +3483,8 @@ mod tests {
             terminal.draw(|frame| draw(frame, app)).expect("draw");
             terminal.get_cursor_position().expect("cursor").x
         };
-        assert_eq!(cursor_after(&mut app, '>'), 2);
-        assert_eq!(cursor_after(&mut app, 'g'), 3);
+        assert_eq!(cursor_after(&mut app, '>'), 3);
+        assert_eq!(cursor_after(&mut app, 'g'), 4);
         assert_eq!(app.command_line.as_ref().unwrap().typed(), Some("g"));
     }
 
@@ -4124,9 +3699,8 @@ mod tests {
     }
 
     #[test]
-    fn active_windows_status_line_is_reversed_the_other_has_the_dark_bar() {
+    fn only_the_active_windows_line_says_the_mode_and_the_other_is_dim() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-        use ratatui::style::Modifier as StyleModifier;
 
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE)); // "/": split prefix
@@ -4147,19 +3721,13 @@ mod tests {
         let status_row = 2;
         let left_status = &buffer[(0u16, status_row)];
         let right_status = &buffer[(11u16, status_row)];
-        assert!(
-            !left_status.modifier.contains(StyleModifier::REVERSED),
-            "the inactive window's status line should not be reversed"
-        );
         assert_eq!(
-            left_status.bg, INACTIVE_STATUS_BG,
+            left_status.bg,
+            rgb(ponto::PANEL),
             "the inactive window's status line should have the dark bar background"
         );
-        assert_eq!(left_status.fg, INACTIVE_STATUS_FG);
-        assert!(
-            right_status.modifier.contains(StyleModifier::REVERSED),
-            "the active window's status line should be reversed"
-        );
+        assert_eq!(left_status.fg, rgb(ponto::DIM));
+        assert_eq!(right_status.bg, rgb(ponto::ACCENT), "the mode's block");
     }
 
     /// Review finding on the active-window-style amendment (PR 63):
@@ -4260,7 +3828,7 @@ mod tests {
 
     /// Same amendment — `dim_inactive_windows = false` turns off the
     /// text/gutter dimming, but the status line's own dark bar
-    /// (`active_windows_status_line_is_reversed_the_other_has_the_dark_bar`)
+    /// (`only_the_active_windows_line_says_the_mode_and_the_other_is_dim`)
     /// is unconditional: it's the one signal left telling windows
     /// apart when this option is off.
     #[test]
@@ -4301,7 +3869,8 @@ mod tests {
         let status_row = 2;
         let left_status = &buffer[(0u16, status_row)];
         assert_eq!(
-            left_status.bg, INACTIVE_STATUS_BG,
+            left_status.bg,
+            rgb(ponto::PANEL),
             "the dark bar stays even with dim_inactive_windows = false"
         );
     }
@@ -4624,7 +4193,7 @@ mod tests {
         }
         let screen = render_to_string(&mut app, 30, 5);
         let status = screen.lines().nth(3).unwrap();
-        assert!(status.ends_with("2 sel  2:4"), "{status}");
+        assert!(status.ends_with("2 sel  2:4 "), "{status}");
     }
 
     /// The close prefix (docs/keys.md §5.8): while `# q` is pending,
@@ -4692,7 +4261,7 @@ mod tests {
     fn screen_with_the_bottom_window() {
         let mut app = app_on_some_text();
         render_to_string(&mut app, 60, 20);
-        app.set_status_message("Saved.");
+        app.say(Said::Done, "Saved.");
         app.press_keys("* >");
         insta::assert_snapshot!(
             "screen_with_the_messages_at_the_bottom",
@@ -4791,7 +4360,7 @@ mod tests {
     fn a_long_list_leaves_room_for_its_message() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         app.press_keys("* SPC <up>");
-        app.set_status_message("a message");
+        app.say(Said::Done, "a message");
         let drawn = render_to_string(&mut app, 60, 8);
         let rows: Vec<&str> = drawn.lines().collect();
         assert!(rows[6].contains("> sponsor"), "{drawn}");
@@ -4825,7 +4394,7 @@ mod tests {
     }
 
     /// A generated read-only buffer (the `sponsor` page) never shows
-    /// "[+]", and isn't drawn as a review diff: its "- " list items
+    /// "+", and isn't drawn as a review diff: its "- " list items
     /// stay in the normal text colour, not the removal red.
     #[test]
     fn the_sponsor_page_is_plain_text_with_no_modified_marker() {
@@ -4847,9 +4416,9 @@ mod tests {
                 .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
         };
-        let status = (0..12).map(row).find(|r| r.starts_with("[V]")).unwrap();
+        let status = (0..12).map(row).find(|r| r.starts_with(" VISUAL")).unwrap();
         assert!(status.contains("*sponsor*"), "{status}");
-        assert!(!status.contains("[+]"), "{status}");
+        assert!(!status.contains('+'), "{status}");
         let removed = rgb(ponto::ERROR);
         for y in 0..12u16 {
             for x in 0..100u16 {
@@ -4968,8 +4537,8 @@ mod tests {
         let active = cells("");
         let inactive = cells("M-j");
         assert_ne!(active.0, inactive.0, "the border");
-        assert!(active.1.add_modifier.contains(Modifier::REVERSED));
-        assert_eq!(inactive.1.bg, Some(INACTIVE_STATUS_BG));
+        assert_eq!(active.1.bg, Some(rgb(ponto::ACCENT)));
+        assert_eq!(inactive.1.bg, Some(rgb(ponto::PANEL)));
     }
 
     #[test]

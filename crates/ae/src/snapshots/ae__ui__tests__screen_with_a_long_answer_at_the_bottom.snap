@@ -14,10 +14,10 @@ expression: "render_to_string(&mut app, 20, 20)"
 10 line 10 of the te
 11 line 11 of the te
 12 line 12 of the te
-… [no name] [+]  1:1
+ V  … name] +   1:1 
 1 d w ; delete to   
 2 the next word     
 3 d delete (verb)   
 4 w word (unit)     
 5 ; right           
-*answer*         1:1
+ *answer*       1:1

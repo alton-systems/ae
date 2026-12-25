@@ -17,10 +17,12 @@ use crate::window::WindowId;
 #[derive(Default)]
 pub(super) struct Authorship {
     journal: JournalReader,
-    /// Moves on when the journal does.
+    /// Moves on when the journal does, on the disk or in memory.
     journal_version: u64,
+    unwritten_count: usize,
     pub commits: LastCommits,
     review: ReviewBase,
+    waiting: Waiting,
     /// The terminal shows no colours.
     pub no_colour: bool,
 }
@@ -29,7 +31,7 @@ pub(super) struct Authorship {
 #[derive(Default)]
 struct ReviewBase {
     /// The checkpoints' and the review marks' files when they were read.
-    stamp: Option<[Option<(SystemTime, u64)>; 2]>,
+    stamp: Option<[Option<Stamp>; 2]>,
     /// Moves on when they do.
     version: u64,
     checkpoint: Option<CheckpointManifest>,
@@ -45,6 +47,67 @@ pub(super) struct Margin {
     /// review and the commit.
     made_from: Option<(u64, u64, u64, Option<u64>)>,
     marks: Marks,
+    /// How many of its hunks wait for your review, and what that was
+    /// counted from: as `made_from`, without the commit.
+    to_review: Option<((u64, u64, u64), ToReview)>,
+}
+
+/// How many hunks wait for your review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ToReview {
+    pub count: usize,
+    /// Of their authors, the one that most needs it.
+    pub who: Option<margin::Who>,
+}
+
+impl ToReview {
+    fn of(hunks: &[ReviewHunk]) -> Self {
+        ToReview {
+            count: hunks.len(),
+            who: hunks
+                .iter()
+                .map(|h| margin::Who::first_of(&h.authors))
+                .min(),
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        ToReview {
+            count: self.count + other.count,
+            who: self.who.into_iter().chain(other.who).min(),
+        }
+    }
+}
+
+/// What waits for review in the whole project: each file since the
+/// review's checkpoint, open or not.
+#[derive(Default)]
+struct Waiting {
+    total: ToReview,
+    /// The files that aren't open, together.
+    closed: ToReview,
+    /// Each of those, and what it was counted from: the file on the disk,
+    /// how many entries the journal has of it, and the review's version.
+    files: HashMap<String, (FileSeen, ToReview)>,
+    /// The files that are both open and part of the review.
+    open: HashSet<String>,
+    /// What says to look at every file again: the journal, the review,
+    /// the periodic checks, a file the history follows from now on, and
+    /// which files are open.
+    looked: Option<Looked>,
+    checks: u64,
+    originals: Vec<ae_history::OriginalEntry>,
+    originals_from: Option<(Option<Stamp>, u64)>,
+}
+
+/// When a file changed, and its size.
+type Stamp = (SystemTime, u64);
+type FileSeen = (Option<Stamp>, usize, u64);
+type Looked = (u64, u64, u64, Option<Stamp>, Vec<String>);
+
+fn stamp(path: impl AsRef<Path>) -> Option<Stamp> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 /// Who changed the cursor's line, as the window says at its end.
@@ -72,9 +135,74 @@ impl App {
         self.authorship.no_colour = no_colour;
     }
 
-    /// Looks for a new last commit.
+    /// Looks for a new last commit, and for changes on the disk to what
+    /// waits for review.
     pub fn check_commits(&mut self) {
         self.authorship.commits.check();
+        self.authorship.waiting.checks += 1;
+    }
+
+    /// The branch of the active window's file, when it isn't the default
+    /// one. A window with no file shows the project's.
+    pub fn branch(&self) -> Option<&str> {
+        self.authorship.commits.branch()
+    }
+
+    fn follow_branch(&mut self) {
+        let index = self.buffer_index_for(self.active_window);
+        let has_file = self.buffers[index].document.path().is_some();
+        let file = has_file.then(|| PathBuf::from(self.key_of(index)));
+        let of_project = || Some(self.project_root()?.join("project"));
+        if let Some(file) = file.or_else(of_project) {
+            self.authorship.commits.follow_branch(&file);
+        }
+    }
+
+    /// The hunks waiting for review in the whole project.
+    pub fn to_review(&self) -> ToReview {
+        self.authorship.waiting.total
+    }
+
+    /// Those of the file in a window.
+    pub fn to_review_in(&self, window: WindowId) -> ToReview {
+        let margin = &self.buffers[self.buffer_index_for(window)].margin;
+        margin.to_review.map_or(ToReview::default(), |(_, is)| is)
+    }
+
+    /// What each open file has to review as drawn, and counted again with
+    /// nothing remembered: name, one, the other.
+    #[cfg(test)]
+    pub(super) fn counts_again(&mut self) -> Vec<(String, ToReview, ToReview)> {
+        let counts =
+            |app: &App| -> Vec<_> { app.buffers.iter().map(|b| b.margin.to_review).collect() };
+        let drawn = counts(self);
+        let waiting = std::mem::take(&mut self.authorship.waiting);
+        for buffer in &mut self.buffers {
+            buffer.margin.to_review = None;
+        }
+        let history_dir = self.history_dir();
+        // What was written since is no longer in memory.
+        if let Some(history_dir) = &history_dir
+            && self.authorship.journal.read(history_dir).unwrap_or(false)
+        {
+            self.authorship.journal_version += 1;
+        }
+        self.sync_to_review(history_dir.as_deref());
+        let again = counts(self);
+        self.authorship.waiting = waiting;
+        let count = |one: &Option<((u64, u64, u64), ToReview)>| {
+            one.map_or(ToReview::default(), |(_, count)| count)
+        };
+        let mut both = Vec::new();
+        for ((buffer, drawn), again) in self.buffers.iter_mut().zip(&drawn).zip(&again) {
+            buffer.margin.to_review = *drawn;
+            let name = buffer
+                .document
+                .path()
+                .map(|path| path.display().to_string());
+            both.push((name.unwrap_or_default(), count(drawn), count(again)));
+        }
+        both
     }
 
     /// As if the last commit had `text` in `file`, or didn't have it.
@@ -154,6 +282,10 @@ impl App {
         })
     }
 
+    pub fn shows_no_colour(&self) -> bool {
+        self.authorship.no_colour
+    }
+
     pub fn margin_shapes(&self) -> margin::Shapes {
         margin::Shapes::of(&self.theme, self.authorship.no_colour)
     }
@@ -170,47 +302,243 @@ impl App {
             .collect();
         shown.sort_unstable();
         shown.dedup();
-        if shown.is_empty() {
-            return;
-        }
+        self.follow_branch();
         let history_dir = self.history_dir();
         if let Some(history_dir) = &history_dir {
-            if self.authorship.journal.read(history_dir).unwrap_or(false) {
+            let unwritten = match self.history.lock() {
+                Ok(journal) => journal.as_ref().map_or(0, |j| j.unwritten_count()),
+                Err(_) => 0,
+            };
+            let is_new = self.authorship.journal.read(history_dir).unwrap_or(false);
+            if is_new || unwritten != self.authorship.unwritten_count {
                 self.authorship.journal_version += 1;
+                self.authorship.unwritten_count = unwritten;
             }
             self.authorship.review.read(history_dir);
         }
         for buffer in shown {
             self.sync_margin(buffer, history_dir.as_deref());
         }
+        self.sync_to_review(history_dir.as_deref());
     }
 
-    fn sync_margin(&mut self, index: usize, history_dir: Option<&Path>) {
+    /// The buffer's file as the history knows it. Only for one with a
+    /// path.
+    fn key_of(&mut self, index: usize) -> String {
         let buffer = &mut self.buffers[index];
-        let path = buffer.document.path().expect("only files have marks");
-        let file = match &buffer.margin.file {
+        let path = buffer.document.path().expect("the buffer has a path");
+        match &buffer.margin.file {
             Some((known, key)) if known == path => key.clone(),
             _ => {
                 let key = history_key(&buffer.document);
                 buffer.margin.file = Some((path.to_path_buf(), key.clone()));
                 key
             }
+        }
+    }
+
+    /// Counts what waits for review. A file is read again only when
+    /// something about it changed: this runs before each drawing.
+    fn sync_to_review(&mut self, history_dir: Option<&Path>) {
+        let review = self.authorship.review.version;
+        let journal = self.authorship.journal_version;
+        let (Some(history_dir), Some(checkpoint)) =
+            (history_dir, self.authorship.review.checkpoint.clone())
+        else {
+            self.authorship.waiting.total = ToReview::default();
+            self.authorship.waiting.looked = None;
+            for buffer in &mut self.buffers {
+                buffer.margin.to_review = None;
+            }
+            return;
         };
+        let mut open = Vec::new();
+        for index in 0..self.buffers.len() {
+            let buffer = &self.buffers[index];
+            if buffer.document.path().is_some() && buffer.special.is_none() {
+                open.push((index, self.key_of(index)));
+            }
+        }
+        let names: Vec<String> = open.iter().map(|(_, file)| file.clone()).collect();
+        let originals = stamp(ae_history::originals_dir(history_dir));
+        let checks = self.authorship.waiting.checks;
+        let look = Some((journal, review, checks, originals, names));
+        if look != self.authorship.waiting.looked {
+            self.authorship.waiting.looked = look;
+            let open = open.iter().map(|(_, file)| file.as_str()).collect();
+            self.look_at_closed_files(history_dir, &checkpoint, &open);
+        }
+
+        let mut total = self.authorship.waiting.closed;
+        let mut counted = HashSet::new();
+        for (index, file) in open {
+            if !self.authorship.waiting.open.contains(&file) {
+                self.buffers[index].margin.to_review = None;
+                continue;
+            }
+            let from = (self.buffers[index].document.revision(), journal, review);
+            let count = match self.buffers[index].margin.to_review {
+                Some((known, count)) if known == from => count,
+                _ => {
+                    let text = self.buffers[index].document.full_text();
+                    let originals = &self.authorship.waiting.originals;
+                    let unwritten = self.unwritten(&file);
+                    let written = self.authorship.journal.of(&file);
+                    let entries: Vec<&JournalEntry> = written.chain(&unwritten).collect();
+                    let hunks = self.hunks_to_review(
+                        history_dir,
+                        &checkpoint,
+                        originals,
+                        &file,
+                        &text,
+                        &entries,
+                    );
+                    ToReview::of(&hunks)
+                }
+            };
+            self.buffers[index].margin.to_review = Some((from, count));
+            // One file open twice, by two paths to it, counts once.
+            if counted.insert(file) {
+                total = total.and(count);
+            }
+        }
+        self.authorship.waiting.total = total;
+    }
+
+    /// Counts again each file of the review that isn't open and changed.
+    fn look_at_closed_files(
+        &mut self,
+        history_dir: &Path,
+        checkpoint: &CheckpointManifest,
+        open_now: &HashSet<&str>,
+    ) {
+        let review = self.authorship.review.version;
+        let from = (
+            stamp(ae_history::originals_dir(history_dir)),
+            self.authorship.journal_version,
+        );
+        if self.authorship.waiting.originals_from != Some(from) {
+            let originals = ae_history::list_tracked(history_dir).unwrap_or_default();
+            self.authorship.waiting.originals = originals;
+            self.authorship.waiting.originals_from = Some(from);
+        }
+        let mut entries: HashMap<&str, usize> = HashMap::new();
+        for entry in self.authorship.journal.all() {
+            *entries.entry(&entry.file).or_default() += 1;
+        }
+        let waiting = &self.authorship.waiting;
+        let tracked: HashSet<&str> = checkpoint
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .chain(waiting.originals.iter().map(|file| file.path.as_str()))
+            .filter(|file| {
+                self.project_root()
+                    .is_some_and(|root| ae_history::is_valid_project_key(root, file))
+            })
+            .collect();
+        let mut open = HashSet::new();
+        let mut files = HashMap::new();
+        let mut closed = ToReview::default();
+        for file in tracked {
+            if open_now.contains(file) {
+                open.insert(file.to_string());
+                continue;
+            }
+            let from = (
+                stamp(file),
+                entries.get(file).copied().unwrap_or_default(),
+                review,
+            );
+            let count = match waiting.files.get(file) {
+                Some((known, count)) if *known == from => *count,
+                _ => self.count_closed_file(history_dir, checkpoint, file),
+            };
+            closed = closed.and(count);
+            files.insert(file.to_string(), (from, count));
+        }
+        let waiting = &mut self.authorship.waiting;
+        waiting.open = open;
+        waiting.files = files;
+        waiting.closed = closed;
+    }
+
+    fn count_closed_file(
+        &self,
+        history_dir: &Path,
+        checkpoint: &CheckpointManifest,
+        file: &str,
+    ) -> ToReview {
+        let originals = &self.authorship.waiting.originals;
+        let Some(now) = self.current_content_for(file) else {
+            let before = text_before_review(history_dir, checkpoint, originals, file);
+            if before.is_empty() {
+                return ToReview::default();
+            }
+            let marks = &self.authorship.review.marks;
+            let gone = removed_file_hunk(history_dir, checkpoint, file, before, marks);
+            let waits = Some(gone).filter(awaits_review);
+            return ToReview::of(waits.as_slice());
+        };
+        let text = String::from_utf8_lossy(&now);
+        let entries: Vec<&JournalEntry> = self.authorship.journal.of(file).collect();
+        let hunks = self.hunks_to_review(history_dir, checkpoint, originals, file, &text, &entries);
+        ToReview::of(&hunks)
+    }
+
+    /// What the journal has of a file and isn't on the disk yet: after
+    /// what `authorship.journal` has of it.
+    fn unwritten(&self, file: &str) -> Vec<JournalEntry> {
+        let unwritten = match self.history.lock() {
+            Ok(journal) => journal.as_ref().map(|journal| journal.unwritten(file)),
+            Err(_) => None,
+        };
+        unwritten.unwrap_or_default()
+    }
+
+    /// The hunks of a file of the review, which now has `text`, that wait
+    /// for you.
+    fn hunks_to_review(
+        &self,
+        history_dir: &Path,
+        checkpoint: &CheckpointManifest,
+        originals: &[ae_history::OriginalEntry],
+        file: &str,
+        text: &str,
+        entries: &[&JournalEntry],
+    ) -> Vec<ReviewHunk> {
+        let before = text_before_review(history_dir, checkpoint, originals, file);
+        if before == text {
+            return Vec::new();
+        }
+        let marks = &self.authorship.review.marks;
+        hunks_since(checkpoint, file, &before, text, entries, marks)
+            .into_iter()
+            .map(|(hunk, _)| hunk)
+            .filter(awaits_review)
+            .collect()
+    }
+
+    fn sync_margin(&mut self, index: usize, history_dir: Option<&Path>) {
+        let file = self.key_of(index);
         let committed = self.authorship.commits.of(&file);
         let made_from = (
-            buffer.document.revision(),
+            self.buffers[index].document.revision(),
             self.authorship.journal_version,
             self.authorship.review.version,
             committed.as_ref().map(|(_, version)| *version),
         );
-        if buffer.margin.made_from == Some(made_from) {
+        if self.buffers[index].margin.made_from == Some(made_from) {
             return;
         }
-        let text = buffer.document.full_text();
-        let marks = self.marks_of(&file, &text, committed.map(|(is, _)| is), history_dir);
+        let text = self.buffers[index].document.full_text();
+        let (marks, to_review) =
+            self.marks_of(&file, &text, committed.map(|(is, _)| is), history_dir);
         let margin = &mut self.buffers[index].margin;
         margin.marks = marks;
         margin.made_from = Some(made_from);
+        let (revision, journal, review, _) = made_from;
+        margin.to_review = Some(((revision, journal, review), to_review));
     }
 
     fn marks_of(
@@ -219,16 +547,13 @@ impl App {
         text: &str,
         committed: Option<Committed>,
         history_dir: Option<&Path>,
-    ) -> Marks {
-        let unwritten = match self.history.lock() {
-            Ok(journal) => journal.as_ref().map(|journal| journal.unwritten(file)),
-            Err(_) => None,
-        };
-        let unwritten = unwritten.unwrap_or_default();
+    ) -> (Marks, ToReview) {
+        let unwritten = self.unwritten(file);
         let written = self.authorship.journal.of(file);
         let entries: Vec<&JournalEntry> = written.chain(&unwritten).collect();
 
         let mut marks = Marks::new();
+        let mut to_review = ToReview::default();
         match committed {
             Some(Committed::Text(had)) => margin::since_commit(&mut marks, &had, text, &entries),
             Some(Committed::New) => margin::since_commit(&mut marks, "", text, &entries),
@@ -243,19 +568,18 @@ impl App {
                 .project_root()
                 .is_some_and(|root| ae_history::is_valid_project_key(root, file));
             if tracked && ours {
-                let before = text_before_review(history_dir, &checkpoint.id, &originals, file);
                 let last_line = text.split('\n').count() - 1;
-                for (hunk, _) in hunks_since(checkpoint, file, &before, text, &entries, &base.marks)
-                {
-                    if awaits_review(&hunk) {
-                        let first = hunk.after_start_line - 1;
-                        let count = hunk.after.split_inclusive('\n').count();
-                        margin::to_review(&mut marks, first, count, last_line, &hunk.authors);
-                    }
+                let hunks =
+                    self.hunks_to_review(history_dir, checkpoint, &originals, file, text, &entries);
+                for hunk in &hunks {
+                    let first = hunk.after_start_line - 1;
+                    let count = hunk.after.split_inclusive('\n').count();
+                    margin::to_review(&mut marks, first, count, last_line, &hunk.authors);
                 }
+                to_review = ToReview::of(&hunks);
             }
         }
-        marks
+        (marks, to_review)
     }
 }
 
@@ -272,10 +596,6 @@ fn ago(catalog: &ae_translations::Catalog, when: u64, now: u64) -> String {
 
 impl ReviewBase {
     fn read(&mut self, history_dir: &Path) {
-        let stamp = |path: PathBuf| {
-            let metadata = std::fs::metadata(path).ok()?;
-            Some((metadata.modified().ok()?, metadata.len()))
-        };
         let stamp = Some([
             stamp(ae_history::checkpoints_dir(history_dir)),
             stamp(ae_history::review_marks_path(history_dir)),
@@ -443,6 +763,54 @@ mod tests {
         // The cursor's line has a background, to the window's edge.
         assert_ne!(buffer[(39, 0)].bg, Color::Reset);
         assert_eq!(buffer[(39, 1)].bg, Color::Reset);
+    }
+
+    /// The files with no window or no buffer count too, and one the agent
+    /// removed; a file's own count is only its own.
+    #[test]
+    fn what_waits_for_review_is_counted_in_the_whole_project() {
+        let mut desk = desk();
+        desk.draw(40);
+        let three = ToReview {
+            count: 3,
+            who: Some(margin::Who::Agent),
+        };
+        assert_eq!(desk.app.to_review(), three);
+        assert_eq!(desk.app.to_review_in(desk.app.active_window), three);
+        // As many as the review opens on.
+        assert_eq!(desk.app.pending_review_hunks().unwrap().1.len(), 3);
+
+        // Closed, it still waits.
+        desk.app.press_keys("/ ;");
+        desk.app.run_command("close-buffer");
+        desk.draw(80);
+        assert!(desk.app.document().path().is_none());
+        assert_eq!(desk.app.to_review(), three);
+        assert_eq!(
+            desk.app.to_review_in(desk.app.active_window),
+            ToReview::default()
+        );
+
+        // And removed, as one hunk, once ae looks at the disk again.
+        fs::remove_file(desk.folder.path().join("f.txt")).unwrap();
+        desk.draw(80);
+        assert_eq!(desk.app.to_review(), three);
+        desk.app.check_commits();
+        desk.draw(80);
+        assert_eq!(desk.app.to_review().count, 1);
+    }
+
+    #[test]
+    fn accepting_takes_a_hunk_out_of_the_count() {
+        let mut desk = desk();
+        desk.draw(40);
+        // The first one is yours, and never counted.
+        desk.app.press_keys("M-@ h RET");
+        desk.draw(40);
+        assert_eq!(desk.app.to_review().count, 3);
+        desk.app.press_keys("h k RET");
+        desk.draw(40);
+        assert_eq!(desk.app.to_review().count, 2);
     }
 
     #[test]

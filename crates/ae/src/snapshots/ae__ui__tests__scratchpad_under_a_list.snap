@@ -18,10 +18,10 @@ expression: "render_to_string(&mut app, width, height)"
 14 line 14├──────────────────────────────────────────────────────────┤ text of t
 15 line 15│ enter open   ↑↓ move   del close buffer        esc close │ text of t
 16 line 16╰──────────────────────────────────────────────────────────╯ text of t
-17 line 17 of th│[V] *scratch*                              2:8│of the text of t
+17 line 17 of th│ VISUAL  *scratch*                        2:8 │of the text of t
 18 line 18 of th╰──────────────────────────────────────────────╯of the text of t
 19 line 19 of the text of the text of th│19 line 19 of the text of the text of t
 20 line 20 of the text of the text of th│20 line 20 of the text of the text of t
 21 line 21 of the text of the text of th│21 line 21 of the text of the text of t
 22 line 22 of the text of the text of th│22 line 22 of the text of the text of t
-[no name] [+]                        1:1│[no name] [+]                       1:1
+ [no name] +                        1:1 │ [no name] +                       1:1

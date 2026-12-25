@@ -11,18 +11,18 @@ expression: "render_to_string(&mut app, width, height)"
  7 l     ██ f th│                    ██████                    │of t ██████ of t
  8 l     ██ f th│                        ██                    │of t ██     of t
  9 l     ██ f th│                    ██████                    │of t ██████ of t
-10 l        f th│*scratch*                                  2:8│of t        of t
+10 l        f th│ *scratch*                                2:8 │of t        of t
 11 line 11 of th╰──────────────────────────────────────────────╯of the text of t
 12 line 12 of the text of the text of th│12 line 12 of the text of the text of t
 13 line 13 of the text of the text of th│13 line 13 of the text of the text of t
-[V] [no name] [+]                    1:1│[no name] [+]                       1:1
-#  windows                                                                      
-! not                                                                           
-+ grow this window                                                              
-- shrink this window                                                            
-/ flip this split between side-by-side and stacked                              
-= equalize window sizes                                                         
-S send this buffer to the scratchpad                                            
-enter zoom this window (fullscreen)                                             
-q close a window                                                                
-s show or hide the scratchpad
+ VISUAL  [no name] +                1:1 │ [no name] +                       1:1 
+ #  windows                                                          esc cancel 
+ ! not                                                                          
+ + grow this window                                                             
+ - shrink this window                                                           
+ / flip this split between side-by-side and stacked                             
+ = equalize window sizes                                                        
+ S send this buffer to the scratchpad                                           
+ enter zoom this window (fullscreen)                                            
+ q close a window                                                               
+ s show or hide the scratchpad

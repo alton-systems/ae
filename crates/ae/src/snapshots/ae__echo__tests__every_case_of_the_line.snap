@@ -1,0 +1,57 @@
+---
+source: crates/ae/src/echo.rs
+expression: rows
+---
+# nothing to say, nothing to review
+                                                                                                                      |
+
+# nothing to say, a hunk to review
+                                                                                                          @ h revisar |
+                                                                                                          . . mmmmmmm
+# the same in Insert, where the key would type
+                                                                                                                      |
+
+# the command line
+ > rev                                                                                                                |
+ A ...
+# it went wrong
+ ✗ comando desconhecido: "zzz"                                                                                        |
+ E ....... ............. .....
+ > zzz                                                                                                                |
+ A ...
+# it was done
+ ✓ Salvo.                                                                                                             |
+ L ......
+# it was done, and u undoes it
+ ✓ 2 ocorrências substituídas.  u desfaz                                                                              |
+ L . ........... .............  . mmmmmm
+# a value
+ 42                                                                                                                   |
+ ..
+# a pending prefix that needs more lines
+ VISUAL  [sem nome] +                                                                                        ● 1  1:4 |
+AAAAAAAA....................................................................................................ccccc.....
+ iiiiii  .... ..... A                                                                                        m m  mmm
+ @  tempo (checkpoints e histórico)                                                                       esc cancela |
+ A  mmmmm mmmmmmmmmmmm m mmmmmmmmmm                                                                       ... mmmmmmm
+ - autoria (histórico do arquivo)       = diff entre checkpoints               h revisar a sessão de IA mais recente  |
+ . mmmmmmm mmmmmmmmmm mm mmmmmmmm       . mmmm mmmmm mmmmmmmmmmm               . mmmmmmm m mmmmmm mm mm mmmm mmmmmmm
+ n novo checkpoint                      r restaurar checkpoint                                                        |
+ . mmmm mmmmmmmmmm                      . mmmmmmmmm mmmmmmmmmm
+ z apagar histórico do projeto                                                                                        |
+ E EEEEEE EEEEEEEEE EE EEEEEEE
+# a pending prefix
+ g  - ir para uma linha  g início do arquivo  h ir até o trecho atual                                     esc cancela |
+ A  . mm mmmm mmm mmmmm  . mmmmmm mm mmmmmmm  . mm mmm m mmmmmm mmmmm                                     ... mmmmmmm
+# a question
+ Nome do checkpoint                                                                                                   |
+ mmmm mm mmmmmmmmmm
+# a sequence
+ j                                                                                                        esc cancela |
+ A                                                                                                        ... mmmmmmm
+# the review
+ enter aceita  u desfaz  h k próximo  h l anterior  a aceita o resto  U desfaz o resto  g h ir até lá         esc sai |
+ ..... mmmmmm  . mmmmmm  . . mmmmmmm  . . mmmmmmmm  . mmmmmm m mmmmm  . mmmmmm m mmmmm  . . mm mmm mm         ... mmm
+# an agent asks: before what there is to review
+                                                                       claude-code espera · responda no terminal dele |
+                                                                       GGGGGGGGGGG GGGGGG m mmmmmmmm mm mmmmmmmm mmmm
