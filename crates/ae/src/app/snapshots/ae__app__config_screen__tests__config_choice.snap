@@ -1,0 +1,35 @@
+---
+source: crates/ae/src/app/config_screen.rs
+expression: "desk.screen(120, 32)"
+---
+editor                                                                │  1   # my ae
+ largura do tab           tab_width              = 4                  │  2   keyboard_layout = "qwerty-abnt"
+ espaços no lugar do tab  indent_with_spaces     = não                │  3   line_numbers = true
+ quebra de linha          wrap                   = auto               │  4
+ números de linha         line_numbers           = sim                │  5   # how long a notification stays
+ cores da sintaxe         syntax                 = sim                │  6   notification_seconds = 5
+                                                                      │  7
+tela                                                                  │
+ apagar janelas inativas  dim_inactive_windows   = sim                │
+ seta na modeline         modeline_arrow         = auto               │
+ spinner do agente        spinner                = sim                │
+ tela inicial ao abrir    start_screen           = sim                │
+ *scr▐ layout do teclado · 2                                    ▌     │
+ larg│ qwerty  como as teclas estão impressas                   │     │
+ altu│ qwerty-abnt  atual · atalhos pela posição no ABNT2       │     │
+     ├──────────────────────────────────────────────────────────┤     │
+agent│ enter escolher · ↑↓ mover                     esc fechar │     │
+ guar│ = keyboard_layout = "qwerty" → config.toml:2             │     │
+ avis└──────────────────────────────────────────────────────────┘     │
+ tempo do aviso           notification_seconds   = 5 s                │
+ passam no não perturbe   notification_allow     = ninguém            │
+                                                                      │
+teclado                                                               │
+ layout do teclado        keyboard_layout        = qwerty-abnt  seu :2│
+ idioma                   language               = o do sistema       │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ VISUAL  *config*                                                24:1 │ config.toml                                 1:1

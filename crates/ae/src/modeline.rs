@@ -11,7 +11,7 @@ use ratatui::style::{Modifier, Style};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{AgentState, App, ToReview};
+use crate::app::{AgentState, App, Segment, ToReview};
 use crate::margin::{Marker, Shapes, Who};
 use crate::ui::ui_scope_style;
 use crate::window::WindowId;
@@ -179,7 +179,9 @@ impl Modeline {
         if !is_active {
             return line;
         }
+        let shown = app.already_shown_in(window);
         line.mode = Some(match app.modal.state() {
+            _ if app.is_typing_a_number() => tr!(catalog, "mode-insert"),
             ae_keys::ModalState::Visual => tr!(catalog, "mode-visual"),
             ae_keys::ModalState::Insert => tr!(catalog, "mode-insert"),
             ae_keys::ModalState::Review => tr!(catalog, "mode-review"),
@@ -199,7 +201,10 @@ impl Modeline {
                 word: word(state),
             })
             .collect();
-        line.to_review = app.to_review();
+        line.to_review = match shown.contains(&Segment::ToReview) {
+            true => ToReview::default(),
+            false => app.to_review(),
+        };
         line.quiet = app.quiet_label();
         let zoomed = (app.zoomed == Some(window)).then(|| tr!(catalog, "status-zoom"));
         let count = app.cursors_for_window(window).len();

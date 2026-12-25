@@ -646,7 +646,7 @@ also tmux's default prefix, so inside tmux it never reached ae):
 - **Special buffers.** Everything that isn't a file is a named special
   buffer, read-only, shown as `*name*` in the status line and the
   list: `*intro*` (§5.13), `*review*` (§5.10), `*sponsor*`,
-  `*messages*` (`* >`), `*help*` (§5.16). They're listed and switched to like any
+  `*messages*` (`* >`), `*help*` (§5.16), `*config*` (§5.13). They're listed and switched to like any
   buffer. Switching away from the review's own window ends the review
   session, as `Ctrl+o` and `>close-buffer` from it do.
 
@@ -1135,6 +1135,20 @@ is read-only"), never shows `+`, and is drawn as plain text — only
 the review buffer is drawn as a diff. Its
 URL lives in one constant (`SUPPORT_URL`, `crates/ae/src/
 sponsor.rs`), so it can later point to GitHub Sponsors.
+
+`config` (palette or `>config`, no key) opens `*config*`: every option of
+`config.toml`, with your file in a window beside it (docs/config.md, "The
+config screen"). It is read-only as the others, and on it:
+
+| Key | Does |
+|---|---|
+| `Enter` | changes the option under the cursor: toggles it, opens its values, or starts typing its number. On an option the project sets, or while a config file has an error, goes to that line |
+| `u` | undoes the last change the screen wrote |
+| up, down | go from option to option |
+
+The other keys do what they always do. While a number is typed, digits and
+`Backspace` edit it, `Enter` writes it and `Esc` leaves it as it was. In the
+list of an option that holds several values, `Space` marks and unmarks.
 
 ### 5.14 Time (prefix `@`)
 

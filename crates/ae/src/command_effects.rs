@@ -54,7 +54,10 @@ fn of_verb(verb: Verb) -> Effect {
 
 fn of_system(action: SystemAction) -> Effect {
     match action {
-        SystemAction::Save | SystemAction::CheckpointRestore => Effect::WriteFile,
+        // The screen `config` opens writes your `config.toml`.
+        SystemAction::Save | SystemAction::CheckpointRestore | SystemAction::Config => {
+            Effect::WriteFile
+        }
         // Closing drops what wasn't saved, and reloading replaces it.
         SystemAction::CloseBuffer | SystemAction::ReloadBuffer => Effect::WriteBuffer,
         SystemAction::CheckpointNew | SystemAction::HistoryDelete => Effect::WriteHistory,

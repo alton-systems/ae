@@ -24,5 +24,5 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
- [no name]                          1:1 │ REVIEW  *review*             ● 3  4:1 
+ [no name]                          1:1 │ REVIEW  *review*                  4:1 
  enter accept  u reject  h k next  h l previous  g h go there          esc exit

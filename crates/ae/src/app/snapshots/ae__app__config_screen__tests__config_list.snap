@@ -1,0 +1,35 @@
+---
+source: crates/ae/src/app/config_screen.rs
+expression: "desk.screen(120, 32)"
+---
+editor                                                                │  1   notification_allow = [
+ largura do tab           tab_width              = 4                  │  2     "biji", # calls
+ espaços no lugar do tab  indent_with_spaces     = não                │  3   ]
+ quebra de linha          wrap                   = auto               │  4
+ números de linha         line_numbers           = sim                │
+ cores da sintaxe         syntax                 = sim                │
+                                                                      │
+tela                                                                  │
+ apagar janelas inativas  dim_inactive_windows   = sim                │
+ seta na modeline         modeline_arrow         = auto               │
+ spinner do agente        spinner                = sim                │
+ tela inicial ao abrir    start_screen           = sim                │
+ *scr▐ passam no não perturbe · 2                               ▌     │
+ larg│ ✓ biji                                                   │     │
+ altu│   claude-code                                            │     │
+     ├──────────────────────────────────────────────────────────┤     │
+agent│ enter gravar · space marcar · ↑↓ mover        esc fechar │     │
+ guar│ = notification_allow = ["biji"] → config.toml:1          │     │
+ avis└──────────────────────────────────────────────────────────┘     │
+ tempo do aviso           notification_seconds   = 5 s                │
+ passam no não perturbe   notification_allow     = biji         seu :1│
+                                                                      │
+teclado                                                               │
+ layout do teclado        keyboard_layout        = qwerty             │
+ idioma                   language               = o do sistema       │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ VISUAL  *config*                                                21:1 │ config.toml                                 1:1

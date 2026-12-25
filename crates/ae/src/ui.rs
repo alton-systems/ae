@@ -2,7 +2,7 @@
 //! de `ratatui::Frame` — por isso pode ser testada com `TestBackend` sem
 //! abrir um terminal de verdade.
 
-use ae_config::fossa;
+use ae_config::{OptionValue, fossa};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -13,10 +13,13 @@ use ae_history::clock;
 use ae_keys::{CatalogEntry, Key, KeyCode};
 use ae_translations::tr;
 
-use crate::app::{AnswerPart, App, CheckpointPreview, PaintedPiece, checkpoint_label};
+use crate::app::{
+    AnswerPart, App, CheckpointPreview, ConfigPicker, PaintedPiece, checkpoint_label,
+};
+use crate::config_view;
 use crate::echo;
 use crate::list::{
-    self, CheckpointPicker, CheckpointPurpose, ListKind, ListRow, ListView, PickList, Place,
+    self, CheckpointPicker, CheckpointPurpose, Does, ListKind, ListRow, ListView, PickList, Place,
     PreviewLine, Tone,
 };
 use crate::margin::{Change, Marker, Who};
@@ -95,6 +98,7 @@ fn draw_all(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
 
     app.set_last_window_area(windows_area);
     app.small_screen = list::is_small(root);
+    app.fit_config_screen();
 
     // The layers, from the bottom: the layout (or the zoomed window),
     // the floating windows, the echo area, a list, the notifications.
@@ -209,9 +213,17 @@ fn draw_window(
     let text_area = panes[0];
     let status_area = panes[1];
 
+    // Under your config file, beside the config screen, the project's.
+    let (text_area, project_area) = with_project_under(app, window_id, text_area);
+
     let is_review = app.is_review_buffer_for_window(window_id);
+    let is_config = app.shows_config(window_id);
     let gutter = Gutter::of(app, window_id);
-    let gutter_width = if is_review { 0 } else { gutter.width() };
+    let gutter_width = if is_review || is_config {
+        0
+    } else {
+        gutter.width()
+    };
     let cols = Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
         .split(text_area);
     let gutter_area = cols[0];
@@ -274,7 +286,27 @@ fn draw_window(
         &gutter_rows,
         dim,
     );
-    if is_active && !app.shows_intro(window_id) {
+    let look = config_view::Look {
+        theme: app.theme(),
+        shapes: app.margin_shapes(),
+        dim,
+    };
+    if let Some(screen) = app.config_screen.as_ref().filter(|_| is_config) {
+        let lines: Vec<usize> = visual_rows.iter().map(|row| row.logical_line).collect();
+        let cursor = app.cursor_for_window(window_id);
+        let selected = app.document_for_window(window_id).cursor_position(cursor);
+        let buffer = frame.buffer_mut();
+        config_view::draw_rows(buffer, content_area, look, screen, &lines, selected.line);
+    }
+    let notes = app.config_notes(window_id);
+    if !notes.is_empty() {
+        let buffer = frame.buffer_mut();
+        config_view::draw_notes(buffer, text_area, content_area, look, &notes, &gutter_rows);
+    }
+    if let Some((area, project)) = project_area.zip(app.project_config_under(window_id)) {
+        config_view::draw_project(frame.buffer_mut(), area, look, app.catalog(), project);
+    }
+    if is_active && !is_config && !app.shows_intro(window_id) {
         draw_cursor_line(frame, app, text_area, content_area, &gutter_rows);
     }
     modeline::draw(frame.buffer_mut(), status_area, app, window_id, is_active);
@@ -303,8 +335,36 @@ fn draw_window(
     }
 }
 
+/// `area` without the rows the project's config file takes under the
+/// window's text, and those rows, if it has any there.
+fn with_project_under(
+    app: &App,
+    window_id: crate::window::WindowId,
+    area: Rect,
+) -> (Rect, Option<Rect>) {
+    let Some(project) = app.project_config_under(window_id) else {
+        return (area, None);
+    };
+    let height = usize::from(area.height);
+    let text = app.text_height(window_id, area.width.into(), height);
+    let under = config_view::project_height(project, text, height);
+    if under == 0 {
+        return (area, None);
+    }
+    let own = height - under;
+    // Right under the text, or at the bottom of a longer one.
+    let at = own.min(text + 1) as u16;
+    let project = Rect {
+        y: area.y + at,
+        height: under as u16,
+        ..area
+    };
+    let own = Rect { height: at, ..area };
+    (own, Some(project))
+}
+
 /// Dims what is drawn in `area`, for an inactive window.
-fn dim_area(buffer: &mut ratatui::buffer::Buffer, area: Rect) {
+pub(crate) fn dim_area(buffer: &mut ratatui::buffer::Buffer, area: Rect) {
     // `positions` has one even in an area with no width.
     if area.is_empty() {
         return;
@@ -370,6 +430,7 @@ fn list_is_open(app: &App) -> bool {
         || app.file_selector.is_some()
         || app.pick_list.is_some()
         || app.checkpoint_picker.is_some()
+        || app.config_picker.is_some()
 }
 
 /// One key of a list's footer: the keys, named as everywhere
@@ -417,7 +478,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             count: None,
             full_len: overlay.lines.len(),
             keys: vec![list_key(catalog, &UP_DOWN, "scroll"), close],
-            command: None,
+            does: None,
             preview: None,
         };
         list::draw(frame, area, theme, shapes, &view)
@@ -467,7 +528,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             full_len: selector.total(),
             keys: vec![list_key(catalog, &[Key::enter()], "open"), moves, close],
             // No command opens a file by its name.
-            command: None,
+            does: None,
             preview: None,
         };
         list::draw(frame, area, theme, shapes, &view)
@@ -475,6 +536,8 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
         draw_pick_list(frame, area, app, picked)
     } else if let Some(picker) = &app.checkpoint_picker {
         draw_checkpoint_picker(frame, area, app, picker)
+    } else if let Some(picker) = &app.config_picker {
+        draw_config_picker(frame, area, app, picker)
     } else {
         None
     }
@@ -549,7 +612,7 @@ fn draw_checkpoint_picker(
         count: list_count(catalog, picker.len(), all.len()),
         full_len: all.len(),
         keys,
-        command,
+        does: command.map(Does::Command),
         preview,
     };
     list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
@@ -649,6 +712,75 @@ fn checkpoint_preview(
     lines
 }
 
+/// The values an option of the config screen can have. Over the screen's
+/// own window, if it fits there: the file beside it, where the value
+/// goes, stays as it was.
+fn draw_config_picker(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    picker: &ConfigPicker,
+) -> Option<Position> {
+    let catalog = app.catalog();
+    let option = app.config_options.get(picker.option)?;
+    let row = |n: usize| {
+        let Some(value) = picker.values.get(n) else {
+            return ListRow::plain(String::new());
+        };
+        let marked = picker.marked.as_ref().map(|marked| match marked.get(n) {
+            Some(true) => ("✓".to_string(), Tone::Added),
+            _ => Default::default(),
+        });
+        let is_current = matches!(option.value(), OptionValue::Str(is) if is == value);
+        let current = is_current.then(|| tr!(catalog, "config-current-value"));
+        let about: Vec<String> = current
+            .into_iter()
+            .chain(app.about_value(option, value))
+            .collect();
+        ListRow {
+            bar: marked,
+            folder: (!about.is_empty()).then(|| about.join(" · ")),
+            ..ListRow::plain(value.clone())
+        }
+    };
+    let mut keys = vec![list_key(catalog, &UP_DOWN, "move")];
+    let enter = [Key::enter()];
+    if picker.marked.is_some() {
+        keys.insert(0, list_key(catalog, &[Key::char(' ')], "mark"));
+        keys.insert(0, list_key(catalog, &enter, "write"));
+    } else {
+        keys.insert(0, list_key(catalog, &enter, "choose"));
+    }
+    keys.push(list_key(catalog, &[Key::escape()], "close"));
+    let count = picker.values.len();
+    let view = ListView {
+        title: app.option_label(option),
+        query: None,
+        placeholder: None,
+        len: count,
+        row: &row,
+        place: Place::Selected(picker.selected),
+        empty: None,
+        message: app.status_message(),
+        count: Some(count.to_string()),
+        full_len: count,
+        keys,
+        does: app
+            .config_picker_writes()
+            .map(|(what, place)| Does::Writes(what, place)),
+        preview: None,
+    };
+    let window = app
+        .arrangement
+        .visible_rects(app.last_window_area, app.small_screen)
+        .into_iter()
+        .find(|(id, _)| *id == app.active_window && app.zoomed.is_none())
+        .map(|(_, rect)| rect)
+        .filter(|rect| !list::is_small(*rect));
+    let area = window.unwrap_or(area);
+    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
+}
+
 /// The buffers, the windows or the lists: names to choose from.
 fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -> Option<Position> {
     let catalog = app.catalog();
@@ -714,7 +846,7 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
         count: list_count(catalog, picked.len(), picked.total()),
         full_len: picked.total(),
         keys,
-        command,
+        does: command.map(Does::Command),
         preview: None,
     };
     list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
@@ -758,7 +890,9 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
                 list_key(catalog, &UP_DOWN, "history"),
                 close,
             ],
-            command: Some(format!("{command_name} {argument}").trim_end().to_string()),
+            does: Some(Does::Command(
+                format!("{command_name} {argument}").trim_end().to_string(),
+            )),
             preview: None,
         };
         return list::draw(frame, area, app.theme(), app.margin_shapes(), &view);
@@ -828,7 +962,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             list_key(catalog, &[Key::new(KeyCode::Tab)], "name"),
             close,
         ],
-        command,
+        does: command.map(Does::Command),
         preview: None,
     };
     list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
@@ -2862,7 +2996,7 @@ pub(crate) mod tests {
             app.press_keys("* SPC");
             let screen = render_to_string(&mut app, width, height);
             assert!(
-                screen.starts_with(" commands · 131 "),
+                screen.starts_with(" commands · 132 "),
                 "{width}x{height}:\n{screen}"
             );
             for part in ["\n › ", "esc close", "\n = >move-line-end"] {

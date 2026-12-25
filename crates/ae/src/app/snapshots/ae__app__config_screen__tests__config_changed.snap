@@ -1,0 +1,36 @@
+---
+source: crates/ae/src/app/config_screen.rs
+expression: "desk.screen(120, 32)"
+---
+editor                                                                │  1   # my ae
+ largura do tab           tab_width              = 4                  │  2   keyboard_layout = "qwerty-abnt"
+ espaços no lugar do tab  indent_with_spaces     = não                │  3   line_numbers = true
+ quebra de linha          wrap                   = auto               │  4
+ números de linha         line_numbers           = sim                │  5   # how long a notification stays
+ cores da sintaxe         syntax                 = sim                │  6 ▌ notification_seconds = 8  pela tela · agora
+                                                                      │  7
+tela                                                                  │
+ apagar janelas inativas  dim_inactive_windows   = sim                │
+ seta na modeline         modeline_arrow         = auto               │
+ spinner do agente        spinner                = sim                │
+ tela inicial ao abrir    start_screen           = sim                │
+ *scratch* ao abrir       scratch_at_start       = sim                │
+ largura do scratchpad    scratchpad_width       = 60 %               │
+ altura do scratchpad     scratchpad_height      = 60 %               │
+                                                                      │
+agentes e avisos                                                      │
+ guardar os pedidos       record_prompts         = sim                │
+ avisos no desktop        desktop_notifications  = auto               │
+ tempo do aviso           notification_seconds   = 8 s          seu :6│
+ passam no não perturbe   notification_allow     = ninguém            │
+                                                                      │
+teclado                                                               │
+ layout do teclado        keyboard_layout        = qwerty-abnt  seu :2│
+ idioma                   language               = o do sistema       │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ VISUAL  *config*                                                20:1 │ config.toml                                6:25
+ ✓ notification_seconds = 8 → config.toml:6  u desfaz
