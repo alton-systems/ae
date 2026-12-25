@@ -7,19 +7,19 @@ expression: "screen.draw(100, 24)"
  3 line 03 of the text of the text of the text of the t╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
  4 line 04 of the text of the text of the text of the text of the text of the text of the text
  5 line 05 of the text of the text of the text of the text of the text of the text of the text
- 6 line 06 of the te╭─ commands ───────────────────────────────────── 131/131 ─╮xt of the text
- 7 line 07 of the te│ »   type to filter                                       │xt of the text
- 8 line 08 of the te├──────────────────────────────────────────────────────────┤xt of the text
- 9 line 09 of the te│  movement                                                │xt of the text
-10 line 10 of the te│▌ end of line                                          :  │xt of the text
-11 line 11 of the te│  next character                                       ;  │xt of the text
-12 line 12 of the te│  go to a line                                       g -  │xt of the text
-13 line 13 of the te│  previous character                                   j  │xt of the text
-14 line 14 of the te│  start of line                                        J  │xt of the text
-15 line 15 of the te│  line below                                           k  │xt of the text
-16 line 16 of the te│  end of file                                          K  │xt of the text
-17 line 17 of the te├──────────────────────────────────────────────────────────┤xt of the text
-18 line 18 of the te│ enter run   ↑↓ move   tab name                 esc close │xt of the text
+ 6 line 06 of the te  commands · 131                                            xt of the text
+ 7 line 07 of the te│ ›   type to filter                                       │xt of the text
+ 8 line 08 of the te│──────────────────────────────────────────────────────────│xt of the text
+ 9 line 09 of the te│ movement                                                 │xt of the text
+10 line 10 of the te│ end of line                                            : │xt of the text
+11 line 11 of the te│ next character                                         ; │xt of the text
+12 line 12 of the te│ go to a line                                         g - │xt of the text
+13 line 13 of the te│ previous character                                     j │xt of the text
+14 line 14 of the te│ start of line                                          J │xt of the text
+15 line 15 of the te│ line below                                             k │xt of the text
+16 line 16 of the te│──────────────────────────────────────────────────────────│xt of the text
+17 line 17 of the te│ enter run · ↑↓ move · tab name                 esc close │xt of the text
+18 line 18 of the te│ = >move-line-end                                         │xt of the text
 19 line 19 of the te╰──────────────────────────────────────────────────────────╯xt of the text
 20 line 20 of the text of the text of the text of the text of the text of the text of the text
 21 line 21 of the text of the text of the text of the text of the text of the text of the text

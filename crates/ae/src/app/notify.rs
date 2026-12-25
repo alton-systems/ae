@@ -10,7 +10,7 @@ use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
 
-use super::{App, Said, history_key};
+use super::{App, Painted, PaintedPiece, Said, history_key};
 use crate::notices::{Kind, Notice};
 
 /// Sources, as shown.
@@ -115,46 +115,64 @@ impl App {
     }
 
     /// `*messages*`: every message, newest first, one under another in
-    /// columns. A message of several lines goes on under its own text.
-    pub(super) fn messages_text(&self) -> String {
-        let kind = |kind| match kind {
-            Kind::Echo => tr!(self.catalog, "notice-kind-echo"),
-            Kind::Info => tr!(self.catalog, "notice-kind-info"),
-            Kind::Alarm => tr!(self.catalog, "notice-kind-alarm"),
-        };
-        let messages: Vec<_> = self
-            .message_history()
-            .iter()
-            .rev()
-            .map(|message| (message, kind(message.notice.kind)))
-            .collect();
-        let sources = messages.iter().map(|(m, _)| m.notice.source.width());
-        let source_width = sources.max().unwrap_or(0);
-        let kinds = messages.iter().map(|(_, kind)| kind.width());
-        let kind_width = kinds.max().unwrap_or(0);
-        let pad = |text: &str, width: usize| {
-            let missing = width.saturating_sub(text.width());
-            format!("{text}{}", " ".repeat(missing))
-        };
+    /// columns: what it is, its source and what it says, with its time at
+    /// the right edge. A message of several lines goes on under its own
+    /// text.
+    pub(super) fn messages_text(&self) -> (String, Painted) {
+        let messages = self.message_history().iter().rev();
+        let widths = messages.clone().map(|m| m.notice.source.width());
+        let source_width = widths.max().unwrap_or(0);
 
         let mut text = String::new();
-        for (message, kind) in messages {
-            let mark = if message.read { " " } else { "•" };
-            let start = format!(
-                "{mark} {}  {}  {}  ",
-                message.clock,
-                pad(&message.notice.source, source_width),
-                pad(&kind, kind_width),
-            );
-            let below = format!("\n{}", " ".repeat(start.width()));
-            text.push_str(&start);
-            text.push_str(&message.notice.text.trim_end().replace('\n', &below));
-            if let Some(command) = message.notice.action {
-                text.push_str(&format!(" · {}", self.command_key_label(command)));
+        let mut painted = Painted::default();
+        let mut at = 0;
+        let mut line = 0;
+        for message in messages {
+            let notice = &message.notice;
+            let mut write = |piece: &str, scope: Option<&'static str>, bold: bool| {
+                let from = at;
+                at += piece.chars().count();
+                text.push_str(piece);
+                if let Some(scope) = scope {
+                    let piece = PaintedPiece {
+                        from,
+                        to: at,
+                        scope,
+                        bold,
+                    };
+                    painted.pieces.push(piece);
+                }
+            };
+            // The shape says what it is, the colour whose. Only an alarm
+            // or an agent's has one.
+            let (mark, scope) = match (notice.kind, notice.ai) {
+                (Kind::Alarm, _) if notice.error => ("▲", Some("ui.notice.error")),
+                (Kind::Alarm, true) => ("▲", Some("ui.notice.ai")),
+                (Kind::Alarm, false) => ("▲", Some("ui.notice.alarm")),
+                (_, true) => ("◆", Some("ui.notice.ai")),
+                (_, false) => (" ", None),
+            };
+            write(mark, scope, false);
+            write(" ", None, false);
+            // Read, all of it is quiet; what is new stands out.
+            let muted = message.read.then_some("ui.label");
+            let source = muted.or(scope).unwrap_or("text");
+            write(&notice.source, Some(source), !message.read);
+            let pad = source_width - notice.source.width() + 2;
+            write(&" ".repeat(pad), None, false);
+            let below = format!("\n{}", " ".repeat(2 + source_width + 2));
+            let said = notice.text.trim_end().replace('\n', &below);
+            write(&said, muted, false);
+            if let Some(command) = notice.action {
+                write(" · ", Some(muted.unwrap_or("ui.margin")), false);
+                let key = self.command_key_label(command);
+                write(&key, Some(muted.unwrap_or("ui.list.key")), false);
             }
-            text.push('\n');
+            write("\n", None, false);
+            painted.right.push((line, message.clock.clone()));
+            line += said.matches('\n').count() + 1;
         }
-        text
+        (text, painted)
     }
 
     /// How long until a notification needs the screen drawn again.
@@ -202,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_are_in_columns_with_a_dot_on_what_was_unread() {
+    fn messages_are_in_columns_with_their_time_beside_them() {
         let mut app = app();
         tell(&mut app, Notice::alarm("biji", "Call the dentist"), "14:30");
         app.notices.echo("Saved.".into(), "14:31".into());
@@ -211,9 +229,9 @@ mod tests {
         assert_eq!(
             text(&app),
             "\
-• 14:32  claude-code  info   4 files changed, 6 hunks · @ h
-  14:31  ae           echo   Saved.
-• 14:30  biji         alarm  Call the dentist
+◆ claude-code  4 files changed, 6 hunks · @ h
+  ae           Saved.
+▲ biji         Call the dentist
 "
         );
         assert_eq!(app.notices.on_screen(9, clock::now()).0.len(), 0);
@@ -222,11 +240,84 @@ mod tests {
         press(&mut app, "*>");
         let again = text(&app);
         assert!(
-            again.starts_with(
-                "• 14:33  disk         info   a\n                             b\n  14:32"
-            ),
+            again.starts_with("  disk         a\n               b\n◆ claude-code"),
             "{again}"
         );
+        let window = app.active_window;
+        let right = &app.painted_for_window(window).unwrap().right;
+        let times = [(0, "14:33"), (2, "14:32"), (3, "14:31"), (4, "14:30")];
+        assert_eq!(right.len(), times.len());
+        for ((line, clock), (at, time)) in right.iter().zip(times) {
+            assert_eq!((*line, clock.as_str()), (at, time));
+        }
+    }
+
+    /// What is new has its source in bold, in its colour, and its text
+    /// plain; what was read is muted, but for the mark.
+    #[test]
+    fn messages_say_whose_they_are_and_which_are_new() {
+        use ae_config::fossa;
+        use ratatui::style::{Color, Modifier};
+
+        let mut app = app();
+        app.notices.echo("Saved.".into(), "14:29".into());
+        tell(&mut app, Notice::alarm("biji", "Call the dentist"), "14:30");
+        tell(&mut app, Notice::error("config", "It is wrong"), "14:31");
+        tell(&mut app, agent(), "14:32");
+        let asks = Notice::alarm("claude-code", "waits for you").by_ai();
+        tell(&mut app, asks, "14:33");
+        tell(&mut app, Notice::info("disk", "notes.md changed"), "14:34");
+        let draw = |app: &mut App, width| {
+            let backend = ratatui::backend::TestBackend::new(width, 24);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+            let screen = terminal.backend().buffer().clone();
+            let row = |y| -> String { (0..width).map(|x| screen[(x, y)].symbol()).collect() };
+            ((0..24).map(row).collect::<Vec<_>>(), screen)
+        };
+        // Each row's mark, source and text: their colours and weights.
+        let looks = |app: &mut App, text: &str| {
+            let (rows, screen) = draw(app, 70);
+            let y = rows.iter().position(|row| row.contains(text)).unwrap();
+            let at = rows[y].find(text).unwrap();
+            let at = rows[y][..at].chars().count() as u16;
+            [2, 4, at].map(|x| {
+                let cell = &screen[(x, y as u16)];
+                (cell.fg, cell.modifier.contains(Modifier::BOLD))
+            })
+        };
+        let rgb = |(r, g, b): fossa::Rgb| Color::Rgb(r, g, b);
+        let (fg, muted) = (rgb(fossa::FG), rgb(fossa::MUTED));
+        let marks = [
+            ("Call the", Some(rgb(fossa::ATTENTION))),
+            ("It is", Some(rgb(fossa::ERROR))),
+            ("4 files", Some(rgb(fossa::AGENT))),
+            ("waits for", Some(rgb(fossa::AGENT))),
+            ("notes.md", None),
+        ];
+        press(&mut app, "*>");
+        for (text, mark) in marks {
+            let [shown, source, said] = looks(&mut app, text);
+            assert_eq!(mark.unwrap_or(shown.0), shown.0, "{text}");
+            assert_eq!(source, (mark.unwrap_or(fg), true), "{text}");
+            assert_eq!(said, (fg, false), "{text}");
+        }
+        assert_eq!(looks(&mut app, "Saved")[1..], [(muted, false); 2]);
+        let (rows, screen) = draw(&mut app, 70);
+        let time = rows
+            .iter()
+            .position(|row| row.ends_with(" 14:30 "))
+            .unwrap();
+        assert_eq!(screen[(64, time as u16)].fg, rgb(fossa::DIM));
+        insta::assert_snapshot!("messages_70", rows.join("\n"));
+        insta::assert_snapshot!("messages_30", draw(&mut app, 30).0.join("\n"));
+
+        press(&mut app, "*>");
+        for (text, mark) in marks {
+            let [shown, source, said] = looks(&mut app, text);
+            assert_eq!(mark.unwrap_or(shown.0), shown.0, "{text}");
+            assert_eq!([source, said], [(muted, false); 2], "{text}");
+        }
     }
 
     #[test]

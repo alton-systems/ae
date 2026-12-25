@@ -10,8 +10,9 @@
 //!
 //! [`draw`] puts the list in a box floating over the text, which stays
 //! behind it in the `ui.backdrop` colour. Every colour is a `ui.*` scope
-//! of the theme. A terminal smaller than [`MIN_WIDTH`] × [`MIN_HEIGHT`]
-//! gets the list over the whole screen instead.
+//! of the theme (docs/fossa.md, "The lists"). A terminal smaller than
+//! [`MIN_WIDTH`] × [`MIN_HEIGHT`] gets the same parts over the whole
+//! screen instead.
 //!
 //! Fuzzy matching with `nucleo`, configured like the palette and the
 //! file selector.
@@ -22,14 +23,15 @@ use nucleo::{Config, Matcher, Utf32Str};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::widgets::Clear;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{BufferUid, CheckpointPreview};
-use crate::ui::ui_scope_style;
+use crate::margin::{Shapes, Who};
+use crate::review_view::DIFF_TINT;
+use crate::ui::{faint_background, truncate_left, ui_scope_style};
 use crate::window::WindowId;
 
 /// Below this many columns, or [`MIN_HEIGHT`] rows, a list takes the
@@ -44,18 +46,20 @@ const MAX_BOX_WIDTH: u16 = 100;
 const BOX_HEIGHT_SHARE: u32 = 60;
 /// Narrower than this, a row's text goes on without the area column.
 const MIN_TEXT_WIDTH: usize = 16;
+/// Narrower than this, without the keys' column either.
+const LEAST_TEXT_WIDTH: usize = 8;
+/// With fewer rows than this in view, what is around them goes first.
+const MIN_ROWS: usize = 3;
 /// The most lines a message about the list takes, in place of the keys.
 const MAX_MESSAGE_LINES: usize = 3;
 
-/// Between a list's title and its query, over the whole screen. In
-/// Rust, not the catalog: a trailing space inside a Fluent message is
-/// trimmed.
-const PROMPT_MARK: &str = "  »  ";
+/// Between the list's keys, and a name and its count.
+const SEPARATOR: &str = " · ";
 
 /// What a list shows.
 pub(crate) struct ListView<'a> {
     pub title: String,
-    /// What was typed, after the », with the terminal's cursor at its
+    /// What was typed, after the ›, with the terminal's cursor at its
     /// end. `None`: nothing to type, and no prompt line.
     pub query: Option<&'a str>,
     /// Shown dim where the query goes while it is empty.
@@ -68,14 +72,18 @@ pub(crate) struct ListView<'a> {
     pub empty: Option<String>,
     /// A question or an error about the list, in place of its keys.
     pub message: Option<&'a str>,
-    /// Shown as "shown/total" in the top border.
-    pub count: Option<(usize, usize)>,
+    /// How many there are, after the title.
+    pub count: Option<String>,
     /// How many rows the list has with nothing filtered: the box keeps
     /// the height that takes while a filter narrows it.
     pub full_len: usize,
     /// The list's own keys and what they do, for its last line. The last
     /// one, the way out, goes to the right.
     pub keys: Vec<(String, String)>,
+    /// The command line that does what choosing the selected item does,
+    /// without its `>`. Empty when this item has none, and the line is
+    /// blank; `None` in a list whose items never do, and no line.
+    pub command: Option<String>,
     /// What the selected item holds, beside the rows. `None` in a list
     /// whose items have nothing to show.
     pub preview: Option<Vec<PreviewLine>>,
@@ -95,7 +103,13 @@ pub(crate) struct ListRow {
     pub key: Option<String>,
     /// Before the text, dim: a checkpoint's time.
     pub lead: Option<String>,
+    /// Before the text, in a column of its own: who changed a file. Blank
+    /// where that isn't known.
+    pub bar: Option<(String, Tone)>,
     pub text: String,
+    /// After the text, dim: a file's folder. The filter matches the two
+    /// as one path.
+    pub folder: Option<String>,
     /// A column before the keys, dim unless its tone says otherwise:
     /// a command's area, a checkpoint's author.
     pub area: Option<(String, Tone)>,
@@ -107,17 +121,17 @@ pub(crate) struct ListRow {
 
 /// What a piece of a list means, and so which scope of the theme draws
 /// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Tone {
+    #[default]
     Plain,
     Dim,
-    /// The border's colour: what frames, not what is read.
-    Faint,
     /// Something that destroys or went wrong.
     Error,
     /// Who wrote it.
     You,
     Agent,
+    Other,
     External,
     Added,
     AddedByAi,
@@ -136,18 +150,29 @@ impl Tone {
         }
     }
 
-    fn scope(self) -> &'static str {
+    pub fn scope(self) -> &'static str {
         match self {
             Tone::Plain => "ui.list",
             Tone::Dim => "ui.list.dim",
-            Tone::Faint => "ui.list.border",
             Tone::Error => "ui.state.error",
             Tone::You => "ui.author.you",
             Tone::Agent => "ui.author.agent",
+            Tone::Other => "ui.author.other",
             Tone::External => "ui.author.external",
             Tone::Added => "ui.diff.added",
             Tone::AddedByAi => "ui.diff.ai",
             Tone::Removed => "ui.diff.removed",
+        }
+    }
+}
+
+impl From<Who> for Tone {
+    fn from(who: Who) -> Self {
+        match who {
+            Who::You => Tone::You,
+            Who::Agent => Tone::Agent,
+            Who::Other => Tone::Other,
+            Who::External => Tone::External,
         }
     }
 }
@@ -157,7 +182,9 @@ impl ListRow {
         ListRow {
             key: None,
             lead: None,
+            bar: None,
             text,
+            folder: None,
             area: None,
             tone: Tone::Plain,
             pieces: None,
@@ -182,8 +209,9 @@ pub(crate) struct PreviewLine {
     pub left: Vec<(String, Tone)>,
     /// Against the right edge.
     pub right: Option<(String, Tone)>,
-    /// Fills the whole line with this tone's background: a diff line.
-    pub fill: Option<Tone>,
+    /// A faint background of this tone's colour across the whole line: a
+    /// diff line.
+    pub tint: Option<Tone>,
     /// A rule across the pane with `left` as its title.
     pub rule: bool,
 }
@@ -203,14 +231,13 @@ pub(crate) fn draw(
     frame: &mut Frame,
     area: Rect,
     theme: &Theme,
+    shapes: Shapes,
     view: &ListView,
 ) -> Option<Position> {
-    if is_small(area) {
-        frame.render_widget(Clear, area);
-        return draw_full_screen(frame, area, theme, view);
+    if !is_small(area) {
+        dim_backdrop(frame.buffer_mut(), area, theme);
     }
-    dim_backdrop(frame.buffer_mut(), area, theme);
-    draw_box(frame, area, theme, view)
+    draw_list(frame, area, theme, shapes, view)
 }
 
 /// Whether `screen` is too small for a box over the text.
@@ -239,6 +266,11 @@ pub(crate) struct Palette {
     pub title: Style,
     pub dim: Style,
     pub key: Style,
+    /// The lines around an open list, and its bar on top.
+    frame: Style,
+    bar: Style,
+    /// What a key does.
+    label: Style,
     pub selected: Style,
     /// The selected row is light with dark text, so everything on it is
     /// in that text's colour.
@@ -254,10 +286,10 @@ impl Palette {
         let tones = [
             Tone::Plain,
             Tone::Dim,
-            Tone::Faint,
             Tone::Error,
             Tone::You,
             Tone::Agent,
+            Tone::Other,
             Tone::External,
             Tone::Added,
             Tone::AddedByAi,
@@ -274,12 +306,36 @@ impl Palette {
             title: over("ui.list.title"),
             dim: over("ui.list.dim"),
             key: over("ui.list.key"),
+            frame: over("ui.list.frame"),
+            bar: over("ui.list.bar"),
+            label: over("ui.label"),
             selected: over("ui.list.selected"),
             accent: over("ui.cursor"),
             theme_tones: tones
                 .into_iter()
                 .map(|tone| (tone, over(tone.scope())))
                 .collect(),
+        }
+    }
+
+    /// [`Self::new`] for a list, which without colours has its bar and its
+    /// selected row reversed.
+    fn for_list(theme: &Theme, shapes: Shapes) -> Self {
+        let colours = Self::new(theme);
+        if shapes == Shapes::Coloured {
+            return colours;
+        }
+        let reversed = Style {
+            fg: Some(Color::Reset),
+            bg: Some(Color::Reset),
+            ..Style::default()
+        }
+        .add_modifier(Modifier::REVERSED);
+        Palette {
+            bar: reversed.add_modifier(Modifier::BOLD),
+            selected: reversed,
+            inked: true,
+            ..colours
         }
     }
 
@@ -315,85 +371,161 @@ impl Palette {
     }
 }
 
-/// Where the parts of the box are, from the top.
-struct Frame2 {
+/// Where the parts of the list are, from the top. What there is no room
+/// for is `None`.
+struct Parts {
     outer: Rect,
-    /// The prompt's row, when there is one.
+    /// The box has lines around it; over the whole screen it has none.
+    framed: bool,
+    bar: Option<u16>,
     prompt: Option<u16>,
+    prompt_rule: Option<u16>,
     /// The rows of the list, and the preview's beside them.
     rows: Rect,
     /// The column of the line between the rows and the preview.
     split: Option<u16>,
-    /// The separator above the footer.
-    footer_rule: u16,
-    footer: Rect,
+    footer_rule: Option<u16>,
+    footer: Option<Rect>,
+    command: Option<u16>,
 }
 
-fn layout(area: Rect, view: &ListView, wrapped_len: usize, message_lines: usize) -> Frame2 {
-    let width = ((area.width as u32 * BOX_SHARE / 100) as u16)
+fn box_width(area: Rect) -> u16 {
+    ((area.width as u32 * BOX_SHARE / 100) as u16)
         .clamp(MIN_WIDTH, MAX_BOX_WIDTH)
-        .min(area.width);
-    let max_height = (area.height as u32 * BOX_HEIGHT_SHARE / 100) as u16;
-    let footer_height = message_lines.clamp(1, MAX_MESSAGE_LINES) as u16;
-    let prompt_height = if view.query.is_some() { 2 } else { 0 };
-    let chrome = 2 + prompt_height + 1 + footer_height;
-    let wanted = if view.preview.is_some() {
-        usize::from(u16::MAX)
-    } else {
-        match view.place {
-            Place::Selected(_) => view.len.max(view.full_len).max(1),
-            Place::Scrolled(_) => wrapped_len.max(1),
+        .min(area.width)
+}
+
+impl Parts {
+    /// `len` is how many rows it could fill.
+    fn of(area: Rect, view: &ListView, len: usize, message_lines: usize) -> Self {
+        let framed = !is_small(area);
+        let most = if framed {
+            (area.height as u32 * BOX_HEIGHT_SHARE / 100) as usize
+        } else {
+            area.height.into()
+        };
+        let bottom = usize::from(framed);
+        let has_prompt = view.query.is_some();
+        let mut bar = true;
+        let mut rules = true;
+        let mut footer = message_lines.clamp(1, MAX_MESSAGE_LINES);
+        let mut command = view.command.is_some();
+        let around = |bar: bool, rules: bool, footer: usize, command: bool| {
+            usize::from(bar)
+                + usize::from(has_prompt)
+                + usize::from(rules) * (1 + usize::from(has_prompt))
+                + footer
+                + usize::from(command)
+                + bottom
+        };
+        // A box always has room for the rest of them.
+        let least = len.clamp(1, MIN_ROWS);
+        if around(bar, rules, footer, command) + least > most {
+            command = false;
         }
-    };
-    let height = (chrome as usize + wanted).min(max_height as usize) as u16;
-    let outer = Rect {
-        x: area.x + (area.width - width) / 2,
-        y: area.y + (area.height - height) / 2,
-        width,
-        height,
-    };
-    let inner_x = outer.x + 1;
-    let inner_width = width - 2;
-    let rows_top = outer.y + 1 + prompt_height;
-    let footer_rule = outer.bottom() - 2 - footer_height;
-    let rows = Rect {
-        x: inner_x,
-        y: rows_top,
-        width: inner_width,
-        height: footer_rule - rows_top,
-    };
-    let split = view
-        .preview
-        .is_some()
-        .then(|| inner_x + inner_width * 2 / 5);
-    Frame2 {
-        outer,
-        prompt: view.query.is_some().then_some(outer.y + 1),
-        rows,
-        split,
-        footer_rule,
-        footer: Rect {
-            x: inner_x,
-            y: footer_rule + 1,
-            width: inner_width,
-            height: footer_height,
-        },
+        if !framed {
+            if around(bar, rules, footer, command) + least > most {
+                rules = false;
+            }
+            if around(bar, rules, footer, command) + 1 > most {
+                footer = message_lines.min(1);
+            }
+            if around(bar, rules, footer, command) + 1 > most {
+                bar = false;
+            }
+            if around(bar, rules, footer, command) + 1 > most {
+                footer = 0;
+            }
+        }
+        let around = around(bar, rules, footer, command);
+
+        let outer = if framed {
+            let width = box_width(area);
+            let wanted = match view.preview {
+                Some(_) => most,
+                None => around + len,
+            };
+            let height = wanted.min(most) as u16;
+            Rect {
+                x: area.x + (area.width - width) / 2,
+                y: area.y + (area.height - height) / 2,
+                width,
+                height,
+            }
+        } else {
+            area
+        };
+        let inner = Rect {
+            x: outer.x + bottom as u16,
+            width: outer.width - 2 * bottom as u16,
+            ..outer
+        };
+
+        let mut y = outer.y;
+        let mut row = |has: bool| {
+            let at = has.then_some(y);
+            y += u16::from(has);
+            at
+        };
+        let bar = row(bar);
+        let prompt = row(has_prompt);
+        let prompt_rule = row(has_prompt && rules);
+        let rows = Rect {
+            y,
+            height: (usize::from(outer.height)).saturating_sub(around) as u16,
+            ..inner
+        };
+        y += rows.height;
+        let mut row = |height: usize| {
+            let at = (height > 0).then_some(y);
+            y += height as u16;
+            at
+        };
+        let footer_rule = row(usize::from(rules));
+        let footer = row(footer).map(|y| Rect {
+            y,
+            height: footer as u16,
+            ..inner
+        });
+        let command = row(usize::from(command));
+        let has_preview = framed && view.preview.is_some();
+        Parts {
+            outer,
+            framed,
+            bar,
+            prompt,
+            prompt_rule,
+            rows,
+            split: has_preview.then(|| inner.x + inner.width * 2 / 5),
+            footer_rule,
+            footer,
+            command,
+        }
     }
 }
 
-fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Option<Position> {
-    let colours = Palette::new(theme);
-    let text_width = (area.width as u32 * BOX_SHARE / 100)
-        .clamp(MIN_WIDTH as u32, MAX_BOX_WIDTH as u32)
-        .min(area.width as u32) as usize
-        - 2;
+fn draw_list(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &Theme,
+    shapes: Shapes,
+    view: &ListView,
+) -> Option<Position> {
+    let colours = Palette::for_list(theme, shapes);
+    // A column free at each side, inside the box's own.
+    let text_width = if is_small(area) {
+        area.width.saturating_sub(2)
+    } else {
+        box_width(area) - 4
+    };
+    let text_width = usize::from(text_width);
     let wrapped: Vec<Vec<(String, Tone)>> = match view.place {
         Place::Scrolled(_) => (0..view.len)
             .flat_map(|n| {
                 let row = (view.row)(n);
                 match row.pieces {
                     Some(pieces) => vec![pieces],
-                    None => wrap(&row.text, text_width - 3)
+                    None => wrap(&row.text, text_width)
                         .into_iter()
                         .map(|line| vec![(line, row.tone)])
                         .collect(),
@@ -404,49 +536,43 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Op
     };
     let message = view
         .message
-        .map(|message| wrap(message, text_width - 2))
+        .map(|message| wrap(message, text_width))
         .unwrap_or_default();
-    let parts = layout(area, view, wrapped.len(), message.len());
-    let outer = parts.outer;
-    frame.render_widget(Clear, outer);
+    let len = match view.place {
+        Place::Selected(_) => view.len.max(view.full_len).max(1),
+        Place::Scrolled(_) => wrapped.len().max(1),
+    };
+    let parts = Parts::of(area, view, len, message.len());
+    frame.render_widget(Clear, parts.outer);
     let buffer = frame.buffer_mut();
-    buffer.set_style(outer, colours.base);
+    buffer.set_style(parts.outer, colours.base);
 
     draw_frame(buffer, &parts, view, &colours);
     let cursor = parts.prompt.zip(view.query).map(|(y, query)| {
-        let x = draw_prompt(buffer, &parts, y, query, view, &colours);
+        let x = draw_prompt(buffer, parts.rows, y, query, view, &colours);
         Position { x, y }
     });
-    let list_width = match parts.split {
-        Some(split) => split - parts.rows.x,
-        None => parts.rows.width,
-    };
     let rows = Rect {
-        width: list_width,
+        width: match parts.split {
+            Some(split) => split - parts.rows.x,
+            None => parts.rows.width,
+        },
         ..parts.rows
     };
     match view.place {
         Place::Selected(selected) => draw_rows(buffer, rows, view, selected, &colours),
         Place::Scrolled(scroll) => {
             let start = scroll.min(wrapped.len().saturating_sub(1));
-            for (i, line) in wrapped
-                .iter()
+            let lines: Vec<PreviewLine> = wrapped
+                .into_iter()
                 .skip(start)
-                .take(rows.height as usize)
-                .enumerate()
-            {
-                let line = PreviewLine {
-                    left: line.clone(),
+                .take(rows.height.into())
+                .map(|left| PreviewLine {
+                    left,
                     ..PreviewLine::default()
-                };
-                let row = Rect {
-                    x: rows.x + 1,
-                    y: rows.y + i as u16,
-                    width: rows.width - 1,
-                    height: 1,
-                };
-                draw_preview(buffer, row, &[line], &colours);
-            }
+                })
+                .collect();
+            draw_preview(buffer, rows, &lines, theme, &colours);
         }
     }
     if let (Some(split), Some(preview)) = (parts.split, &view.preview) {
@@ -455,9 +581,21 @@ fn draw_box(frame: &mut Frame, area: Rect, theme: &Theme, view: &ListView) -> Op
             width: parts.rows.right() - split - 1,
             ..parts.rows
         };
-        draw_preview(buffer, pane, preview, &colours);
+        draw_preview(buffer, pane, preview, theme, &colours);
     }
-    draw_footer(buffer, parts.footer, view, &message, &colours);
+    if let Some(footer) = parts.footer {
+        draw_footer(buffer, footer, view, &message, &colours);
+    }
+    if let Some((y, command)) = parts.command.zip(view.command.as_ref())
+        && !command.is_empty()
+    {
+        let x = parts.rows.x + 1;
+        let room = parts.rows.width.saturating_sub(5);
+        put(buffer, x, y, "=", 1, colours.dim);
+        put(buffer, x + 2, y, ">", 1, colours.accent);
+        let command = clip(command, room.into());
+        put(buffer, x + 3, y, &command, room, colours.label);
+    }
     cursor
 }
 
@@ -484,100 +622,77 @@ pub(crate) fn draw_border(buffer: &mut Buffer, outer: Rect, style: Style) {
     }
 }
 
-/// The border, with the title and the count in its top, and the lines
-/// across.
-fn draw_frame(buffer: &mut Buffer, parts: &Frame2, view: &ListView, colours: &Palette) {
+/// The bar on top, with the title and the count, the lines around and the
+/// ones across.
+fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Palette) {
     let outer = parts.outer;
-    let (left, right) = (outer.x, outer.right() - 1);
-    draw_border(buffer, outer, colours.border);
-    let across = |buffer: &mut Buffer, y: u16, joint: &str| {
-        for x in left + 1..right {
-            buffer[(x, y)].set_symbol("─").set_style(colours.border);
-        }
-        buffer[(left, y)].set_symbol("├").set_style(colours.border);
-        buffer[(right, y)].set_symbol("┤").set_style(colours.border);
-        if let Some(split) = parts.split {
-            buffer[(split, y)]
-                .set_symbol(joint)
-                .set_style(colours.border);
-        }
-    };
-    if let Some(y) = parts.prompt {
-        across(buffer, y + 1, "┬");
+    let rows = parts.rows;
+    if parts.framed {
+        draw_border(buffer, outer, colours.frame);
     }
-    across(buffer, parts.footer_rule, "┴");
+    if let Some(y) = parts.bar {
+        for x in outer.left()..outer.right() {
+            buffer[(x, y)].set_symbol(" ").set_style(colours.bar);
+        }
+        let room = usize::from(rows.width).saturating_sub(2);
+        let count = view.count.as_ref();
+        let count = count.map(|count| format!("{SEPARATOR}{count}"));
+        let count = count.filter(|count| count.width() < room);
+        let count = count.unwrap_or_default();
+        let title = clip(&view.title, room - count.width());
+        let bar = format!("{title}{count}");
+        put(buffer, rows.x + 1, y, &bar, room as u16, colours.bar);
+    }
+    for (y, joint) in [(parts.prompt_rule, "┬"), (parts.footer_rule, "┴")] {
+        let Some(y) = y else { continue };
+        for x in rows.left()..rows.right() {
+            let symbol = if parts.split == Some(x) { joint } else { "─" };
+            buffer[(x, y)].set_symbol(symbol).set_style(colours.border);
+        }
+    }
     if let Some(split) = parts.split {
-        for y in parts.rows.y..parts.rows.bottom() {
+        for y in rows.top()..rows.bottom() {
             buffer[(split, y)].set_symbol("│").set_style(colours.border);
         }
     }
-    let count = view
-        .count
-        .map(|(shown, total)| format!(" {shown}/{total} "))
-        .unwrap_or_default();
-    let count_width = count.width() as u16;
-    if !count.is_empty() && count_width + 6 < outer.width {
-        let x = right - 1 - count_width;
-        put(buffer, x, outer.y, &count, count_width, colours.dim);
-    }
-    let room = outer.width.saturating_sub(count_width + 6);
-    let title = format!(" {} ", view.title);
-    put(buffer, left + 2, outer.y, &title, room, colours.title);
-    // Without a prompt the preview's line starts at the top border,
-    // unless the title is in the way.
-    if let Some(split) = parts.split
-        && parts.prompt.is_none()
-        && buffer[(split, outer.y)].symbol() == "─"
-    {
-        buffer[(split, outer.y)].set_symbol("┬");
-    }
 }
 
-/// The » and what was typed; returns the column of the cursor.
+/// The › and what was typed, over `rows`; returns the column of the
+/// cursor.
 fn draw_prompt(
     buffer: &mut Buffer,
-    parts: &Frame2,
+    rows: Rect,
     y: u16,
     query: &str,
     view: &ListView,
     colours: &Palette,
 ) -> u16 {
-    let x = parts.rows.x + 1;
-    buffer[(x, y)].set_symbol("»").set_style(colours.accent);
-    let start = x + 2;
-    let room = (parts.rows.right() - start).saturating_sub(2) as usize;
+    put(buffer, rows.x + 1, y, "›", 1, colours.accent);
+    let start = rows.x + 3;
+    let room = rows.right().saturating_sub(start + 2);
     // A query longer than the line shows its end, where the cursor is.
-    let shown = tail(query, room);
-    put(buffer, start, y, &shown, room as u16, colours.base);
+    let shown = tail(query, room.into());
+    put(buffer, start, y, &shown, room, colours.base);
     let cursor = start + shown.width() as u16;
     if query.is_empty()
         && let Some(placeholder) = &view.placeholder
     {
         let at = cursor + 2;
-        put(
-            buffer,
-            at,
-            y,
-            placeholder,
-            parts.rows.right().saturating_sub(at + 1),
-            colours.tone(Tone::Faint),
-        );
+        let room = rows.right().saturating_sub(at + 1);
+        put(buffer, at, y, placeholder, room, colours.dim);
     }
-    cursor
+    cursor.min(rows.right().saturating_sub(1))
 }
 
 fn draw_rows(buffer: &mut Buffer, area: Rect, view: &ListView, selected: usize, colours: &Palette) {
     let room = area.height as usize;
+    if area.is_empty() {
+        return;
+    }
     if view.len == 0 {
         if let Some(empty) = &view.empty {
-            put(
-                buffer,
-                area.x + 2,
-                area.y,
-                empty,
-                area.width - 2,
-                colours.dim,
-            );
+            let width = area.width.saturating_sub(2);
+            put(buffer, area.x + 1, area.y, empty, width, colours.dim);
         }
         return;
     }
@@ -585,153 +700,180 @@ fn draw_rows(buffer: &mut Buffer, area: Rect, view: &ListView, selected: usize, 
     let rows: Vec<(usize, ListRow)> = (start..view.len.min(start + room))
         .map(|n| (n, (view.row)(n)))
         .collect();
-    let width_of = |text: Option<&str>| text.map_or(0, |text| text.width());
-    let key_width = rows
-        .iter()
-        .map(|(_, row)| width_of(row.key.as_deref()))
-        .max();
-    let key_width = key_width.unwrap_or(0);
-    let mut area_width = rows
-        .iter()
-        .map(|(_, row)| width_of(row.area.as_ref().map(|(text, _)| text.as_str())))
-        .max()
-        .unwrap_or(0);
+    let widest = |of: &dyn Fn(&ListRow) -> usize| rows.iter().map(|(_, row)| of(row)).max();
+    let key_width = widest(&|row| row.key.as_ref().map_or(0, |key| key.width()));
+    let area_width = widest(&|row| row.area.as_ref().map_or(0, |(text, _)| text.width()));
+    let (mut key_width, mut area_width) = (key_width.unwrap_or(0), area_width.unwrap_or(0));
+    // One column free at each side, and two before each column.
     let gap = |width: usize| if width > 0 { width + 2 } else { 0 };
-    let total = area.width as usize;
-    let text_room = |area_width: usize| total.saturating_sub(4 + gap(key_width) + gap(area_width));
-    if text_room(area_width) < MIN_TEXT_WIDTH {
+    let total = usize::from(area.width).saturating_sub(2);
+    // What stands before the text takes its room.
+    let before = widest(&|row| {
+        let bar = if row.bar.is_some() { 2 } else { 0 };
+        bar + gap(row.lead.as_ref().map_or(0, |lead| lead.width()))
+    });
+    let least = before.unwrap_or(0) + MIN_TEXT_WIDTH;
+    if total < gap(key_width) + gap(area_width) + least {
         area_width = 0;
     }
-    let text_room = text_room(area_width);
+    if total < gap(key_width) + LEAST_TEXT_WIDTH {
+        key_width = 0;
+    }
+    let text_room = total.saturating_sub(gap(key_width) + gap(area_width));
     let query = view.query.filter(|query| !query.trim().is_empty());
     let mut matcher = Matcher::new(Config::DEFAULT);
 
     for (i, (n, row)) in rows.into_iter().enumerate() {
         let y = area.y + i as u16;
-        let is_selected = n == selected;
-        let row_style = if is_selected {
+        let row_style = if n == selected {
             colours.selected
         } else {
             colours.base
         };
-        buffer.set_style(
-            Rect {
-                y,
-                height: 1,
-                ..area
-            },
-            row_style,
-        );
-        if is_selected {
-            let accent = colours.on(row_style, colours.accent);
-            buffer[(area.x, y)].set_symbol("▌").set_style(accent);
-        }
-        let mut x = area.x + 2;
+        let line = Rect {
+            y,
+            height: 1,
+            ..area
+        };
+        buffer.set_style(line, row_style);
+
+        let mut x = area.x + 1;
         let mut left = text_room;
-        if let Some(lead) = &row.lead {
-            let lead = format!("{lead}  ");
-            let shown = clip(&lead, left);
-            put(
-                buffer,
-                x,
-                y,
-                &shown,
-                left as u16,
-                colours.over(row_style, Tone::Dim),
-            );
-            x += shown.width() as u16;
-            left = left.saturating_sub(shown.width());
+        let mut write = |buffer: &mut Buffer, text: &str, style: Style| -> u16 {
+            let at = x;
+            put(buffer, at, y, text, left as u16, style);
+            x += text.width() as u16;
+            left = left.saturating_sub(text.width());
+            at
+        };
+        if let Some((bar, tone)) = &row.bar {
+            write(buffer, bar, colours.over(row_style, *tone));
+            write(buffer, &" ".repeat(2 - bar.width().min(2)), row_style);
         }
+        if let Some(lead) = &row.lead {
+            let dim = colours.over(row_style, Tone::Dim);
+            write(buffer, &clip(&format!("{lead}  "), text_room), dim);
+        }
+        let used = usize::from(x - area.x - 1);
+        let left = text_room.saturating_sub(used);
+
+        let (marks, folder_marks) = match query {
+            Some(query) => matched_in_row(&mut matcher, query, &row),
+            None => Default::default(),
+        };
+        let accent = colours.on(row_style, colours.accent);
         let text_style = colours.over(row_style, row.tone);
         let text = clip(&row.text, left);
         put(buffer, x, y, &text, left as u16, text_style);
-        if let Some(query) = query {
-            let marks = matched(&mut matcher, query, &text);
-            let accent = colours.on(row_style, colours.accent);
-            let mut at = x;
-            for (grapheme, marked) in text.graphemes(true).zip(marks) {
-                if marked {
+        // What was cut has no mark to show, nor has the … in its place.
+        let cut = usize::from(text.len() != row.text.len());
+        let kept = text.graphemes(true).count().saturating_sub(cut);
+        let mut at = x;
+        for (grapheme, marked) in text.graphemes(true).take(kept).zip(marks) {
+            if marked {
+                buffer[(at, y)].set_style(accent);
+            }
+            at += grapheme.width() as u16;
+        }
+        let folder_room = left.saturating_sub(text.width() + 2);
+        if let Some(folder) = row.folder.as_ref().filter(|_| folder_room > 2) {
+            // The end of a path says more than its start.
+            let shown = truncate_left(folder, folder_room);
+            let mut at = x + text.width() as u16 + 2;
+            let dim = colours.over(row_style, Tone::Dim);
+            put(buffer, at, y, &shown, folder_room as u16, dim);
+            let count = shown.graphemes(true).count();
+            let cut = usize::from(shown != *folder);
+            let missing = (folder.graphemes(true).count() + cut).saturating_sub(count);
+            let marks = folder_marks.into_iter().skip(missing);
+            let marks = std::iter::repeat_n(false, cut).chain(marks);
+            for (grapheme, marked) in shown.graphemes(true).zip(marks) {
+                if marked && at < area.right() {
                     buffer[(at, y)].set_style(accent);
                 }
                 at += grapheme.width() as u16;
             }
         }
-        let right_edge = area.right() - 2;
-        let key_left = right_edge - key_width as u16;
-        if let Some(key) = &row.key {
-            let key_x = right_edge - key.width() as u16;
-            let style = match row.tone {
-                Tone::Error => text_style,
-                _ => colours.on(row_style, colours.key),
-            };
-            put(buffer, key_x, y, key, key_width as u16, style);
+
+        let mut right = area.right().saturating_sub(1);
+        if key_width > 0 {
+            if let Some(key) = &row.key {
+                let style = match row.tone {
+                    Tone::Error => text_style,
+                    _ => colours.on(row_style, colours.key),
+                };
+                let at = right - key.width() as u16;
+                put(buffer, at, y, key, key_width as u16, style);
+            }
+            right -= gap(key_width) as u16;
         }
-        if let Some((text, tone)) = &row.area
-            && area_width > 0
-        {
-            let tone = if *tone == Tone::Plain {
-                Tone::Dim
-            } else {
-                *tone
+        if let Some((text, tone)) = row.area.as_ref().filter(|_| area_width > 0) {
+            let tone = match tone {
+                Tone::Plain => Tone::Dim,
+                tone => *tone,
             };
-            let x = key_left
-                - gap(key_width).min(2) as u16 * u16::from(key_width > 0)
-                - area_width as u16;
-            put(
-                buffer,
-                x,
-                y,
-                text,
-                area_width as u16,
-                colours.over(row_style, tone),
-            );
+            let width = area_width as u16;
+            let style = colours.over(row_style, tone);
+            put(buffer, right - width, y, text, width, style);
         }
     }
 }
 
-fn draw_preview(buffer: &mut Buffer, pane: Rect, lines: &[PreviewLine], colours: &Palette) {
+/// Which graphemes of a row's text, and of its folder, the query matches.
+/// Where the text alone matches, only those: that is what puts the row
+/// first.
+fn matched_in_row(matcher: &mut Matcher, query: &str, row: &ListRow) -> (Vec<bool>, Vec<bool>) {
+    let of_text = matched(matcher, query, &row.text);
+    let Some(folder) = &row.folder else {
+        return (of_text, Vec::new());
+    };
+    if of_text.contains(&true) {
+        return (of_text, Vec::new());
+    }
+    let mut marks = matched(matcher, query, &format!("{folder}/{}", row.text));
+    let text_at = (folder.graphemes(true).count() + 1).min(marks.len());
+    let of_text = marks.split_off(text_at);
+    marks.pop();
+    (of_text, marks)
+}
+
+fn draw_preview(
+    buffer: &mut Buffer,
+    pane: Rect,
+    lines: &[PreviewLine],
+    theme: &Theme,
+    colours: &Palette,
+) {
     let inner = pane.width.saturating_sub(2) as usize;
     for (i, line) in lines.iter().take(pane.height as usize).enumerate() {
         let y = pane.y + i as u16;
-        let row = Rect {
-            y,
-            height: 1,
-            ..pane
-        };
-        let base = match line.fill {
-            Some(tone) => {
-                let style = colours.tone(tone);
-                buffer.set_style(
-                    row,
-                    Style {
-                        fg: colours.base.fg,
-                        ..style
-                    },
-                );
-                style
-            }
-            None => colours.base,
-        };
+        let mut base = colours.base;
+        if let Some(tint) = line
+            .tint
+            .and_then(|tone| faint_background(theme, tone.scope(), base.bg, DIFF_TINT))
+        {
+            base = base.bg(tint);
+            let row = Rect {
+                y,
+                height: 1,
+                ..pane
+            };
+            buffer.set_style(row, base);
+        }
         if line.rule {
-            for x in pane.x + 1..pane.right() - 1 {
+            for x in pane.x + 1..pane.right().saturating_sub(1) {
                 buffer[(x, y)].set_symbol("─").set_style(colours.border);
             }
         }
         let mut x = pane.x + 1 + u16::from(line.rule);
         let mut left = inner.saturating_sub(usize::from(line.rule));
         for (text, tone) in &line.left {
-            let text = if line.rule {
-                format!(" {text} ")
-            } else {
-                text.clone()
+            let text = match line.rule {
+                true => format!(" {} ", clip_file(text, left.saturating_sub(2))),
+                false => text.clone(),
             };
             let shown = clip(&text, left);
-            let style = if line.fill.is_some() {
-                base
-            } else {
-                colours.over(base, *tone)
-            };
-            put(buffer, x, y, &shown, left as u16, style);
+            put(buffer, x, y, &shown, left as u16, colours.over(base, *tone));
             x += shown.width() as u16;
             left = left.saturating_sub(shown.width());
         }
@@ -739,7 +881,7 @@ fn draw_preview(buffer: &mut Buffer, pane: Rect, lines: &[PreviewLine], colours:
             // What doesn't fit goes from the end, a " · " part at a time.
             let mut text = text.as_str();
             while text.width() + 1 >= left {
-                match text.rsplit_once(" · ") {
+                match text.rsplit_once(SEPARATOR) {
                     Some((rest, _)) => text = rest,
                     None => break,
                 }
@@ -761,63 +903,50 @@ fn draw_footer(
     message: &[String],
     colours: &Palette,
 ) {
+    let room = usize::from(area.width).saturating_sub(2);
     if !message.is_empty() {
         let error = colours.tone(Tone::Error);
-        for (i, line) in message.iter().take(area.height as usize).enumerate() {
-            put(
-                buffer,
-                area.x + 1,
-                area.y + i as u16,
-                line,
-                area.width - 2,
-                error,
-            );
+        for (y, line) in (area.top()..area.bottom()).zip(message) {
+            put(buffer, area.x + 1, y, line, room as u16, error);
         }
         return;
     }
-    let Some(((last_key, last_label), keys)) = view.keys.split_last() else {
+    let Some((last, keys)) = view.keys.split_last() else {
         return;
     };
-    let pair_width = |key: &str, label: &str| key.width() + 1 + label.width();
-    let room = (area.width as usize).saturating_sub(2);
-    let last_width = pair_width(last_key, last_label);
-    let mut shown = keys.len();
-    let width = |shown: usize| -> usize {
-        keys[..shown]
-            .iter()
-            .map(|(key, label)| pair_width(key, label) + 3)
-            .sum::<usize>()
-            + last_width
+    let pair_width = |(key, label): &(String, String)| key.width() + 1 + label.width();
+    let write = |buffer: &mut Buffer, x: u16, pair: &(String, String)| {
+        let (key, label) = pair;
+        let width = key.width() as u16;
+        put(buffer, x, area.y, key, width, colours.key);
+        let x = x + width + 1;
+        put(
+            buffer,
+            x,
+            area.y,
+            label,
+            label.width() as u16,
+            colours.label,
+        );
     };
-    while shown > 0 && width(shown) > room {
-        shown -= 1;
-    }
+    let last_width = pair_width(last);
+    let between = SEPARATOR.width();
+    // The way out always stays, two columns away from the rest.
+    let mut left = room.saturating_sub(last_width + 2);
     let mut x = area.x + 1;
-    for (key, label) in &keys[..shown] {
-        put(buffer, x, area.y, key, key.width() as u16, colours.key);
-        x += key.width() as u16 + 1;
-        put(buffer, x, area.y, label, label.width() as u16, colours.dim);
-        x += label.width() as u16 + 3;
+    for (n, pair) in keys.iter().enumerate() {
+        let gap = if n > 0 { between } else { 0 };
+        let width = gap + pair_width(pair);
+        if width > left {
+            break;
+        }
+        put(buffer, x, area.y, SEPARATOR, gap as u16, colours.dim);
+        write(buffer, x + gap as u16, pair);
+        x += width as u16;
+        left -= width;
     }
     if last_width <= room {
-        let x = area.right() - 1 - last_width as u16;
-        put(
-            buffer,
-            x,
-            area.y,
-            last_key,
-            last_key.width() as u16,
-            colours.key,
-        );
-        let x = x + last_key.width() as u16 + 1;
-        put(
-            buffer,
-            x,
-            area.y,
-            last_label,
-            last_label.width() as u16,
-            colours.dim,
-        );
+        write(buffer, area.right() - 1 - last_width as u16, last);
     }
 }
 
@@ -872,6 +1001,21 @@ pub(crate) fn clip(text: &str, width: usize) -> String {
     clipped
 }
 
+/// `file · which hunk` in `width` columns: the file's name and which hunk
+/// it is say more than the folder, which is cut first.
+fn clip_file(text: &str, width: usize) -> String {
+    match text.rsplit_once(SEPARATOR) {
+        Some((file, hunk)) if text.width() > width => {
+            let room = width.saturating_sub(hunk.width() + SEPARATOR.width());
+            match room {
+                0..=1 => clip(text, width),
+                _ => format!("…{}{SEPARATOR}{hunk}", tail(file, room - 1)),
+            }
+        }
+        _ => text.to_string(),
+    }
+}
+
 /// The last `width` columns of `text`.
 fn tail(text: &str, width: usize) -> String {
     let mut kept: Vec<&str> = Vec::new();
@@ -917,116 +1061,6 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// The list over the whole screen, as it was before the box: the title
-/// and the query on the first line, the rows under it, the message
-/// below them.
-fn draw_full_screen(
-    frame: &mut Frame,
-    area: Rect,
-    theme: &Theme,
-    view: &ListView,
-) -> Option<Position> {
-    let error = ui_scope_style(theme, "ui.state.error");
-    let colours = Palette::new(theme);
-    let dim = Style::default().add_modifier(Modifier::DIM);
-    let mut title = view.title.clone();
-    if let Some(query) = view.query {
-        title.push_str(PROMPT_MARK);
-        title.push_str(query);
-    }
-    let cursor = area.x + title.chars().count() as u16;
-    let bold = Style::default().add_modifier(Modifier::BOLD);
-    let mut lines = vec![Line::from(Span::styled(title, bold))];
-
-    let reserved = 1 + usize::from(view.message.is_some());
-    let room = (area.height as usize).saturating_sub(reserved).max(1);
-    let start = match view.place {
-        Place::Selected(row) => row.saturating_sub(room - 1),
-        Place::Scrolled(rows) => rows.min(view.len.saturating_sub(1)),
-    };
-    let rows: Vec<(bool, ListRow)> = (start..view.len.min(start + room))
-        .map(|n| {
-            (
-                matches!(view.place, Place::Selected(s) if s == n),
-                (view.row)(n),
-            )
-        })
-        .collect();
-    let key_width = rows
-        .iter()
-        .filter_map(|(_, row)| row.key.as_ref())
-        .map(|key| key.chars().count())
-        .max();
-    for (selected, row) in rows {
-        let base = if selected {
-            colours.selected
-        } else {
-            Style::default()
-        };
-        // DIM would fade the ink on a light row.
-        let faded = if selected && colours.inked {
-            base
-        } else {
-            base.add_modifier(Modifier::DIM)
-        };
-        let style = match row.tone {
-            Tone::Dim | Tone::Faint => faded,
-            Tone::Error => colours.on(base, error),
-            _ => base,
-        };
-        let mut spans = Vec::new();
-        if let (Some(width), Some(key)) = (key_width, row.key) {
-            let pad = width.saturating_sub(key.chars().count()) + 2;
-            let key_style = match row.tone {
-                Tone::Error => style,
-                _ => colours.on(base, colours.key),
-            };
-            spans.push(Span::styled(key, key_style));
-            spans.push(Span::styled(" ".repeat(pad), base));
-        }
-        if let Some(lead) = row.lead {
-            spans.push(Span::styled(format!("{lead}  "), style));
-        }
-        match row.pieces {
-            None => spans.push(Span::styled(row.text, style)),
-            Some(pieces) => spans.extend(pieces.into_iter().map(|(text, tone)| {
-                let style = match tone {
-                    Tone::Dim => faded,
-                    tone => colours.over(base, tone),
-                };
-                Span::styled(
-                    text,
-                    Style {
-                        bg: base.bg,
-                        ..style
-                    },
-                )
-            })),
-        }
-        // Without a keys' column there is room for the area after the
-        // text.
-        if key_width.is_none()
-            && let Some((area, _)) = row.area
-        {
-            spans.push(Span::styled(format!("  {area}"), faded));
-        }
-        lines.push(Line::from(spans));
-    }
-    if view.len == 0
-        && let Some(empty) = &view.empty
-    {
-        lines.push(Line::from(Span::styled(empty.clone(), dim)));
-    }
-    if let Some(message) = view.message {
-        lines.push(Line::from(Span::styled(message.to_string(), error)));
-    }
-    frame.render_widget(Paragraph::new(lines), area);
-    view.query.map(|_| Position {
-        x: cursor.min(area.x + area.width.saturating_sub(1)),
-        y: area.y,
-    })
-}
-
 /// Which list a [`PickList`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListKind {
@@ -1053,6 +1087,8 @@ pub struct ListItem {
     pub target: ListTarget,
     /// What reaches it without the list, in the keys' column.
     pub key: Option<String>,
+    /// The command that goes to it, when one does.
+    pub command: Option<String>,
     /// What is shown, and what the query is matched against.
     pub name: String,
     /// Unsaved changes — shown as "[+]".
@@ -1221,6 +1257,8 @@ pub struct CheckpointPicker {
     /// What has changed since the selected checkpoint, beside the list.
     /// Worked out when the selection moves.
     pub preview: Option<CheckpointPreview>,
+    /// The checkpoint `review-open` reviews from, by its id.
+    pub default: Option<String>,
 }
 
 impl CheckpointPicker {
@@ -1240,6 +1278,7 @@ impl CheckpointPicker {
             query: String::new(),
             selected,
             preview: None,
+            default: None,
         }
     }
 
@@ -1306,5 +1345,21 @@ impl CheckpointPicker {
             .collect();
         scored.sort_by(|&(a, score_a), &(b, score_b)| score_b.cmp(&score_a).then(a.cmp(&b)));
         self.visible = scored.into_iter().map(|(n, _)| n).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hunks_file_loses_its_folder_first() {
+        let clipped = |width| clip_file("src/net/client.rs · hunk 1 of 2", width);
+        assert_eq!(clipped(31), "src/net/client.rs · hunk 1 of 2");
+        assert_eq!(clipped(28), "…net/client.rs · hunk 1 of 2");
+        assert_eq!(clipped(10), "src/net/c…");
+        for width in 0..40 {
+            assert!(clipped(width).width() <= width, "{width}");
+        }
     }
 }

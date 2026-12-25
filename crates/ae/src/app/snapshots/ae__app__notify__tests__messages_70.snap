@@ -1,0 +1,27 @@
+---
+source: crates/ae/src/app/notify.rs
+expression: "rows.join(\"\\n\")"
+---
+1                                                                     
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+                                                                      
+ [no name]                                                        1:1 
+1   disk         notes.md changed                               14:34 
+2 ▲ claude-code  waits for you                                  14:33 
+3 ◆ claude-code  4 files changed, 6 hunks · @ h                 14:32 
+4 ▲ config       It is wrong                                    14:31 
+5 ▲ biji         Call the dentist                               14:30 
+6   ae           Saved.                                         14:29 
+ VISUAL  *messages*                                               1:1

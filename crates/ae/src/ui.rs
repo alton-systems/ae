@@ -8,12 +8,13 @@ use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use ae_history::clock;
 use ae_keys::{CatalogEntry, Key, KeyCode};
 use ae_translations::tr;
 
-use crate::app::{AnswerPart, App, CheckpointPreview, checkpoint_label};
+use crate::app::{AnswerPart, App, CheckpointPreview, PaintedPiece, checkpoint_label};
 use crate::echo;
 use crate::list::{
     self, CheckpointPicker, CheckpointPurpose, ListKind, ListRow, ListView, PickList, Place,
@@ -187,6 +188,10 @@ struct WindowContent {
     composed_cursor: Option<Option<(usize, usize)>>,
 }
 
+/// The least columns a text keeps beside what is at the right edge of its
+/// lines.
+const LEAST_BESIDE_RIGHT: usize = 32;
+
 /// One window in `window_area`, whichever layer it is on: its text, the
 /// line numbers, and its status line under them.
 fn draw_window(
@@ -212,10 +217,22 @@ fn draw_window(
     let is_review = app.is_review_buffer_for_window(window_id);
     let gutter = Gutter::of(app, window_id);
     let gutter_width = if is_review { 0 } else { gutter.width() };
-    let cols = Layout::horizontal([Constraint::Length(gutter_width as u16), Constraint::Min(1)])
-        .split(text_area);
+    let right = app.painted_for_window(window_id);
+    let right = right.map_or(Vec::new(), |painted| painted.right.clone());
+    // A free column at each side. A narrow window goes without it.
+    let right_width = right.iter().map(|(_, text)| text.width() + 2).max();
+    let right_width = right_width
+        .filter(|width| usize::from(text_area.width) >= gutter_width + width + LEAST_BESIDE_RIGHT)
+        .unwrap_or(0);
+    let cols = Layout::horizontal([
+        Constraint::Length(gutter_width as u16),
+        Constraint::Min(1),
+        Constraint::Length(right_width as u16),
+    ])
+    .split(text_area);
     let gutter_area = cols[0];
     let content_area = cols[1];
+    let right_area = cols[2].intersection(frame.area());
 
     app.ensure_cursor_visible_for_window(
         window_id,
@@ -274,6 +291,18 @@ fn draw_window(
         &gutter_rows,
         dim,
     );
+    if right_width > 0 {
+        let style = ui_scope_style(app.theme(), "ui.margin");
+        let style = if dim { dim_style(style) } else { style };
+        for (y, (line, is_first)) in (right_area.top()..right_area.bottom()).zip(&gutter_rows) {
+            if let Ok(at) = right.binary_search_by_key(line, |(line, _)| *line)
+                && *is_first
+            {
+                let (x, width) = (right_area.x + 1, right_area.width.saturating_sub(1));
+                list::put(frame.buffer_mut(), x, y, &right[at].1, width, style);
+            }
+        }
+    }
     if is_active && !app.shows_intro(window_id) {
         draw_cursor_line(frame, app, text_area, content_area, &gutter_rows);
     }
@@ -381,6 +410,16 @@ fn list_key(catalog: &ae_translations::Catalog, keys: &[Key], what: &str) -> (St
     (keys, catalog.get(&format!("list-key-{what}")))
 }
 
+/// A list's count, for its title bar: the total, or how many of it a
+/// filter leaves.
+fn list_count(catalog: &ae_translations::Catalog, shown: usize, total: usize) -> Option<String> {
+    Some(if shown == total {
+        total.to_string()
+    } else {
+        tr!(catalog, "list-count-filtered", "shown" => shown, "total" => total)
+    })
+}
+
 /// The arrows that move through every list.
 const UP_DOWN: [Key; 2] = [Key::new(KeyCode::Up), Key::new(KeyCode::Down)];
 
@@ -391,6 +430,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
     let catalog = app.catalog();
     let message = app.status_message();
     let theme = app.theme();
+    let shapes = app.margin_shapes();
     let close = list_key(catalog, &[Key::escape()], "close");
     let moves = list_key(catalog, &UP_DOWN, "move");
     if let Some(overlay) = &app.overlay {
@@ -406,19 +446,44 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             count: None,
             full_len: overlay.lines.len(),
             keys: vec![list_key(catalog, &UP_DOWN, "scroll"), close],
+            command: None,
             preview: None,
         };
-        list::draw(frame, area, theme, &view)
+        list::draw(frame, area, theme, shapes, &view)
     } else if let Some(palette) = &app.palette {
         draw_palette(frame, area, app, palette)
     } else if let Some(selector) = &app.file_selector {
         let paths: Vec<&std::path::Path> = selector.visible_entries().collect();
+        let files = app.listed_files();
+        let row = |n: usize| {
+            let path = paths[n];
+            let name = path.file_name().map(|name| name.to_string_lossy());
+            let folder = path.parent().map(|folder| folder.display().to_string());
+            let is = files.about(path);
+            // The margin's bar, in its colours.
+            let bar = is.changed_by.map(|who| {
+                let tone = match who {
+                    Who::External => Tone::Dim,
+                    who => Tone::from(who),
+                };
+                (shapes.change(Change::Changed(who)).to_string(), tone)
+            });
+            ListRow {
+                bar: Some(bar.unwrap_or_default()),
+                folder: folder.filter(|folder| !folder.is_empty()),
+                area: is.to_review.who.map(|who| {
+                    let marker = shapes.marker(Marker::Review(who));
+                    (format!("{marker} {}", is.to_review.count), Tone::from(who))
+                }),
+                ..ListRow::plain(name.map_or(path.display().to_string(), |name| name.into()))
+            }
+        };
         let view = ListView {
             title: tr!(catalog, "file-selector-prompt"),
             query: Some(&selector.query),
             placeholder: Some(tr!(catalog, "list-filter")),
             len: paths.len(),
-            row: &|n| ListRow::plain(paths[n].display().to_string()),
+            row: &row,
             place: Place::Selected(selector.selected),
             // Still scanning, an empty list isn't "no files" yet.
             empty: Some(if selector.is_scanning() {
@@ -427,12 +492,14 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
                 tr!(catalog, "file-selector-empty")
             }),
             message,
-            count: Some((paths.len(), selector.total())),
+            count: list_count(catalog, paths.len(), selector.total()),
             full_len: selector.total(),
             keys: vec![list_key(catalog, &[Key::enter()], "open"), moves, close],
+            // No command opens a file by its name.
+            command: None,
             preview: None,
         };
-        list::draw(frame, area, theme, &view)
+        list::draw(frame, area, theme, shapes, &view)
     } else if let Some(picked) = &app.pick_list {
         draw_pick_list(frame, area, app, picked)
     } else if let Some(picker) = &app.checkpoint_picker {
@@ -459,15 +526,12 @@ fn draw_checkpoint_picker(
         };
         let author = crate::app::format_author(catalog, &checkpoint.author);
         ListRow {
-            key: None,
             lead: Some(ae_history::format_short_timestamp(
                 checkpoint.created_at,
                 now,
             )),
-            text: checkpoint_label(catalog, checkpoint, all),
             area: Some((author, Tone::of(&checkpoint.author))),
-            tone: Tone::Plain,
-            pieces: None,
+            ..ListRow::plain(checkpoint_label(catalog, checkpoint, all))
         }
     };
     let preview = picker
@@ -492,6 +556,16 @@ fn draw_checkpoint_picker(
             ],
         ),
     };
+    // `review-open` reviews from the default checkpoint; no command takes
+    // another one, nor compares one with now.
+    let command = match picker.purpose {
+        CheckpointPurpose::Review => {
+            let selected = picker.selected_checkpoint().map(|c| c.id.as_str());
+            let is_default = selected.is_some() && selected == picker.default.as_deref();
+            Some(if is_default { "review-open" } else { "" }.to_string())
+        }
+        CheckpointPurpose::Browse => None,
+    };
     let view = ListView {
         title,
         query: Some(&picker.query),
@@ -501,12 +575,13 @@ fn draw_checkpoint_picker(
         place: Place::Selected(picker.selected),
         empty: Some(tr!(catalog, "checkpoint-list-no-match")),
         message: app.status_message(),
-        count: Some((picker.len(), all.len())),
+        count: list_count(catalog, picker.len(), all.len()),
         full_len: all.len(),
         keys,
+        command,
         preview,
     };
-    list::draw(frame, area, app.theme(), &view)
+    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
 }
 
 /// Beside a checkpoint to review from: who made it and when, the files
@@ -566,37 +641,39 @@ fn checkpoint_preview(
                 "number" => hunk.number,
                 "of" => hunk.of
             ),
-            Tone::Faint,
+            Tone::Dim,
         )],
         rule: true,
         ..PreviewLine::default()
     });
+    let author = Tone::from(hunk.who);
+    lines.push(PreviewLine::text(format!("◆ {}", hunk.authors), author));
     let last = (hunk.before_start_line + hunk.before.lines().count())
         .max(hunk.after_start_line + hunk.after.lines().count());
     let width = last.to_string().len();
-    let diff_line = |sign: char, number: usize, text: &str, tone: Tone| PreviewLine {
-        left: vec![(
-            format!("{sign} {number:>width$}  {}", text.replace('\t', "    ")),
-            tone,
-        )],
-        fill: Some(tone),
+    let diff_line = |sign: &str, number: usize, text: &str, tone: Tone| PreviewLine {
+        left: vec![
+            (format!("{number:>width$} "), Tone::Dim),
+            (format!("{sign} "), tone),
+            (text.replace('\t', "    "), Tone::Plain),
+        ],
+        tint: Some(tone),
         ..PreviewLine::default()
     };
     for (i, text) in hunk.before.lines().enumerate() {
         lines.push(diff_line(
-            '-',
+            "-",
             hunk.before_start_line + i,
             text,
             Tone::Removed,
         ));
     }
-    let added = if hunk.by_ai {
-        Tone::AddedByAi
-    } else {
-        Tone::Added
+    let added = match hunk.who {
+        Who::Agent => Tone::AddedByAi,
+        who => Tone::from(who),
     };
     for (i, text) in hunk.after.lines().enumerate() {
-        lines.push(diff_line('+', hunk.after_start_line + i, text, added));
+        lines.push(diff_line("+", hunk.after_start_line + i, text, added));
     }
     lines
 }
@@ -628,11 +705,8 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
         let modified = if item.modified { " [+]" } else { "" };
         ListRow {
             key: item.key.clone(),
-            lead: None,
-            text: format!("{}{modified}", item.name),
-            area: None,
             tone: if item.special { Tone::Dim } else { Tone::Plain },
-            pieces: None,
+            ..ListRow::plain(format!("{}{modified}", item.name))
         }
     };
     // Where the line is short, the keys at its end go first: `Tab` before
@@ -650,6 +724,13 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
     }
     keys.push(list_key(catalog, &[Key::new(KeyCode::Tab)], "name"));
     keys.push(list_key(catalog, &[Key::escape()], "close"));
+    let selected = picked.selected_item();
+    let command = selected.and_then(|item| item.command.clone());
+    let command = match picked.kind {
+        // No command goes to a buffer by its name.
+        ListKind::Buffers => None,
+        ListKind::Windows | ListKind::Lists => Some(command.unwrap_or_default()),
+    };
     let view = ListView {
         title,
         query: Some(&picked.query),
@@ -659,12 +740,13 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
         place: Place::Selected(picked.selected),
         empty: Some(empty),
         message: app.status_message(),
-        count: Some((picked.len(), picked.total())),
+        count: list_count(catalog, picked.len(), picked.total()),
         full_len: picked.total(),
         keys,
+        command,
         preview: None,
     };
-    list::draw(frame, area, app.theme(), &view)
+    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
 }
 
 /// The command palette (`* Space`, docs/keys.md §5.9). With an empty
@@ -705,9 +787,10 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
                 list_key(catalog, &UP_DOWN, "history"),
                 close,
             ],
+            command: Some(format!("{command_name} {argument}").trim_end().to_string()),
             preview: None,
         };
-        return list::draw(frame, area, app.theme(), &view);
+        return list::draw(frame, area, app.theme(), app.margin_shapes(), &view);
     }
 
     let mut rows = Vec::new();
@@ -725,12 +808,8 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
     }
     let row = |n: usize| match &rows[n] {
         PaletteRow::Title(key) => ListRow {
-            key: None,
-            lead: None,
-            text: catalog.get(key),
-            area: None,
             tone: Tone::Dim,
-            pieces: None,
+            ..ListRow::plain(catalog.get(key))
         },
         PaletteRow::Entry(entry, shows_area) => {
             let warning = if entry.destructive { "! " } else { "" };
@@ -743,17 +822,23 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             });
             ListRow {
                 key: Some(shortcut_label(entry)),
-                lead: None,
-                text: format!("{warning}{description}"),
                 area,
                 tone: if entry.destructive {
                     Tone::Error
                 } else {
                     Tone::Plain
                 },
-                pieces: None,
+                ..ListRow::plain(format!("{warning}{description}"))
             }
         }
+    };
+    let command = match palette.purpose {
+        PalettePurpose::Run => {
+            let entry = palette.selected_entry();
+            Some(entry.map(|entry| entry.name.clone()).unwrap_or_default())
+        }
+        // No command explains another.
+        PalettePurpose::Explain => None,
     };
     let view = ListView {
         title,
@@ -764,7 +849,7 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
         place: Place::Selected(selected_row),
         empty: Some(tr!(catalog, "palette-empty")),
         message,
-        count: Some((shown, palette.total())),
+        count: list_count(catalog, shown, palette.total()),
         full_len: palette.total(),
         keys: vec![
             list_key(catalog, &[Key::enter()], enter),
@@ -772,9 +857,10 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             list_key(catalog, &[Key::new(KeyCode::Tab)], "name"),
             close,
         ],
+        command,
         preview: None,
     };
-    list::draw(frame, area, app.theme(), &view)
+    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
@@ -1236,11 +1322,17 @@ fn render_visual_row(
     let seg_start_byte = line_start_byte + crate::app::char_to_byte_in(&line_text, seg.start_char);
     drop(line_text);
 
+    let painted = app.painted_for_window(window_id);
+    let painted = painted.map_or(&[][..], |painted| &painted.pieces);
+    let first = painted.partition_point(|piece| piece.to <= seg_start_char);
+    let last = painted.partition_point(|piece| piece.from < line_start_char + seg.end_char);
+    let painted = &painted[first..last.max(first)];
     let mut line = styled_line(
         seg_text,
         seg_start_char,
         seg_start_byte,
         highlights,
+        painted,
         app.theme(),
         selection,
         seg.end_char == line_len_chars,
@@ -1410,6 +1502,7 @@ fn styled_line(
     line_start_char: usize,
     line_start_byte: usize,
     highlights: &[ae_syntax::HighlightSpan],
+    painted: &[PaintedPiece],
     theme: &ae_config::Theme,
     selection: &[SelectionMark],
     ends_line: bool,
@@ -1460,6 +1553,22 @@ fn styled_line(
             .map(|(byte, _)| byte)
             .unwrap_or(line_len_bytes)
     };
+    let mut colours: Vec<(usize, usize, Style)> = Vec::new();
+    for piece in painted {
+        let local = |at: usize| char_byte(at.saturating_sub(line_start_char));
+        let (start, end) = (local(piece.from), local(piece.to));
+        if start < end {
+            cuts.push(start);
+            cuts.push(end);
+            let mut style = ui_scope_style(theme, piece.scope);
+            style.bg = None;
+            if piece.bold {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            let style = if dim { dim_style(style) } else { style };
+            colours.push((start, end, style));
+        }
+    }
     let mut selected: Vec<(usize, usize, SelectionKind)> = Vec::new();
     for mark in selection {
         if mark.end <= line_start_char || mark.start >= line_end_char {
@@ -1492,6 +1601,9 @@ fn styled_line(
             .find(|(s, e, _)| *s <= start && end <= *e)
             .map(|(.., scope)| scope.key());
         let mut style = resolved_style(theme, scope, dim);
+        if let Some((.., colour)) = colours.iter().find(|(s, e, _)| *s <= start && end <= *e) {
+            style = style.patch(*colour);
+        }
         if let Some(kind) = selected
             .iter()
             .filter(|(s, e, _)| *s <= start && end <= *e)
@@ -1742,6 +1854,7 @@ fn composed_preview_rows(
             line_start,
             document.line_to_byte(logical_line),
             highlights,
+            &[],
             app.theme(),
             selection,
             true,
@@ -2779,109 +2892,240 @@ pub(crate) mod tests {
             app.press_keys("* SPC");
             let screen = render_to_string(&mut app, width, height);
             assert!(
-                screen.starts_with("commands  »"),
+                screen.starts_with(" commands · 131 "),
                 "{width}x{height}:\n{screen}"
             );
-            assert!(!screen.contains('╭'));
+            for part in ["\n › ", "esc close", "\n = >move-line-end"] {
+                assert!(screen.contains(part), "{width}x{height}, {part}:\n{screen}");
+            }
+            assert!(!screen.contains('╰'));
             assert!(!screen.contains("line 1 of"), "nothing behind it");
         }
         let mut app = app_on_some_text();
         app.press_keys("* SPC");
         let screen = render_to_string(&mut app, 60, 15);
         assert!(
-            screen.contains('╭') && screen.contains("line 1 of"),
+            screen.contains('╰') && screen.contains("line 1 of"),
             "{screen}"
         );
     }
 
-    /// The box over the text, in the theme's colours: the text behind
-    /// dimmed, the matched letters in the cursor's colour, the selected
-    /// row yellow with a ▌ and everything on it in dark ink.
-    #[test]
-    fn the_box_takes_its_colours_from_the_theme() {
-        let cell = |terminal: &Terminal<TestBackend>, x: u16, y: u16| {
-            terminal.backend().buffer()[(x, y)].clone()
-        };
-        let find = |terminal: &Terminal<TestBackend>, text: &str| -> (u16, u16) {
-            let buffer = terminal.backend().buffer();
-            for y in 0..buffer.area.height {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol().to_string())
-                    .collect();
-                if let Some(at) = row.find(text) {
-                    return (row[..at].chars().count() as u16, y);
-                }
-            }
-            panic!("{text:?} not on screen");
-        };
-        let rgb = |(r, g, b): (u8, u8, u8)| Color::Rgb(r, g, b);
-        let theme = ae_config::Theme::default();
-        let mut app = app_on_some_text();
-        app.press_keys("* SPC w i n");
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
-
-        // Behind: the same characters, in the backdrop colour.
-        let behind = cell(&terminal, 3, 0);
-        assert_eq!(behind.symbol(), "l");
-        assert_eq!(behind.fg, rgb(theme.style("ui.backdrop").fg.unwrap()));
-
-        let (x, y) = find(&terminal, "▌");
-        let selected_bg = rgb(theme.style("ui.list.selected").bg.unwrap());
-        let accent = rgb(theme.style("ui.cursor").fg.unwrap());
-        let ink = rgb(theme.style("ui.list.selected").fg.unwrap());
-        let row = (x..100).map(|x| (x, cell(&terminal, x, y)));
-        for (x, cell) in row.take_while(|(_, cell)| cell.symbol() != "│") {
-            assert_eq!((cell.fg, cell.bg), (ink, selected_bg), "at {x}");
-        }
-        let row: String = (x..x + 40)
-            .map(|x| cell(&terminal, x, y).symbol().to_string())
-            .collect();
-        let w = row.find("win").expect("the best match is a window command") as u16;
-        // The matched letters still stand out there: bold.
-        let bold = |x: u16, y: u16| cell(&terminal, x, y).modifier.contains(Modifier::BOLD);
-        assert!(bold(x + w, y) && !bold(x + w + 3, y));
-        let lit = (0..100).any(|x| {
-            let cell = cell(&terminal, x, y + 1);
-            cell.symbol() == "w" && cell.fg == accent
-        });
-        assert!(lit, "the matched letters of the next row");
-
-        let (x, y) = find(&terminal, "╭");
-        assert_eq!(
-            cell(&terminal, x, y).fg,
-            rgb(theme.style("ui.list.border").fg.unwrap())
-        );
-        let (x, y) = find(&terminal, "»");
-        assert_eq!(cell(&terminal, x, y).fg, accent);
-
-        // A theme of one's own restyles it.
-        let mut app = app_on_some_text();
-        app.attach_theme(
-            ae_config::Theme::over_default("[\"ui.list.selected\"]\nbg = \"#112233\"\n").unwrap(),
-        );
-        app.press_keys("* SPC");
-        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
-        let (x, y) = find(&terminal, "▌");
-        assert_eq!(cell(&terminal, x + 3, y).bg, Color::Rgb(0x11, 0x22, 0x33));
+    /// The screen of `app`, and where `text` is on it.
+    fn screen_of(app: &mut App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        terminal.backend().buffer().clone()
     }
 
-    /// On a dark selected row (console's) each piece keeps its colour.
+    fn row_of(screen: &ratatui::buffer::Buffer, y: u16) -> String {
+        (0..screen.area.width)
+            .map(|x| screen[(x, y)].symbol())
+            .collect()
+    }
+
+    fn find(screen: &ratatui::buffer::Buffer, text: &str) -> (u16, u16) {
+        for y in 0..screen.area.height {
+            let row = row_of(screen, y);
+            if let Some(at) = row.find(text) {
+                return (row[..at].chars().count() as u16, y);
+            }
+        }
+        panic!("{text:?} not on screen");
+    }
+
+    /// The list over the text, in the theme's colours: the text behind
+    /// dimmed, the bar and the lines around in accent, the matched
+    /// letters too, the selected row yellow and everything on it in dark
+    /// ink.
+    #[test]
+    fn the_box_takes_its_colours_from_the_theme() {
+        let (ink, accent) = (rgb(fossa::BG), rgb(fossa::ACCENT));
+        let mut app = app_on_some_text();
+        app.press_keys("* SPC w i n");
+        let screen = screen_of(&mut app, 100, 30);
+        let bold = |x: u16, y: u16| screen[(x, y)].modifier.contains(Modifier::BOLD);
+
+        // Behind: the same characters, in the backdrop colour.
+        assert_eq!(screen[(3, 0)].symbol(), "l");
+        assert_eq!(screen[(3, 0)].fg, rgb(fossa::LINE));
+
+        let (left, bottom) = find(&screen, "╰");
+        let (right, _) = find(&screen, "╯");
+        assert_eq!(screen[(left, bottom)].fg, accent);
+        let (x, y) = find(&screen, "commands · ");
+        assert_eq!(x, left + 2);
+        for x in left..=right {
+            let cell = &screen[(x, y)];
+            assert_eq!((cell.fg, cell.bg), (ink, accent), "the bar at {x}");
+            assert!(bold(x, y));
+        }
+        let (x, query) = find(&screen, "› win");
+        assert_eq!(screen[(x, query)].fg, accent);
+        assert_eq!(screen[(x + 2, query)].fg, rgb(fossa::FG));
+        assert_eq!(screen[(x, query + 1)].symbol(), "─");
+        assert_eq!(screen[(x, query + 1)].fg, rgb(fossa::LINE));
+        assert_eq!(screen[(left, query + 1)].fg, accent, "the side goes on");
+
+        let y = query + 2;
+        for x in left + 1..right {
+            let cell = &screen[(x, y)];
+            assert_eq!((cell.fg, cell.bg), (ink, rgb(fossa::SELECTED)), "at {x}");
+        }
+        // The matched letters still stand out there, by their weight.
+        let row = row_of(&screen, y);
+        let at = row.find("win").expect("a window command first");
+        let w = row[..at].chars().count() as u16;
+        assert!(bold(w, y) && !bold(w + 3, y));
+        let lit = |x: &u16| screen[(*x, y + 1)].symbol() == "w" && screen[(*x, y + 1)].fg == accent;
+        assert!((left..right).any(|x| lit(&x)), "the next row's letters");
+
+        let (x, y) = find(&screen, "enter run · ");
+        assert_eq!(screen[(x, y)].fg, rgb(fossa::FG));
+        assert_eq!(screen[(x + 6, y)].fg, rgb(fossa::MUTED));
+        assert_eq!(screen[(x + 10, y)].fg, rgb(fossa::DIM));
+        assert_eq!(row_of(&screen, y).find("esc close │").map(|_| ()), Some(()));
+        let (x, y) = find(&screen, "= >");
+        assert_eq!(screen[(x, y)].fg, rgb(fossa::DIM));
+        assert_eq!(screen[(x + 2, y)].fg, accent);
+        assert_eq!(screen[(x + 3, y)].fg, rgb(fossa::MUTED));
+
+        app.press_keys("DEL DEL DEL");
+        let screen = screen_of(&mut app, 100, 30);
+        assert_eq!(screen[find(&screen, "type to")].fg, rgb(fossa::DIM));
+        assert_eq!(screen[find(&screen, "movement")].fg, rgb(fossa::DIM));
+    }
+
+    /// On a dark selected row of your own each piece keeps its colour.
     #[test]
     fn a_dark_selected_row_keeps_the_colours_on_it() {
-        let console = include_str!("../../../contrib/themes/console.toml");
+        let theme = "[\"ui.list.selected\"]\nfg = \"#E6E8EB\"\nbg = \"#1C2330\"\n";
         let mut app = app_on_some_text();
-        app.attach_theme(ae_config::Theme::over_default(console).unwrap());
+        app.attach_theme(ae_config::Theme::over_default(theme).unwrap());
         app.press_keys("* SPC w i n");
-        for size in [(100, 30), (50, 12)] {
-            let mut terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
-            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
-            let selected = app.theme().style("ui.list.selected").bg.map(rgb);
-            let cells = &terminal.backend().buffer().content;
-            assert!(cells.iter().any(|cell| Some(cell.bg) == selected));
-            if size.0 == 100 {
-                let bar = cells.iter().find(|cell| cell.symbol() == "▌").unwrap();
-                assert_eq!(Some(bar.fg), app.theme().style("ui.cursor").fg.map(rgb));
+        for (width, height) in [(100, 30), (50, 12)] {
+            let screen = screen_of(&mut app, width, height);
+            let on_it = |colour| {
+                let selected = Color::Rgb(0x1C, 0x23, 0x30);
+                let mut cells = screen.content.iter();
+                cells.any(|cell| (cell.fg, cell.bg) == (colour, selected))
+            };
+            assert!(on_it(rgb(fossa::ACCENT)), "the matched letters");
+            assert!(on_it(rgb(fossa::FG)), "the key");
+        }
+    }
+
+    /// Without colours, by the theme or by `NO_COLOR`, the bar and the
+    /// selected row are reversed whole, and nothing else is.
+    #[test]
+    fn without_colours_the_bar_and_the_selected_row_are_reversed() {
+        let console = include_str!("../../../contrib/themes/console.toml");
+        for (width, height) in [(100, 30), (50, 12)] {
+            for no_colour in [false, true] {
+                let mut app = app_on_some_text();
+                match no_colour {
+                    true => app.watch_commits(true),
+                    false => app.attach_theme(ae_config::Theme::over_default(console).unwrap()),
+                }
+                app.press_keys("* SPC w i n");
+                let screen = screen_of(&mut app, width, height);
+                let (x, bar) = find(&screen, "commands · ");
+                let (_, query) = find(&screen, "› win");
+                let is_reversed = |x: u16, y: u16| {
+                    let cell = &screen[(x, y)];
+                    (cell.fg, cell.bg) == (Color::Reset, Color::Reset)
+                        && cell.modifier.contains(Modifier::REVERSED)
+                };
+                let rows: Vec<u16> = (bar..height - 1).filter(|y| is_reversed(x, *y)).collect();
+                let selected = rows[1];
+                assert_eq!(rows, [bar, selected]);
+                assert!(selected == query + 1 || selected == query + 2);
+                let end = if width == 100 { 79 } else { 50 };
+                for x in x..end {
+                    assert!(is_reversed(x, bar) && is_reversed(x, selected), "at {x}");
+                }
+            }
+        }
+    }
+
+    /// The "=" line is what choosing the item does: typed on the command
+    /// line it ends in the same place.
+    #[test]
+    fn the_line_under_the_keys_follows_the_selection() {
+        let said = |app: &mut App| {
+            let screen = screen_of(app, 100, 30);
+            let rows = (0..30).map(|y| row_of(&screen, y));
+            let mut said = rows.filter_map(|row| {
+                let (_, line) = row.split_once("= >")?;
+                Some(line.split('│').next()?.trim_end().to_string())
+            });
+            said.next()
+        };
+        let three = || {
+            let mut app = app_on_some_text();
+            app.run_command("split-right");
+            app.run_command("split-below");
+            screen_of(&mut app, 100, 30);
+            app
+        };
+        for downs in 0..3 {
+            let mut app = three();
+            app.press_keys("* #");
+            (0..downs).for_each(|_| app.press_keys("<down>"));
+            let command = said(&mut app).expect("a window's command");
+            app.press_keys("RET");
+            let mut other = three();
+            other.press_keys("* # ESC");
+            other.run_command(&command);
+            assert_eq!(app.active_window, other.active_window, "{command}");
+        }
+        for (keys, command) in [
+            ("* * c o m m a n d s", Some("list-commands")),
+            ("* * m e s s a g e s", Some("list-messages")),
+            ("* SPC g o t o - l i n e", Some("goto-line")),
+            ("* SPC g o t o - l i n e SPC 1 2", Some("goto-line 12")),
+            ("* SPC z z z z z z", None),
+            ("? SPC", None),
+            ("* b", None),
+        ] {
+            let mut app = app_on_some_text();
+            app.press_keys(keys);
+            assert_eq!(said(&mut app).as_deref(), command, "{keys}");
+        }
+    }
+
+    /// `review-open` reviews from the agent's session, so only that one
+    /// has a command.
+    #[test]
+    fn only_the_default_checkpoint_has_a_command() {
+        let (project, state, mut app) = setup_review_project(&[("a.txt", "one\n", "two\n")]);
+        let proj = ae_history::ProjectId::discover(project.path()).unwrap();
+        let history_dir = proj.ensure_history_dir(state.path()).unwrap();
+        let you = ae_history::Author::User;
+        ae_history::create_checkpoint(&history_dir, "by hand", you, 200, false, &[]).unwrap();
+        app.press_keys("* h");
+        assert!(render_to_string(&mut app, 100, 30).contains("= >review-open"));
+        app.press_keys("<up>");
+        assert!(!render_to_string(&mut app, 100, 30).contains("= >"));
+        app.press_keys("ESC * @");
+        assert!(!render_to_string(&mut app, 100, 30).contains("= >"));
+    }
+
+    /// No size is too small for a list, with or without a message.
+    #[test]
+    fn a_list_is_drawn_in_any_size() {
+        let (_project, _state, mut app) = setup_review_project(&[("a.txt", "one\n", "two\n")]);
+        for keys in ["* SPC", "* SPC w i n", "* b", "* h", "* @", "* *"] {
+            for says in [None, Some("a message that takes more than a line")] {
+                app.press_keys("ESC");
+                app.press_keys(keys);
+                if let Some(message) = says {
+                    app.say(Said::Note, message);
+                }
+                for width in [1, 2, 3, 5, 9, 20, 59, 60, 61, 90] {
+                    for height in 1..=18 {
+                        render_to_string(&mut app, width, height);
+                    }
+                }
             }
         }
     }
@@ -4363,7 +4607,7 @@ pub(crate) mod tests {
         app.say(Said::Done, "a message");
         let drawn = render_to_string(&mut app, 60, 8);
         let rows: Vec<&str> = drawn.lines().collect();
-        assert!(rows[6].contains("> sponsor"), "{drawn}");
+        assert!(rows[5].contains("> sponsor"), "{drawn}");
         assert!(rows[7].contains("a message"), "{drawn}");
     }
 
@@ -4387,7 +4631,7 @@ pub(crate) mod tests {
             assert!(
                 rendered
                     .lines()
-                    .any(|line| line.starts_with(expected) && line.contains(query)),
+                    .any(|line| line.trim_end().ends_with(expected) && line.contains(query)),
                 "{query}:\n{rendered}"
             );
         }

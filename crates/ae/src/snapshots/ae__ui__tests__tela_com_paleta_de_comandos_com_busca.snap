@@ -2,9 +2,9 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-commands  »  line                                 
-g -  go to a line                                 
-k    line below                                   
-- k  move the line down                           
-:    end of line                                  
-J    start of line
+ commands · 43 of 131                             
+ › line                                           
+ go to a line                       movement  g - 
+ line below                         movement    k 
+ move the line down                 editing   - k 
+ enter run · ↑↓ move · tab name         esc close

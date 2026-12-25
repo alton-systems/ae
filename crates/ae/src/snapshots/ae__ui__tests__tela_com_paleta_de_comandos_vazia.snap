@@ -2,13 +2,13 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-commands  »                                       
-movement                                          
-:    end of line                                  
-;    next character                               
-g -  go to a line                                 
-j    previous character                           
-J    start of line                                
-k    line below                                   
-K    end of file                                  
-l    line above
+ commands · 131                                   
+ ›   type to filter                               
+──────────────────────────────────────────────────
+ movement                                         
+ end of line                                    : 
+ next character                                 ; 
+ go to a line                                 g - 
+──────────────────────────────────────────────────
+ enter run · ↑↓ move · tab name         esc close 
+ = >move-line-end

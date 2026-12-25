@@ -2,7 +2,9 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
-buffers  »
-/project/main.rs [+]
-/project/notes.md
-*intro*
+ buffers · 3
+ ›   type to filter
+ /project/main.rs [+]
+ /project/notes.md
+ *intro*
+ enter open · ↑↓ move                   esc close

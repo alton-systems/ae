@@ -8,23 +8,23 @@ expression: "rendered(&mut app, 100, 30)"
                                                                                                     
                                                                                                     
                                                                                                     
-                    ╭─ checkpoints ────────────────────────────────────── 2/2 ─╮                    
-                    │ »   type to filter                                       │                    
-                    ├───────────────────────┬──────────────────────────────────┤                    
-                    │  1970-01-01  by hand  │ automatic       AI (claude-code) │                    
-                    │▌ 1970-01-01  before…  │                                  │                    
+                      checkpoints · 2                                                               
+                    │ ›   type to filter                                       │                    
+                    │───────────────────────┬──────────────────────────────────│                    
+                    │ 1970-01-01  by hand   │ automatic       AI (claude-code) │                    
+                    │ 1970-01-01  before t… │                                  │                    
                     │                       │ a.txt                      +2 -1 │                    
                     │                       │                                  │                    
-                    │                       │ ─ a.txt · hunk 1/2 ───────────── │                    
-                    │                       │ - 2  two                         │                    
-                    │                       │ + 2  2                           │                    
+                    │                       │ ─ a.txt · hunk 1 of 2 ────────── │                    
+                    │                       │ ◆ unknown authorship             │                    
+                    │                       │ 2 - two                          │                    
+                    │                       │ 2 + 2                            │                    
                     │                       │                                  │                    
                     │                       │                                  │                    
                     │                       │                                  │                    
                     │                       │                                  │                    
-                    │                       │                                  │                    
-                    ├───────────────────────┴──────────────────────────────────┤                    
-                    │ enter compare with now   alt+enter restore     esc close │                    
+                    │───────────────────────┴──────────────────────────────────│                    
+                    │ enter compare with now · alt+enter restore     esc close │                    
                     ╰──────────────────────────────────────────────────────────╯                    
                                                                                                     
                                                                                                     

@@ -110,6 +110,30 @@ fn stamp(path: impl AsRef<Path>) -> Option<Stamp> {
     Some((metadata.modified().ok()?, metadata.len()))
 }
 
+/// What a list says about a file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AboutFile {
+    /// Who changed it since the last commit, and of several, the one that
+    /// most needs a review. Only of an open file.
+    pub changed_by: Option<margin::Who>,
+    pub to_review: ToReview,
+}
+
+/// What ae knows of each file the file selector may list.
+pub struct ListedFiles {
+    /// What a relative path starts from, as the history's keys have it.
+    root: PathBuf,
+    files: HashMap<String, AboutFile>,
+}
+
+impl ListedFiles {
+    /// What is known of `path`, as the selector shows it.
+    pub fn about(&self, path: &Path) -> AboutFile {
+        let key = self.root.join(path).display().to_string();
+        self.files.get(&key).copied().unwrap_or_default()
+    }
+}
+
 /// Who changed the cursor's line, as the window says at its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineLabel {
@@ -167,6 +191,42 @@ impl App {
     pub fn to_review_in(&self, window: WindowId) -> ToReview {
         let margin = &self.buffers[self.buffer_index_for(window)].margin;
         margin.to_review.map_or(ToReview::default(), |(_, is)| is)
+    }
+
+    /// What the margin and the review's count already know, by file.
+    pub fn listed_files(&self) -> ListedFiles {
+        let closed = &self.authorship.waiting.files;
+        let mut files: HashMap<String, AboutFile> = closed
+            .iter()
+            .map(|(file, (_, to_review))| {
+                let about = AboutFile {
+                    changed_by: None,
+                    to_review: *to_review,
+                };
+                (file.clone(), about)
+            })
+            .collect();
+        for margin in self.buffers.iter().map(|buffer| &buffer.margin) {
+            let Some((_, key)) = &margin.file else {
+                continue;
+            };
+            let changes = margin.marks.values().filter_map(|marks| marks.change);
+            let who = changes.map(|change| match change {
+                margin::Change::Changed(who) | margin::Change::DeletedBefore(who) => who,
+            });
+            let about = AboutFile {
+                changed_by: who.min(),
+                to_review: margin
+                    .to_review
+                    .map_or_else(ToReview::default, |(_, is)| is),
+            };
+            files.insert(key.clone(), about);
+        }
+        let root = self.selector_root();
+        ListedFiles {
+            root: root.canonicalize().unwrap_or(root),
+            files,
+        }
     }
 
     /// What each open file has to review as drawn, and counted again with
@@ -290,16 +350,25 @@ impl App {
         margin::Shapes::of(&self.theme, self.authorship.no_colour)
     }
 
-    /// Brings the marks of the files on screen up to date.
+    /// Brings the marks of the files on screen up to date, and those of
+    /// every open one while the file selector, which shows them, is open.
     pub fn sync_margins(&mut self) {
         self.authorship.commits.poll();
-        let mut shown: Vec<usize> = self
-            .arrangement
-            .window_ids()
-            .into_iter()
-            .filter(|window| self.window_has_marks(*window))
-            .map(|window| self.buffer_index_for(window))
-            .collect();
+        let mut shown: Vec<usize> = if self.file_selector.is_some() {
+            let is_file = |b: &Buffer| b.document.path().is_some() && b.special.is_none();
+            let files = self.buffers.iter().enumerate();
+            files
+                .filter(|(_, buffer)| is_file(buffer))
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            self.arrangement
+                .window_ids()
+                .into_iter()
+                .filter(|window| self.window_has_marks(*window))
+                .map(|window| self.buffer_index_for(window))
+                .collect()
+        };
         shown.sort_unstable();
         shown.dedup();
         self.follow_branch();
@@ -1005,5 +1074,78 @@ mod tests {
             text[..at].chars().count()
         };
         assert_eq!((column(3), column(6)), (column(0), column(0)));
+    }
+
+    /// The file selector says of each file what ae already knows.
+    #[test]
+    fn the_file_selector_says_who_changed_a_file_and_what_there_is_to_review() {
+        let mut desk = desk();
+        let folder = desk.folder.path().canonicalize().unwrap();
+        for file in ["src/deep/theirs.rs", "src/theirs.md", "plain.txt"] {
+            let path = folder.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x\n").unwrap();
+        }
+        // Yours alone, open and not on screen when the list opens.
+        let yours = folder.join("src/yours.rs");
+        fs::write(&yours, "a\n").unwrap();
+        desk.app.set_last_commit(&yours, Some("a\n"));
+        desk.app.open_file(yours.to_str().unwrap());
+        desk.app.press_keys("RET");
+        desk.app.press_keys("b");
+        desk.app.press_keys("M-SPC");
+        desk.app.open_file(folder.join("f.txt").to_str().unwrap());
+        // Closed, by the agent since the session began.
+        let project = ProjectId::discover(&folder).unwrap();
+        let history_dir = project.ensure_history_dir(desk._state.path()).unwrap();
+        let closed = folder.join("src/deep/theirs.rs").display().to_string();
+        ae_history::ensure_tracked(&history_dir, &closed, Some(b"")).unwrap();
+
+        let ctrl_o = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
+        desk.app.handle_key(ctrl_o);
+        while desk.app.file_selector_is_scanning() {
+            desk.app.poll_file_selector();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        insta::assert_snapshot!("file_selector", desk.rows(70, 12).join("\n"));
+
+        let colour = |(r, g, b): ae_config::fossa::Rgb| Color::Rgb(r, g, b);
+        let at = |screen: &Buffer, text: &str| {
+            let rows =
+                (0..12).map(|y| -> String { (0..70).map(|x| screen[(x, y)].symbol()).collect() });
+            let mut found = rows.enumerate().filter_map(|(y, row)| {
+                let at = row.find(text)?;
+                Some((row[..at].chars().count() as u16, y as u16))
+            });
+            found
+                .next()
+                .unwrap_or_else(|| panic!("{text:?} not on screen"))
+        };
+        desk.app.press_keys("<down>");
+        let screen = desk.draw(70);
+        let (x, y) = at(&screen, "f.txt");
+        assert_eq!(screen[(x - 2, y)].symbol(), "▌");
+        assert_eq!(screen[(x - 2, y)].fg, colour(ae_config::fossa::AGENT));
+        let (x, y) = at(&screen, "● ");
+        assert_eq!(screen[(x, y)].fg, colour(ae_config::fossa::AGENT));
+
+        // The letters that match are lit where they matched: the name, or
+        // else the folder.
+        let lit = |desk: &mut Desk, keys: &str, text: &str| {
+            desk.app.press_keys(keys);
+            let screen = desk.draw(70);
+            let (x, y) = at(&screen, text);
+            let bold = |n: &u16| screen[(x + n, y)].modifier.contains(Modifier::BOLD);
+            (0..text.chars().count() as u16)
+                .filter(bold)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lit(&mut desk, "t h e", "theirs.rs  src"), [0, 1, 2]);
+        let keys = "DEL DEL DEL d e e p";
+        assert_eq!(
+            lit(&mut desk, keys, "theirs.rs  src/deep"),
+            [15, 16, 17, 18]
+        );
+        insta::assert_snapshot!("file_selector_filtered", desk.rows(70, 12).join("\n"));
     }
 }

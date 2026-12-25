@@ -2,6 +2,9 @@
 source: crates/ae/src/ui.rs
 expression: "render_to_string(&mut app, 60, 6)"
 ---
-windows  »                                                  
-1  [no name]                                                
-2  [no name]
+ windows · 2                                                
+ ›   type to filter                                         
+ [no name]                                                1 
+ [no name]                                                2 
+                                                            
+ enter go · ↑↓ move · tab name                    esc close
