@@ -80,6 +80,11 @@ pub struct Config {
     /// Whether notifications go to the desktop while the terminal is
     /// out of focus. `Auto`: in Kitty.
     pub desktop_notifications: AutoSwitch,
+    /// Whether the modeline's blocks end in an arrow, a Powerline glyph
+    /// the font must have. `Auto`: in Kitty, which draws it itself.
+    pub modeline_arrow: AutoSwitch,
+    /// Whether the modeline moves while an agent works.
+    pub spinner: bool,
     /// The size a floating window opens with, in percent of the
     /// windows' area (docs/decisions/
     /// 0026-placement-notifications-scratchpad.md §4).
@@ -159,6 +164,8 @@ impl Config {
             notification_seconds,
             notification_allow,
             desktop_notifications,
+            modeline_arrow: auto_switch("modeline_arrow"),
+            spinner: get("spinner").as_bool().unwrap_or(true),
             scratchpad_width: percent("scratchpad_width"),
             scratchpad_height: percent("scratchpad_height"),
             window_rules: Vec::new(),

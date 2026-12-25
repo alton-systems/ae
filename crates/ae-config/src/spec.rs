@@ -139,6 +139,21 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_auto_switch,
         },
+        // How the line under each window is drawn (docs/ponto.md, "The
+        // modeline") — about the terminal and whoever is looking at it,
+        // not the project.
+        OptionSpec {
+            name: "modeline_arrow",
+            default: OptionValue::Str("auto".to_string()),
+            project_allowed: false,
+            parse: parse_auto_switch,
+        },
+        OptionSpec {
+            name: "spinner",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            parse: parse_bool,
+        },
         // The size of a floating window, in percent of the windows'
         // area (docs/decisions/
         // 0026-placement-notifications-scratchpad.md §4) — about

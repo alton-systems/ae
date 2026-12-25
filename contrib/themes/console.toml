@@ -101,6 +101,40 @@ bold = true
 fg = "#E6E8EB"
 bg = "#1C2330"
 
+["ui.label"]
+fg = "#7D8692"
+
+# With this theme ae draws the active window's line reversed, with no
+# blocks (docs/ponto.md, "No colour"), so its parts have no colour.
+["ui.modeline"]
+fg = "none"
+bg = "none"
+
+["ui.modeline.inactive"]
+fg = "#71808B"
+bg = "#0F1419"
+
+["ui.modeline.mode"]
+fg = "none"
+bg = "none"
+bold = true
+
+["ui.modeline.chip"]
+bg = "none"
+
+["ui.modeline.agent"]
+fg = "none"
+bg = "none"
+bold = true
+
+["ui.modeline.error"]
+fg = "none"
+bg = "none"
+bold = true
+
+["ui.state.ok"]
+fg = "#A3C9A0"
+
 ["ui.state.ai"]
 fg = "#6EA8FF"
 
