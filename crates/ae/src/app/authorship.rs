@@ -882,6 +882,56 @@ mod tests {
         assert_eq!(desk.app.to_review().count, 2);
     }
 
+    /// A blank line you open is a line break at the end of the line above,
+    /// and a diff has it after that one: it was a hunk by nobody ae knew.
+    #[test]
+    fn a_blank_line_you_open_or_take_out_is_yours() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let path = folder.path().canonicalize().unwrap().join("f.txt");
+        let had = "one\ntwo\n\nthree\n";
+        for (from, keys, text, line) in [
+            (0, "- RET ESC", "one\n\ntwo\n\nthree\n", 1),
+            (0, "- S-RET ESC", "\none\ntwo\n\nthree\n", 0),
+            (2, "- RET ESC", "one\ntwo\n\n\nthree\n", 2),
+            (2, "RET DEL ESC", "one\ntwo\nthree\n", 2),
+        ] {
+            fs::write(&path, had).unwrap();
+            let project = ProjectId::discover(folder.path()).unwrap();
+            let history_dir = project.ensure_history_dir(state.path()).unwrap();
+            fs::remove_dir_all(&history_dir).unwrap();
+            let history_dir = project.ensure_history_dir(state.path()).unwrap();
+            ae_history::create_session_start(&history_dir, agent(), 1, &[]).unwrap();
+            let mut app = App::with_layout(Document::open(&path).unwrap(), Layout::Qwerty);
+            let journal = Journal::open(&history_dir).unwrap();
+            app.attach_history(Arc::new(Mutex::new(Some(journal))));
+            app.attach_project(project, state.path().to_path_buf());
+            app.set_last_commit(&path, Some(had));
+            let start = app.document().line_start_offset(from);
+            let (document, cursor) = app.document_and_cursor_mut();
+            document.set_cursor(cursor, start);
+            app.press_keys(keys);
+            assert_eq!(app.document().full_text(), text, "{keys}");
+            app.sync_margins();
+
+            let marks = app.marks_for_window(app.active_window);
+            let changes: Vec<_> = marks.iter().map(|(line, is)| (*line, is.change)).collect();
+            let who = match changes.as_slice() {
+                [(at, Some(margin::Change::Changed(who) | margin::Change::DeletedBefore(who)))] => {
+                    assert_eq!(*at, line, "{keys}");
+                    *who
+                }
+                other => panic!("{keys}: {other:?}"),
+            };
+            assert_eq!(who, margin::Who::You, "{keys}");
+            assert_eq!(app.to_review(), ToReview::default(), "{keys}");
+            app.press_keys("M-@ h");
+            let hunks = &app.review.as_ref().expect("the review is open").hunks;
+            assert_eq!(hunks.len(), 1, "{keys}");
+            assert_eq!(hunks[0].authors, [Author::User], "{keys}");
+        }
+    }
+
     #[test]
     fn without_colours_the_margin_still_says_who() {
         let mut desk = desk();

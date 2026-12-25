@@ -640,3 +640,18 @@ file while your buffer has unsaved changes edits the disk, not your
 buffer, so if the way back fails it is tried again without the agents'
 entries. If that fails too (a pruned journal, a change that was never
 journaled), the hunk still says its author is unknown.
+
+## Amendment (2026-12-25, a hunk is looked for everywhere it may be)
+
+A blank line you opened could be a hunk by nobody ae knew, waiting for
+your review. Opening a line below "a" puts a line break at the end of
+that line, before the one that was there; a diff of lines has the new one
+after it. The text is the same, the two places never touch, and §2
+looked only at the diff's.
+
+A run of text that was only added, or only taken out, can move while the
+character it leaves behind is the one it takes in. §2 now looks at all of
+those places (`hunk_places`), never past the hunks around it, and the
+margin finds the line's author the same way. Every author found there
+counts: when two of you each opened a line among blank ones, nothing in
+the text says which is whose, so the hunk is by both.

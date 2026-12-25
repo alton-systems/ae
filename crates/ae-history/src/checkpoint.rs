@@ -767,6 +767,82 @@ fn hunks_of(
     hunks
 }
 
+/// Where a hunk is in the new text, in characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HunkPlace {
+    pub from: usize,
+    pub to: usize,
+    /// How far back, and how far forward, the same text could have been
+    /// added or taken out with the same result.
+    pub back: usize,
+    pub forward: usize,
+}
+
+impl HunkPlace {
+    /// Everywhere the hunk may have been made.
+    pub fn reach(&self) -> (usize, usize) {
+        (self.from - self.back, self.to + self.forward)
+    }
+}
+
+/// Where each of `hunks`, all those from `old` to `new`, is.
+///
+/// A diff of lines says which line is new, and the edit may have been
+/// made elsewhere: a line opened below "a" is a line break after the "a",
+/// before the one that was there, and the diff has it after that one. The
+/// journal has the edit's own place, so who looks for it has to look
+/// everywhere it may be. Only what was just added, or just taken out, has
+/// more than one place, and never past the hunks around it.
+pub fn hunk_places(old: &str, new: &str, hunks: &[TextHunk]) -> Vec<HunkPlace> {
+    if hunks.is_empty() {
+        return Vec::new();
+    }
+    let (old, new): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let len = |text: &str| text.chars().count();
+    // Between two hunks both texts have the same lines.
+    let mut places: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(hunks.len());
+    let (mut old_at, mut new_at, mut line) = (0, 0, 1);
+    for hunk in hunks {
+        while line < hunk.new_start_line {
+            let end = new[new_at..].iter().position(|&c| c == '\n');
+            let long = end.map_or(new.len() - new_at, |end| end + 1);
+            old_at += long;
+            new_at += long;
+            line += 1;
+        }
+        let (old_end, new_end) = (old_at + len(&hunk.old_text), new_at + len(&hunk.new_text));
+        places.push((old_at, old_end, new_at, new_end));
+        (old_at, new_at) = (old_end, new_end);
+        line += hunk.new_text.split_inclusive('\n').count();
+    }
+    let place = |index: usize| {
+        let (old_from, old_to, from, to) = places[index];
+        let (text, start, end) = match (old_from == old_to, from == to) {
+            (true, false) => (&new, from, to),
+            (false, true) => (&old, old_from, old_to),
+            _ => (&new, from, from),
+        };
+        let before = index.checked_sub(1).map_or(0, |before| places[before].3);
+        let after = places.get(index + 1).map_or(new.len(), |after| after.2);
+        let (mut back, mut forward) = (0, 0);
+        if start < end {
+            while back < from - before && text[start - back - 1] == text[end - back - 1] {
+                back += 1;
+            }
+            while forward < after - to && text[start + forward] == text[end + forward] {
+                forward += 1;
+            }
+        }
+        HunkPlace {
+            from,
+            to,
+            back,
+            forward,
+        }
+    };
+    (0..places.len()).map(place).collect()
+}
+
 fn is_change(op: &similar::DiffOp) -> bool {
     op.tag() != similar::DiffTag::Equal
 }
@@ -1416,6 +1492,30 @@ mod tests {
         assert_eq!(hunks.len(), 1);
         assert_eq!(hunks[0].old_text, "");
         assert_eq!(hunks[0].new_text, "novo\n");
+    }
+
+    #[test]
+    fn a_hunk_says_everywhere_it_may_have_been_made() {
+        let reach = |old: &str, new: &str| -> Vec<(usize, usize)> {
+            let places = hunk_places(old, new, &text_hunks(old, new));
+            places.iter().map(HunkPlace::reach).collect()
+        };
+        // A blank line, added and taken out: beside the "a" or after.
+        assert_eq!(reach("a\nb\n", "a\n\nb\n"), [(1, 3)]);
+        assert_eq!(reach("a\n\nb\n", "a\nb\n"), [(1, 2)]);
+        assert_eq!(reach("a\r\nb", "a\r\n\r\nb"), [(1, 5)]);
+        // Another among blank lines: any of them.
+        assert_eq!(reach("a\n\n\nb\n", "a\n\n\n\nb\n"), [(1, 5)]);
+        // Text that is like nothing around it has one place, and so has
+        // text that was changed.
+        assert_eq!(reach("a\nb\n", "a\nnew\nb\n"), [(1, 6)]);
+        assert_eq!(reach("a\nb\nc\n", "a\nX\nc\n"), [(2, 4)]);
+        // Never into the hunk beside it.
+        assert_eq!(reach("a\nb\n", "A\nb\n\n"), [(0, 2), (3, 5)]);
+        // At the ends of the text, and with characters of many bytes.
+        assert_eq!(reach("", "\n"), [(0, 1)]);
+        assert_eq!(reach("\n\n", ""), [(0, 0)]);
+        assert_eq!(reach("\u{6f22}\nb", "\u{6f22}\n\nb"), [(1, 3)]);
     }
 
     #[test]

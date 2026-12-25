@@ -56,10 +56,11 @@ pub use author::Author;
 pub use authorship::{JournalReader, WroteAt, who_changed};
 pub use checkpoint::{
     CheckpointFile, CheckpointManifest, CreatedCheckpoint, ExcludedFile, ExcludedReason,
-    FileChange, FileDiff, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE, MAX_TOTAL_SIZE_BYTES,
-    PruneReport, TextHunk, checkpoints_dir, create as create_checkpoint, create_session_start,
-    diff, diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
-    read_object, session_start_exists, text_hunks, text_hunks_within, text_in_checkpoint,
+    FileChange, FileDiff, HunkPlace, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE,
+    MAX_TOTAL_SIZE_BYTES, PruneReport, TextHunk, checkpoints_dir, create as create_checkpoint,
+    create_session_start, diff, diff_against_current, file_text_at_checkpoint, hash_content,
+    hunk_places, list as list_checkpoints, read_object, session_start_exists, text_hunks,
+    text_hunks_within, text_in_checkpoint,
 };
 pub use clock::now_unix;
 pub use disk_changes::{DiskChange, DiskStep, JournalMark, split_disk_change};

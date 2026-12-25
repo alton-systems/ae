@@ -168,6 +168,57 @@ struct Changed {
     /// What of the line is new, in characters; a range of no length is a
     /// place where something was taken out.
     new: Vec<(usize, usize)>,
+    /// Where the journal has the line: itself, unless it was added from
+    /// another place ([`ae_history::hunk_places`]).
+    written_at: (usize, usize),
+}
+
+/// Lines of `text` that were only added, and how far from there they may
+/// have been, in characters.
+struct Added {
+    first: usize,
+    count: usize,
+    back: usize,
+    forward: usize,
+}
+
+impl Added {
+    /// How far, and whether back, is where most of the lines have a known
+    /// author: here if nowhere is better, or else the nearest place.
+    fn shift(&self, starts: &[usize], found: &[WroteAt]) -> isize {
+        let lines = self.first..self.first + self.count;
+        let known = |shift: isize| {
+            let is_known = |line: &usize| {
+                let (from, to) = shifted((starts[*line], starts[line + 1]), shift);
+                found
+                    .iter()
+                    .any(|at| at.from < at.to && at.from < to && at.to > from)
+            };
+            lines.clone().filter(is_known).count()
+        };
+        let (from, to) = (starts[self.first], starts[self.first + self.count]);
+        let here = known(0);
+        if here == self.count {
+            return 0;
+        }
+        // Where something written starts or ends.
+        let places = found.iter().filter(|at| at.from < at.to).flat_map(|at| {
+            [
+                at.from as isize - from as isize,
+                at.to as isize - to as isize,
+            ]
+        });
+        places
+            .filter(|shift| (-(self.back as isize)..=self.forward as isize).contains(shift))
+            .map(|shift| (known(shift), shift))
+            .filter(|(lines, _)| *lines > here)
+            .min_by_key(|&(lines, shift)| (std::cmp::Reverse(lines), shift.abs(), shift))
+            .map_or(0, |(_, shift)| shift)
+    }
+}
+
+fn shifted((from, to): (usize, usize), by: isize) -> (usize, usize) {
+    (from.saturating_add_signed(by), to.saturating_add_signed(by))
 }
 
 /// Marks each line of `text` that isn't as in `committed`, with who
@@ -184,11 +235,14 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
     // Added lines equal to the ones around them: which of them are new,
     // only who wrote them tells.
     let mut sliding = Vec::new();
-    for hunk in ae_history::text_hunks_within(&committed, text, LONGEST) {
+    let mut added = Vec::new();
+    let hunks = ae_history::text_hunks_within(&committed, text, LONGEST);
+    let places = ae_history::hunk_places(&committed, text, &hunks);
+    for (hunk, place) in hunks.into_iter().zip(places) {
         let first = hunk.new_start_line - 1;
         let count = hunk.new_text.split_inclusive('\n').count();
         if count == 0 {
-            deleted.push(first);
+            deleted.push((first, place.reach()));
             continue;
         }
         if hunk.old_text.is_empty() {
@@ -202,9 +256,16 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
                 .take_while(|&(after, line)| lines[after] == lines[line])
                 .count();
             if up + down > 0 {
-                sliding.push((first - up, first, first + down, count));
-                continue;
+                sliding.push((first - up, first, first + down, count, place));
+            } else {
+                added.push(Added {
+                    first,
+                    count,
+                    back: place.back,
+                    forward: place.forward,
+                });
             }
+            continue;
         }
         let new = new_parts(&hunk.old_text, &hunk.new_text, starts[first]);
         for line in first..first + count {
@@ -214,22 +275,31 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
                 .filter(|&&(from, to)| from < end && (to > start || from >= start))
                 .map(|&(from, to)| (from.max(start), to.min(end)))
                 .collect();
-            changed.push(Changed { line, new });
+            changed.push(Changed {
+                line,
+                new,
+                written_at: (start, end),
+            });
         }
     }
 
     let mut wanted: Vec<(usize, usize)> = changed
         .iter()
         .flat_map(|changed| changed.new.iter().copied())
-        .chain(deleted.iter().map(|&line| (starts[line], starts[line])))
+        .chain(deleted.iter().map(|&(_, reach)| reach))
         .collect();
-    for &(first, _, last, count) in &sliding {
-        wanted.push((starts[first], starts[last + count]));
+    for &(first, _, last, count, place) in &sliding {
+        let (from, to) = place.reach();
+        wanted.push((starts[first].min(from), starts[last + count].max(to)));
+    }
+    for lines in &added {
+        let (from, to) = (starts[lines.first], starts[lines.first + lines.count]);
+        wanted.push((from - lines.back, to + lines.forward));
     }
     wanted.sort_unstable();
     let found = who_changed(entries, text, &wanted);
 
-    for (first, usual, last, count) in sliding {
+    for (first, usual, last, count, place) in sliding {
         let known = |start: usize| {
             (start..start + count)
                 .filter(|&line| newest(&found, starts[line], starts[line + 1]).is_some())
@@ -242,13 +312,34 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
                 start = other;
             }
         }
-        changed.extend((start..start + count).map(|line| Changed {
-            line,
-            new: vec![(starts[line], starts[line + 1])],
+        // The same places, counted from there.
+        let (from, to) = place.reach();
+        added.push(Added {
+            first: start,
+            count,
+            back: starts[start].saturating_sub(from),
+            forward: to.saturating_sub(starts[start + count]),
+        });
+    }
+    for lines in added {
+        let shift = lines.shift(&starts, &found);
+        let lines = lines.first..lines.first + lines.count;
+        changed.extend(lines.map(|line| {
+            let written_at = shifted((starts[line], starts[line + 1]), shift);
+            Changed {
+                line,
+                new: vec![written_at],
+                written_at,
+            }
         }));
     }
 
-    for Changed { line, new } in changed {
+    for Changed {
+        line,
+        new,
+        written_at,
+    } in changed
+    {
         let mut wrote: Vec<&WroteAt> = found
             .iter()
             .filter(|at| new.iter().any(|&range| touches(at, range)))
@@ -256,7 +347,7 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
         // Which of two equal words is the new one is a guess: then
         // whoever last wrote in the line.
         if wrote.is_empty() {
-            wrote.extend(newest(&found, starts[line], starts[line + 1]));
+            wrote.extend(newest(&found, written_at.0, written_at.1));
         }
         let by = wrote.iter().min_by_key(|at| {
             let entry = at.entry;
@@ -267,11 +358,11 @@ pub fn since_commit(marks: &mut Marks, committed: &str, text: &str, entries: &[&
         marks.change = Some(Change::Changed(who));
         marks.wrote = by.map(|at| (at.entry.author.clone(), at.entry.ts_end));
     }
-    for line in deleted {
-        let place = (starts[line], starts[line]);
+    for (line, (from, to)) in deleted {
+        let is_there = |at: &WroteAt| at.from == at.to && (from..=to).contains(&at.from);
         let who = found
             .iter()
-            .find(|at| touches(at, place) && !at.entry.removed.is_empty())
+            .find(|at| is_there(at) && !at.entry.removed.is_empty())
             .map_or(Who::External, |at| Who::of(&at.entry.author));
         // Past the last line there is only the end of the text, which is
         // a line of its own after a line break.
@@ -433,6 +524,42 @@ mod tests {
         assert_eq!(
             changes("one two\n", "ONE TWO\n", &entries),
             [(0, Change::Changed(Who::Agent))]
+        );
+    }
+
+    /// A line opened below another is a line break at that one's end.
+    #[test]
+    fn a_blank_line_is_whose_opened_it_wherever_the_diff_puts_it() {
+        for (author, who) in [(Author::User, Who::You), (agent(), Who::Agent)] {
+            let entries =
+                |from, removed, inserted| [entry(1, author.clone(), from, removed, inserted)];
+            let changed = Change::Changed(who);
+            for (committed, text, at, line) in [
+                ("a\nb\n", "a\n\nb\n", 1, 1),
+                ("a\nb\n", "a\n\nb\n", 2, 1),
+                ("a\n\nb\n", "a\n\n\nb\n", 1, 2),
+            ] {
+                let opened = entries(at, "", "\n");
+                assert_eq!(
+                    changes(committed, text, &opened),
+                    [(line, changed)],
+                    "{text:?} at {at}"
+                );
+            }
+            let joined = entries(1, "\n", "");
+            assert_eq!(
+                changes("a\n\nb\n", "a\nb\n", &joined),
+                [(1, Change::DeletedBefore(who))]
+            );
+        }
+        // Nobody known did it, and what is beside it isn't an answer.
+        let beside = [entry(1, agent(), 0, "x", "a")];
+        assert_eq!(
+            changes("x\nb\nc\n", "a\nb\n\nc\n", &beside),
+            [
+                (0, Change::Changed(Who::Agent)),
+                (2, Change::Changed(Who::External))
+            ]
         );
     }
 

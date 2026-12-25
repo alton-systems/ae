@@ -9639,7 +9639,7 @@ fn hunks_since(
     let mut before_the_checkpoint = None;
     let lines: Vec<&str> = new_text.lines().collect();
     let shown = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect();
-    let of_hunk = |hunk: ae_history::TextHunk| {
+    let of_hunk = |(hunk, place): (ae_history::TextHunk, ae_history::HunkPlace)| {
         let hash = ae_history::hunk_hash(
             path,
             &checkpoint.id,
@@ -9647,8 +9647,8 @@ fn hunks_since(
             &hunk.new_text,
             hunk.old_start_line,
         );
-        let start = char_offset_of_line(new_text, hunk.new_start_line);
-        let range = (start, start + hunk.new_text.chars().count());
+        // Not only where the diff has it: see `hunk_places`.
+        let range = place.reach();
         let mut origin = recent.of(range);
         if origin.authors.is_empty() {
             let entries = before_the_checkpoint.get_or_insert_with(|| {
@@ -9685,10 +9685,9 @@ fn hunks_since(
         };
         (reviewed, origin.group)
     };
-    ae_history::text_hunks(old_text, new_text)
-        .into_iter()
-        .map(of_hunk)
-        .collect()
+    let hunks = ae_history::text_hunks(old_text, new_text);
+    let places = ae_history::hunk_places(old_text, new_text, &hunks);
+    hunks.into_iter().zip(places).map(of_hunk).collect()
 }
 
 /// Reorders one file's hunks so each journal group's hunks are
