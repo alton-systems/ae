@@ -43,7 +43,8 @@ pub const RESERVED_STATE_COLORS: [Rgb; 5] = [
 /// dotted key would be a nested TOML table.
 ///
 /// `ui.list*`, `ui.cursor` and `ui.backdrop` are the floating box the
-/// lists open in (crates/zigen/SPEC.md §5.15). [`STATE_SCOPES`] show a
+/// lists open in (crates/zigen/SPEC.md §5.15): its bar on top is
+/// `ui.list.bar`, the lines around it `ui.list.frame`. [`STATE_SCOPES`] show a
 /// state, so they are where the reserved colours belong. `ui.author.*`
 /// say who wrote something, and `ui.modeline*` are the line under each
 /// window (docs/fossa.md). `ui.label` is a hint's words, and whatever
@@ -72,6 +73,8 @@ const SCOPE_KEYS: &[&str] = &[
     "ui.backdrop",
     "ui.list",
     "ui.list.border",
+    "ui.list.frame",
+    "ui.list.bar",
     "ui.list.title",
     "ui.list.dim",
     "ui.list.key",
@@ -191,8 +194,7 @@ bg = "#192A38"
 fg = "#0A0F14"
 bg = "#2DD4BF"
 
-# accent: the prompt's », the selected row's ▌ and the letters that
-# match the filter
+# accent: the filter's ›, the letters that match it and the "=" line's >
 ["ui.cursor"]
 fg = "#2DD4BF"
 bold = true
@@ -222,6 +224,16 @@ bg = "#0F1419"
 # line
 ["ui.list.border"]
 fg = "#26323C"
+
+# accent: the open list has the focus
+["ui.list.frame"]
+fg = "#2DD4BF"
+
+# bg on accent
+["ui.list.bar"]
+fg = "#0A0F14"
+bg = "#2DD4BF"
+bold = true
 
 # fg
 ["ui.list.title"]

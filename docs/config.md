@@ -507,7 +507,7 @@ means is in [fossa.md](fossa.md).
 | `"ui.selection"` | `bg = "#23384A"` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
 | `"ui.selection.secondary"` | `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
 | `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
-| `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the prompt's `»`, the selected row's `▌`, the letters the filter matched. In the echo line, the `>` and a pending prefix; in the modeline, the `+` |
+| `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the filter's `›`, the letters it matched, the `>` of the `=` line. In the echo line, the `>` and a pending prefix; in the modeline, the `+` |
 | `"ui.cursor.line"` | `fg = "#26323C"` | The background of the cursor's line. `fg` is drawn faint; a `bg` is drawn as it is, and `fg = "none"` turns it off |
 | `"ui.margin"` | `fg = "#71808B"` | The line numbers, an external change's `┆`, and the time in the line's label |
 | `"ui.margin.current"` | `fg = "#D6E4EA"`, `bold` | The number of the cursor's line |
@@ -520,9 +520,11 @@ means is in [fossa.md](fossa.md).
 | `"ui.modeline.error"` | `fg = "#0A0F14"`, `bg = "#EF4444"` | The block of an agent that stopped on an error |
 | `"ui.backdrop"` | `fg = "#26323C"` | The text behind an open list (its characters stay, in this style alone) |
 | `"ui.list"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The box of the lists, the notifications and the floating windows: its text and its background |
-| `"ui.list.border"` | `fg = "#26323C"` | The box's lines, a preview's rules, the filter's placeholder |
-| `"ui.list.title"` | `fg = "#D6E4EA"`, `bold` | The list's name in the top border |
-| `"ui.list.dim"` | `fg = "#71808B"` | The count, a command's area, a checkpoint's time, what each key does |
+| `"ui.list.bar"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"`, `bold` | An open list's top row: its name and its count |
+| `"ui.list.frame"` | `fg = "#2DD4BF"` | The lines around an open list |
+| `"ui.list.border"` | `fg = "#26323C"` | The lines inside a list, and those around the other boxes: the review's, the notifications, the floating windows |
+| `"ui.list.title"` | `fg = "#D6E4EA"`, `bold` | The name on the other boxes |
+| `"ui.list.dim"` | `fg = "#71808B"` | A command's area, a section's title, a checkpoint's time, a file's folder, the empty filter |
 | `"ui.list.key"` | `fg = "#D6E4EA"`, `bold` | Keys: a command's on the right, the list's own on its last line, those of the hints in the echo area |
 | `"ui.list.selected"` | `fg = "#0A0F14"`, `bg = "#F5C26B"` | The selected row |
 | `"ui.state.ai"` | `fg = "#D49A4A"` | A state of the AI's: an agent at work in the modeline, one that waits for you in the echo line. Who wrote something is `ui.author.agent` |

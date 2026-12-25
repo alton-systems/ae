@@ -118,6 +118,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_list_draws_is_readable() {
+        for (name, block) in [("selected", SELECTED), ("accent", ACCENT)] {
+            let ratio = contrast(BG, block);
+            assert!(ratio >= 4.5, "the ink on {name}: {ratio:.2}");
+        }
+        for (name, colour) in [("accent", ACCENT), ("dim", DIM), ("muted", MUTED)] {
+            let ratio = contrast(colour, PANEL);
+            assert!(ratio >= 4.5, "{name} on panel: {ratio:.2}");
+        }
+        // Why a rule's words are in dim, on a line in `line`.
+        assert!(contrast(LINE, PANEL) < 4.5);
+    }
+
+    #[test]
     fn an_agent_and_an_error_differ_in_lightness() {
         let ratio = contrast(AGENT, ERROR);
         assert!(ratio >= 1.4, "{ratio:.2}");

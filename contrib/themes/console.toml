@@ -86,6 +86,16 @@ bg = "none"
 ["ui.list.border"]
 fg = "#5D6672"
 
+["ui.list.frame"]
+fg = "#5D6672"
+
+# Reversed, like the selected row: ae draws a list so with this theme
+# (docs/fossa.md, "The lists").
+["ui.list.bar"]
+fg = "none"
+bg = "none"
+bold = true
+
 ["ui.list.title"]
 fg = "#E6E8EB"
 bold = true
