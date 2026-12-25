@@ -97,7 +97,10 @@ pub fn load(
                 // A file that isn't TOML fails both ways, with the one
                 // error.
                 let not_toml = |error: &ConfigError| {
-                    matches!(*error.kind, ConfigErrorKind::InvalidToml { .. })
+                    matches!(
+                        *error.kind,
+                        ConfigErrorKind::InvalidToml { .. } | ConfigErrorKind::MissingValue
+                    )
                 };
                 errors.extend(rule_errors.into_iter().filter(|error| !not_toml(error)));
                 errors.sort_by_key(|error| (error.line, error.column));

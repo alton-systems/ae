@@ -13,6 +13,7 @@
 //! parametrizam o quê. A régua de linha já aparece sempre;
 //! `line_numbers` só deixa desligar.
 
+use crate::config::AutoSwitch;
 use crate::error::OptionProblem;
 use crate::value::OptionValue;
 use toml_edit::Item;
@@ -24,7 +25,108 @@ pub(crate) struct OptionSpec {
     pub name: &'static str,
     pub default: OptionValue,
     pub project_allowed: bool,
-    pub parse: fn(&Item) -> Result<OptionValue, OptionProblem>,
+    pub group: OptionGroup,
+    pub kind: OptionKind,
+}
+
+/// Where an option goes in the config screen (docs/config.md, "The
+/// config screen"), which shows the groups in the table's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionGroup {
+    Editor,
+    Screen,
+    Agents,
+    Keyboard,
+}
+
+/// What an option takes: what is checked when it is read, and how the
+/// config screen changes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OptionKind {
+    Switch,
+    Choice(Choice),
+    /// A whole number, both ends included.
+    Number {
+        min: i64,
+        max: i64,
+        unit: Unit,
+    },
+    List,
+}
+
+/// One of a few names.
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub values: Vec<&'static str>,
+    unknown: fn(String) -> OptionProblem,
+}
+
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values
+    }
+}
+
+impl Eq for Choice {}
+
+/// What a number counts, for showing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    None,
+    Seconds,
+    Percent,
+}
+
+fn number(min: i64, max: i64, unit: Unit) -> OptionKind {
+    OptionKind::Number { min, max, unit }
+}
+
+fn choice(values: Vec<&'static str>, unknown: fn(String) -> OptionProblem) -> OptionKind {
+    OptionKind::Choice(Choice { values, unknown })
+}
+
+impl OptionKind {
+    /// Whether an option of this kind can be `value`.
+    pub fn check(&self, value: &OptionValue) -> Result<(), OptionProblem> {
+        match (self, value) {
+            (OptionKind::Switch, OptionValue::Bool(_)) => Ok(()),
+            (OptionKind::Switch, _) => Err(OptionProblem::ExpectedBool),
+            (OptionKind::List, OptionValue::List(_)) => Ok(()),
+            (OptionKind::List, _) => Err(OptionProblem::ExpectedStringList),
+            (OptionKind::Number { min, max, .. }, OptionValue::Int(value)) => {
+                let (value, min, max) = (*value, *min, *max);
+                if (min..=max).contains(&value) {
+                    Ok(())
+                } else {
+                    Err(OptionProblem::IntOutOfRange { value, min, max })
+                }
+            }
+            (OptionKind::Number { .. }, _) => Err(OptionProblem::ExpectedInt),
+            (OptionKind::Choice(choice), OptionValue::Str(value)) => {
+                if choice.values.contains(&value.as_str()) {
+                    Ok(())
+                } else {
+                    Err((choice.unknown)(value.clone()))
+                }
+            }
+            (OptionKind::Choice(_), _) => Err(OptionProblem::ExpectedString),
+        }
+    }
+}
+
+impl OptionSpec {
+    /// The value of a TOML item, checked.
+    pub(crate) fn parse(&self, item: &Item) -> Result<OptionValue, OptionProblem> {
+        let wrong_type = match &self.kind {
+            OptionKind::Switch => OptionProblem::ExpectedBool,
+            OptionKind::Number { .. } => OptionProblem::ExpectedInt,
+            OptionKind::Choice(_) => OptionProblem::ExpectedString,
+            OptionKind::List => OptionProblem::ExpectedStringList,
+        };
+        let value = OptionValue::of(item).ok_or(wrong_type)?;
+        self.kind.check(&value)?;
+        Ok(value)
+    }
 }
 
 /// A tabela única — uma função, não uma `const`, porque o valor
@@ -36,37 +138,18 @@ pub(crate) struct OptionSpec {
 pub(crate) fn options() -> Vec<OptionSpec> {
     vec![
         OptionSpec {
-            name: "keyboard_layout",
-            default: OptionValue::Str("qwerty".to_string()),
-            project_allowed: false,
-            parse: parse_keyboard_layout,
-        },
-        OptionSpec {
             name: "tab_width",
             default: OptionValue::Int(4),
             project_allowed: true,
-            parse: parse_tab_width,
+            group: OptionGroup::Editor,
+            kind: number(1, 16, Unit::None),
         },
         OptionSpec {
             name: "indent_with_spaces",
             default: OptionValue::Bool(false),
             project_allowed: true,
-            parse: parse_bool,
-        },
-        OptionSpec {
-            name: "line_numbers",
-            default: OptionValue::Bool(true),
-            project_allowed: false,
-            parse: parse_bool,
-        },
-        // Destaque de sintaxe (docs/decisions/0010-destaque-de-sintaxe.md)
-        // — sobre quem está editando, não sobre o projeto, mesma razão de
-        // `line_numbers`: por isso `project_allowed: false`.
-        OptionSpec {
-            name: "syntax",
-            default: OptionValue::Bool(true),
-            project_allowed: false,
-            parse: parse_bool,
+            group: OptionGroup::Editor,
+            kind: OptionKind::Switch,
         },
         // Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md)
         // — mesma razão de `syntax`/`line_numbers`: como o texto aparece
@@ -75,19 +158,27 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             name: "wrap",
             default: OptionValue::Str("auto".to_string()),
             project_allowed: false,
-            parse: parse_auto_switch,
+            group: OptionGroup::Editor,
+            kind: choice(AutoSwitch::NAMES.to_vec(), |value| {
+                OptionProblem::UnknownWrapValue { value }
+            }),
         },
-        // Qual catálogo de interface usar (docs/decisions/0016-i18n.md)
-        // — sobre quem está editando, não sobre o projeto, mesma razão
-        // de `wrap`/`syntax`. Vazio por padrão: "nenhuma escolha
-        // explícita", pra que `ae_translations::resolve_language` ainda tente
-        // o locale do sistema antes de cair pro inglês (`Config::
-        // language` documenta isso).
         OptionSpec {
-            name: "language",
-            default: OptionValue::Str(String::new()),
+            name: "line_numbers",
+            default: OptionValue::Bool(true),
             project_allowed: false,
-            parse: parse_language,
+            group: OptionGroup::Editor,
+            kind: OptionKind::Switch,
+        },
+        // Destaque de sintaxe (docs/decisions/0010-destaque-de-sintaxe.md)
+        // — sobre quem está editando, não sobre o projeto, mesma razão de
+        // `line_numbers`: por isso `project_allowed: false`.
+        OptionSpec {
+            name: "syntax",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            group: OptionGroup::Editor,
+            kind: OptionKind::Switch,
         },
         // Dim inactive windows' text/syntax/gutter so the active one
         // is obvious with several on screen (docs/decisions/0015-
@@ -99,45 +190,8 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             name: "dim_inactive_windows",
             default: OptionValue::Bool(true),
             project_allowed: false,
-            parse: parse_bool,
-        },
-        // The start screen drawn over the empty buffer when ae opens
-        // with no file (docs/keys.md, "Start screen") — about whoever
-        // is using the editor, not the project.
-        OptionSpec {
-            name: "start_screen",
-            default: OptionValue::Bool(true),
-            project_allowed: false,
-            parse: parse_bool,
-        },
-        // *scratch* from startup, as in Emacs — about whoever is using
-        // the editor, not the project.
-        OptionSpec {
-            name: "scratch_at_start",
-            default: OptionValue::Bool(true),
-            project_allowed: false,
-            parse: parse_bool,
-        },
-        // Notifications (docs/decisions/
-        // 0026-placement-notifications-scratchpad.md §3) — about
-        // whoever is using the editor, not the project.
-        OptionSpec {
-            name: "notification_seconds",
-            default: OptionValue::Int(5),
-            project_allowed: false,
-            parse: parse_notification_seconds,
-        },
-        OptionSpec {
-            name: "notification_allow",
-            default: OptionValue::List(Vec::new()),
-            project_allowed: false,
-            parse: parse_string_list,
-        },
-        OptionSpec {
-            name: "desktop_notifications",
-            default: OptionValue::Str("auto".to_string()),
-            project_allowed: false,
-            parse: parse_auto_switch,
+            group: OptionGroup::Screen,
+            kind: OptionKind::Switch,
         },
         // How the line under each window is drawn (docs/fossa.md, "The
         // modeline") — about the terminal and whoever is looking at it,
@@ -146,21 +200,36 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             name: "modeline_arrow",
             default: OptionValue::Str("auto".to_string()),
             project_allowed: false,
-            parse: parse_auto_switch,
+            group: OptionGroup::Screen,
+            kind: choice(AutoSwitch::NAMES.to_vec(), |value| {
+                OptionProblem::UnknownWrapValue { value }
+            }),
         },
         OptionSpec {
             name: "spinner",
             default: OptionValue::Bool(true),
             project_allowed: false,
-            parse: parse_bool,
+            group: OptionGroup::Screen,
+            kind: OptionKind::Switch,
         },
-        // Whether the history keeps what you ask of an agent
-        // (docs/observacao.md) — yours to say, not a project's.
+        // The start screen drawn over the empty buffer when ae opens
+        // with no file (docs/keys.md, "Start screen") — about whoever
+        // is using the editor, not the project.
         OptionSpec {
-            name: "record_prompts",
+            name: "start_screen",
             default: OptionValue::Bool(true),
             project_allowed: false,
-            parse: parse_bool,
+            group: OptionGroup::Screen,
+            kind: OptionKind::Switch,
+        },
+        // *scratch* from startup, as in Emacs — about whoever is using
+        // the editor, not the project.
+        OptionSpec {
+            name: "scratch_at_start",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            group: OptionGroup::Screen,
+            kind: OptionKind::Switch,
         },
         // The size of a floating window, in percent of the windows'
         // area (docs/decisions/
@@ -170,13 +239,74 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             name: "scratchpad_width",
             default: OptionValue::Int(60),
             project_allowed: false,
-            parse: parse_floating_size,
+            group: OptionGroup::Screen,
+            kind: number(20, 100, Unit::Percent),
         },
         OptionSpec {
             name: "scratchpad_height",
             default: OptionValue::Int(60),
             project_allowed: false,
-            parse: parse_floating_size,
+            group: OptionGroup::Screen,
+            kind: number(20, 100, Unit::Percent),
+        },
+        // Whether the history keeps what you ask of an agent
+        // (docs/observacao.md) — yours to say, not a project's.
+        OptionSpec {
+            name: "record_prompts",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            group: OptionGroup::Agents,
+            kind: OptionKind::Switch,
+        },
+        OptionSpec {
+            name: "desktop_notifications",
+            default: OptionValue::Str("auto".to_string()),
+            project_allowed: false,
+            group: OptionGroup::Agents,
+            kind: choice(AutoSwitch::NAMES.to_vec(), |value| {
+                OptionProblem::UnknownWrapValue { value }
+            }),
+        },
+        // Notifications (docs/decisions/
+        // 0026-placement-notifications-scratchpad.md §3) — about
+        // whoever is using the editor, not the project.
+        OptionSpec {
+            name: "notification_seconds",
+            default: OptionValue::Int(5),
+            project_allowed: false,
+            group: OptionGroup::Agents,
+            kind: number(1, 60, Unit::Seconds),
+        },
+        OptionSpec {
+            name: "notification_allow",
+            default: OptionValue::List(Vec::new()),
+            project_allowed: false,
+            group: OptionGroup::Agents,
+            kind: OptionKind::List,
+        },
+        OptionSpec {
+            name: "keyboard_layout",
+            default: OptionValue::Str("qwerty".to_string()),
+            project_allowed: false,
+            group: OptionGroup::Keyboard,
+            kind: choice(ae_keys::Layout::names(), |value| {
+                OptionProblem::UnknownKeyboardLayout { value }
+            }),
+        },
+        // Qual catálogo de interface usar (docs/decisions/0016-i18n.md)
+        // — sobre quem está editando, não sobre o projeto, mesma razão
+        // de `wrap`/`syntax`. Vazio por padrão: "nenhuma escolha
+        // explícita", pra que `ae_translations::resolve_language` ainda tente
+        // o locale do sistema antes de cair pro inglês (`Config::
+        // language` documenta isso).
+        OptionSpec {
+            name: "language",
+            default: OptionValue::Str(String::new()),
+            project_allowed: false,
+            group: OptionGroup::Keyboard,
+            kind: choice(ae_translations::supported_languages(), |value| {
+                OptionProblem::UnknownLanguage { value }
+            }),
         },
     ]
 }
@@ -189,70 +319,38 @@ pub(crate) fn find(name: &str) -> Option<OptionSpec> {
     options().into_iter().find(|spec| spec.name == name)
 }
 
-fn parse_bool(item: &Item) -> Result<OptionValue, OptionProblem> {
-    item.as_bool()
-        .map(OptionValue::Bool)
-        .ok_or(OptionProblem::ExpectedBool)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn parse_string_list(item: &Item) -> Result<OptionValue, OptionProblem> {
-    let strings = item.as_array().and_then(|array| {
-        array
-            .iter()
-            .map(|value| value.as_str().map(str::to_string))
-            .collect::<Option<Vec<String>>>()
-    });
-    strings
-        .map(OptionValue::List)
-        .ok_or(OptionProblem::ExpectedStringList)
-}
-
-fn parse_int(item: &Item, min: i64, max: i64) -> Result<OptionValue, OptionProblem> {
-    let value = item.as_integer().ok_or(OptionProblem::ExpectedInt)?;
-    if !(min..=max).contains(&value) {
-        return Err(OptionProblem::IntOutOfRange { value, min, max });
+    #[test]
+    fn each_default_is_a_value_its_option_takes() {
+        for option in options() {
+            // "" is no choice at all (`Config::language`).
+            if option.name != "language" {
+                let checked = option.kind.check(&option.default);
+                assert!(checked.is_ok(), "{}: {checked:?}", option.name);
+            }
+        }
     }
-    Ok(OptionValue::Int(value))
-}
 
-fn parse_tab_width(item: &Item) -> Result<OptionValue, OptionProblem> {
-    parse_int(item, 1, 16)
-}
-
-fn parse_notification_seconds(item: &Item) -> Result<OptionValue, OptionProblem> {
-    parse_int(item, 1, 60)
-}
-
-fn parse_floating_size(item: &Item) -> Result<OptionValue, OptionProblem> {
-    parse_int(item, 20, 100)
-}
-
-fn parse_keyboard_layout(item: &Item) -> Result<OptionValue, OptionProblem> {
-    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
-    if ae_keys::Layout::from_name(value).is_none() {
-        return Err(OptionProblem::UnknownKeyboardLayout {
-            value: value.to_string(),
-        });
+    #[test]
+    fn the_options_of_a_group_are_together() {
+        let mut groups: Vec<OptionGroup> = options().iter().map(|option| option.group).collect();
+        groups.dedup();
+        let once = groups.len();
+        groups.sort_by_key(|group| *group as usize);
+        groups.dedup();
+        assert_eq!(groups.len(), once);
     }
-    Ok(OptionValue::Str(value.to_string()))
-}
 
-fn parse_auto_switch(item: &Item) -> Result<OptionValue, OptionProblem> {
-    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
-    if crate::config::AutoSwitch::from_name(value).is_none() {
-        return Err(OptionProblem::UnknownWrapValue {
-            value: value.to_string(),
-        });
+    #[test]
+    fn every_name_a_choice_offers_is_one_the_config_knows() {
+        for name in ae_keys::Layout::names() {
+            assert!(ae_keys::Layout::from_name(name).is_some());
+        }
+        for name in AutoSwitch::NAMES {
+            assert!(AutoSwitch::from_name(name).is_some());
+        }
     }
-    Ok(OptionValue::Str(value.to_string()))
-}
-
-fn parse_language(item: &Item) -> Result<OptionValue, OptionProblem> {
-    let value = item.as_str().ok_or(OptionProblem::ExpectedString)?;
-    if !ae_translations::supported_languages().contains(&value) {
-        return Err(OptionProblem::UnknownLanguage {
-            value: value.to_string(),
-        });
-    }
-    Ok(OptionValue::Str(value.to_string()))
 }

@@ -128,6 +128,7 @@ command-desc-dismiss-notifications = dispensar notificações
 command-desc-do-not-disturb = não perturbe
 command-desc-sponsor = como apoiar o ae
 command-desc-intro = mostrar a tela inicial
+command-desc-config = mudar as opções do config.toml
 command-desc-review = revisão
 command-desc-review-accept = aceitar o trecho
 command-desc-review-reject = rejeitar o trecho
@@ -226,6 +227,7 @@ keymap-error-prefix-loop = o prefixo { $name } abre a si mesmo
 # ae_config::ConfigErrorKind — same keys as en.ftl's own block; see
 # that file's comment for what they're for.
 config-error-invalid-toml = TOML inválido: { $details }
+config-error-missing-value = esperava um valor depois de =
 config-error-unknown-key = chave desconhecida: { $key }
 config-error-project-only-option = a opção { $key } só vale na configuração do usuário, não no projeto
 config-error-read-failed = não foi possível ler: { $details }
@@ -957,3 +959,65 @@ agent-error-server-error = erro no servidor
 agent-error-max-output-tokens = limite de saída atingido
 agent-error-cloud-credential-error = erro na credencial da nuvem
 agent-error-unknown = erro desconhecido
+
+# A tela de config, >config — mesmas chaves do bloco de en.ftl.
+config-group-editor = editor
+config-group-screen = tela
+config-group-agents = agentes e avisos
+config-group-keyboard = teclado
+config-label-tab-width = largura do tab
+config-label-indent-with-spaces = espaços no lugar do tab
+config-label-wrap = quebra de linha
+config-label-line-numbers = números de linha
+config-label-syntax = cores da sintaxe
+config-label-dim-inactive-windows = apagar janelas inativas
+config-label-modeline-arrow = seta na modeline
+config-label-spinner = spinner do agente
+config-label-start-screen = tela inicial ao abrir
+config-label-scratch-at-start = *scratch* ao abrir
+config-label-scratchpad-width = largura do scratchpad
+config-label-scratchpad-height = altura do scratchpad
+config-label-record-prompts = guardar os pedidos
+config-label-desktop-notifications = avisos no desktop
+config-label-notification-seconds = tempo do aviso
+config-label-notification-allow = passam no não perturbe
+config-label-keyboard-layout = layout do teclado
+config-label-language = idioma
+config-about-keyboard-layout-qwerty = como as teclas estão impressas
+config-about-keyboard-layout-qwerty-abnt = atalhos pela posição no ABNT2
+config-about-wrap-auto = em Markdown e arquivos de texto
+config-about-wrap-on = em todo arquivo
+config-about-wrap-off = em nenhum
+config-about-desktop-notifications-auto = no Kitty
+config-about-desktop-notifications-on = em todo terminal
+config-about-desktop-notifications-off = nunca
+config-about-modeline-arrow-auto = no Kitty
+config-about-modeline-arrow-on = a fonte precisa ter
+config-about-modeline-arrow-off = blocos retos
+config-about-language-en = English
+config-about-language-pt-br = português do Brasil
+config-value-yes = sim
+config-value-no = não
+config-value-none = ninguém
+config-value-system = o do sistema
+config-current-value = atual
+config-from-you = seu :{ $line }
+config-from-project = projeto :{ $line }
+config-problem-note = o ae segue com a última config que funcionou; nada é gravado até corrigir
+config-no-file = Não há config.toml onde gravar: o ae está sem configuração.
+config-file-has-changes = { $file } tem alterações não salvas: salve ou recarregue primeiro.
+config-undo-file-changed = config.toml foi editado depois; desfaça por lá.
+config-undone = de volta a { $name } = { $value }
+config-by-screen-now = pela tela · agora
+config-by-screen = pela tela · { $ago }
+config-project-file = deste projeto
+config-project-wins = { $count ->
+    [one] o projeto vence nesta
+    [2] o projeto vence nestas duas
+   *[other] o projeto vence nestas { $count }
+}
+echo-open-line = abre a linha { $line }
+echo-open-file = abre o arquivo
+list-key-choose = escolher
+list-key-write = gravar
+list-key-mark = marcar
