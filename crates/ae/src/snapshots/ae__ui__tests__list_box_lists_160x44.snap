@@ -19,17 +19,17 @@ expression: "render_to_string(&mut app, width, height)"
 15 line 15 of the text behind the box, which stays there                        │15 line 15 of the text behind the box, which stays there                       
 16 line 16 of the text behind th▐ lists · 6                                                                                    ▌ays there                       
 17 line 17 of the text behind th│ ›   type to filter                                                                           │ays there                       
-18 line 18 of the text behind th│──────────────────────────────────────────────────────────────────────────────────────────────│ays there                       
+18 line 18 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
 19 line 19 of the text behind th│ windows                                                                                  * # │ays there                       
 20 line 20 of the text behind th│ messages                                                                                 * > │ays there                       
 21 line 21 of the text behind th│ checkpoints                                                                              * @ │ays there                       
 22 line 22 of the text behind th│ commands                                                                             * space │ays there                       
 23 line 23 of the text behind th│ buffers                                                                                  * b │ays there                       
 24 line 24 of the text behind th│ review                                                                                   * h │ays there                       
-25 line 25 of the text behind th│──────────────────────────────────────────────────────────────────────────────────────────────│ays there                       
+25 line 25 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
 26 line 26 of the text behind th│ enter open · ↑↓ move · tab name                                                    esc close │ays there                       
 27 line 27 of the text behind th│ = >list-windows                                                                              │ays there                       
-28 line 28 of the text behind th╰──────────────────────────────────────────────────────────────────────────────────────────────╯ays there                       
+28 line 28 of the text behind th└──────────────────────────────────────────────────────────────────────────────────────────────┘ays there                       
 29 line 29 of the text behind the box, which stays there                        │29 line 29 of the text behind the box, which stays there                       
 30 line 30 of the text behind the box, which stays there                        │30 line 30 of the text behind the box, which stays there                       
 31 line 31 of the text behind the box, which stays there                        │31 line 31 of the text behind the box, which stays there                       

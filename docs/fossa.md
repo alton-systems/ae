@@ -245,6 +245,12 @@ The lines at the sides and under it are in `accent`, because it has the
 focus; the ones inside are in `line`. The box keeps its height while you
 filter.
 
+**A list's frame is square**, as its title bar is: `└` and `┘` at the
+bottom, and the lines across join the sides, `├───┤`. The joints are part
+of the sides, in `accent`. The line beside a preview joins the ones across
+with `┬` and `┴`, in `line`. The other boxes (the scratchpad, the
+notifications, the review's) keep their round corners.
+
 **A row** has what the item is, then at the right its area in `dim`, or in
 its author's colour, and its key in bold `fg`. A section's title is `dim`.
 The letters the filter matched are in `accent`, bold. On the selected row
