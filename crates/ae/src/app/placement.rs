@@ -101,8 +101,12 @@ impl App {
     /// built-in ones.
     fn window_rule_for(&self, index: usize) -> Option<WindowRule> {
         let buffer = &self.buffers[index];
-        let name = self.display_name(buffer);
-        let kind = buffer.kind.unwrap_or(BufferKind::Package);
+        let (name, kind) = if self.is_config_file(index) {
+            ("config.toml".to_string(), BufferKind::File)
+        } else {
+            let kind = buffer.kind.unwrap_or(BufferKind::Package);
+            (self.display_name(buffer), kind)
+        };
         let suggested = self
             .official_packages
             .iter()
@@ -191,7 +195,7 @@ impl App {
         window
     }
 
-    fn is_review_window(&self, window: WindowId) -> bool {
+    pub(super) fn is_review_window(&self, window: WindowId) -> bool {
         self.review
             .as_ref()
             .is_some_and(|session| session.window_id == window)

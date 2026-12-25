@@ -653,7 +653,7 @@ impl App {
 }
 
 /// How long before `now` `when` was, in its biggest whole unit.
-fn ago(catalog: &ae_translations::Catalog, when: u64, now: u64) -> String {
+pub(super) fn ago(catalog: &ae_translations::Catalog, when: u64, now: u64) -> String {
     let minutes = now.saturating_sub(when) / 60;
     match minutes {
         0 => tr!(catalog, "ago-now"),

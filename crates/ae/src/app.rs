@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::list::Tone;
-use ae_config::BufferKind;
+use ae_config::{BufferKind, ConfigError};
 use ae_history::clock;
 use ae_history::{
     Author, CheckpointManifest, FileChange, Journal, JournalEntry, ProjectId, format_timestamp,
@@ -26,6 +26,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 mod agents;
 mod authorship;
+mod config_screen;
 #[cfg(test)]
 mod fuzz;
 mod notify;
@@ -36,6 +37,9 @@ mod scratchpad;
 
 pub use agents::AgentState;
 pub use authorship::ToReview;
+pub(crate) use config_screen::{
+    CONFIG_SCREEN, ConfigLine, ConfigPicker, ConfigScreen, LineNote, ProjectFile,
+};
 pub use review_screen::{DiffSign, ReviewCursor, ReviewRow, ReviewScreen, ReviewedHunk, RowState};
 
 use crate::command_line::{
@@ -289,7 +293,25 @@ const ANSWER_LINES: usize = 3;
 /// Where `>(` puts a result too long for the echo area.
 pub(crate) const ASHILLA: &str = "ashilla";
 
+/// Something the modeline and the echo line say that a buffer may
+/// already show (docs/fossa.md, "What is said once").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Segment {
+    /// How many hunks wait for review, and the key that opens them.
+    ToReview,
+    /// That a config file has an error.
+    ConfigProblem,
+}
+
 impl Buffer {
+    fn already_shows(&self) -> &'static [Segment] {
+        match self.special.as_deref() {
+            Some(INTRO | REVIEW) => &[Segment::ToReview],
+            Some(CONFIG_SCREEN) => &[Segment::ConfigProblem],
+            _ => &[],
+        }
+    }
+
     /// Where a window that starts to show it puts the cursor: the last
     /// one's, inside the text as it is now, which may have got shorter
     /// since.
@@ -774,6 +796,11 @@ pub struct App {
     /// line where its expression ends (`⇒ value`), until the buffer is
     /// edited: it holds the buffer's revision when it was evaluated.
     evaluated: Option<EvaluatedNote>,
+    /// Every option, with what each config file last said that was right.
+    pub(crate) config_options: Vec<ae_config::ConfigOption>,
+    /// `*config*`, while its buffer is open.
+    pub(crate) config_screen: Option<ConfigScreen>,
+    pub(crate) config_picker: Option<ConfigPicker>,
     /// What the margin is worked out from.
     authorship: authorship::Authorship,
     /// The packages ae ships, by their manifests: loaded on first use.
@@ -997,7 +1024,7 @@ pub struct App {
     /// leaf_rects`) and find the one adjacent to the active window in
     /// a direction; same reasoning as `last_viewport`, just for the
     /// whole tree instead of one window's content area.
-    last_window_area: ratatui::layout::Rect,
+    pub(crate) last_window_area: ratatui::layout::Rect,
     /// The start screen's live line (docs/keys.md §5.13), computed by
     /// `show_start_screen` whenever `*intro*` is created or switched
     /// to, and refreshed on the idle tick while `*intro*` is open.
@@ -1094,6 +1121,9 @@ impl App {
             ashilla: crate::ashilla_host::Session::default(),
             init_looked_for: false,
             evaluated: None,
+            config_options: ae_config::config_options("", "").unwrap_or_default(),
+            config_screen: None,
+            config_picker: None,
             authorship: authorship::Authorship::default(),
             official_packages: crate::packages::official(),
         }
@@ -1112,10 +1142,14 @@ impl App {
     ) {
         self.config = config;
         self.configure_notices();
-        self.config_paths = Some(ConfigPaths {
+        let paths = ConfigPaths {
             user_dir,
             project_root,
-        });
+        };
+        if let Some(options) = config_screen::read_options(&paths) {
+            self.config_options = options;
+        }
+        self.config_paths = Some(paths);
     }
 
     pub fn config(&self) -> &ae_config::Config {
@@ -1187,64 +1221,78 @@ impl App {
                 ),
             });
         }
-        let is_config_file = [
-            paths.user_dir.as_ref().map(|dir| dir.join("config.toml")),
-            paths.user_dir.as_ref().map(|dir| dir.join("keymap.toml")),
-            paths.user_dir.as_ref().map(|dir| dir.join("theme.toml")),
-            paths
-                .project_root
-                .as_ref()
-                .map(|root| ae_config::project_config_path(root)),
-        ]
-        .into_iter()
-        .flatten()
-        .filter_map(|config_path| std::fs::canonicalize(&config_path).ok())
-        .any(|config_path| config_path == saved_canonical);
+        let is_config_file = paths
+            .files()
+            .into_iter()
+            .filter_map(|config_path| std::fs::canonicalize(&config_path).ok())
+            .any(|config_path| config_path == saved_canonical);
         if !is_config_file {
             return None;
         }
 
-        match ae_config::load(
-            paths.user_dir.as_deref(),
-            paths.project_root.as_deref(),
-            self.key_system.keymap_source(),
-        ) {
-            Ok(loaded) => {
-                self.config = loaded.config;
-                self.notices.withdraw(notify::CONFIG);
-                self.configure_notices();
-                self.theme = loaded.theme;
-                if let Some(keymap) = loaded.keymap {
-                    self.modal.set_keymap(keymap);
-                }
-                // `keyboard_layout` precisa do mesmo tratamento que
-                // na abertura (`AE_KEYBOARD_LAYOUT` continua
-                // vencendo, ADR 0007, Parte 2).
-                self.modal
-                    .set_layout(crate::keyboard_layout(self.config.keyboard_layout));
-                let message = if loaded.warnings.is_empty() {
-                    tr!(self.catalog, "config-saved-and-reloaded")
-                } else {
-                    tr!(
-                        self.catalog,
-                        "config-saved-and-reloaded-with-warnings",
-                        "warnings" => crate::config_render::render_config_errors(
-                            &self.catalog,
-                            &loaded.warnings
-                        )
-                    )
-                };
-                Some((Said::Done, message))
+        Some(match self.reload_config() {
+            Ok(warnings) if warnings.is_empty() => {
+                (Said::Done, tr!(self.catalog, "config-saved-and-reloaded"))
             }
-            Err(errors) => Some((
+            Ok(warnings) => (
+                Said::Done,
+                tr!(
+                    self.catalog,
+                    "config-saved-and-reloaded-with-warnings",
+                    "warnings" => crate::config_render::render_config_errors(&self.catalog, &warnings)
+                ),
+            ),
+            Err(errors) => (
                 Said::Error,
                 tr!(
                     self.catalog,
                     "config-saved-not-reloaded",
                     "errors" => crate::config_render::render_config_errors(&self.catalog, &errors)
                 ),
-            )),
+            ),
+        })
+    }
+
+    /// Reads the config files again: all of what they say, or nothing,
+    /// and then the errors (ADR 0007 §3). With no error, the warnings.
+    /// `*config*` follows either way.
+    fn reload_config(&mut self) -> Result<Vec<ConfigError>, Vec<ConfigError>> {
+        let Some(paths) = self.config_paths.clone() else {
+            return Ok(Vec::new());
+        };
+        let loaded = ae_config::load(
+            paths.user_dir.as_deref(),
+            paths.project_root.as_deref(),
+            self.key_system.keymap_source(),
+        );
+        let loaded = match loaded {
+            Ok(loaded) => loaded,
+            Err(errors) => {
+                self.follow_config(&errors, &[]);
+                return Err(errors);
+            }
+        };
+        if loaded.config.language != self.config.language {
+            let language = loaded.config.language.as_deref();
+            self.catalog = crate::load_catalog(language, paths.user_dir.as_deref()).0;
         }
+        self.config = loaded.config;
+        self.notices.withdraw(notify::CONFIG);
+        self.configure_notices();
+        self.theme = loaded.theme;
+        if let Some(keymap) = loaded.keymap {
+            self.modal.set_keymap(keymap);
+        }
+        // `keyboard_layout` precisa do mesmo tratamento que
+        // na abertura (`AE_KEYBOARD_LAYOUT` continua
+        // vencendo, ADR 0007, Parte 2).
+        self.modal
+            .set_layout(crate::keyboard_layout(self.config.keyboard_layout));
+        if let Some(options) = config_screen::read_options(&paths) {
+            self.config_options = options;
+        }
+        self.follow_config(&[], &loaded.warnings);
+        Ok(loaded.warnings)
     }
 
     /// Liga este `App` a um journal de histórico compartilhado — o
@@ -1597,7 +1645,18 @@ impl App {
     /// 0026-placement-notifications-scratchpad.md §2): a window it
     /// created goes, and focus goes back to where you came from; one it
     /// reused gives back the buffer it had, and stays.
+    ///
+    /// With the last window on `*config*` goes the one `>config` opened
+    /// for your file.
     fn close_window_by_id(&mut self, closing: crate::window::WindowId) {
+        let was_config = self.shows_config(closing);
+        self.close_one_window(closing);
+        if was_config && !self.config_is_on_screen() {
+            self.close_config_file_window();
+        }
+    }
+
+    fn close_one_window(&mut self, closing: crate::window::WindowId) {
         let from = self
             .windows
             .get(closing)
@@ -2210,6 +2269,19 @@ impl App {
         )
     }
 
+    /// How many rows the window's whole text takes, up to `most`.
+    pub(crate) fn text_height(
+        &self,
+        window_id: crate::window::WindowId,
+        width: usize,
+        most: usize,
+    ) -> usize {
+        let document = self.document_for_window(window_id);
+        let wraps = self.effective_wrap_for_window(window_id);
+        let top = crate::wrap::ScrollAnchor::default();
+        crate::wrap::forward_rows(document, wraps, width, top, most).len()
+    }
+
     /// A mensagem ativa na echo area, se houver uma — `None` depois
     /// de expirar (ver `expire_status_message_if_needed`) ou de uma
     /// tecla qualquer tê-la descartado.
@@ -2355,6 +2427,16 @@ impl App {
             return;
         }
 
+        if self.config_picker.is_some() {
+            self.handle_config_picker_key(key);
+            return;
+        }
+
+        if self.is_typing_a_number() {
+            self.handle_number_key(key);
+            return;
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             self.handle_system_key(key);
             return;
@@ -2364,6 +2446,19 @@ impl App {
             return;
         };
 
+        // In a list to read there is nothing to insert: `Enter` chooses.
+        if key.code == KeyCode::Enter
+            && key.modifiers.is_empty()
+            && self.modal.state() == ModalState::Visual
+            && !self.modal.is_pending()
+            && self.shows_config(self.active_window)
+        {
+            self.activate_option();
+            return;
+        }
+
+        let window = self.active_window;
+        let line_before = self.document().cursor_position(self.cursor()).line;
         let has_selection = self.cursors().has_selection();
         self.modal.set_multiple_cursors(self.cursors().is_multi());
         let was_insert = self.modal.state() == ModalState::Insert;
@@ -2377,6 +2472,9 @@ impl App {
             && self.active_buffer_special() == Some(INTRO)
         {
             self.start_new_text();
+        }
+        if window == self.active_window {
+            self.settle_config_cursor(line_before);
         }
         self.end_session_if_single_cursor();
     }
@@ -2513,6 +2611,7 @@ impl App {
             SystemAction::Sponsor => self.open_sponsor_page(),
             SystemAction::Scratch => self.open_scratch(),
             SystemAction::Intro => self.open_intro(),
+            SystemAction::Config => self.open_config(),
             SystemAction::Help => self.open_help(),
             SystemAction::HelpCommand => self.open_palette_for(PalettePurpose::Explain),
             SystemAction::ListLists => self.open_list_of_lists(),
@@ -2536,6 +2635,12 @@ impl App {
         );
         if !repeats_whole_buffer_confirm {
             self.whole_buffer_confirm_pending = None;
+        }
+
+        // The screen's own changes, which are in your `config.toml`.
+        if action == Action::Undo && self.shows_config(self.active_window) {
+            self.undo_option();
+            return;
         }
 
         if Self::edits_text(action) && self.refuse_read_only_edit() {
@@ -4495,6 +4600,7 @@ impl App {
             || self.pick_list.is_some()
             || self.prompt.is_some()
             || self.file_selector.is_some()
+            || self.is_typing_a_number()
     }
 
     /// Pastes `text` into the open text line, as if typed: `Alt+y` with
@@ -4643,6 +4749,13 @@ impl App {
         }
         if let Some(selector) = &mut self.file_selector {
             selector.push_str(&text);
+            return;
+        }
+        if self.is_typing_a_number() {
+            self.type_in_number(&text);
+            return;
+        }
+        if self.config_picker.is_some() {
             return;
         }
         // Pasting on *intro* starts a new text with it.
@@ -5814,6 +5927,11 @@ impl App {
         if intro.is_some() {
             self.show_start_screen();
         }
+        if removed_special.as_deref() == Some(CONFIG_SCREEN) {
+            self.close_config_file_window();
+            self.config_screen = None;
+            self.config_picker = None;
+        }
         self.notify_external_change_active();
         self.flush_history();
     }
@@ -6132,6 +6250,7 @@ impl App {
                 self.notify(notice);
             }
         }
+        self.check_config_files();
     }
 
     /// O terminal recuperou o foco (`Event::FocusGained` do
@@ -8228,6 +8347,12 @@ impl App {
         self.set_active_buffer_index(index);
     }
 
+    /// What the buffer in `window` already shows: the modeline and the
+    /// echo line leave it out there.
+    pub(crate) fn already_shown_in(&self, window: crate::window::WindowId) -> &'static [Segment] {
+        self.buffers[self.buffer_index_for(window)].already_shows()
+    }
+
     /// The special name of the active window's buffer, if any.
     fn active_buffer_special(&self) -> Option<&str> {
         self.buffers[self.active_buffer_index()].special.as_deref()
@@ -8575,6 +8700,10 @@ impl App {
     /// The name the status line shows for the buffer in `window_id`
     /// (`display_name`).
     pub fn buffer_display_name_for_window(&self, window_id: crate::window::WindowId) -> String {
+        // The screen beside it calls it that too.
+        if self.shows_config_file(window_id) {
+            return "config.toml".to_string();
+        }
         self.display_name(&self.buffers[self.buffer_index_for(window_id)])
     }
 

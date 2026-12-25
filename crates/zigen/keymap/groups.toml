@@ -93,7 +93,7 @@ name = "system"
 commands = [
     "list-commands", "open-command-line", "list-lists",
     "explain-keys", "help", "help-command",
-    "intro", "sponsor",
+    "config", "intro", "sponsor",
     "dismiss-notifications", "do-not-disturb",
     "quit",
     "evaluate-expression", "evaluate-buffer", "evaluate-selection",

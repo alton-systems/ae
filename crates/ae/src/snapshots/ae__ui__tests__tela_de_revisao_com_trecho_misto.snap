@@ -20,5 +20,5 @@ expression: rendered
                                         │                                       
                                         │                                       
                                         │                                       
- /projeto/a.txt         ● 1  2:8 │ REVIEW  *review*             ● 1  4:1 
+ /projeto/a.txt         ● 1  2:8 │ REVIEW  *review*                  4:1 
  enter accept  u reject  h k next  h l previous  g h go there          esc exit

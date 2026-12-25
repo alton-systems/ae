@@ -1412,6 +1412,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "sponsor" => SystemAction::Sponsor,
         "scratch" => SystemAction::Scratch,
         "intro" => SystemAction::Intro,
+        "config" => SystemAction::Config,
         "help" => SystemAction::Help,
         "help-command" => SystemAction::HelpCommand,
         "list-lists" => SystemAction::ListLists,

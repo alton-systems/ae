@@ -397,6 +397,7 @@ mod tests {
         // Commands without a key come last in their group, by name.
         let system = &sections[6].1;
         assert_eq!(system[system.len() - 2..], ["intro", "sponsor"]);
+        assert!(system.contains(&"config"));
         // A motion made of a unit and a direction runs on its own.
         assert!(sections[0].1.contains(&"move-word-forward"));
     }

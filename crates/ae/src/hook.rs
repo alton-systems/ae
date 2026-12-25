@@ -19,7 +19,7 @@ use serde::Deserialize;
 /// O nome do agente que os três subcomandos gravam como `Author::Ai`
 /// — só o Claude Code tem adaptador nesta etapa (ADR 0009 §5, "Outros
 /// agentes" fica para outra investigação).
-const AGENT: &str = "claude-code";
+pub(crate) const AGENT: &str = "claude-code";
 
 /// As quatro ferramentas de arquivo que o par pre/post-tool-use
 /// observa — as mesmas da ADR 0009 §5; qualquer outra `tool_name`

@@ -20,28 +20,23 @@ pub(crate) fn render_config_error(
     if let (Some(line), Some(column)) = (error.line, error.column) {
         let _ = write!(rendered, ":{line}:{column}");
     }
-    let _ = write!(
-        rendered,
-        ": {}",
-        catalog.get_args(
-            error.catalog_key(),
-            Some(&ae_translations::args_from(error.catalog_args()))
-        )
-    );
-    if let Some(suggestion) = &error.suggestion {
-        let _ = write!(
-            rendered,
-            " {}",
-            catalog.get_args(
-                "config-error-suggestion",
-                Some(&ae_translations::args_from(vec![(
-                    "name",
-                    suggestion.clone().into()
-                )]))
-            )
-        );
-    }
+    let _ = write!(rendered, ": {}", config_message(catalog, error));
     rendered
+}
+
+/// What the error is, on one line, without where it is.
+pub(crate) fn config_message(
+    catalog: &ae_translations::Catalog,
+    error: &ae_config::ConfigError,
+) -> String {
+    let args = ae_translations::args_from(error.catalog_args());
+    let mut message = catalog.get_args(error.catalog_key(), Some(&args));
+    if let Some(suggestion) = &error.suggestion {
+        let args = ae_translations::args_from(vec![("name", suggestion.clone().into())]);
+        message.push(' ');
+        message.push_str(&catalog.get_args("config-error-suggestion", Some(&args)));
+    }
+    message.trim_end().replace('\n', ", ")
 }
 
 /// [`render_config_error`], one per line — the translated equivalent

@@ -5,6 +5,7 @@ mod ashilla_host;
 mod command_effects;
 mod command_line;
 mod config_render;
+mod config_view;
 mod desktop;
 mod echo;
 mod file_selector;

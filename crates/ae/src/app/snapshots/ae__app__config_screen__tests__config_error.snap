@@ -1,0 +1,40 @@
+---
+source: crates/ae/src/app/config_screen.rs
+expression: "desk.screen(120, 36)"
+---
+✗ config.toml:6 esperava um valor depois de =                         │  1   # my ae
+  o ae segue com a última config que funcionou; nada é gravado até    │  2   keyboard_layout = "qwerty-abnt"
+  corrigir                                                            │  3   line_numbers = true
+                                                                      │  4
+editor                                                                │  5   # how long a notification stays
+ largura do tab           tab_width              = 4                  │✗ 6   notification_seconds =  esperava um valor …
+ espaços no lugar do tab  indent_with_spaces     = não                │  7
+ quebra de linha          wrap                   = auto               │
+ números de linha         line_numbers           = sim                │
+ cores da sintaxe         syntax                 = sim                │
+                                                                      │
+tela                                                                  │
+ apagar janelas inativas  dim_inactive_windows   = sim                │
+ seta na modeline         modeline_arrow         = auto               │
+ spinner do agente        spinner                = sim                │
+ tela inicial ao abrir    start_screen           = sim                │
+ *scratch* ao abrir       scratch_at_start       = sim                │
+ largura do scratchpad    scratchpad_width       = 60 %               │
+ altura do scratchpad     scratchpad_height      = 60 %               │
+                                                                      │
+agentes e avisos                                                      │
+ guardar os pedidos       record_prompts         = sim                │
+ avisos no desktop        desktop_notifications  = auto               │
+ tempo do aviso           notification_seconds   = 5 s                │
+ passam no não perturbe   notification_allow     = ninguém            │
+                                                                      │
+teclado                                                               │
+ layout do teclado        keyboard_layout        = qwerty-abnt  seu :2│
+ idioma                   language               = o do sistema       │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ VISUAL  *config*                                                 1:1 │ config.toml                                 1:1
+                                                                                                   enter abre a linha 6

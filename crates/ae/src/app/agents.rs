@@ -179,6 +179,11 @@ impl App {
             .is_some_and(|root| (self.agents.installed)(root).contains(&"Stop"))
     }
 
+    /// Every agent whose hooks told something here, in order.
+    pub(super) fn agents_seen(&self) -> impl Iterator<Item = &str> {
+        self.agents.seen.iter().map(|event| event.agent.as_str())
+    }
+
     /// Each agent with a session open here, by name, and what it does.
     pub fn agents_now(&self) -> Vec<(&str, AgentState)> {
         let now = ae_history::now_unix();

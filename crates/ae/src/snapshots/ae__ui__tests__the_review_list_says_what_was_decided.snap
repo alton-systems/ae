@@ -12,5 +12,5 @@ expression: "reviewed_screen(&files, \"en\", \"u\\nhl\")"
                                          │ 5   four                            │
                                          │ 6   five                            │
                                          ╰─────────────────────────────────────╯
- REVIEW  *review*                                                      ● 1  1:1 
+ REVIEW  *review*                                                           1:1 
  enter accept  u reject  h k next  h l previous  g h go there          esc exit

@@ -80,13 +80,21 @@ pub(crate) struct ListView<'a> {
     /// The list's own keys and what they do, for its last line. The last
     /// one, the way out, goes to the right.
     pub keys: Vec<(String, String)>,
-    /// The command line that does what choosing the selected item does,
-    /// without its `>`. Empty when this item has none, and the line is
-    /// blank; `None` in a list whose items never do, and no line.
-    pub command: Option<String>,
+    /// What choosing the selected item does, written out. `None` in a
+    /// list whose items never have one, and no line.
+    pub does: Option<Does>,
     /// What the selected item holds, beside the rows. `None` in a list
     /// whose items have nothing to show.
     pub preview: Option<Vec<PreviewLine>>,
+}
+
+/// The line under a list's keys, after its `=`.
+pub(crate) enum Does {
+    /// The command line that does the same, without its `>`. Empty when
+    /// this item has none, and the line is blank.
+    Command(String),
+    /// What it writes, and where.
+    Writes(String, String),
 }
 
 /// Which rows are in view.
@@ -330,7 +338,7 @@ impl Palette {
 
     /// [`Self::new`] for a list, which without colours has its bar and its
     /// selected row reversed.
-    fn for_list(theme: &Theme, shapes: Shapes) -> Self {
+    pub fn for_list(theme: &Theme, shapes: Shapes) -> Self {
         let colours = Self::new(theme);
         if shapes == Shapes::Coloured {
             return colours;
@@ -420,7 +428,7 @@ impl Parts {
         let mut bar = true;
         let mut rules = true;
         let mut footer = message_lines.clamp(1, MAX_MESSAGE_LINES);
-        let mut command = view.command.is_some();
+        let mut command = view.does.is_some();
         let around = |bar: bool, rules: bool, footer: usize, command: bool| {
             usize::from(bar)
                 + usize::from(has_prompt)
@@ -597,15 +605,27 @@ fn draw_list(
     if let Some(footer) = parts.footer {
         draw_footer(buffer, footer, view, &message, &colours);
     }
-    if let Some((y, command)) = parts.command.zip(view.command.as_ref())
-        && !command.is_empty()
-    {
+    if let Some((y, does)) = parts.command.zip(view.does.as_ref()) {
         let x = parts.rows.x + 1;
         let room = parts.rows.width.saturating_sub(5);
-        put(buffer, x, y, "=", 1, colours.dim);
-        put(buffer, x + 2, y, ">", 1, colours.accent);
-        let command = clip(command, room.into());
-        put(buffer, x + 3, y, &command, room, colours.label);
+        match does {
+            Does::Command(command) if command.is_empty() => {}
+            Does::Command(command) => {
+                put(buffer, x, y, "=", 1, colours.dim);
+                put(buffer, x + 2, y, ">", 1, colours.accent);
+                let command = clip(command, room.into());
+                put(buffer, x + 3, y, &command, room, colours.label);
+            }
+            Does::Writes(what, place) => {
+                put(buffer, x, y, "=", 1, colours.dim);
+                let room = parts.rows.width.saturating_sub(4);
+                let room = room.saturating_sub(place.width() as u16 + 1);
+                let what = clip(what, room.into());
+                put(buffer, x + 2, y, &what, room, colours.label);
+                let at = x + 2 + what.width() as u16 + 1;
+                put(buffer, at, y, place, place.width() as u16, colours.accent);
+            }
+        }
     }
     cursor
 }

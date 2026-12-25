@@ -222,6 +222,9 @@ pub enum SystemAction {
     /// Palette and command line only, no key, like Vim's `:intro`:
     /// shows the start screen again over an empty unnamed buffer.
     Intro,
+    /// Palette and command line only, no key: opens `*config*`, every
+    /// option of `config.toml`, to change them there.
+    Config,
     /// `? ?`, `F1`: opens the key system's manual, read-only.
     Help,
     /// `? Space`: picks a command and tells what it does.
@@ -242,7 +245,7 @@ pub enum SystemAction {
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 23] = [
+    pub(crate) const ALL: [SystemAction; 24] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -260,6 +263,7 @@ impl SystemAction {
         SystemAction::Sponsor,
         SystemAction::Scratch,
         SystemAction::Intro,
+        SystemAction::Config,
         SystemAction::Help,
         SystemAction::HelpCommand,
         SystemAction::ListLists,
@@ -289,6 +293,7 @@ impl SystemAction {
             SystemAction::Sponsor => "sponsor",
             SystemAction::Scratch => "scratch",
             SystemAction::Intro => "intro",
+            SystemAction::Config => "config",
             SystemAction::Help => "help",
             SystemAction::HelpCommand => "help-command",
             SystemAction::ListLists => "list-lists",
@@ -1230,6 +1235,12 @@ impl Machine {
     /// like `| f`), so the prefix isn't still armed when it comes back.
     pub fn cancel_pending(&mut self) {
         self.pending = None;
+    }
+
+    /// Whether the next key goes on from the ones before it: after a
+    /// verb, a unit, a prefix, or a question about a key.
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
     }
 
     /// Whether the pending prefix binds any key to a window number
@@ -2420,6 +2431,7 @@ mod tests {
                 | SystemAction::Sponsor
                 | SystemAction::Scratch
                 | SystemAction::Intro
+                | SystemAction::Config
                 | SystemAction::Help
                 | SystemAction::HelpCommand
                 | SystemAction::ListLists
@@ -2431,7 +2443,7 @@ mod tests {
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 23);
+        assert_eq!(SystemAction::ALL.len(), 24);
     }
 
     /// Guards against a new `Action` variant silently missing from

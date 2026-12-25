@@ -13,7 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{AgentState, App, PromptKind, Said, StatusMessage};
+use crate::app::{AgentState, App, PromptKind, Said, Segment, StatusMessage};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::list;
 use crate::ui::{
@@ -126,6 +126,23 @@ pub(crate) fn lines(app: &App, width: usize) -> Vec<Line<'static>> {
 /// Nothing if it doesn't fit.
 pub(crate) fn hint(app: &App, width: usize) -> Option<Line<'static>> {
     let (theme, catalog) = (app.theme(), app.catalog());
+    let shown = app.already_shown_in(app.active_window);
+    let is_visual = app.modal.state() == ae_keys::ModalState::Visual;
+    // The screen says what is wrong; the line, the key that goes there.
+    if let Some(problem) = app
+        .config_problem()
+        .filter(|_| shown.contains(&Segment::ConfigProblem))
+        && is_visual
+    {
+        let key = key_text(Key::enter(), false);
+        let what = match problem.line {
+            Some(line) => tr!(catalog, "echo-open-line", "line" => line.to_string()),
+            None => tr!(catalog, "echo-open-file"),
+        };
+        let hint = key_spans(theme, key, &what);
+        return (width_of(&hint) + BETWEEN.len() < width)
+            .then(|| with_right(Vec::new(), hint, width));
+    }
     let agents = app.agents_now();
     let asks = agents.iter().find(|(_, state)| *state == AgentState::Asks);
     let hints = if let Some((agent, _)) = asks {
@@ -136,7 +153,7 @@ pub(crate) fn hint(app: &App, width: usize) -> Option<Line<'static>> {
         let place = tr!(catalog, "echo-answer-there");
         let place = Span::styled(format!(" · {place}"), label_style(theme));
         vec![vec![waits.clone(), place], vec![waits]]
-    } else if app.to_review().count > 0 && app.modal.state() == ae_keys::ModalState::Visual {
+    } else if app.to_review().count > 0 && is_visual && !shown.contains(&Segment::ToReview) {
         // In Insert the key would type.
         let key = app.command_key_label("review-open");
         vec![key_spans(theme, key, &tr!(catalog, "echo-review"))]

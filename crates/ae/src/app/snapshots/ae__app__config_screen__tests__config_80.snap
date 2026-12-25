@@ -1,0 +1,33 @@
+---
+source: crates/ae/src/app/config_screen.rs
+expression: "desk.screen(80, 30)"
+---
+editor                                         │  1   # my ae
+ largura do tab           = 4                  │  2   keyboard_layout = "qwerty-
+ espaços no lugar do tab  = não                │  3   line_numbers = true
+ quebra de linha          = auto               │  4
+ números de linha         = sim                │  5   # how long a notification
+ cores da sintaxe         = sim                │  6   notification_seconds = 5
+                                               │  7
+tela                                           │
+ apagar janelas inativas  = sim                │
+ seta na modeline         = auto               │
+ spinner do agente        = sim                │
+ tela inicial ao abrir    = sim                │
+ *scratch* ao abrir       = sim                │
+ largura do scratchpad    = 60 %               │
+ altura do scratchpad     = 60 %               │
+                                               │
+agentes e avisos                               │
+ guardar os pedidos       = sim                │
+ avisos no desktop        = auto               │
+ tempo do aviso           = 5 s                │
+ passam no não perturbe   = ninguém            │
+                                               │
+teclado                                        │
+ layout do teclado        = qwerty-abnt  seu :2│
+ idioma                   = o do sistema       │
+                                               │
+                                               │
+                                               │
+ VISUAL  *config*                          2:1 │ config.toml                1:1
