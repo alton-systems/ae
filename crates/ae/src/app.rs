@@ -9099,7 +9099,14 @@ fn blame_lines(
         time.truncate("YYYY-MM-DD HH:MM".len());
         time
     };
-    let name = |author: &Author| format!("◆ {}", short_author(catalog, author));
+    // The names are in one column, with an agent's ◆ before it.
+    let name = |author: &Author| {
+        let name = short_author(catalog, author);
+        match crate::margin::Who::of(author) {
+            who @ crate::margin::Who::Agent => who.signed(&name),
+            _ => format!("  {name}"),
+        }
+    };
     let width = |texts: &mut dyn Iterator<Item = usize>| texts.max().unwrap_or(0);
     let name_width = width(&mut entries.iter().map(|entry| name(&entry.author).width()));
     let command_width = width(&mut entries.iter().map(|entry| entry.command.width()));
@@ -9152,7 +9159,7 @@ fn blame_lines(
     lines
 }
 
-/// An author's name alone, beside its ◆: the colour says what it is.
+/// An author's name alone: the colour says what it is.
 pub(crate) fn short_author(catalog: &ae_translations::Catalog, author: &Author) -> String {
     match author {
         Author::Ai { agent, .. } => agent.clone(),

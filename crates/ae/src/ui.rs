@@ -618,7 +618,7 @@ fn checkpoint_preview(
         ..PreviewLine::default()
     });
     let author = Tone::from(hunk.who);
-    lines.push(PreviewLine::text(format!("◆ {}", hunk.authors), author));
+    lines.push(PreviewLine::text(hunk.who.signed(&hunk.authors), author));
     let last = (hunk.before_start_line + hunk.before.lines().count())
         .max(hunk.after_start_line + hunk.after.lines().count());
     let width = last.to_string().len();
@@ -1103,7 +1103,7 @@ fn draw_line_label(
     };
     let who = ui_scope_style(app.theme(), label.who.scope());
     let rest = ui_scope_style(app.theme(), "ui.margin");
-    let mut pieces = vec![(format!("◆ {}", label.name), who)];
+    let mut pieces = vec![(label.who.signed(&label.name), who)];
     pieces.extend(label.about.into_iter().map(|about| (about, rest)));
     if label.to_review {
         let marker = app.margin_shapes().marker(Marker::Review(label.who));

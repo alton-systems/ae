@@ -119,6 +119,9 @@ At the right end of the cursor's line: `◆ claude-code · session a1b2 ·
 4 min ago · ● not reviewed`. The name and the `●` part are in the author's
 colour, the rest in `dim`. It has no key.
 
+- `◆` means an agent. Nobody else has it here, in the review, in a
+  checkpoint's preview or in the authorship list: unknown or external
+  authorship is only the words, in `muted`.
 - Only in the active window, only when the line isn't as in the last
   commit, and only when who changed it isn't you.
 - `● not reviewed` only while the line is in a hunk to review.
@@ -262,8 +265,8 @@ haven't changed. At the right, `● 3`: the file's hunks to review, open or
 not.
 
 **A checkpoint's preview** has the first hunk since it: the file and which
-hunk it is on a line, `◆ claude-code · session a1b2` in the author's
-colour, and the diff with the review's faint backgrounds.
+hunk it is on a line, who wrote it (`◆ claude-code · session a1b2`) in the
+author's colour, and the diff with the review's faint backgrounds.
 
 **A small terminal**, under 60 columns or 15 rows, has the same parts over
 the whole screen, with no lines around and no preview. As the height goes,
@@ -287,9 +290,10 @@ search it, select in it and copy from it. Each message is a line:
 ## The authorship list
 
 `@ -` lists the file's edits, the newest first. One author's edits in a
-row, no more than ten minutes apart, are a block: `◆`, the name and the
-time on its first line, then `│` in the author's colour. The commits that
-changed the file are between them, in `dim`, with their short hash.
+row, no more than ten minutes apart, are a block: the name (an agent's
+with its `◆` before it) and the time on its first line, then `│` in the
+author's colour. The commits that changed the file are between them, in
+`dim`, with their short hash.
 
 `@ o` is reserved for the origin view (where a line came from). Nothing is
 bound to it yet.

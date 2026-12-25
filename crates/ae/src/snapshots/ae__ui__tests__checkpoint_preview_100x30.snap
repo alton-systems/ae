@@ -17,7 +17,7 @@ expression: "rendered(&mut app, 100, 30)"
                     │                       │ b.txt                      +1 -0 │                    
                     │                       │                                  │                    
                     │                       │ ─ a.txt · hunk 1 of 2 ────────── │                    
-                    │                       │ ◆ unknown authorship             │                    
+                    │                       │ unknown authorship               │                    
                     │                       │ 2 - two                          │                    
                     │                       │ 2 + 2                            │                    
                     │                       │                                  │                    

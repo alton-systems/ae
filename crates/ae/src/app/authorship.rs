@@ -953,7 +953,7 @@ mod tests {
                 3,
                 "◆ claude-code · session a1b2 · 4 min ago · ● not reviewed",
             ),
-            (5, "◆ unknown authorship · ● not reviewed"),
+            (5, "unknown authorship · ● not reviewed"),
             // It is as it was: what is gone was before it.
             (7, ""),
         ] {
@@ -962,8 +962,10 @@ mod tests {
             for (n, row) in rows.iter().enumerate() {
                 if n == line && !label.is_empty() {
                     assert!(row.ends_with(label), "{row}");
+                    assert_eq!(row.contains('◆'), label.contains('◆'), "{row}");
                 } else {
-                    assert!(!row.contains('◆'), "{line}: {row}");
+                    let has_label = row.contains('◆') || row.contains("authorship");
+                    assert!(!has_label, "{line}: {row}");
                 }
             }
         }
@@ -1053,15 +1055,17 @@ mod tests {
         assert_eq!(
             starts,
             [
-                "◆ you",
+                "you 2026-09-21",
                 "9f8e7d6 2026-09-21",
-                "◆ you",
+                "you 2026-09-21",
                 "│ insert",
                 "◆ claude-code",
                 "◆ claude-code",
                 "│ edit",
             ]
         );
+        // Without an agent's ◆, the name is still in the names' column.
+        assert!(text(&lines[0]).starts_with("  you "));
         assert_eq!(lines[3][0].1, Tone::You);
         assert_eq!(lines[6][0].1, Tone::Agent);
         assert_eq!(lines[1][0].1, Tone::Dim);
