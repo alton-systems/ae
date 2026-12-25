@@ -90,6 +90,51 @@ de qualquer valor ser aplicado:
 `.ae/config.toml` (ver "Projeto é restrito" abaixo) — são sobre
 quem está editando, não sobre o projeto.
 
+### The config screen
+
+`>config` opens `*config*`, with every option above, and your
+`config.toml` in a window beside it (the built-in rule for the buffer
+`config.toml`; with no room beside, only the screen opens). Closing the
+screen closes the file's window too.
+
+A row has the option's name in your language, its key, and its value, in
+bold when it isn't the default. At the right, where a value that isn't the
+default comes from: `yours :6`, with the line. One the project's file sets
+always says so, `project :2`. In a narrow window the keys go.
+
+`Enter` changes the option under the cursor:
+
+| The option is | `Enter` |
+|---|---|
+| a boolean | toggles it |
+| one of a few values | opens them, on the one after the current. The last line of the list is what `Enter` will write, and where |
+| a number | types over it in the row. `Enter` again writes it, if it is in the option's range; `Esc` leaves it |
+| a list (`notification_allow`) | opens the agents ae knows; `Space` marks and unmarks, `Enter` writes |
+
+The change is saved at once in **your** file and takes effect as if you had
+saved it by hand; `u` on the screen undoes it. Only the value changes: your
+comments, spacing, quotes and line endings stay. An option that wasn't in
+the file goes after the last plain one, before the first `[[window_rule]]`.
+The screen writes nothing while your file has changes you didn't save, and
+undoes nothing if the file was changed since.
+
+It works the other way too: while the screen is open, a config file saved
+in ae or changed by anything else is read again, and the screen follows. ae
+looks at the disk every few seconds, and when the terminal gets the focus.
+
+**The project's options.** Yours has no effect on one the project's
+`.ae/config.toml` sets, so `Enter` there opens the project's file at its
+line and writes nothing. That file is shown under yours.
+
+**An error** in a config file is at the top of the screen, and at its line.
+ae goes on with the last configuration that worked, which the screen shows
+dimmed; nothing can be changed there until it's fixed, and `Enter` goes to
+the line.
+
+`keymap.toml`, `theme.toml` and `[[window_rule]]` aren't on the screen. What
+only matters when ae opens (`start_screen`, `scratch_at_start`) counts from
+the next time, and `AE_KEYBOARD_LAYOUT` still wins over `keyboard_layout`.
+
 ### Window rules
 
 A `[[window_rule]]` says where a buffer **a command opens** goes: the
@@ -121,8 +166,8 @@ height = 50
 
 | Field | Value | For |
 |---|---|---|
-| `buffer` | the buffer's name, as shown: `"*review*"` | matching; exactly one of `buffer` and `kind` |
-| `kind` | `"review"`, `"output"` (`*messages*`, `*ashilla*`, `*answer*`), `"page"` (`*intro*`, `*help*`, `*sponsor*`), `"scratch"`, `"package"` | matching |
+| `buffer` | the buffer's name, as shown: `"*review*"`; or `"config.toml"`, your file beside the config screen | matching; exactly one of `buffer` and `kind` |
+| `kind` | `"review"`, `"output"` (`*messages*`, `*ashilla*`, `*answer*`), `"page"` (`*intro*`, `*help*`, `*sponsor*`, `*config*`), `"file"` (`config.toml`, opened by `>config`), `"scratch"`, `"package"` | matching |
 | `open` | `"here"`, `"right"`, `"left"`, `"below"`, `"above"`, `"side"`, `"float"`, `"scratchpad"` | required |
 | `size` | 10 to 90, percent of the window it splits; default 50 | `right`, `left`, `below`, `above` |
 | `edge` | `"left"` or `"right"` | required by `side` |
@@ -676,7 +721,8 @@ mesma regra de tudo ou nada: se o que você acabou de salvar (ou
 qualquer outra camada) tiver um erro, a configuração em uso **não
 muda**, e o erro aparece na echo area; sem erro, a configuração nova
 (keymap e/ou tema, o que tiver mudado) entra em vigor na hora, sem
-precisar reiniciar o ae.
+precisar reiniciar o ae. While `*config*` is open, the same happens when
+anything else changes those files ("The config screen", above).
 
 ## `init.ashl`
 

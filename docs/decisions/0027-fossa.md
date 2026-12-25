@@ -7,8 +7,8 @@
 
 ## Status
 
-Accepted (2026-12-23). Adopted in stages (§5); stages 1 to 4 are
-implemented.
+Accepted (2026-12-23). Adopted in stages (§5); stages 1 to 4, and
+4b, the config screen, are implemented.
 
 Amends [ADR 0010](0010-destaque-de-sintaxe.md) §4 (the reserved state
 colours) and the colours of the notifications in
@@ -190,3 +190,26 @@ decided to build them:
   columns change from ADR 0026 §3: the kind is now the mark, a message
   not read is told by its colours and weight and not by a `•`. The time
   is still the first column, in the text.
+
+## Amendment (2026-12-25): stage 4b, the config screen
+
+`>config`, which §5 didn't have. How to use it is in docs/config.md, and
+what it looks like in docs/fossa.md. What was decided to build it:
+
+- **The list comes from the options' spec** (`crates/ae-config/src/spec.rs`):
+  each says its group and what it takes, and an option added there is on
+  the screen. A test fails until both catalogs have its label.
+- **Only the value's bytes are written.** `toml_edit` reads the file and
+  writes the value, but not the whole document: printing one again loses
+  its CRLF line endings.
+- **The file is an ordinary buffer.** The screen's changes go into it, so
+  they are in the history as yours, and `u` in that window undoes them too.
+- **Yours only.** Nothing on the screen writes to the project's file, and an
+  option that file sets isn't changed in yours from here, where it would
+  have no effect.
+- **The rule about saying things once is the buffer's**, not the screen's as
+  a whole: a buffer declares what it shows, and its own modeline and the
+  echo line leave that out. What another window shows changes nothing.
+- **A key with no value has an error of its own**, "expected a value after
+  =". The parser's says that it expected a string. The rest of its messages
+  are still in English.
