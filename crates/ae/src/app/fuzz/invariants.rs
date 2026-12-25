@@ -38,6 +38,7 @@ pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
 pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const AGENT_STATE_TRUE: &str = "agent-state-true";
 pub const REQUESTS_KEPT: &str = "requests-kept";
+pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
@@ -78,6 +79,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     agent_state_true(&desk.app)?;
     message_kind_true(&desk.app)?;
     count_is_fresh(&mut desk.app)?;
+    config_screen_true(&desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
 }
@@ -422,6 +424,19 @@ fn count_is_fresh(app: &mut App) -> Result<(), Broken> {
     Ok(())
 }
 
+/// `*config*` says what is in use, which is what the files say, and what
+/// is being chosen there can be.
+fn config_screen_true(app: &App) -> Result<(), Broken> {
+    let wrong = app.config_screen_wrong();
+    ensure!(
+        CONFIG_SCREEN_TRUE,
+        wrong.is_none(),
+        "{}",
+        wrong.unwrap_or_default()
+    );
+    Ok(())
+}
+
 /// Where a character about to be typed goes, if it is text there.
 pub struct Typing {
     typed: char,
@@ -439,7 +454,10 @@ impl Typing {
         let KeyCode::Char(typed) = key.code else {
             return None;
         };
-        if key.modifiers != KeyModifiers::NONE || app.overlay.is_some() {
+        if key.modifiers != KeyModifiers::NONE
+            || app.overlay.is_some()
+            || app.config_picker.is_some()
+        {
             return None;
         }
         let into = if let Some(line) = line_typed(app) {
@@ -492,6 +510,9 @@ impl Typing {
 /// What is typed in the line of text that takes the keys, in the order
 /// `App::handle_key` gives them.
 fn line_typed(app: &App) -> Option<String> {
+    if app.is_typing_a_number() {
+        return app.number_typed();
+    }
     if let Some(picker) = &app.checkpoint_picker {
         return Some(picker.query.clone());
     }
@@ -555,8 +576,18 @@ impl Layout {
                 .iter()
                 .map(|id| {
                     let window = window(id);
-                    let uid = app.buffers[window.buffer].uid;
-                    (*id, (uid, window.cursors.clone()))
+                    let buffer = &app.buffers[window.buffer];
+                    let mut cursors = window.cursors.clone();
+                    if app.shows_config(*id) {
+                        // Its rows are written again for each width, and
+                        // the cursor stays on the option: its line, not
+                        // where that starts nor the column.
+                        let at = buffer.document.cursor_position(&cursors.primary());
+                        let mut row = ae_text::Cursor::at_start();
+                        row.position = at.line;
+                        cursors.set_single(row);
+                    }
+                    (*id, (buffer.uid, cursors))
                 })
                 .collect(),
             placed: ids
@@ -580,6 +611,16 @@ impl Layout {
             .into_iter()
             .filter(|id| !self.placed.contains(id))
             .find(|id| app.windows.get(*id).unwrap().placed.is_some())
+    }
+
+    /// Whether a rule made or borrowed this window since.
+    pub fn placed_since(&self, app: &App, window: WindowId) -> bool {
+        let placed = app.windows.get(window).unwrap().placed.is_some();
+        placed && !self.placed.contains(&window)
+    }
+
+    pub fn had(&self, window: WindowId) -> bool {
+        self.windows.contains_key(&window)
     }
 
     pub fn is_back(&self, app: &App) -> Result<(), Broken> {
@@ -684,6 +725,9 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
         app.checkpoint_picker
             .as_ref()
             .map(|list| (&list.query, list.selected)),
+        app.config_picker
+            .as_ref()
+            .map(|list| (list.option, list.selected, &list.marked)),
     );
     let line = (
         app.command_line

@@ -1,0 +1,19 @@
+# no-panic (seed 1798216574166)
+#   ae/src/config_view.rs 83: index outside of buffer: the area is Rect { x: 0, y: 0, width: 1, height: 1 } but index is (1, 0)
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"two","does":"session-start"}}
+{"key":">"}
+{"key":"r"}
+{"key":"e"}
+{"key":"v"}
+{"key":"i"}
+{"key":"e"}
+{"key":"w"}
+{"key":"-"}
+{"key":"o"}
+{"key":"p"}
+{"key":"e"}
+{"key":"n"}
+{"key":"RET"}
+{"open-and-close":"config"}
+{"resize":[1,1]}

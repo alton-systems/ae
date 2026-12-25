@@ -143,12 +143,16 @@ impl Desk {
             || app.file_selector.is_some()
             || app.pick_list.is_some()
             || app.checkpoint_picker.is_some()
+            || app.config_picker.is_some()
     }
 
     /// A line of text takes the keys.
     pub fn line_open(&self) -> bool {
         let app = &self.app;
-        app.command_line.is_some() || app.prompt.is_some() || app.replace_prompt.is_some()
+        app.command_line.is_some()
+            || app.prompt.is_some()
+            || app.replace_prompt.is_some()
+            || app.is_typing_a_number()
     }
 
     /// One turn of the event loop, then every invariant.
@@ -239,6 +243,21 @@ impl Desk {
                     Some(text) => self.write(file, text.as_bytes()),
                     None => {
                         let _ = fs::remove_file(self.project().join(file));
+                    }
+                }
+            }
+            Action::Config { project, text } => {
+                let path = match project {
+                    true => ae_config::project_config_path(&self.project()),
+                    false => self.root.join("config/config.toml"),
+                };
+                match text {
+                    Some(text) => {
+                        fs::create_dir_all(path.parent().unwrap()).unwrap();
+                        self.write_at(&path, text.as_bytes());
+                    }
+                    None => {
+                        let _ = fs::remove_file(path);
                     }
                 }
             }
@@ -335,8 +354,11 @@ impl Desk {
     /// Writes from outside ae. Each has its own time, or two in a row
     /// could look like one to ae only when the disk is quick.
     fn write(&mut self, file: &str, text: &[u8]) {
-        let path = self.project().join(file);
-        fs::write(&path, text).unwrap();
+        self.write_at(&self.project().join(file), text);
+    }
+
+    fn write_at(&mut self, path: &Path, text: &[u8]) {
+        fs::write(path, text).unwrap();
         self.writes += 1;
         let time = clock::system_now() + Duration::from_nanos(u64::from(self.writes));
         File::options()
@@ -520,11 +542,23 @@ impl Desk {
             Page::Messages => SystemAction::ListMessages,
             Page::Scratch => SystemAction::Scratch,
             Page::Review => SystemAction::ReviewOpen,
+            Page::Config => SystemAction::Config,
         });
         self.draw();
-        let Some(opened) = before.opened_by_a_rule(&self.app) else {
+        let Some(mut opened) = before.opened_by_a_rule(&self.app) else {
             return Ok(());
         };
+        // It opens a second window, which closes with the first, if a
+        // rule made that one.
+        if matches!(page, Page::Config) {
+            opened = self.app.active_window;
+            // Nor with the file there from another time: it closes too.
+            let had_file = self.app.config_file_window().is_some_and(|w| before.had(w));
+            if !self.app.shows_config(opened) || !before.placed_since(&self.app, opened) || had_file
+            {
+                return Ok(());
+            }
+        }
         self.app.close_window_by_id(opened);
         self.draw();
         before.is_back(&self.app)
@@ -540,8 +574,9 @@ fn open(root: &Path, start: &Start) -> App {
         Some(&config_dir),
         Some(&project),
         key_system.keymap_source(),
-    )
-    .expect("a valid configuration");
+    );
+    // The run may have left an error in it.
+    let config = loaded.map(|loaded| loaded.config).unwrap_or_default();
     let document = if start.file {
         Document::open(project.join(FILES[0])).unwrap_or_else(|_| Document::empty())
     } else {
@@ -555,7 +590,7 @@ fn open(root: &Path, start: &Start) -> App {
     let id = ProjectId::discover(&project).unwrap();
     let state = root.join("state");
     let journal = crate::open_project_journal(&id, &state);
-    let start_screen = crate::wants_start_screen(start.file, &loaded.config);
+    let start_screen = crate::wants_start_screen(start.file, &config);
 
     let mut app = App::new(document, layout, key_system);
     app.agents.installed = if start.stop_hook {
@@ -564,7 +599,7 @@ fn open(root: &Path, start: &Start) -> App {
         |_| vec!["PostToolUse"]
     };
     app.attach_history(Arc::new(Mutex::new(journal)));
-    app.attach_config(loaded.config, Some(config_dir), Some(project));
+    app.attach_config(config, Some(config_dir), Some(project));
     app.attach_project(id, state);
     if start_screen {
         app.start_on_intro();
