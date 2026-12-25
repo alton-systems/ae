@@ -18,11 +18,11 @@ Contrast is WCAG 2's ratio against `bg` and against `panel`. Text needs
 | `bg` | `#0a0f14` | – | 1.04 | Reference only. Ink on `selected` and on a secondary cursor |
 | `panel` | `#0f1419` | 1.04 | – | Boxes: lists, notifications, floating windows (`ui.list`); an inactive modeline |
 | `chip` | `#1a2229` | 1.20 | 1.15 | The background of the modeline's segments (`ui.modeline.chip`). Never under `dim` (3.96) nor `error` (4.28) |
-| `line` | `#26323c` | 1.47 | 1.41 | An idle border (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
+| `line` | `#26323c` | 1.47 | 1.41 | An idle border and the lines inside a list (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
 | `fg` | `#d6e4ea` | 14.79 | 14.23 | Text (`text`, `ui.list`), titles and keys (`ui.list.title`, `ui.list.key`), the cursor line's number (`ui.margin.current`) |
 | `muted` | `#8a9ba6` | 6.71 | 6.45 | A notification of background work (`ui.notice`), an external author (`ui.author.external`), what a key does and other labels (`ui.label`), punctuation |
 | `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text (`ui.modeline.inactive`), comments |
-| `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`), the mode's block (`ui.modeline.mode`); later the focus |
+| `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`), the mode's block (`ui.modeline.mode`), an open list's bar and the lines around it (`ui.list.bar`, `ui.list.frame`) |
 | `teal-dark` | `#1e8a9a` | 4.73 | 4.55 | The logo's gradient |
 | `selected` | `#f5c26b` | 11.74 | 11.29 | The background of the chosen list item, only (`ui.list.selected`) |
 | `agent` | `#d49a4a` | 7.81 | 7.51 | What an AI agent wrote or says (`ui.author.agent`, `ui.diff.ai`, `ui.notice.ai`, `ui.state.ai`), and the block of one that asks (`ui.modeline.agent`) |
@@ -222,6 +222,68 @@ an agent that asks comes first, in `agent` ("claude-code waits · answer in
 its own terminal": it has no key, because the answer is given there), then the
 hunks to review (`@ h review`, in Visual, where the keys do it), or else
 nothing.
+
+## The lists
+
+Everything opened to choose from or to read in passing has one look: the
+palette, the files, the checkpoints, the buffers, the windows, the lists,
+and the texts to read. It floats over the text, which stays in
+`ui.backdrop`. From the top:
+
+| Part | Shows |
+|---|---|
+| title bar | Dark ink on `accent`, bold: the list's name and the count, `commands · 131`, or `commands · 9 of 131` while a filter hides some |
+| the filter | `›` in `accent`, what you typed in `fg`; empty, what to do in `dim` |
+| rows | See below |
+| keys | The list's own, in bold `fg`, what each does in `muted`, ` · ` in `dim`. The way out is at the right end. A message about the list takes this line's place |
+| `= >command` | The command line that does what choosing the selected item does: `=` in `dim`, `>` in `accent`, the command in `muted` |
+
+The lines at the sides and under it are in `accent`, because it has the
+focus; the ones inside are in `line`. The box keeps its height while you
+filter.
+
+**A row** has what the item is, then at the right its area in `dim`, or in
+its author's colour, and its key in bold `fg`. A section's title is `dim`.
+The letters the filter matched are in `accent`, bold. On the selected row
+everything is in dark ink on `selected`, and a matched letter is told by
+its weight.
+
+**The `=` line** is there only in a list where a command does the same as
+choosing: the palette, the windows and the lists. In `* h` only the
+checkpoint `review-open` starts from has one, and past the ninth window
+there is none: the line is then blank. The files, the buffers, `* @` and
+`? Space` have no such command, and no line.
+
+**The files** (`ctrl+o`) are a name and, in `dim`, its folder. Before the
+name is the margin's bar, of who changed the file since the last commit:
+of several, the one that most needs a review. ae only knows it of the
+files that are open; the others have no bar, which doesn't say that they
+haven't changed. At the right, `● 3`: the file's hunks to review, open or
+not.
+
+**A checkpoint's preview** has the first hunk since it: the file and which
+hunk it is on a line, `◆ claude-code · session a1b2` in the author's
+colour, and the diff with the review's faint backgrounds.
+
+**A small terminal**, under 60 columns or 15 rows, has the same parts over
+the whole screen, with no lines around and no preview. As the height goes,
+so do the `=` line, the lines across, the keys and the title bar, in this
+order.
+
+**Without colours** the title bar and the selected row are reversed.
+
+### The messages
+
+`* >` is a buffer, `*messages*`, and not one of these lists: you can
+search it, select in it and copy from it. Each message is a line:
+
+- `▲` for an alarm: in `attention`, an agent's in `agent`, an error's in
+  `error`. `◆` in `agent` for the rest of what an agent says. The others
+  have no mark.
+- The source and what it said. New, the source is bold, in the mark's
+  colour or in `fg`, and the text is in `fg`. Read, both are in `muted`.
+- The time, in `dim`, at the window's right edge. It isn't part of the
+  text, and a narrow window goes without it.
 
 ## The authorship list
 
