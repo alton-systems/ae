@@ -488,6 +488,11 @@ impl Journal {
         Ok(())
     }
 
+    /// How many entries, of any file, are still in memory.
+    pub fn unwritten_count(&self) -> usize {
+        self.queue.len() + self.open_group.len() + usize::from(self.open.is_some())
+    }
+
     /// `file`'s entries still in memory, in order: after everything of
     /// it on the disk.
     pub fn unwritten(&self, file: &str) -> Vec<JournalEntry> {

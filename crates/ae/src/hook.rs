@@ -200,6 +200,10 @@ pub(crate) const WAITING: [&str; 5] = [
     "agent_needs_input",
 ];
 
+/// Of [`WAITING`], the one that only says the turn is over and nobody
+/// answered since: nothing holds the agent.
+pub(crate) const FINISHED_AND_IDLE: &str = "idle_prompt";
+
 /// The part of an event ae keeps. The rest of it (`message`,
 /// `error_details`, `last_assistant_message`) isn't even read.
 #[derive(Deserialize)]
@@ -244,6 +248,10 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
         by: payload
             .source
             .filter(|_| kind == AgentEventKind::Interrupt)
+            .map(only_a_name),
+        waits_for: payload
+            .notification_type
+            .filter(|_| kind == AgentEventKind::Notification)
             .map(only_a_name),
     };
     ae_history::append_agent_event(&history_dir, &event).map_err(|e| e.to_string())

@@ -59,7 +59,7 @@ pub use checkpoint::{
     FileChange, FileDiff, MAX_AUTOMATIC_CHECKPOINTS, MAX_FILE_SIZE, MAX_TOTAL_SIZE_BYTES,
     PruneReport, TextHunk, checkpoints_dir, create as create_checkpoint, create_session_start,
     diff, diff_against_current, file_text_at_checkpoint, hash_content, list as list_checkpoints,
-    read_object, session_start_exists, text_hunks, text_hunks_within,
+    read_object, session_start_exists, text_hunks, text_hunks_within, text_in_checkpoint,
 };
 pub use clock::now_unix;
 pub use disk_changes::{DiskChange, DiskStep, JournalMark, split_disk_change};
@@ -77,7 +77,7 @@ pub use last_save::{
     LastSave, get_last_save, list as list_last_saves, record_last_save, remove as remove_last_save,
 };
 pub use originals::{
-    OriginalEntry, ensure_tracked, get as get_tracked, list as list_tracked,
+    OriginalEntry, ensure_tracked, get as get_tracked, list as list_tracked, originals_dir,
     remove as remove_tracked,
 };
 pub use path::{

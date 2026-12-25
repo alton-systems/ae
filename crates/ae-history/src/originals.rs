@@ -36,7 +36,8 @@ pub struct OriginalEntry {
     pub content_hash: Option<String>,
 }
 
-fn originals_dir(history_dir: &Path) -> PathBuf {
+/// The folder, whose time changes when a file is first tracked.
+pub fn originals_dir(history_dir: &Path) -> PathBuf {
     history_dir.join("originals")
 }
 

@@ -231,11 +231,36 @@ isn't recorded in the history.
 
 Each of these events is a line in `agent_events.jsonl`, in the
 project's history folder: when, which agent, which session, which event,
-for an error its kind (`rate_limit`), and for an interruption who made
-it (`user`, `session` or `system`). **Nothing that was said is
+for an error its kind (`rate_limit`), for an interruption who made
+it (`user`, `session` or `system`), and for a notification which one it
+was (`permission_prompt`). **Nothing that was said is
 kept**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
 `SessionStart` drops what is older than a day.
+
+### What the modeline knows of an agent
+
+The modeline (docs/ponto.md) shows each agent with a session open in this
+project, and its state comes from these events alone:
+
+- **at work**: from the first edit of a turn until `Stop`,
+  `StopFailure`, `Interrupt`, `Notification` or `SessionEnd`. No event
+  says that a turn began, and the hooks only see the tools that edit:
+  while the agent reads, thinks or runs a command before its first edit,
+  its name is quiet, as when idle. A turn whose session died without
+  saying so is given up after 10 minutes with no edit, or after 30
+  seconds if the `Stop` hook isn't installed.
+- **asks**: from a `Notification` until the session's next event.
+  `idle_prompt` doesn't count: the agent finished, and nothing holds it.
+  Once you allow something that isn't an edit, a command for example,
+  nothing tells ae before the next edit or the end of the turn, so it
+  still says that the agent asks.
+- **stopped on an error**: from `StopFailure` until the session goes on.
+  If the session ends there, until the agent's next one starts.
+- **idle**: a session open, and nothing else known.
+
+Several sessions of an agent are one name, with the state that most
+needs you. A session with no event for 24 hours isn't shown.
 
 ## Chave de histórico: caminho canônico
 

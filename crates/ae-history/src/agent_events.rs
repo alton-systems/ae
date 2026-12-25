@@ -53,6 +53,10 @@ pub struct AgentEvent {
     /// Who made an `Interrupt`: `user`, `session` or `system`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// What a `Notification` waits for: `permission_prompt`. `None` in
+    /// what an older ae wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<String>,
 }
 
 impl AgentEvent {
@@ -127,6 +131,7 @@ mod tests {
             event,
             error: None,
             by: None,
+            waits_for: None,
         }
     }
 
