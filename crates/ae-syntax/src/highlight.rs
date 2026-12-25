@@ -33,7 +33,7 @@ use crate::markdown;
 use crate::rust;
 
 /// Um escopo de destaque — o vocabulário inteiro que o tema padrão
-/// ("abissal", `ae-config`) e qualquer tema de usuário têm pra
+/// ("fossa", `ae-config`) e qualquer tema de usuário têm pra
 /// trabalhar. Deliberadamente pequeno (item 3 do roadmap: "tema
 /// contido"): função, variável e qualquer outro identificador comum
 /// não tem escopo nenhum — ficam na cor normal do texto, que é

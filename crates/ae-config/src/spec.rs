@@ -139,7 +139,7 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_auto_switch,
         },
-        // How the line under each window is drawn (docs/ponto.md, "The
+        // How the line under each window is drawn (docs/fossa.md, "The
         // modeline") — about the terminal and whoever is looking at it,
         // not the project.
         OptionSpec {

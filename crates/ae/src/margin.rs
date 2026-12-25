@@ -1,4 +1,4 @@
-//! The margin (docs/ponto.md, "The margin"): what each line's marks are,
+//! The margin (docs/fossa.md, "The margin"): what each line's marks are,
 //! from the text, what the last commit has, and the journal. Drawing it
 //! is `ui`'s; keeping it up to date, `app::authorship`'s.
 
@@ -515,11 +515,11 @@ mod tests {
             let review = shapes.marker(Marker::Review(Who::Agent));
             (bars.concat(), review)
         };
-        let abissal = Theme::default();
+        let fossa = Theme::default();
         let console = include_str!("../../../contrib/themes/console.toml");
         let console = Theme::over_default(console).unwrap();
-        assert_eq!(marks(Shapes::of(&abissal, false)), ("▌▌┆▌".into(), "●"));
-        assert_eq!(marks(Shapes::of(&abissal, true)), ("|:./".into(), "*"));
+        assert_eq!(marks(Shapes::of(&fossa, false)), ("▌▌┆▌".into(), "●"));
+        assert_eq!(marks(Shapes::of(&fossa, true)), ("|:./".into(), "*"));
         assert_eq!(marks(Shapes::of(&console, false)), ("|:./".into(), "*"));
     }
 

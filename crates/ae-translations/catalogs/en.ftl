@@ -359,7 +359,7 @@ buffer-confirm-cut-whole = Cut the whole file? Repeat to confirm.
 config-saved-and-reloaded = Saved, and the configuration was reloaded.
 config-saved-and-reloaded-with-warnings = Saved, and the configuration was reloaded. Warnings — { $warnings }
 config-saved-not-reloaded = Saved, but the configuration was not reloaded — { $errors }
-# The modeline (docs/ponto.md, "The modeline"): the mode, whose first
+# The modeline (docs/fossa.md, "The modeline"): the mode, whose first
 # letter stands for it in a narrow window; and beside an agent's name,
 # that it asks for permission, or stopped on an error.
 mode-visual = VISUAL
@@ -369,7 +369,7 @@ mode-sequential = SEQ
 agent-state-asks = asks
 agent-state-stopped = stopped
 status-zoom = zoom
-# The echo line (docs/ponto.md, "The echo line"): the hints on the right,
+# The echo line (docs/fossa.md, "The echo line"): the hints on the right,
 # and what the undo and cancel keys do.
 echo-agent-waits = { $agent } waits
 echo-answer-there = answer in its own terminal

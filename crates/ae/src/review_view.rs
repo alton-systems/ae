@@ -1,4 +1,4 @@
-//! Draws the review's window (docs/ponto.md, "The review"): a line about
+//! Draws the review's window (docs/fossa.md, "The review"): a line about
 //! the session, the hunks in a box, and the selected one in another, at
 //! its side or under it.
 

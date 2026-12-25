@@ -1,11 +1,11 @@
-# console: ae's theme before ponto (docs/decisions/0027-ponto.md).
+# console: ae's theme before fossa (docs/decisions/0027-fossa.md).
 #
 #   mkdir -p ~/.config/ae
 #   cp contrib/themes/console.toml ~/.config/ae/theme.toml
 #
 # A theme.toml is laid over the built-in theme field by field, so this
-# file also turns off what abissal turns on ("none" is the terminal's
-# own colour). Delete ~/.config/ae/theme.toml to go back to abissal.
+# file also turns off what fossa turns on ("none" is the terminal's
+# own colour). Delete ~/.config/ae/theme.toml to go back to fossa.
 
 [text]
 fg = "#C9CDD2"
@@ -105,7 +105,7 @@ bg = "#1C2330"
 fg = "#7D8692"
 
 # With this theme ae draws the active window's line reversed, with no
-# blocks (docs/ponto.md, "No colour"), so its parts have no colour.
+# blocks (docs/fossa.md, "No colour"), so its parts have no colour.
 ["ui.modeline"]
 fg = "none"
 bg = "none"

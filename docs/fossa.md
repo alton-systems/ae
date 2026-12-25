@@ -1,9 +1,9 @@
-# ponto in ae
+# fossa in ae
 
-ponto is the design system of the ishell family
-([ADR 0027](decisions/0027-ponto.md)). This is the reference for ae: what
-each colour means, its value in the "abissal" palette, and where ae uses
-it. The values are in `crates/ae-config/src/ponto.rs`; the theme that
+fossa is the design system of the ishell family
+([ADR 0027](decisions/0027-fossa.md)). This is the reference for ae: what
+each colour means, its value in the palette, and where ae uses
+it. The values are in `crates/ae-config/src/fossa.rs`; the theme that
 gives each `ui.*` scope its role is in `crates/ae-config/src/theme.rs`.
 
 **The roles are fixed. A theme changes only their values.**
@@ -252,5 +252,5 @@ left for authorship and state.
 
 ## The terminal's own colours
 
-`contrib/themes/abissal/` makes the terminal abissal too; see "The
-terminal in abissal" in [config.md](config.md#the-terminal-in-abissal).
+`contrib/themes/fossa/` makes the terminal fossa too; see "The
+terminal in fossa" in [config.md](config.md#the-terminal-in-fossa).

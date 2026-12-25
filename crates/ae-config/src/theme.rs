@@ -2,7 +2,7 @@
 //! (docs/decisions/0010-destaque-de-sintaxe.md). Camada só de usuário,
 //! como `keymap.toml` (ADR 0007 §1/§4): não existe `theme.toml` de
 //! projeto — aparência é de quem edita, não do código. Aplicado por
-//! **campo**, por cima do tema embutido "abissal"
+//! **campo**, por cima do tema embutido "fossa"
 //! ([`DEFAULT_THEME_TOML`]): `[comment]\nfg = "#112233"` troca só a
 //! cor, mantém o itálico que o padrão já declarava pra aquele escopo.
 
@@ -10,20 +10,20 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::error::{ConfigError, ConfigErrorKind};
-use crate::ponto::{self, Rgb};
+use crate::fossa::{self, Rgb};
 
 /// The colours reserved for a state: an agent, another person, added or
 /// ok, an error, something that needs you (ADR 0010 §4, amended by
-/// docs/decisions/0027-ponto.md). The default theme's syntax never uses
+/// docs/decisions/0027-fossa.md). The default theme's syntax never uses
 /// them (`the_default_syntax_uses_no_reserved_colour`, below); a user's
 /// theme may, with a warning and never an error (`load_theme` returns it
 /// in `warnings`).
 pub const RESERVED_STATE_COLORS: [Rgb; 5] = [
-    ponto::AGENT,
-    ponto::OTHER,
-    ponto::LIVE,
-    ponto::ERROR,
-    ponto::ATTENTION,
+    fossa::AGENT,
+    fossa::OTHER,
+    fossa::LIVE,
+    fossa::ERROR,
+    fossa::ATTENTION,
 ];
 
 /// Os escopos que um `theme.toml` pode declarar — `"text"` (texto
@@ -46,7 +46,7 @@ pub const RESERVED_STATE_COLORS: [Rgb; 5] = [
 /// lists open in (crates/zigen/SPEC.md §5.15). [`STATE_SCOPES`] show a
 /// state, so they are where the reserved colours belong. `ui.author.*`
 /// say who wrote something, and `ui.modeline*` are the line under each
-/// window (docs/ponto.md). `ui.label` is a hint's words, and whatever
+/// window (docs/fossa.md). `ui.label` is a hint's words, and whatever
 /// stands beside what matters.
 const SCOPE_KEYS: &[&str] = &[
     "text",
@@ -101,7 +101,7 @@ const SCOPE_KEYS: &[&str] = &[
 ];
 
 /// A scope's old name: `ui.state.alarm` was errors and destructive
-/// commands until ponto split what "alarm" meant. A theme that still
+/// commands until fossa split what "alarm" meant. A theme that still
 /// has it keeps working.
 const RENAMED_SCOPES: &[(&str, &str)] = &[("ui.state.alarm", "ui.state.error")];
 
@@ -128,7 +128,7 @@ pub const STATE_SCOPES: &[&str] = &[
     "ui.author.external",
 ];
 
-/// The built-in theme, "abissal": ponto's palette (docs/ponto.md). Each
+/// The built-in theme, "fossa": the palette of docs/fossa.md. Each
 /// `ui.*` scope has its role's colour, and syntax only blue-greys. A
 /// user's `theme.toml` overrides the fields it wants, scope by scope.
 /// The theme before it is contrib/themes/console.toml.
@@ -571,12 +571,12 @@ mod tests {
     #[test]
     fn selections_are_a_background_and_never_underlined() {
         let theme = Theme::default();
-        assert_eq!(theme.style("ui.selection").bg, Some(ponto::REGION));
+        assert_eq!(theme.style("ui.selection").bg, Some(fossa::REGION));
         let secondary = theme.style("ui.selection.secondary");
         assert!(!secondary.underline);
         let bg = secondary.bg.unwrap();
-        assert!(ponto::luminance(bg) < ponto::luminance(ponto::REGION));
-        assert!(ponto::luminance(bg) > ponto::luminance(ponto::PANEL));
+        assert!(fossa::luminance(bg) < fossa::luminance(fossa::REGION));
+        assert!(fossa::luminance(bg) > fossa::luminance(fossa::PANEL));
     }
 
     #[test]
@@ -625,22 +625,22 @@ mod tests {
     #[test]
     fn every_interface_colour_is_a_role() {
         let roles = [
-            ponto::BG,
-            ponto::PANEL,
-            ponto::CHIP,
-            ponto::LINE,
-            ponto::FG,
-            ponto::MUTED,
-            ponto::DIM,
-            ponto::ACCENT,
-            ponto::SELECTED,
-            ponto::AGENT,
-            ponto::OTHER,
-            ponto::LIVE,
-            ponto::ERROR,
-            ponto::ATTENTION,
-            ponto::REGION,
-            ponto::MATCH,
+            fossa::BG,
+            fossa::PANEL,
+            fossa::CHIP,
+            fossa::LINE,
+            fossa::FG,
+            fossa::MUTED,
+            fossa::DIM,
+            fossa::ACCENT,
+            fossa::SELECTED,
+            fossa::AGENT,
+            fossa::OTHER,
+            fossa::LIVE,
+            fossa::ERROR,
+            fossa::ATTENTION,
+            fossa::REGION,
+            fossa::MATCH,
         ];
         let theme = Theme::default();
         for key in SCOPE_KEYS.iter().filter(|key| key.starts_with("ui.")) {
@@ -654,7 +654,7 @@ mod tests {
                 assert!(roles.contains(&colour), "{key}");
             }
             assert_eq!(
-                style.bg == Some(ponto::SELECTED),
+                style.bg == Some(fossa::SELECTED),
                 *key == "ui.list.selected"
             );
         }
@@ -689,10 +689,10 @@ mod tests {
         assert_eq!(theme.style("function"), Style::default());
     }
 
-    /// console over abissal is the theme ae had: nothing of abissal's
+    /// console over fossa is the theme ae had: nothing of fossa's
     /// shows through.
     #[test]
-    fn console_leaves_nothing_of_abissal() {
+    fn console_leaves_nothing_of_fossa() {
         let source = include_str!("../../../contrib/themes/console.toml");
         let (theme, warnings) = load_theme(file(), Some(source)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -721,7 +721,7 @@ mod tests {
         let source = "[\"ui.list\"]\nbg = \"none\"\n";
         let (theme, _) = load_theme(file(), Some(source)).unwrap();
         assert_eq!(theme.style("ui.list").bg, None);
-        assert_eq!(theme.style("ui.list").fg, Some(ponto::FG));
+        assert_eq!(theme.style("ui.list").fg, Some(fossa::FG));
     }
 
     #[test]
@@ -751,7 +751,7 @@ mod tests {
     fn replace_preview_scopes_have_a_default_and_take_quoted_keys() {
         let theme = Theme::default();
         assert!(theme.style("ui.replace.new").fg.is_some());
-        assert_eq!(theme.style("ui.replace.current").bg, Some(ponto::MATCH));
+        assert_eq!(theme.style("ui.replace.current").bg, Some(fossa::MATCH));
 
         let (theme, warnings) = load_theme(
             file(),
@@ -767,7 +767,7 @@ mod tests {
     #[test]
     fn a_state_scope_takes_a_reserved_colour_without_warning() {
         let theme = Theme::default();
-        assert_eq!(theme.style("ui.state.ai").fg, Some(ponto::AGENT));
+        assert_eq!(theme.style("ui.state.ai").fg, Some(fossa::AGENT));
         let (_, warnings) =
             load_theme(file(), Some("[\"ui.state.error\"]\nfg = \"#A78BFA\"\n")).unwrap();
         assert!(warnings.is_empty());

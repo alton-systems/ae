@@ -240,7 +240,7 @@ the file every 3 seconds, and tells only what came after it opened.
 
 ### What the modeline knows of an agent
 
-The modeline (docs/ponto.md) shows each agent with a session open in this
+The modeline (docs/fossa.md) shows each agent with a session open in this
 project, and its state comes from these events alone:
 
 - **at work**: from the first edit of a turn until `Stop`,

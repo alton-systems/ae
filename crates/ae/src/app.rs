@@ -939,7 +939,7 @@ pub struct App {
     /// `tab_width`/`indent_with_spaces` ao tratar `Tab`.
     config: ae_config::Config,
     /// O tema de destaque de sintaxe resolvido (ADR 0010) — `Default`
-    /// (tema "abissal" embutido) sem nenhum `theme.toml`, exatamente
+    /// (tema "fossa" embutido) sem nenhum `theme.toml`, exatamente
     /// como `config`. `ui::draw_content` lê daqui pra colorir cada
     /// `ae_syntax::Scope`.
     theme: ae_config::Theme,
@@ -1110,7 +1110,7 @@ impl App {
     /// parâmetro extra de `attach_config`, pra não obrigar os
     /// chamadores (e os testes) que só se importam com `Config` a
     /// passar um tema junto. Sem chamar isto, vale `Theme::default()`
-    /// (tema "abissal" embutido).
+    /// (tema "fossa" embutido).
     pub fn attach_theme(&mut self, theme: ae_config::Theme) {
         self.theme = theme;
     }

@@ -5,10 +5,10 @@
 
 mod config;
 mod error;
+pub mod fossa;
 mod keymap_layer;
 mod loader;
 mod paths;
-pub mod ponto;
 mod spec;
 mod suggest;
 mod theme;
