@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::author::Author;
 use crate::evidence::Evidence;
+use crate::prompts::ToolUse;
 
 /// Duas transações consecutivas do mesmo autor/comando/arquivo se
 /// juntam numa entrada só se a diferença entre o fim de uma e o
@@ -51,6 +52,10 @@ pub struct JournalEntry {
     /// journal entry by entry stays correct without knowing about groups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The call of the agent's tool that made it, of an edit its hooks
+    /// told ([`HOOK_EDIT`]) since ae keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_use: Option<ToolUse>,
 }
 
 /// The command of the edits an agent's hooks tell of.
@@ -107,6 +112,8 @@ impl<'de> Deserialize<'de> for JournalEntry {
             evidence: Option<Evidence>,
             #[serde(default)]
             group: Option<String>,
+            #[serde(default)]
+            tool_use: Option<ToolUse>,
         }
 
         let raw = Raw::deserialize(deserializer)?;
@@ -125,6 +132,7 @@ impl<'de> Deserialize<'de> for JournalEntry {
             inserted: raw.inserted,
             evidence,
             group: raw.group,
+            tool_use: raw.tool_use,
         })
     }
 }
@@ -252,8 +260,38 @@ impl Journal {
             inserted,
             evidence,
             group: None,
+            tool_use: None,
         });
         self.maybe_flush(now)
+    }
+
+    /// Records an edit an agent's hooks told of, with the call of the
+    /// tool that made it. Never merged with another entry, and written
+    /// right away.
+    pub fn record_tool_use(
+        &mut self,
+        now: u64,
+        author: Author,
+        file: impl Into<String>,
+        change: GroupedChange,
+        tool_use: ToolUse,
+    ) -> io::Result<()> {
+        self.close_open();
+        self.queue.push(JournalEntry {
+            ts_start: now,
+            ts_end: now,
+            evidence: Evidence::for_author(&author),
+            author,
+            command: HOOK_EDIT.to_string(),
+            file: file.into(),
+            from: change.from,
+            to: change.to,
+            removed: change.removed,
+            inserted: change.inserted,
+            group: None,
+            tool_use: Some(tool_use),
+        });
+        self.flush_queue(now)
     }
 
     /// Records one edit made of several separate regions — a
@@ -302,6 +340,7 @@ impl Journal {
                 inserted: change.inserted.clone(),
                 evidence,
                 group: Some(group.clone()),
+                tool_use: None,
             });
         }
         self.flush_queue(now)?;
@@ -365,6 +404,7 @@ impl Journal {
                 inserted: change.inserted.clone(),
                 evidence,
                 group: Some(group.to_string()),
+                tool_use: None,
             })
             .collect();
         self.maybe_flush(now)

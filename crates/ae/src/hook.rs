@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use ae_history::clock;
-use ae_history::{AgentEvent, AgentEventKind, Author, ProjectId};
+use ae_history::{AgentEvent, AgentEventKind, Author, GroupedChange, ProjectId, Prompt, ToolUse};
 use serde::Deserialize;
 
 /// O nome do agente que os três subcomandos gravam como `Author::Ai`
@@ -66,7 +66,8 @@ pub fn run(event: &str) -> io::Result<()> {
     let event_owned = event.to_string();
     let outcome = with_time_budget(LOCK_BUDGET, move || {
         let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
-        dispatch(&event_owned, &input, &state_home)?;
+        let config_dir = ae_config::user_config_dir().ok();
+        dispatch_with(&event_owned, &input, &state_home, config_dir.as_deref())?;
         if event_owned == "session-start" {
             prune_if_due(&input, &state_home)?;
         }
@@ -157,12 +158,26 @@ fn with_time_budget<T: Send + 'static>(
     rx.recv_timeout(budget).ok()
 }
 
+/// [`dispatch_with`], with no configuration.
+#[cfg(test)]
 pub(crate) fn dispatch(event: &str, input: &str, state_home: &Path) -> Result<(), String> {
+    dispatch_with(event, input, state_home, None)
+}
+
+/// `config_dir` is where your `config.toml` is.
+pub(crate) fn dispatch_with(
+    event: &str,
+    input: &str,
+    state_home: &Path,
+    config_dir: Option<&Path>,
+) -> Result<(), String> {
     let kind = match event {
         "session-start" => AgentEventKind::SessionStart,
         "session-end" => AgentEventKind::SessionEnd,
         "pre-tool-use" => AgentEventKind::PreToolUse,
         "post-tool-use" => AgentEventKind::PostToolUse,
+        "post-tool-use-failure" => AgentEventKind::PostToolUseFailure,
+        "user-prompt-submit" => AgentEventKind::UserPromptSubmit,
         "stop" => AgentEventKind::Stop,
         "stop-failure" => AgentEventKind::StopFailure,
         "interrupt" => AgentEventKind::Interrupt,
@@ -185,8 +200,49 @@ pub(crate) fn dispatch(event: &str, input: &str, state_home: &Path) -> Result<()
             record_event(kind, input, state_home)?;
             recorded
         }
+        AgentEventKind::UserPromptSubmit => {
+            let told = record_event(kind, input, state_home);
+            keep_prompt(input, state_home, config_dir).and(told)
+        }
         _ => record_event(kind, input, state_home),
     }
+}
+
+#[derive(Deserialize)]
+struct PromptPayload {
+    session_id: String,
+    cwd: String,
+    prompt: String,
+    prompt_id: Option<String>,
+    transcript_path: Option<String>,
+}
+
+/// How Claude Code's own prompts start: it sends itself one when
+/// something it left running ends, through the same hook as yours and
+/// with nothing else to tell them apart.
+const NOT_FROM_YOU: &str = "<task-notification>";
+
+/// Keeps what you asked, for the edits of the turn to say it
+/// (`ae_history::requests_behind`). Without the text if `record_prompts`
+/// is off.
+fn keep_prompt(input: &str, state_home: &Path, config_dir: Option<&Path>) -> Result<(), String> {
+    let payload: PromptPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let project = ProjectId::discover(Path::new(&payload.cwd)).map_err(|e| e.to_string())?;
+    let history_dir = project
+        .ensure_history_dir(state_home)
+        .map_err(|e| e.to_string())?;
+    let by_itself = payload.prompt.trim_start().starts_with(NOT_FROM_YOU);
+    let is_kept = !by_itself && ae_config::records_prompts(config_dir);
+    let prompt = Prompt {
+        ts: ae_history::now_unix(),
+        agent: AGENT.to_string(),
+        session: payload.session_id,
+        turn: payload.prompt_id,
+        text: is_kept.then_some(payload.prompt),
+        by_itself,
+        transcript: payload.transcript_path,
+    };
+    ae_history::append_prompt(&history_dir, &prompt).map_err(|e| e.to_string())
 }
 
 /// The notifications of the agent's that mean it waits for you; the
@@ -204,8 +260,9 @@ pub(crate) const WAITING: [&str; 5] = [
 /// answered since: nothing holds the agent.
 pub(crate) const FINISHED_AND_IDLE: &str = "idle_prompt";
 
-/// The part of an event ae keeps. The rest of it (`message`,
-/// `error_details`, `last_assistant_message`) isn't even read.
+/// The part of an event ae keeps in `agent_events.jsonl`. The rest of it
+/// (`message`, `error_details`, `last_assistant_message`) isn't even
+/// read; `prompt` goes to a file of its own ([`keep_prompt`]).
 #[derive(Deserialize)]
 struct EventPayload {
     session_id: String,
@@ -279,6 +336,8 @@ struct ToolUsePayload {
     cwd: String,
     tool_name: String,
     tool_use_id: String,
+    /// The turn. Not in every version of Claude Code.
+    prompt_id: Option<String>,
     #[serde(default)]
     tool_input: ToolInput,
 }
@@ -550,13 +609,7 @@ fn record_edit(
         }
         Some(_) if you_saved_over(history_dir, file, current) => return Ok(()),
         Some(pending) => {
-            record_confirmed_edit(
-                history_dir,
-                file,
-                &pending,
-                current_text,
-                &payload.session_id,
-            )?;
+            record_confirmed_edit(history_dir, file, &pending, current_text, payload)?;
             Author::Ai {
                 agent: AGENT.to_string(),
                 session: payload.session_id.clone(),
@@ -576,7 +629,7 @@ fn record_confirmed_edit(
     file: &str,
     pending: &ae_history::PendingEdit,
     current_text: &str,
-    session: &str,
+    payload: &ToolUsePayload,
 ) -> Result<(), String> {
     let before =
         ae_history::read_object(history_dir, &pending.content_hash).map_err(|e| e.to_string())?;
@@ -587,12 +640,16 @@ fn record_confirmed_edit(
 
     let author = Author::Ai {
         agent: AGENT.to_string(),
-        session: session.to_string(),
+        session: payload.session_id.clone(),
+    };
+    let tool_use = ToolUse {
+        id: payload.tool_use_id.clone(),
+        turn: payload.prompt_id.clone(),
     };
     record_diff(
         history_dir,
         author,
-        ae_history::HOOK_EDIT,
+        tool_use,
         file,
         &before_text,
         current_text,
@@ -672,27 +729,21 @@ fn record_external_change(
 fn record_diff(
     history_dir: &Path,
     author: Author,
-    command: &str,
+    tool_use: ToolUse,
     file: &str,
     before_text: &str,
     after_text: &str,
 ) -> Result<(), String> {
     let (from, to, removed, inserted) = trim_common_range(before_text, after_text);
     let mut journal = ae_history::Journal::open(history_dir).map_err(|e| e.to_string())?;
+    let change = GroupedChange {
+        from,
+        to,
+        removed,
+        inserted,
+    };
     journal
-        .record(
-            ae_history::now_unix(),
-            author,
-            command.to_string(),
-            file.to_string(),
-            from,
-            to,
-            removed,
-            inserted,
-        )
-        .map_err(|e| e.to_string())?;
-    journal
-        .flush(ae_history::now_unix())
+        .record_tool_use(ae_history::now_unix(), author, file, change, tool_use)
         .map_err(|e| e.to_string())
 }
 

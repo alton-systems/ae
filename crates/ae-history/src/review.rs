@@ -473,20 +473,27 @@ impl<'a> Origins<'a> {
         Origins { spans }
     }
 
-    pub fn of(&self, (range_start, range_end): (usize, usize)) -> HunkOrigin {
+    /// The entries that wrote what is at a range, or took something out
+    /// of it; `crate::requests_behind` says what each answers.
+    pub fn entries_in(&self, (from, to): (usize, usize)) -> impl Iterator<Item = &'a JournalEntry> {
+        let spans = self.spans.iter();
+        spans
+            .filter(move |&&(start, end, _)| ranges_intersect(start, end, from, to))
+            .map(|&(_, _, entry)| entry)
+    }
+
+    pub fn of(&self, range: (usize, usize)) -> HunkOrigin {
         let mut authors = Vec::new();
         let mut groups: Vec<&Option<String>> = Vec::new();
         let mut last_ts = None;
-        for &(start, end, entry) in &self.spans {
-            if ranges_intersect(start, end, range_start, range_end) {
-                if !authors.contains(&entry.author) {
-                    authors.push(entry.author.clone());
-                }
-                if !groups.contains(&&entry.group) {
-                    groups.push(&entry.group);
-                }
-                last_ts = last_ts.max(Some(entry.ts_end));
+        for entry in self.entries_in(range) {
+            if !authors.contains(&entry.author) {
+                authors.push(entry.author.clone());
             }
+            if !groups.contains(&&entry.group) {
+                groups.push(&entry.group);
+            }
+            last_ts = last_ts.max(Some(entry.ts_end));
         }
         let group = match groups.as_slice() {
             [Some(group)] => Some(group.clone()),
@@ -903,6 +910,7 @@ mod tests {
             removed: removed.to_string(),
             inserted: inserted.to_string(),
             group: None,
+            tool_use: None,
         }
     }
 
@@ -1175,6 +1183,7 @@ mod tests {
             removed: removed.into(),
             inserted: inserted.into(),
             group: None,
+            tool_use: None,
         };
         let entries = [
             entry(agent.clone(), "one\n", "ONE\n"),

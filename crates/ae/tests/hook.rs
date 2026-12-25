@@ -54,6 +54,7 @@ fn run_hook_raw(event: &str, project_dir: &Path, state_home: &Path, body: &str) 
         .arg(event)
         .current_dir(project_dir)
         .env("XDG_STATE_HOME", state_home)
+        .env("XDG_CONFIG_HOME", state_home.join("config"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -901,4 +902,136 @@ fn an_edit_that_changes_nothing_leaves_the_last_save_to_its_author() {
     }
     let last = ae_history::get_last_save(&history_dir, &file).unwrap();
     assert_eq!(last.unwrap().author, Author::User);
+}
+
+/// What Claude Code 2.1.358 sends with a prompt and with an edit.
+struct Turn<'a> {
+    project: &'a Path,
+    state: &'a Path,
+    id: &'a str,
+}
+
+impl Turn<'_> {
+    fn hook(&self, event: &str, more: Value) {
+        let mut payload = json!({
+            "session_id": "s1",
+            "transcript_path": "/home/you/.claude/projects/p/s1.jsonl",
+            "cwd": self.project,
+            "prompt_id": self.id,
+            "permission_mode": "default",
+        });
+        let more = more.as_object().unwrap().clone();
+        payload.as_object_mut().unwrap().extend(more);
+        let ran = run_hook(event, self.project, self.state, &payload);
+        assert!(ran.status.success());
+        // Claude Code would add it to the prompt.
+        assert_eq!(ran.stdout, "");
+    }
+
+    fn asks(&self, prompt: &str) {
+        self.hook("user-prompt-submit", json!({ "prompt": prompt }));
+    }
+
+    fn writes(&self, tool_use_id: &str, text: &str) {
+        let tool = json!({
+            "tool_name": "Write",
+            "tool_use_id": tool_use_id,
+            "tool_input": { "file_path": "a.txt" },
+        });
+        self.hook("pre-tool-use", tool.clone());
+        std::fs::write(self.project.join("a.txt"), text).unwrap();
+        self.hook("post-tool-use", tool);
+    }
+}
+
+#[test]
+fn every_hunk_says_which_request_made_it() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let history_dir = history_dir_for(project.path(), state.path());
+    let turn = |id| Turn {
+        project: project.path(),
+        state: state.path(),
+        id,
+    };
+    turn("t1").asks("write one\nand no more");
+    turn("t1").writes("toolu_1", "one\n");
+    turn("t2").asks("now three");
+    turn("t2").writes("toolu_2", "one\ntwo\nthree\n");
+    turn("t3").asks("<task-notification>\n<task-id>x</task-id>\nSECRET output");
+    turn("t3").writes("toolu_3", "ONE\ntwo\nthree\n");
+
+    let prompts = ae_history::read_prompts(&history_dir).unwrap();
+    let kept = std::fs::read_to_string(ae_history::prompts_path(&history_dir)).unwrap();
+    assert!(!kept.contains("SECRET"), "not what you asked: {kept}");
+    let transcripts = prompts.iter().map(|prompt| prompt.transcript.as_deref());
+    assert!(transcripts.eq([Some("/home/you/.claude/projects/p/s1.jsonl"); 3]));
+
+    let file = canonical_file(project.path(), "a.txt");
+    let entries = ae_history::file_history(&history_dir, &file).unwrap();
+    let calls: Vec<_> = entries
+        .iter()
+        .map(|e| e.tool_use.clone().unwrap())
+        .collect();
+    let of = |id: &str, turn: &str| ae_history::ToolUse {
+        id: id.into(),
+        turn: Some(turn.into()),
+    };
+    assert_eq!(
+        calls,
+        [
+            of("toolu_1", "t1"),
+            of("toolu_2", "t2"),
+            of("toolu_3", "t3")
+        ]
+    );
+    let origins = ae_history::Origins::after(&entries);
+    let asked = |range| -> Vec<&str> {
+        let entries = origins.entries_in(range);
+        entries
+            .flat_map(|entry| ae_history::requests_behind(&prompts, entry))
+            .filter_map(|prompt| prompt.text.as_deref())
+            .collect()
+    };
+    assert_eq!(asked((4, 14)), ["now three"]);
+    // By the turn it started itself, which goes on with your last request.
+    assert_eq!(asked((0, 3)), ["now three"]);
+}
+
+#[test]
+fn with_record_prompts_off_only_the_text_isnt_kept() {
+    for (config, kept) in [
+        ("", true),
+        ("record_prompts = true\n", true),
+        ("record_prompts = false\n", false),
+        // It may say no: nothing is kept until it can be read.
+        ("record_prompts = fals\n", false),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let history_dir = history_dir_for(project.path(), state.path());
+        let config_dir = state.path().join("config/ae");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::write(config_dir.join("config.toml"), config).unwrap();
+        // A project has no say.
+        std::fs::create_dir(project.path().join(".ae")).unwrap();
+        let of_project = project.path().join(".ae/config.toml");
+        std::fs::write(of_project, "record_prompts = true\n").unwrap();
+
+        let turn = Turn {
+            project: project.path(),
+            state: state.path(),
+            id: "t1",
+        };
+        turn.asks("write one");
+        let prompts = ae_history::read_prompts(&history_dir).unwrap();
+        assert_eq!(prompts.len(), 1, "{config:?}");
+        assert_eq!(prompts[0].text.is_some(), kept, "{config:?}");
+        assert_eq!(prompts[0].turn.as_deref(), Some("t1"));
+        let events = ae_history::read_agent_events(&history_dir).unwrap();
+        assert_eq!(
+            events[0].event,
+            ae_history::AgentEventKind::UserPromptSubmit
+        );
+    }
 }

@@ -177,6 +177,20 @@ pub fn load(
     })
 }
 
+/// `record_prompts` alone, for `ae hook`, which runs at each prompt and
+/// needs nothing else. A `config.toml` with an error may say no and not
+/// be understood, so then nothing is recorded.
+pub fn records_prompts(user_dir: Option<&Path>) -> bool {
+    let Some(path) = user_dir.map(|dir| dir.join("config.toml")) else {
+        return Config::default().record_prompts;
+    };
+    let mut errors = Vec::new();
+    let source = read_if_exists(&path, &mut errors).unwrap_or_default();
+    let options = toml_parse::parse_config_toml(&path, &source, false);
+    let options = options.ok().filter(|_| errors.is_empty());
+    options.is_some_and(|options| Config::from_values(&options).record_prompts)
+}
+
 /// Lê `path` se existir; um erro de E/S real (sem permissão, etc. —
 /// não "não existe") entra em `errors` e devolve `None`, pra não
 /// fingir que o arquivo simplesmente não estava lá.

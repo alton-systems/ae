@@ -154,6 +154,14 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             parse: parse_bool,
         },
+        // Whether the history keeps what you ask of an agent
+        // (docs/observacao.md) — yours to say, not a project's.
+        OptionSpec {
+            name: "record_prompts",
+            default: OptionValue::Bool(true),
+            project_allowed: false,
+            parse: parse_bool,
+        },
         // The size of a floating window, in percent of the windows'
         // area (docs/decisions/
         // 0026-placement-notifications-scratchpad.md §4) — about

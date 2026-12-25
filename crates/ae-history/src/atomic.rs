@@ -69,6 +69,8 @@ pub(crate) fn rewrite_log(
     name.push(".new");
     let new_path = path.with_file_name(name);
     let mut new = fs::File::create(&new_path)?;
+    // Whoever couldn't read the log can't read the new one either.
+    new.set_permissions(fs::metadata(path)?.permissions())?;
     new.write_all(kept.as_bytes())?;
     new.sync_all()?;
 

@@ -211,7 +211,7 @@ async fn main() -> io::Result<()> {
     let mut startup = Vec::new();
     if let Some((project, _)) = &project
         && hooks_install::lacks_newer_events(&hooks_install::installed_events(project.root()))
-        && told::first_time(&format!("newer-hooks-{}", project.hash()))
+        && told::first_time(&format!("newer-hooks-2-{}", project.hash()))
     {
         startup.push(Notice::info("hooks", tr!(catalog, "hooks-newer-events")));
     }

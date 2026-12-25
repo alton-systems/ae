@@ -85,6 +85,10 @@ pub struct Config {
     pub modeline_arrow: AutoSwitch,
     /// Whether the modeline moves while an agent works.
     pub spinner: bool,
+    /// Whether `ae hook` keeps the text of what you ask an agent, in the
+    /// project's local history. It reads this itself:
+    /// [`crate::records_prompts`].
+    pub record_prompts: bool,
     /// The size a floating window opens with, in percent of the
     /// windows' area (docs/decisions/
     /// 0026-placement-notifications-scratchpad.md §4).
@@ -166,6 +170,7 @@ impl Config {
             desktop_notifications,
             modeline_arrow: auto_switch("modeline_arrow"),
             spinner: get("spinner").as_bool().unwrap_or(true),
+            record_prompts: get("record_prompts").as_bool().unwrap_or(true),
             scratchpad_width: percent("scratchpad_width"),
             scratchpad_height: percent("scratchpad_height"),
             window_rules: Vec::new(),

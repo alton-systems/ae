@@ -5,7 +5,8 @@
 //! `agent_events.jsonl`, and ae reads it to notify.
 //!
 //! An event is who, when and what kind, never what was said: no message,
-//! no error details, no text of the agent's, not even a file's name.
+//! no error details, no text of the agent's, not even a file's name. What
+//! you asked is in a file of its own (`crate::prompts`).
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -22,7 +23,12 @@ pub enum AgentEventKind {
     SessionStart,
     SessionEnd,
     PreToolUse,
+    /// A tool of any kind ran.
     PostToolUse,
+    /// A tool ran and failed.
+    PostToolUseFailure,
+    /// The session got a prompt: a turn began, or goes on with it.
+    UserPromptSubmit,
     /// The turn ended.
     Stop,
     /// The turn ended on an API error.

@@ -1,0 +1,7 @@
+# agent-state-true (seed 1798211358999)
+#   claude-code is Idle, after [AgentEvent { ts: 1790000000, agent: "claude-code", session: "one", event: Notification, error: None, by: None, waits_for: Some("permission_prompt") }, AgentEvent { ts: 1790100800, agent: "claude-code", session: "two", event: Interrupt, error: None, by: Some("system"), waits_for: None }]
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"notification"}}
+{"wait":100800000}
+{"agent":{"session":"two","does":{"interrupt":"system"}}}
+{"wait":5893}

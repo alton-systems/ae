@@ -73,6 +73,14 @@ pub enum Page {
 #[serde(rename_all = "kebab-case")]
 pub enum AgentStep {
     SessionStart,
+    /// You ask it something: a turn starts, or goes on if it is in one.
+    Prompt,
+    /// It starts a turn by itself: something it left running ended.
+    PromptByItself,
+    /// A tool that edits nothing ran, or failed: a command you allowed.
+    Tool {
+        failed: bool,
+    },
     /// A whole edit: the hook before, the write, the hook after.
     Edit {
         file: String,

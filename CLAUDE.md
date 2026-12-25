@@ -115,6 +115,11 @@ uma ADR própria decida o contrário.
   in the drawing code. Shape says the state, colour says who; `●` always
   means "to review", in its author's colour. It is adopted in stages
   (§5), each designed and approved before it's built.
+- **What you ask an agent never leaves the machine.** `prompts.jsonl`
+  (`ae_history::prompts`) is read by nothing that writes for someone
+  else: no git note, no export
+  (`docs/decisions/0009-integracao-por-observacao.md`, amendment of
+  2026-12-25).
 - **`git` is run in one place, `crates/ae/src/last_commit.rs`**: only to
   read, never the network, on a thread for the margin
   (`docs/decisions/0027-fossa.md`, amendment of 2026-12-24).
