@@ -249,14 +249,20 @@ and the texts to read. It floats over the text, which stays in
 | `= >command` | The command line that does what choosing the selected item does: `=` in `dim`, `>` in `accent`, the command in `muted` |
 
 The lines at the sides and under it are in `accent`, because it has the
-focus; the ones inside are in `line`. The box keeps its height while you
-filter.
+focus; the ones inside are in `line`.
+
+**The box is as high as what it has when it opens**, up to 60% of the
+screen, and typing never changes that: with no match, the reason is in the
+first row and the rest stays blank. It grows only when there is more to
+show than it opened with: files still being found, or a longer preview of
+the checkpoint you moved to. The keys, or the `=` line, are the last row
+before the bottom border.
 
 **A list's frame is square**, as its title bar is: `└` and `┘` at the
-bottom, and the lines across join the sides, `├───┤`. The joints are part
-of the sides, in `accent`. The line beside a preview joins the ones across
-with `┬` and `┴`, in `line`. The notifications are square too; the other
-boxes (the scratchpad, the review's) keep their round corners.
+bottom. The lines across are in `line` and stop a column before each side,
+where the text does: they don't join it. The line beside a preview joins
+them with `┬` and `┴`, in `line`. The notifications are square too; the
+other boxes (the scratchpad, the review's) keep their round corners.
 
 **A row** has what the item is, then at the right its area in `dim`, or in
 its author's colour, and its key in bold `fg`. A section's title is `dim`.
@@ -267,7 +273,7 @@ its weight.
 **The `=` line** is there only in a list where a command does the same as
 choosing: the palette, the windows and the lists. In `* h` only the
 checkpoint `review-open` starts from has one, and past the ninth window
-there is none: the line is then blank. The files, the buffers, `* @` and
+there is none: the keys are then the last row. The files, the buffers, `* @` and
 `? Space` have no such command, and no line.
 
 **The files** (`ctrl+o`) are a name and, in `dim`, its folder. Before the
