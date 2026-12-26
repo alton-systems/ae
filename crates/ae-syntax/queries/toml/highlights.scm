@@ -14,3 +14,5 @@
 (boolean) @constant
 
 ["[" "]" "[[" "]]" "{" "}" "." ","] @punctuation
+
+"=" @operator

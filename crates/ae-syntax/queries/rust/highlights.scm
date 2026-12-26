@@ -15,6 +15,8 @@
 ; (Copyright (c) 2017 Maxim Sokolov) — a mesma gramática que este
 ; crate já embute (ver `src/rust.rs`).
 
+; When two patterns capture the same node, the first one here wins.
+
 (line_comment) @comment
 (block_comment) @comment
 
@@ -25,6 +27,26 @@
 (integer_literal) @number
 (float_literal) @number
 (boolean_literal) @constant
+
+(function_item name: (identifier) @definition)
+(function_signature_item name: (identifier) @definition)
+(macro_definition name: (identifier) @definition)
+(struct_item name: (type_identifier) @definition)
+(enum_item name: (type_identifier) @definition)
+(union_item name: (type_identifier) @definition)
+(trait_item name: (type_identifier) @definition)
+(type_item name: (type_identifier) @definition)
+(associated_type name: (type_identifier) @definition)
+
+(const_item name: (identifier) @constant)
+(static_item name: (identifier) @constant)
+(const_parameter name: (identifier) @constant)
+; By convention, a name in capitals is a constant, and one that only
+; starts with a capital is a type or a constructor (`Some`, a variant).
+((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]+$"))
+((identifier) @type (#match? @type "^[A-Z]"))
+
+(self) @builtin
 
 (type_identifier) @type
 (primitive_type) @type
@@ -85,7 +107,15 @@
   "."
   ","
   ";"
+  "#"
 ] @punctuation
 
 (type_arguments ["<" ">"] @punctuation)
 (type_parameters ["<" ">"] @punctuation)
+
+[
+  "=" "==" "!=" "<" ">" "<=" ">="
+  "+" "-" "*" "/" "%" "&" "|" "^" "!" "<<" ">>" "&&" "||"
+  "+=" "-=" "*=" "/=" "%=" "&=" "|=" "^=" "<<=" ">>="
+  "->" "=>" ".." "..=" "..." "?" "@"
+] @operator
