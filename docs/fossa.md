@@ -18,9 +18,9 @@ Contrast is WCAG 2's ratio against `bg` and against `panel`. Text needs
 | `bg` | `#0a0f14` | – | 1.04 | Reference only. Ink on `selected` and on a secondary cursor |
 | `panel` | `#0f1419` | 1.04 | – | Boxes: lists, notifications, floating windows (`ui.list`); an inactive modeline |
 | `chip` | `#1a2229` | 1.20 | 1.15 | The background of the modeline's segments (`ui.modeline.chip`). Never under `dim` (3.96) nor `error` (4.28) |
-| `line` | `#26323c` | 1.47 | 1.41 | An idle border and the lines inside a list (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
+| `line` | `#26323c` | 1.47 | 1.41 | An idle border, the time a notification has spent, and the lines inside a list (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
 | `fg` | `#d6e4ea` | 14.79 | 14.23 | Text (`text`, `ui.list`), titles and keys (`ui.list.title`, `ui.list.key`), the cursor line's number (`ui.margin.current`) |
-| `muted` | `#8a9ba6` | 6.71 | 6.45 | A notification of background work (`ui.notice`), an external author (`ui.author.external`), what a key does and other labels (`ui.label`), punctuation |
+| `muted` | `#8a9ba6` | 6.71 | 6.45 | The name on a notification of background work (`ui.notice`), an external author (`ui.author.external`), what a key does and other labels (`ui.label`), punctuation |
 | `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text (`ui.modeline.inactive`), comments |
 | `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`), the mode's block (`ui.modeline.mode`), an open list's bar and the lines around it (`ui.list.bar`, `ui.list.frame`) |
 | `teal-dark` | `#1e8a9a` | 4.73 | 4.55 | The logo's gradient |
@@ -255,8 +255,8 @@ filter.
 **A list's frame is square**, as its title bar is: `└` and `┘` at the
 bottom, and the lines across join the sides, `├───┤`. The joints are part
 of the sides, in `accent`. The line beside a preview joins the ones across
-with `┬` and `┴`, in `line`. The other boxes (the scratchpad, the
-notifications, the review's) keep their round corners.
+with `┬` and `┴`, in `line`. The notifications are square too; the other
+boxes (the scratchpad, the review's) keep their round corners.
 
 **A row** has what the item is, then at the right its area in `dim`, or in
 its author's colour, and its key in bold `fg`. A section's title is `dim`.
@@ -323,11 +323,54 @@ order.
 search it, select in it and copy from it. Each message is a line:
 
 - The time, `14:31`, in `dim`.
-- `▲` for an alarm: in `attention`, an agent's in `agent`, an error's in
-  `error`. `◆` in `agent` for the rest of what an agent says. The others
-  have no mark.
+- The mark of its notification, in the same colour: `◆` an agent, `▲` an
+  alarm, `✗` an error, none for the rest.
 - The source and what it said. New, the source is bold, in the mark's
   colour or in `fg`, and the text is in `fg`. Read, both are in `muted`.
+
+## The notifications
+
+What happens on its own is told in the top-right corner
+([ADR 0026](decisions/0026-placement-notifications-scratchpad.md) §3), at
+most three at a time:
+
+```
+┌─ ◆ claude-code ────── 2 min ago ─┐
+│ asks for permission              │
+│ answer in its own terminal       │
+└──────────────────────────────────┘
+┌─ ▲ biji ───────────────── 14:30 ─┐
+│ Call the dentist                 │
+└──────────────────────────────────┘
+┌─ ◆ claude-code ──────────── @ h ─┐
+│ finished · ● 6 hunks             │
+└━━━━━━━━━━━━━━━━━━━━━─────────────┘
+                      +2 more · * >
+```
+
+| Who tells | Mark | Its lines, mark and name |
+|---|---|---|
+| an agent | `◆` | `agent` |
+| an alarm that isn't the AI's | `▲` | `attention` |
+| an error: an agent that stopped on one, a configuration that didn't load | `✗` | `error` |
+| background work | none | the lines in `line`, the name in `muted` |
+
+- **The box** is on `panel`, square, and as tall as its text: one or two
+  lines, and a quiet one in `dim` where there is something to add.
+- **The right corner** has the action's key, in `accent`, read from your
+  keymap. With no key it has a fact, in `dim`: for how long an agent has
+  waited, from a minute on, or an alarm's time. Otherwise nothing: what
+  just arrived is always "now".
+- **The bottom line is the time left:** `━` in the source's colour, and
+  `─` in `line` for what passed. One that stays until you see it has a
+  plain line. Without colours the two characters are the same.
+- **An agent that asks for permission** says for which tool, in bold, only
+  if its hook does ([observacao.md](observacao.md)). It has no key, because
+  the answer is given in its own terminal, and it stays until the agent
+  goes on.
+- `●` in an agent's text is what it left to review, in `agent`.
+- On the desktop the title starts with the same mark, so the notification
+  daemon can colour it: `contrib/themes/fossa/dunstrc`.
 
 ## The authorship list
 
@@ -359,5 +402,6 @@ left for authorship and state.
 
 ## The terminal's own colours
 
-`contrib/themes/fossa/` makes the terminal fossa too; see "The
+`contrib/themes/fossa/` makes the terminal, and dunst's notifications,
+fossa too; see "The
 terminal in fossa" in [config.md](config.md#the-terminal-in-fossa).

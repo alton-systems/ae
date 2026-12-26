@@ -225,6 +225,12 @@ desktop, through Kitty's own notifications (OSC 99). Clicking one goes
 to ae's window, and seeing it in ae closes it on the desktop.
 `do-not-disturb` silences both.
 
+The title is who tells, after the same mark as on the screen: `◆` an
+agent, `▲` an alarm, `✗` an error, nothing for background work. ae also
+says how long it stays: `notification_seconds` for one that leaves by
+itself, and no limit for an alarm. The desktop may have a rule of its own.
+For dunst in fossa's colours, see "The terminal in fossa" below.
+
 `"auto"` looks for `KITTY_WINDOW_ID`. Inside tmux that variable comes
 from where the tmux server started, and over SSH it doesn't come at all:
 `"on"` and `"off"` settle it.
@@ -568,7 +574,7 @@ means is in [fossa.md](fossa.md).
 | `"ui.list"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The box of the lists, the notifications and the floating windows: its text and its background |
 | `"ui.list.bar"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"`, `bold` | An open list's top row: its name and its count |
 | `"ui.list.frame"` | `fg = "#2DD4BF"` | The lines around an open list |
-| `"ui.list.border"` | `fg = "#26323C"` | The lines inside a list, and those around the other boxes: the review's, the notifications, the floating windows |
+| `"ui.list.border"` | `fg = "#26323C"` | The lines inside a list, and those around the other boxes: the review's, the floating windows, a notification of background work; the time that passed on any notification |
 | `"ui.list.title"` | `fg = "#D6E4EA"`, `bold` | The name on the other boxes |
 | `"ui.list.dim"` | `fg = "#71808B"` | A command's area, a section's title, a checkpoint's time, a file's folder, the empty filter |
 | `"ui.list.key"` | `fg = "#D6E4EA"`, `bold` | Keys: a command's on the right, the list's own on its last line, those of the hints in the echo area |
@@ -580,10 +586,10 @@ means is in [fossa.md](fossa.md).
 | `"ui.diff.added"` | `fg = "#86EFAC"` | An added line, in the review and in a preview |
 | `"ui.diff.ai"` | `fg = "#D49A4A"` | A line the AI added, in a preview |
 | `"ui.diff.removed"` | `fg = "#EF4444"` | A removed line, in the review and in a preview |
-| `"ui.notice"` | `fg = "#8A9BA6"` | A notification of background work: its `·` and the time left |
-| `"ui.notice.ai"` | `fg = "#D49A4A"` | An AI agent's notification: its `●` and the time left, or its `▲` when it waits for you |
-| `"ui.notice.alarm"` | `fg = "#A78BFA"` | An alarm: its `▲` |
-| `"ui.notice.error"` | `fg = "#EF4444"` | An alarm because something went wrong: its `▲` |
+| `"ui.notice"` | `fg = "#8A9BA6"` | The name on a notification of background work |
+| `"ui.notice.ai"` | `fg = "#D49A4A"` | An AI agent's notification: its lines, its `◆` and name, the time left |
+| `"ui.notice.alarm"` | `fg = "#A78BFA"` | An alarm: its lines, its `▲` and name |
+| `"ui.notice.error"` | `fg = "#EF4444"` | Something that went wrong: its lines, its `✗` and name |
 | `"ui.author.you"` | `fg = "#2DD4BF"` | You, as the author: a checkpoint, an edit, a change in the margin |
 | `"ui.author.agent"` | `fg = "#D49A4A"` | An AI agent as the author: a checkpoint, an edit, the margin and its label, the start screen's `●` |
 | `"ui.author.other"` | `fg = "#6EA8FF"` | Another person as the author. Nothing tells one apart yet |
@@ -655,6 +661,19 @@ changing your configuration:
 kitty --config ~/.config/kitty/kitty.conf \
       --config /path/to/ae/contrib/themes/fossa/kitty.conf ae
 ```
+
+**dunst** (1.12 or later), for the desktop's notifications:
+
+```sh
+cp contrib/themes/fossa/dunstrc ~/.config/dunst/dunstrc
+```
+
+then restart it (`dunstctl reload` from 1.12 on). The frame has the
+colour of who tells: an agent, an alarm, an error, or `line` for the rest.
+A click goes to ae: the file sets `mouse_left_click`, because dunst's own
+default only closes the notification. If you already have a `dunstrc`, copy
+only the three rules at the end, `[ae_agent]`, `[ae_alarm]` and
+`[ae_error]`, and that line.
 
 **Anything else:** `base16-fossa.yaml` is a
 [base16](https://github.com/tinted-theming/home) scheme, for a base16

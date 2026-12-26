@@ -7,7 +7,7 @@
 
 ## Status
 
-Accepted (2026-12-23). Adopted in stages (§5); stages 1 to 4, and
+Accepted (2026-12-23). Adopted in stages (§5); stages 1 to 5, and
 4b, the config screen, are implemented.
 
 Amends [ADR 0010](0010-destaque-de-sintaxe.md) §4 (the reserved state
@@ -213,3 +213,25 @@ what it looks like in docs/fossa.md. What was decided to build it:
 - **A key with no value has an error of its own**, "expected a value after
   =". The parser's says that it expected a string. The rest of its messages
   are still in English.
+
+## Amendment (2026-12-25): stage 5, the notifications
+
+What they look like is in docs/fossa.md. Where they show, how many, and
+when they leave is still ADR 0026 §3. What was decided to build them:
+
+- **A box is a panel of who tells.** Its lines, its mark and its name are in
+  the source's colour; background work is nobody's, so its lines are `line`.
+- **The mark is the same everywhere**: on the screen, in `* >` and at the
+  start of the title on the desktop. An agent has `◆` even when it waits
+  for you, and what went wrong has `✗`, so stage 4's `▲` for those two in
+  `* >` is gone.
+- **The time shows only when it says something:** for how long an agent
+  waits, counted from its hook's event, or when an alarm was for.
+- **The text no longer repeats the source**, which is on the border.
+- **Which tool a permission is for is said only if the `Notification` hook
+  has it**, as `tool_name`. Claude Code 2.1.358 sends none there. Only the
+  name is kept, never what the tool was asked to do.
+- **ae tells the desktop how long a notification stays** (OSC 99's `w`):
+  `notification_seconds`, or 0, never, for an alarm.
+- **In the dunst file a click goes to ae.** dunst's own default for the
+  left button only closes the notification, so the file sets it.

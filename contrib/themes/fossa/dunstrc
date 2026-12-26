@@ -1,0 +1,46 @@
+# fossa for dunst (1.12 or later): its palette (docs/fossa.md) for the
+# desktop's notifications, ae's by their kind. As your dunst configuration:
+#
+#   cp contrib/themes/fossa/dunstrc ~/.config/dunst/dunstrc
+#
+# The rules know ae by its name, and the kind by the mark at the start of
+# the title. ae says how long each one stays: `notification_seconds`, and
+# until you see it for one that needs you.
+
+[global]
+    font = "JetBrains Mono Nerd Font 10"
+    origin = top-right
+    offset = (16, 32)               # under i3's bar
+    width = 380
+    frame_width = 2
+    corner_radius = 0
+    padding = 9
+    horizontal_padding = 12
+    background = "#0f1419"          # panel
+    foreground = "#d6e4ea"          # fg
+    frame_color = "#26323c"         # line: background work
+    separator_height = 10
+    separator_color = "#0a0f14"     # bg
+    markup = full
+    format = "%s\n%b"
+    show_age_threshold = -1
+    icon_position = off
+    # A click goes to ae. dunst's own default only closes the notification.
+    mouse_left_click = do_action, close_current
+
+[ae_agent]
+    appname = "ae"
+    summary = "◆*"
+    frame_color = "#d49a4a"         # agent
+
+[ae_alarm]
+    appname = "ae"
+    summary = "▲*"
+    frame_color = "#a78bfa"         # attention
+    timeout = 0
+
+[ae_error]
+    appname = "ae"
+    summary = "✗*"
+    frame_color = "#ef4444"         # error
+    timeout = 0

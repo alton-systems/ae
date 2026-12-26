@@ -861,3 +861,10 @@ choose another buffer for its window, closing brings nothing back.
 notification is in the agent's amber, its alarms too; an alarm that isn't
 the AI's is violet (`attention`); one because something went wrong is red
 (`ui.notice.error`).
+
+## Amendment (2026-12-25, fossa's stage 5)
+
+[ADR 0027](0027-fossa.md) changes how a notification of §3 looks: a square
+box whose lines have the source's colour, the key or a time in the right
+corner, and the texts "finished · ● 6 hunks" and "asks for permission". The
+rest of §3 stands.
