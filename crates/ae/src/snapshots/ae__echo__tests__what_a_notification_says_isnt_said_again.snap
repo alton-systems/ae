@@ -3,7 +3,7 @@ source: crates/ae/src/echo.rs
 expression: steps
 ---
 # the notification says it
-1                                                      ┌─ ◆ claude-code ───────────────────────────┐
+1                                                      ┌─ ◆ claude-code ───────────────────── @ a ─┐
                                                        │ asks for permission                       │
                                                        │ answer in its own terminal                │
                                                        └───────────────────────────────────────────┘

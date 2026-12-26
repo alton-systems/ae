@@ -50,7 +50,7 @@ expression: rendered
                                                                                                                                                                           
                                                                                                                                                                           
                                                                                                                                                                           
-                                   ▐ commands · 132                                                                                   ▌                                   
+                                   ▐ commands · 133                                                                                   ▌                                   
                                    │ ›   type to filter                                                                               │                                   
                                    │ ──────────────────────────────────────────────────────────────────────────────────────────────── │                                   
                                    │ movement                                                                                         │                                   
@@ -171,6 +171,7 @@ expression: rendered
                                    │ review — choose the checkpoint                                                               * h │                                   
                                    │ authorship (file history)                                                                    @ - │                                   
                                    │ diff between checkpoints                                                                     @ = │                                   
+                                   │ go to the agent's terminal                                                                   @ a │                                   
                                    │ review the most recent AI session                                                            @ h │                                   
                                    │ new checkpoint                                                                               @ n │                                   
                                    │ restore checkpoint                                                                           @ r │                                   
@@ -189,7 +190,6 @@ expression: rendered
                                    │ the manual of the keys                                                                        f1 │                                   
                                    │ change the options of config.toml                                                       > config │                                   
                                    │ do not disturb  ·  dnd                                                          > do-not-disturb │                                   
-                                   │ evaluate the selection                                                      > evaluate-selection │                                   
                                    │ ──────────────────────────────────────────────────────────────────────────────────────────────── │                                   
                                    │ enter run · ↑↓ move · tab name                                                         esc close │                                   
                                    │ = >move-line-end                                                                                 │                                   

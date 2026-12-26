@@ -349,7 +349,8 @@ amendment to ADR 0009** written with part 3:
   `permission_prompt`, `idle_prompt`, `elicitation_dialog`,
   `elicitation_url_dialog` and `agent_needs_input`: "claude-code is
   waiting for you", alarm. It has no action, since the answer is given
-  in the agent's own terminal. The next event of the same session
+  in the agent's own terminal (since 2026-12-26 it has one, which goes
+  there: ADR 0009's amendment of that day). The next event of the same session
   withdraws it.
 
 The hook appends `{ts, agent, session, event}`, and the error kind for

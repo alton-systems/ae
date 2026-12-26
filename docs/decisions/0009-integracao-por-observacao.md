@@ -620,3 +620,24 @@ install` now installs one more:
   alarm. A permission you answer within seconds still shows nothing.
 - **With several open for different tools, none is named.** Nothing says
   which one the agent is showing, and a wrong name is worse than none.
+
+## Amendment (2026-12-26, from a notification to the agent's terminal)
+
+A notification said "answer in its own terminal" and left finding it to
+you. `@ a` (`go-to-agent`) now goes there.
+
+- **The hook keeps where the agent runs**: `TMUX`, `TMUX_PANE`,
+  `KITTY_LISTEN_ON`, `KITTY_WINDOW_ID` and `WINDOWID`, beside the session
+  in `agent_events.jsonl`. Nothing else of the environment, which has keys
+  and tokens in it, and none of the five when it doesn't look as it should:
+  they become arguments of programs.
+- **It still doesn't hold the agent**: it prints nothing and exits 0.
+  Answering a permission from inside ae stays out.
+- **From the inside out**: tmux, Kitty, i3. The first that works isn't
+  always the last to run: a pane chosen in a tmux that is in another
+  window still needs that window, and i3 may not leave its workspace for a
+  window that Kitty focuses.
+- **The effect is `shell`.** The programs run in one place
+  (`agent_terminal.rs`), on a thread, half a second each at most.
+
+How it finds the terminal is in `docs/observacao.md`.

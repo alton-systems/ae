@@ -616,9 +616,24 @@ impl Generator {
             }
             11..15 => AgentStep::Stop,
             15 => AgentStep::StopFailure,
-            16 => match self.random.below(4) {
+            16 => match self.random.below(10) {
                 0 => AgentStep::Notification,
                 1 => AgentStep::AsksToRun("Bash".to_string()),
+                2..6 => {
+                    // ae hears of it, and you go there, or it went on
+                    // before you did.
+                    self.planned.push_back(Action::Wait(4_000));
+                    if self.random.percent(50) {
+                        let does = AgentStep::Tool { failed: false };
+                        let session = session.clone();
+                        self.planned.push_back(Action::Agent { session, does });
+                        self.planned.push_back(Action::Wait(4_000));
+                    }
+                    // From wherever you were typing.
+                    self.planned
+                        .extend([key("ESC"), key("ESC"), key("@"), key("a")]);
+                    AgentStep::Notification
+                }
                 _ => {
                     // You may answer, or it asks for another, before the
                     // notification comes.

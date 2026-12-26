@@ -13,7 +13,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use ae_history::clock;
-use ae_history::{AgentEvent, AgentEventKind, Author, GroupedChange, ProjectId, Prompt, ToolUse};
+use ae_history::{
+    AgentEvent, AgentEventKind, AgentTerminal, Author, GroupedChange, ProjectId, Prompt, ToolUse,
+};
 use serde::Deserialize;
 
 /// O nome do agente que os três subcomandos gravam como `Author::Ai`
@@ -64,10 +66,13 @@ pub fn run(event: &str) -> io::Result<()> {
     };
 
     let event_owned = event.to_string();
+    // Claude Code gives its hooks the environment it was started with.
+    let terminal = AgentTerminal::from_variables(|name| std::env::var(name).ok());
     let outcome = with_time_budget(LOCK_BUDGET, move || {
         let state_home = ae_history::state_home().map_err(|e| e.to_string())?;
         let config_dir = ae_config::user_config_dir().ok();
-        dispatch_with(&event_owned, &input, &state_home, config_dir.as_deref())?;
+        let config_dir = config_dir.as_deref();
+        dispatch_with(&event_owned, &input, &state_home, config_dir, terminal)?;
         if event_owned == "session-start" {
             prune_if_due(&input, &state_home)?;
         }
@@ -158,19 +163,25 @@ fn with_time_budget<T: Send + 'static>(
     rx.recv_timeout(budget).ok()
 }
 
-/// [`dispatch_with`], with no configuration.
+/// [`dispatch_with`], with no configuration, from a terminal that says
+/// nothing.
 #[cfg(test)]
 pub(crate) fn dispatch(event: &str, input: &str, state_home: &Path) -> Result<(), String> {
-    dispatch_with(event, input, state_home, None)
+    dispatch_with(event, input, state_home, None, None)
 }
 
-/// `config_dir` is where your `config.toml` is.
+/// `config_dir` is where your `config.toml` is, and `terminal` where the
+/// agent runs.
 pub(crate) fn dispatch_with(
     event: &str,
     input: &str,
     state_home: &Path,
     config_dir: Option<&Path>,
+    terminal: Option<AgentTerminal>,
 ) -> Result<(), String> {
+    let record_event = |kind, input: &str, state_home: &Path| {
+        record_event(kind, input, state_home, terminal.clone())
+    };
     let kind = match event {
         "session-start" => AgentEventKind::SessionStart,
         "session-end" => AgentEventKind::SessionEnd,
@@ -284,7 +295,12 @@ struct EventPayload {
 
 /// Appends the event to `agent_events.jsonl`, for ae to notify (ADR
 /// 0009, amendment of 2026-12-23).
-fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<(), String> {
+fn record_event(
+    kind: AgentEventKind,
+    input: &str,
+    state_home: &Path,
+    terminal: Option<AgentTerminal>,
+) -> Result<(), String> {
     let payload: EventPayload = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let is_waiting = |kind: &String| WAITING.contains(&kind.as_str());
     if kind == AgentEventKind::Notification
@@ -303,6 +319,12 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
     let asks_permission = kind == AgentEventKind::PermissionRequest
         || kind == AgentEventKind::Notification
             && payload.notification_type.as_deref() == Some(PERMISSION);
+    let is_a_tools = matches!(
+        kind,
+        AgentEventKind::PreToolUse
+            | AgentEventKind::PostToolUse
+            | AgentEventKind::PostToolUseFailure
+    );
     let event = AgentEvent {
         ts: now,
         agent: AGENT.to_string(),
@@ -323,6 +345,7 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
         tool: payload
             .tool_name
             .filter(|name| asks_permission && is_a_name(name)),
+        terminal: terminal.filter(|_| !is_a_tools),
     };
     ae_history::append_agent_event(&history_dir, &event).map_err(|e| e.to_string())
 }

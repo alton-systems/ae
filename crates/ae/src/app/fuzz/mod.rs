@@ -876,6 +876,14 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            GOES_TO_WHO_WAITS,
+            Box::new(|desk| {
+                use crate::agent_terminal::Programs as _;
+                // Nobody waits.
+                desk.programs.run("i3-msg", &["[id=\"102\"] focus"]);
+            }),
+        ),
+        (
             REQUESTS_KEPT,
             Box::new(|desk| {
                 let session = "one".into();
@@ -972,16 +980,22 @@ fn every_invariant_can_break() {
         said_twice(
             &rows.map(String::from),
             &waits,
-            "there",
+            "@ a",
             ("@ h", "@ h review"),
         )
     };
-    let asks = ["┌─ ◆ ai ──┐", "│ asks    │", "│ there   │", "└─────────┘"];
+    let asks = [
+        "┌─ ◆ ai ─ @ a ─┐",
+        "│ asks         │",
+        "│    2 min ago │",
+        "└──────────────┘",
+    ];
     let [top, text, detail, bottom] = asks;
     let with = |line: &'static str| twice([top, text, detail, bottom, line]);
     assert_eq!(with("  ai waits · there").as_deref(), Some("ai waits"));
     assert_eq!(with(" @ h review"), None);
-    assert_eq!(twice([top, text, text, bottom, "ai waits"]), None);
+    let other = "┌─ ◆ other ─ @ a ─┐";
+    assert_eq!(twice([other, text, detail, bottom, "ai waits"]), None);
     let hunks = [
         "┌─ ◆ ai ─ @ h ─┐",
         "│ finished     │",

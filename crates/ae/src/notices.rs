@@ -41,6 +41,9 @@ pub struct Notice {
     pub strong: Option<String>,
     /// A quiet line under the text: where to answer.
     pub detail: Option<String>,
+    /// The same in fewer words, for where `detail` leaves no room for the
+    /// time beside it.
+    pub short_detail: Option<String>,
     /// What the desktop says in place of `text`, where nothing around it
     /// tells which project it is.
     pub on_desktop: Option<String>,
@@ -64,6 +67,7 @@ impl Notice {
             text: text.into(),
             strong: None,
             detail: None,
+            short_detail: None,
             on_desktop: None,
             waits_since: None,
             action: None,

@@ -1840,6 +1840,7 @@ mod tests {
             by: None,
             waits_for: None,
             tool: None,
+            terminal: None,
         };
         crate::append_agent_event(history_dir, &event).unwrap();
     }
