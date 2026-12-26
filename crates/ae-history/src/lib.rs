@@ -49,7 +49,7 @@ mod time;
 mod trash;
 
 pub use agent_events::{
-    AgentEvent, AgentEventKind, KEPT_FOR, agent_events_path, append_agent_event,
+    AgentEvent, AgentEventKind, AgentTerminal, KEPT_FOR, agent_events_path, append_agent_event,
     drop_old_agent_events, first_new_agent_event, read_agent_events,
 };
 pub use atomic::write_atomic;

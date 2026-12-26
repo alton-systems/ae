@@ -21,6 +21,9 @@ pub(crate) const INIT: &str = "init.ashl";
 pub(super) const HISTORY: &str = "history";
 pub(super) const REVIEW: &str = "review";
 
+/// The command a notification that an agent waits has.
+pub(super) const GO_TO_AGENT: &str = "go-to-agent";
+
 /// The shortest wait for a border to drain: with a second or two to
 /// leave, a column goes faster than anyone sees.
 const SHORTEST_DRAIN: Duration = Duration::from_millis(50);
@@ -127,19 +130,27 @@ impl App {
         })
     }
 
+    /// What `*messages*` shows, and for each of its rows the agent's
+    /// session to go to, if it is about one that waits.
+    ///
     /// `*messages*`: every message, newest first, one under another in
     /// columns: its time, what it is, its source and what it says. A
     /// message of several lines goes on under its own text.
-    pub(super) fn messages_text(&self) -> (String, Vec<PaintedPiece>) {
+    pub(super) fn messages_text(&self) -> (String, Vec<PaintedPiece>, Vec<Option<String>>) {
         let messages = self.message_history().iter().rev();
         let widths = messages.clone().map(|m| m.notice.source.width());
         let source_width = widths.max().unwrap_or(0);
 
         let mut text = String::new();
         let mut painted = Vec::new();
+        let mut rows = Vec::new();
         let mut at = 0;
         for message in messages {
             let notice = &message.notice;
+            let goes_to = notice.key.clone();
+            let goes_to = goes_to.filter(|_| notice.action == Some(GO_TO_AGENT));
+            let lines = notice.text.trim_end().split('\n').count();
+            rows.extend(std::iter::repeat_n(goes_to, lines));
             let mut write = |piece: &str, scope: Option<&'static str>, bold: bool| {
                 let from = at;
                 at += piece.chars().count();
@@ -188,7 +199,7 @@ impl App {
             }
             write("\n", None, false);
         }
-        (text, painted)
+        (text, painted, rows)
     }
 
     /// How long until a notification needs the screen drawn again.

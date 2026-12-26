@@ -7,7 +7,7 @@ expression: "render_to_string(&mut app, width, height)"
  3 line 3 of the text behind the box, wh│ 3 line 3 of the text behind the box, w
  4 line 4 of the text behind the box, wh│ 4 line 4 of the text behind the box, w
  5 line 5 of the text behind the box, wh│ 5 line 5 of the text behind the box, w
- 6 line 6 ▐ commands · 44 of 132                                     ▌the box, w
+ 6 line 6 ▐ commands · 44 of 133                                     ▌the box, w
  7 line 7 │ › win                                                    │the box, w
  8 line 8 │ ──────────────────────────────────────────────────────── │the box, w
  9 line 9 │ close this window                         windows  # q q │the box, w

@@ -277,6 +277,7 @@ project's history folder: when, which agent, which session, which event,
 for an error its kind (`rate_limit`), for an interruption who made
 it (`user`, `session` or `system`), and for a notification which one it
 was (`permission_prompt`), and for a `PermissionRequest` the tool's name.
+All but a tool's events also say which terminal the agent is in, below.
 **Nothing that was said is
 in it**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
@@ -306,6 +307,47 @@ project, and its state comes from these events alone:
 
 Several sessions of an agent are one name, with the state that most
 needs you. A session with no event for 24 hours isn't shown.
+
+### Going to an agent's terminal
+
+`@ a` (`>go-to-agent`) focuses the terminal of the agent that a
+notification is about, where you answer it. ae never answers for you. With
+several, it is the one whose notification came last; in `*messages*` (`* >`),
+the one of the cursor's row; with no notification on the screen, the agent
+that waits.
+
+Claude Code gives its hooks the environment it was started with. The hook
+keeps five variables of it, under `terminal`, and only when they look as
+they should; nothing else of the environment is read:
+
+| Variable | Kept as | Example |
+|---|---|---|
+| `TMUX` | `tmux` | `/tmp/tmux-1000/default,4242,0` |
+| `TMUX_PANE` | `tmux_pane` | `%3` |
+| `KITTY_LISTEN_ON` | `kitty_listen_on` | `unix:/tmp/kitty-4242` |
+| `KITTY_WINDOW_ID` | `kitty_window_id` | `7` |
+| `WINDOWID` | `window_id` | `41943054` |
+
+ae goes from the inside out, with what the session's last event that has
+them says:
+
+1. **tmux**: `select-window` and `select-pane`. If ae is in the same tmux
+   server, `switch-client` too, and that is all. If it isn't, the pane is
+   ready, and the window it is in is still to be found.
+2. **Kitty**: `kitty @ --to <socket> focus-window --match id:<id>`. Only
+   with a socket (`allow_remote_control yes` and `listen_on` in
+   `kitty.conf`): without one, `kitty @` talks through the terminal it is
+   in, which is ae's.
+3. **i3**: `i3-msg '[id="<window>"] focus'`, which also goes to its
+   workspace. It runs even when Kitty did its part, because i3 may only
+   mark as urgent a window that another program focuses.
+
+Each program gets half a second, and ae goes on meanwhile. When neither
+switching in tmux, nor Kitty, nor i3 did it, the echo line says that ae
+doesn't know where that agent's terminal is, and the notification stays.
+
+A tmux session attached again from another window keeps the `WINDOWID` of
+the first one: outside that tmux, ae may then go to the old window.
 
 ## `prompts.jsonl`
 
@@ -448,6 +490,9 @@ aberta.
    — o novo trecho deve aparecer sozinho, com uma mensagem como
    "revisão atualizada: +1 trecho(s)" na barra de status, sem perder
    o trecho (nem a posição do cursor) em que você já estava.
+8. Ask the agent for a command that needs your permission, and go to ae on
+   another workspace. About ten seconds later the notification comes, with
+   `@ a` in its corner: `@ a` goes to the agent's terminal.
 
 ## Revisão viva
 

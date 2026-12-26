@@ -135,6 +135,7 @@ command-desc-review-open = review the most recent AI session
 command-desc-list-hunks = review — choose the checkpoint
 command-desc-dismiss-notifications = dismiss notifications
 command-desc-do-not-disturb = do not disturb
+command-desc-go-to-agent = go to the agent's terminal
 command-desc-sponsor = how to support ae
 command-desc-intro = show the start screen
 command-desc-config = change the options of config.toml
@@ -859,6 +860,7 @@ radical-file = file
 radical-line = line
 radical-page = page
 radical-all = all
+radical-agent = agent
 radical-number = that number
 radical-delete = delete
 radical-copy = copy
@@ -979,6 +981,9 @@ agent-asks = asks for permission
 agent-asks-to-run = asks for permission to run { $tool }
 agent-waiting = is waiting for you
 agent-answer-there = answer in its own terminal
+agent-answer-there-short = in its terminal
+agent-terminal-unknown = ae doesn't know where that agent's terminal is.
+agent-none-waits = No agent waits for you.
 agent-stopped-on-error = stopped: { $error }
 # Someone other than you interrupted it: a session of the agent, or a
 # hook (also a plugin, a permission check or a service).

@@ -1169,7 +1169,12 @@ split prefix. In Insert a bare `@` is text.
 | `@ r` | restore a checkpoint | **r**estore |
 | `@ -` | authorship — the current file's edit history (blame) | the line: who wrote it, and when |
 | `@ h` | review — opens in a new window beside the active one, on the default checkpoint (§5.10); with one open, only focuses it | `h` is the changed hunk (§5.10) |
+| `@ a` | `go-to-agent`: the terminal of the agent that waits for you (§5.18) | **a**gent; under `@`, with the review, is what an agent leaves for you |
 | `@ z` | delete the project's history (asks for the confirmation word) | rare and destructive, far from the rest; the hint and the palette show it apart, in the alarm colour |
+
+`a` alone means "all" (`g a`, `| a`), and there is no all of a point in
+time: under `@`, and only there, it is the agent, as `r` is "replace" only
+after `Space`.
 
 The checkpoint list (`* @`) and the list of checkpoints to review from
 (`* h`) are lists: §5.15.
@@ -1382,6 +1387,7 @@ line in the echo area, while that has nothing else to say.
 |---|---|---|
 | `* >` | `list-messages` | every message and notification, with its time and source; `▲` marks an alarm, `◆` an agent, and what you hadn't seen stands out |
 | `! >` | `dismiss-notifications` | puts away what is on the screen |
+| `@ a` | `go-to-agent` | focuses the terminal of the agent the notification is about; with several, the one that came last. In `*messages*`, the one of the cursor's row. With no notification there, the agent that waits |
 | none | `do-not-disturb`, alias `dnd` | on, nothing pops up; everything still goes to `* >` |
 
 `>dnd` turns do not disturb on, and off again. `>dnd 30m` turns it on for

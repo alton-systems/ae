@@ -6,7 +6,8 @@
 //!
 //! An event is who, when and what kind, never what was said: no message,
 //! no error details, no text of the agent's, not even a file's name. What
-//! you asked is in a file of its own (`crate::prompts`).
+//! you asked is in a file of its own (`crate::prompts`). Of the agent's
+//! environment, only which terminal it is in ([`AgentTerminal`]).
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -70,6 +71,57 @@ pub struct AgentEvent {
     /// doesn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// Where the agent runs. Not in a tool's events, which are most of
+    /// them, nor when nothing says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<AgentTerminal>,
+}
+
+/// The terminal an agent runs in, as the variables it was started with
+/// tell. One that isn't what it should be is left out: nothing else of
+/// the environment is ever kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentTerminal {
+    /// `TMUX`: the server's socket, its process and the session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tmux: Option<String>,
+    /// `TMUX_PANE`: `%3`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tmux_pane: Option<String>,
+    /// `KITTY_LISTEN_ON`: the socket its remote control answers on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kitty_listen_on: Option<String>,
+    /// `KITTY_WINDOW_ID`: the window inside Kitty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kitty_window_id: Option<u64>,
+    /// `WINDOWID`: the window's number in X11.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<u64>,
+}
+
+impl AgentTerminal {
+    /// From `variable`, which gives an environment variable's value.
+    /// `None` when none of them says anything.
+    pub fn from_variables(variable: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let is_plain = |value: &String| value.len() <= 4096 && !value.contains(char::is_control);
+        let text = |name: &str| variable(name).filter(is_plain);
+        let number = |name: &str| variable(name)?.parse().ok();
+        let is_pane = |pane: &String| {
+            let id = pane.strip_prefix('%');
+            id.is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        };
+        // Not `fd:`, which only a child of Kitty's own can use.
+        let is_socket = |to: &String| to.starts_with("unix:") || to.starts_with("tcp:");
+        let terminal = AgentTerminal {
+            tmux: text("TMUX").filter(|tmux| tmux.starts_with('/')),
+            tmux_pane: text("TMUX_PANE").filter(is_pane),
+            kitty_listen_on: text("KITTY_LISTEN_ON").filter(is_socket),
+            kitty_window_id: number("KITTY_WINDOW_ID"),
+            window_id: number("WINDOWID"),
+        };
+        (terminal != AgentTerminal::default()).then_some(terminal)
+    }
 }
 
 impl AgentEvent {
@@ -146,6 +198,48 @@ mod tests {
             by: None,
             waits_for: None,
             tool: None,
+            terminal: None,
+        }
+    }
+
+    #[test]
+    fn of_the_environment_only_the_terminal_is_kept() {
+        let from = |variables: &[(&str, &str)]| {
+            AgentTerminal::from_variables(|name| {
+                let found = variables.iter().find(|(known, _)| *known == name);
+                found.map(|(_, value)| value.to_string())
+            })
+        };
+        let all = from(&[
+            ("TMUX", "/tmp/tmux-1000/default,4242,0"),
+            ("TMUX_PANE", "%3"),
+            ("KITTY_LISTEN_ON", "unix:/tmp/kitty-1"),
+            ("KITTY_WINDOW_ID", "7"),
+            ("WINDOWID", "41943054"),
+            ("ANTHROPIC_API_KEY", "SECRET"),
+        ]);
+        let all = serde_json::to_string(&all.unwrap()).unwrap();
+        assert_eq!(
+            all,
+            "{\"tmux\":\"/tmp/tmux-1000/default,4242,0\",\"tmux_pane\":\"%3\",\
+             \"kitty_listen_on\":\"unix:/tmp/kitty-1\",\"kitty_window_id\":7,\
+             \"window_id\":41943054}"
+        );
+        // Anything that isn't what it should be isn't kept either.
+        for (name, value) in [
+            ("TMUX", "SECRET"),
+            ("TMUX", "/tmp/\n"),
+            ("TMUX_PANE", "SECRET"),
+            ("TMUX_PANE", "%"),
+            ("TMUX_PANE", "%3; SECRET"),
+            ("KITTY_LISTEN_ON", "fd:5"),
+            ("KITTY_LISTEN_ON", "SECRET"),
+            ("KITTY_WINDOW_ID", "SECRET"),
+            ("WINDOWID", "-1"),
+            ("WINDOWID", ""),
+            ("HOME", "/home/you"),
+        ] {
+            assert_eq!(from(&[(name, value)]), None, "{name}={value}");
         }
     }
 

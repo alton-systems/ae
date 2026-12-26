@@ -34,10 +34,10 @@ AAAAAAAA........................................................................
  iiiiii  .... ..... A                                                                                        m m  mmm
  @  tempo (checkpoints e histórico)                                                                       esc cancela |
  A  mmmmm mmmmmmmmmmmm m mmmmmmmmmm                                                                       ... mmmmmmm
- - autoria (histórico do arquivo)       = diff entre checkpoints               h revisar a sessão de IA mais recente  |
- . mmmmmmm mmmmmmmmmm mm mmmmmmmm       . mmmm mmmmm mmmmmmmmmmm               . mmmmmmm m mmmmmm mm mm mmmm mmmmmmm
- n novo checkpoint                      r restaurar checkpoint                                                        |
- . mmmm mmmmmmmmmm                      . mmmmmmmmm mmmmmmmmmm
+ - autoria (histórico do arquivo)       = diff entre checkpoints               a ir ao terminal do agente             |
+ . mmmmmmm mmmmmmmmmm mm mmmmmmmm       . mmmm mmmmm mmmmmmmmmmm               . mm mm mmmmmmmm mm mmmmmm
+ h revisar a sessão de IA mais recente  n novo checkpoint                      r restaurar checkpoint                 |
+ . mmmmmmm m mmmmmm mm mm mmmm mmmmmmm  . mmmm mmmmmmmmmm                      . mmmmmmmmm mmmmmmmmmm
  z apagar histórico do projeto                                                                                        |
  E EEEEEE EEEEEEEEE EE EEEEEEE
 # a pending prefix

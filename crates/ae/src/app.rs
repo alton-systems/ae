@@ -866,6 +866,9 @@ pub struct App {
     pub(crate) notice_columns: u16,
     /// What the agents' hooks told.
     agents: agents::Agents,
+    /// The session each row of `*messages*` can go to the terminal of, by
+    /// its notifications' key.
+    message_rows: Vec<Option<String>>,
     /// How many hunks the notification about the open review tells of.
     review_update: i64,
     pub prompt: Option<Prompt>,
@@ -1084,6 +1087,7 @@ impl App {
             notices_low: false,
             notice_columns: 1,
             agents: agents::Agents::default(),
+            message_rows: Vec::new(),
             review_update: 0,
             prompt: None,
             last_search: None,
@@ -2569,8 +2573,9 @@ impl App {
             .is_some_and(|session| session.window_id == self.active_window)
             && matches!(action, SystemAction::OpenFile | SystemAction::CloseBuffer);
         // Reloading asks first, and is about one file: `reload_buffer`
-        // tells when it really ran.
-        if action != SystemAction::ReloadBuffer {
+        // tells when it really ran. Going to an agent is about one, and
+        // may not find it.
+        if !matches!(action, SystemAction::ReloadBuffer | SystemAction::GoToAgent) {
             self.notices.command_ran(action.command_name(), None);
         }
 
@@ -2621,6 +2626,7 @@ impl App {
             SystemAction::ListWindows => self.open_window_list(),
             SystemAction::DismissNotifications => self.dismiss_notifications(),
             SystemAction::DoNotDisturb => self.do_not_disturb(""),
+            SystemAction::GoToAgent => self.go_to_agent(),
             SystemAction::Quit
             | SystemAction::CloseBuffer
             | SystemAction::Save
@@ -8720,7 +8726,8 @@ impl App {
             self.say(Said::Note, tr!(self.catalog, "message-history-empty"));
             return;
         }
-        let (text, painted) = self.messages_text();
+        let (text, painted, rows) = self.messages_text();
+        self.message_rows = rows;
         self.notices.see_all();
         let index = self.special_buffer(MESSAGES, &text);
         self.buffers[index].painted = painted;

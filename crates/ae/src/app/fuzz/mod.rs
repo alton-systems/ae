@@ -799,6 +799,14 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            GOES_TO_WHO_WAITS,
+            Box::new(|desk| {
+                use crate::agent_terminal::Programs as _;
+                // Nobody waits.
+                desk.programs.run("i3-msg", &["[id=\"102\"] focus"]);
+            }),
+        ),
+        (
             REQUESTS_KEPT,
             Box::new(|desk| {
                 let session = "one".into();

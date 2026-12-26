@@ -1,5 +1,6 @@
 //! Binário do ae: interface ratatui/crossterm e loop de eventos.
 
+mod agent_terminal;
 mod app;
 mod ashilla_host;
 mod command_effects;
@@ -685,6 +686,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             app.file_selector_is_scanning()
                 .then_some(FILE_SELECTOR_POLL_INTERVAL),
             app.is_waiting_for_git().then_some(GIT_POLL_INTERVAL),
+            app.is_going_to_agent().then_some(GIT_POLL_INTERVAL),
             app.next_notice_change(now),
             app.next_spinner_frame(now),
         ];
@@ -705,6 +707,7 @@ async fn run(terminal: &mut Terminal<Backend>, app: &mut App) -> io::Result<()> 
             }
             app.poll_file_selector();
         }
+        app.poll_going_to_agent();
         if checks.due(clock::now()) {
             periodic_checks(app, clock::now());
         }

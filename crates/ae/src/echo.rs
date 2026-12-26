@@ -476,6 +476,7 @@ mod tests {
             by: None,
             waits_for: Some("permission_prompt".into()),
             tool: None,
+            terminal: None,
         };
         ae_history::append_agent_event(&history, &event).unwrap();
         app.check_agents(ae_history::clock::now());

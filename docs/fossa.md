@@ -228,7 +228,7 @@ colour is the only one; the text stays `fg`:
 
 **One hint, at the right**, only while there is nothing else on the line:
 an agent that asks comes first, in `agent` ("claude-code waits · answer in
-its own terminal": it has no key, because the answer is given there), then the
+its own terminal": the key that goes there, `@ a`, is on its notification), then the
 hunks to review (`@ h review`, in Visual, where the keys do it), or else
 nothing. In `*config*` with an error, the only hint is the key that goes to
 it.
@@ -342,9 +342,9 @@ What happens on its own is told in the top-right corner
 most three at a time:
 
 ```
-┌─ ◆ claude-code ────── 2 min ago ─┐
+┌─ ◆ claude-code ──────────── @ a ─┐
 │ asks for permission              │
-│ answer in its own terminal       │
+│ in its terminal        2 min ago │
 └──────────────────────────────────┘
 ┌─ ▲ biji ───────────────── 14:30 ─┐
 │ Call the dentist                 │
@@ -365,16 +365,20 @@ most three at a time:
 - **The box** is on `panel`, square, and as tall as its text: one or two
   lines, and a quiet one in `dim` where there is something to add.
 - **The right corner** has the action's key, in `accent`, read from your
-  keymap. With no key it has a fact, in `dim`: for how long an agent has
-  waited, from a minute on, or an alarm's time. Otherwise nothing: what
-  just arrived is always "now".
+  keymap. With no key it has a fact, in `dim`: an alarm's time. Otherwise
+  nothing: what just arrived is always "now".
+- **The end of the quiet line** has the fact when the corner has a key:
+  for how long an agent has waited, from a minute on. Where both don't
+  fit, the words get fewer ("in its terminal"), or go; the time is never
+  cut.
 - **The bottom line is the time left:** `━` in the source's colour, and
   `─` in `line` for what passed. One that stays until you see it has a
   plain line. Without colours the two characters are the same.
 - **An agent that asks for permission** says for which tool, in bold, if
-  its hooks do ([observacao.md](observacao.md)). It has no key, because
-  the answer is given in its own terminal, and it stays until the agent
-  goes on.
+  its hooks do ([observacao.md](observacao.md)). The answer is given in
+  its own terminal, and `@ a` goes there
+  ([how](observacao.md#going-to-an-agents-terminal)). It stays until you
+  go, or until the agent goes on.
 - `●` in an agent's text is what it left to review, in `agent`.
 - On the desktop the title starts with the same mark, so the notification
   daemon can colour it: `contrib/themes/fossa/dunstrc`.
