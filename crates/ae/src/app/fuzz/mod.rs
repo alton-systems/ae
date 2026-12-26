@@ -762,6 +762,12 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            THEME_IS_CHOSEN,
+            Box::new(|desk| {
+                desk.app.config.theme = ae_config::ThemeName::FossaMatrix;
+            }),
+        ),
+        (
             SPINNER_STANDS_STILL,
             Box::new(|desk| {
                 works(desk);
