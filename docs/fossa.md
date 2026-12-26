@@ -21,7 +21,7 @@ Contrast is WCAG 2's ratio against `bg` and against `panel`. Text needs
 | `line` | `#26323c` | 1.47 | 1.41 | An idle border, the time a notification has spent, and the lines inside a list (`ui.list.border`); the text behind an open list (`ui.backdrop`); faint, behind the cursor's line (`ui.cursor.line`) |
 | `fg` | `#d6e4ea` | 14.79 | 14.23 | Text (`text`, `ui.list`), titles and keys (`ui.list.title`, `ui.list.key`), the cursor line's number (`ui.margin.current`) |
 | `muted` | `#8a9ba6` | 6.71 | 6.45 | The name on a notification of background work (`ui.notice`), an external author (`ui.author.external`), what a key does and other labels (`ui.label`), punctuation |
-| `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text (`ui.modeline.inactive`), comments |
+| `dim` | `#71808b` | 4.73 | 4.55 | Line numbers and an external change's bar (`ui.margin`), metadata in lists (`ui.list.dim`), an inactive modeline's text (`ui.modeline.inactive`) |
 | `accent` | `#2dd4bf` | 10.34 | 9.94 | The cursor (`ui.cursor`, `ui.cursor.secondary`), you (`ui.author.you`), the mode's block (`ui.modeline.mode`), an open list's bar and the lines around it (`ui.list.bar`, `ui.list.frame`) |
 | `teal-dark` | `#1e8a9a` | 4.73 | 4.55 | The logo's gradient |
 | `selected` | `#f5c26b` | 11.74 | 11.29 | The background of the chosen list item, only (`ui.list.selected`) |
@@ -410,7 +410,7 @@ default, and `fossa-matrix`, all in aqua, for reading at length.
 | `string`, `code` | strings, and Markdown's code | `#8fcfc5` | `#99f6e4` | |
 | `text` | the rest | `#d6e4ea` (`fg`) | `#b6e8e0` | |
 | `builtin`, `punctuation`, `operator` | `self`, `( , ;`, `= ->` | `#8a9ba6` (`muted`) | `#4fb3a6` | |
-| `comment` | documentation too | `#71808b` (`dim`) | `#3f8f86` | italic |
+| `comment` | documentation too | `#7a8995` | `#3f8f86` | italic |
 | `heading` | Markdown's | the text's | the text's | bold |
 | `link` | Markdown's | the text's | the text's | underline |
 | `ui.margin` | the line numbers | `#71808b` (`dim`) | `#3f8f86` | |
@@ -419,11 +419,14 @@ default, and `fossa-matrix`, all in aqua, for reading at length.
   normal and bold. In bold, a signature would have nothing left to stand
   out from.
 - **In a search match and in marked text, the text is in `fg`**, whatever
-  the token, and keeps its weight. A comment there would be at 2.3:1 on
-  `match` and 3.0:1 on `region`, and punctuation at 3.3:1 and 4.2:1. In a
+  the token, and keeps its weight. A comment there would be at 2.6:1 on
+  `match` and 3.4:1 on `region`, and punctuation at 3.3:1 and 4.2:1. In a
   window that isn't active, marked text is dimmed as the rest is.
-- Every token is at 4.5:1 or more on the background, and on `match` and
-  `region` with that rule, in both themes. The tests compute it.
+- **A comment is a little lighter than `dim`** in fossa: `dim` would be at
+  4.35:1 on the cursor's line, and `#7a8995` is at 4.93:1.
+- Every token is at 4.5:1 or more on the background, on the cursor's line,
+  and on `match` and `region` with that rule, in both themes. The tests
+  compute it.
 - Everything else in fossa-matrix is fossa's. It was drawn on `#060b0d`:
   ae doesn't paint the background, so that is for the terminal to set.
 

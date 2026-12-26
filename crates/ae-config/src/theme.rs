@@ -143,8 +143,9 @@ pub const DEFAULT_THEME_TOML: &str = r##"
 [text]
 fg = "#D6E4EA"
 
+# its own: dim is under 4.5:1 on the cursor's line
 [comment]
-fg = "#71808B"
+fg = "#7A8995"
 italic = true
 
 [keyword]
@@ -749,6 +750,12 @@ mod tests {
         }
     }
 
+    /// The faint background under the cursor's line, as `ae` draws it.
+    fn cursor_line(theme: &Theme, under: Rgb) -> Rgb {
+        let line = theme.style("ui.cursor.line").fg.expect("it has a colour");
+        fossa::blend(line, under, fossa::CURSOR_LINE_TINT)
+    }
+
     /// In a search match and in marked text the background's own `fg`
     /// goes over the token's (`styled_line`, in `ae`).
     #[test]
@@ -758,7 +765,20 @@ mod tests {
             let text = theme.style("text").fg.expect("the text has a colour");
             for key in code_scopes().chain(["ui.margin", "ui.margin.current"]) {
                 let token = theme.style(key).fg.unwrap_or(text);
-                for (under, background) in [("bg", fossa::BG), ("matrix's bg", MATRIX_BG)] {
+                for (under, background) in [
+                    ("bg", fossa::BG),
+                    ("matrix's bg", MATRIX_BG),
+                    ("the cursor's line", cursor_line(&theme, fossa::BG)),
+                    (
+                        "the cursor's line, matrix's",
+                        cursor_line(&theme, MATRIX_BG),
+                    ),
+                ] {
+                    // The cursor's line has its number in
+                    // `ui.margin.current`.
+                    if key == "ui.margin" && under.starts_with("the cursor") {
+                        continue;
+                    }
                     let ratio = fossa::contrast(token, background);
                     assert!(ratio >= 4.5, "{name:?}, {key} on {under}: {ratio:.2}");
                 }
@@ -908,7 +928,7 @@ mod tests {
         assert_eq!(theme.style("keyword"), keyword);
         let comment = Style {
             italic: true,
-            ..fg(0x71, 0x80, 0x8B)
+            ..fg(0x7A, 0x89, 0x95)
         };
         assert_eq!(theme.style("comment"), comment);
         assert_eq!(theme.style("punctuation"), fg(0x8A, 0x9B, 0xA6));

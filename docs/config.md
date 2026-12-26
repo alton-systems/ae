@@ -545,7 +545,7 @@ means is in [fossa.md](fossa.md).
 | Escopo | Estilo padrão | Onde aparece |
 |---|---|---|
 | `text` | `fg = "#D6E4EA"` | Texto normal — função, variável, o resto |
-| `comment` | `fg = "#71808B"`, `italic` | Comentário (Rust, TOML) |
+| `comment` | `fg = "#7A8995"`, `italic` | Comentário (Rust, TOML) |
 | `keyword` | `fg = "#5EEAD4"`, `bold` | Palavra-chave (Rust) |
 | `string` | `fg = "#8FCFC5"` | String (Rust, TOML) |
 | `number` | `fg = "#CCFBF1"`, `bold` | Número (Rust, TOML) |
