@@ -4,11 +4,11 @@ expression: "render_to_string(&mut app, 60, 10)"
 ---
  lists · 6                                                  
  ›   type to filter                                         
-────────────────────────────────────────────────────────────
+ ────────────────────────────────────────────────────────── 
  windows                                                * # 
  messages                                               * > 
  checkpoints                                            * @ 
  commands                                           * space 
-────────────────────────────────────────────────────────────
+ ────────────────────────────────────────────────────────── 
  enter open · ↑↓ move · tab name                  esc close 
  = >list-windows

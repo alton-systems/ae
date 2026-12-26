@@ -1006,6 +1006,8 @@ pub struct App {
     /// [`CheckpointPicker`]. Like `overlay`/`prompt`/`palette`, no key
     /// reaches the modal machine while it is.
     pub checkpoint_picker: Option<CheckpointPicker>,
+    /// The height of the open list's box.
+    pub(crate) list_room: crate::list::Room,
     /// `(width, height)` da área de conteúdo no último
     /// `ensure_cursor_visible` — `(0, 0)` até o primeiro desenho
     /// (nenhum teste deste módulo chama `ensure_cursor_visible`, a
@@ -1113,6 +1115,7 @@ impl App {
             config_paths: None,
             review: None,
             checkpoint_picker: None,
+            list_room: crate::list::Room::default(),
             last_viewport: (0, 0),
             last_window_area: ratatui::layout::Rect::default(),
             start_screen: None,

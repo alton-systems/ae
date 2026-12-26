@@ -63,6 +63,9 @@ fn draw_all(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
     // An open list floats over the windows, which are drawn as usual
     // behind it. Its messages are in it, so the echo area keeps still.
     let list_open = list_is_open(app);
+    if !list_open {
+        app.list_room.forget();
+    }
     let echo_lines = if list_open {
         vec![Line::default()]
     } else {
@@ -481,7 +484,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             does: None,
             preview: None,
         };
-        list::draw(frame, area, theme, shapes, &view)
+        list::draw(frame, area, theme, shapes, &app.list_room, &view)
     } else if let Some(palette) = &app.palette {
         draw_palette(frame, area, app, palette)
     } else if let Some(selector) = &app.file_selector {
@@ -531,7 +534,7 @@ fn draw_open_list(frame: &mut Frame, area: Rect, app: &App) -> Option<Position> 
             does: None,
             preview: None,
         };
-        list::draw(frame, area, theme, shapes, &view)
+        list::draw(frame, area, theme, shapes, &app.list_room, &view)
     } else if let Some(picked) = &app.pick_list {
         draw_pick_list(frame, area, app, picked)
     } else if let Some(picker) = &app.checkpoint_picker {
@@ -615,7 +618,14 @@ fn draw_checkpoint_picker(
         does: command.map(Does::Command),
         preview,
     };
-    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
+    list::draw(
+        frame,
+        area,
+        app.theme(),
+        app.margin_shapes(),
+        &app.list_room,
+        &view,
+    )
 }
 
 /// Beside a checkpoint to review from: who made it and when, the files
@@ -778,7 +788,14 @@ fn draw_config_picker(
         .map(|(_, rect)| rect)
         .filter(|rect| !list::is_small(*rect));
     let area = window.unwrap_or(area);
-    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
+    list::draw(
+        frame,
+        area,
+        app.theme(),
+        app.margin_shapes(),
+        &app.list_room,
+        &view,
+    )
 }
 
 /// The buffers, the windows or the lists: names to choose from.
@@ -849,7 +866,14 @@ fn draw_pick_list(frame: &mut Frame, area: Rect, app: &App, picked: &PickList) -
         does: command.map(Does::Command),
         preview: None,
     };
-    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
+    list::draw(
+        frame,
+        area,
+        app.theme(),
+        app.margin_shapes(),
+        &app.list_room,
+        &view,
+    )
 }
 
 /// The command palette (`* Space`, docs/keys.md §5.9). With an empty
@@ -895,7 +919,14 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
             )),
             preview: None,
         };
-        return list::draw(frame, area, app.theme(), app.margin_shapes(), &view);
+        return list::draw(
+            frame,
+            area,
+            app.theme(),
+            app.margin_shapes(),
+            &app.list_room,
+            &view,
+        );
     }
 
     let mut rows = Vec::new();
@@ -965,7 +996,14 @@ fn draw_palette(frame: &mut Frame, area: Rect, app: &App, palette: &Palette) -> 
         does: command.map(Does::Command),
         preview: None,
     };
-    list::draw(frame, area, app.theme(), app.margin_shapes(), &view)
+    list::draw(
+        frame,
+        area,
+        app.theme(),
+        app.margin_shapes(),
+        &app.list_room,
+        &view,
+    )
 }
 
 /// One row of the palette's list: a section's title (a catalog key), or
@@ -3002,10 +3040,13 @@ pub(crate) mod tests {
             for part in ["\n › ", "esc close", "\n = >move-line-end"] {
                 assert!(screen.contains(part), "{width}x{height}, {part}:\n{screen}");
             }
-            // It has no sides: the lines across go from edge to edge.
+            // It has no sides, and the lines across are the same.
             assert!(!screen.contains(['└', '┘', '├', '┤', '│']), "{screen}");
-            let across = "─".repeat(width.into());
-            assert_eq!(screen.lines().filter(|line| *line == across).count(), 2);
+            let across = "─".repeat(usize::from(width) - 2);
+            assert_eq!(
+                screen.lines().filter(|line| line.trim() == across).count(),
+                2
+            );
             assert!(!screen.contains("line 1 of"), "nothing behind it");
         }
         let mut app = app_on_some_text();
@@ -3015,6 +3056,74 @@ pub(crate) mod tests {
             screen.contains('└') && screen.contains("line 1 of"),
             "{screen}"
         );
+    }
+
+    /// Every list you type in: its box opens at the height of what it
+    /// has, its keys are the last row in it, and typing doesn't move it.
+    #[test]
+    fn a_box_keeps_the_height_it_opened_at() {
+        let (_project, _state, mut app) =
+            setup_review_project(&[("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n")]);
+        app.run_command("split-right");
+        // The frame's rows, and what is on the last one inside it.
+        let frame = |app: &mut App| {
+            let screen = screen_of(app, 100, 40);
+            let (left, bottom) = find(&screen, "└");
+            let top = (0..bottom).rfind(|y| screen[(left, *y)].symbol() == "▐");
+            (top.unwrap(), bottom, row_of(&screen, bottom - 1))
+        };
+        for (keys, most) in [
+            ("* SPC", true),
+            ("? SPC", true),
+            ("* b", false),
+            ("* #", false),
+            ("* *", false),
+            ("* h", false),
+            ("* @", false),
+        ] {
+            app.press_keys(keys);
+            let (top, bottom, _) = frame(&mut app);
+            assert_eq!(bottom - top + 1 == 24, most, "{keys}: {top} to {bottom}");
+            for typed in ["a", "~", "~", "DEL", "DEL", "DEL"] {
+                app.press_keys(typed);
+                for _ in 0..2 {
+                    let (now, end, last) = frame(&mut app);
+                    assert_eq!((now, end), (top, bottom), "{keys} {typed}");
+                    let is_last = last.contains("esc close") || last.contains("= >");
+                    assert!(is_last, "{keys} {typed}: {last}");
+                }
+            }
+            app.press_keys("ESC");
+        }
+    }
+
+    /// The box of the checkpoints has the room of the preview it opened
+    /// with, and takes more when you move to a longer one.
+    #[test]
+    fn moving_to_a_longer_preview_makes_room_for_it() {
+        let (project, state, mut app) =
+            setup_review_project(&[("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n")]);
+        let proj = ae_history::ProjectId::discover(project.path()).unwrap();
+        let history_dir = proj.ensure_history_dir(state.path()).unwrap();
+        let you = ae_history::Author::User;
+        ae_history::create_checkpoint(&history_dir, "by hand", you, 200, false, &[]).unwrap();
+        let height = |app: &mut App| {
+            let screen = screen_of(app, 100, 40);
+            find(&screen, "└").1 - find(&screen, "▐").1
+        };
+        app.press_keys("* @");
+        let nothing_changed = height(&mut app);
+        app.press_keys("<down>");
+        let longer = height(&mut app);
+        assert!(longer > nothing_changed);
+        app.press_keys("<up>");
+        assert_eq!(height(&mut app), longer);
+        app.press_keys("ESC");
+        screen_of(&mut app, 100, 40);
+        app.press_keys("* @");
+        assert_eq!(height(&mut app), nothing_changed);
+        app.press_keys("s e s");
+        assert_eq!(height(&mut app), nothing_changed, "typing never does");
     }
 
     /// The screen of `app`, and where `text` is on it.
@@ -3078,14 +3187,17 @@ pub(crate) mod tests {
         assert_eq!(screen[(x + 2, query)].fg, rgb(fossa::FG));
         assert_eq!(screen[(x, query + 1)].symbol(), "─");
         assert_eq!(screen[(x, query + 1)].fg, rgb(fossa::LINE));
-        // Both lines across join the sides, which keep their colour.
+        // Both lines across stop a column before the sides.
         let (_, keys) = find(&screen, "enter run · ");
         for y in [query + 1, keys - 1] {
-            for (x, joint) in [(left, "├"), (right, "┤")] {
+            for x in [left, right] {
                 let cell = &screen[(x, y)];
-                assert_eq!((cell.symbol(), cell.fg), (joint, accent));
+                assert_eq!((cell.symbol(), cell.fg), ("│", accent));
             }
-            for x in left + 1..right {
+            for x in [left + 1, right - 1] {
+                assert_eq!(screen[(x, y)].symbol(), " ");
+            }
+            for x in left + 2..right - 1 {
                 let cell = &screen[(x, y)];
                 assert_eq!((cell.symbol(), cell.fg), ("─", rgb(fossa::LINE)));
             }

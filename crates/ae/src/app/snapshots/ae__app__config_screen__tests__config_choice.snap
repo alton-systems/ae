@@ -17,7 +17,7 @@ tela                                                                  │
  *scr▐ layout do teclado · 2                                    ▌     │
  larg│ qwerty  como as teclas estão impressas                   │     │
  altu│ qwerty-abnt  atual · atalhos pela posição no ABNT2       │     │
-     ├──────────────────────────────────────────────────────────┤     │
+     │ ──────────────────────────────────────────────────────── │     │
 agent│ enter escolher · ↑↓ mover                     esc fechar │     │
  guar│ = keyboard_layout = "qwerty" → config.toml:2             │     │
  avis└──────────────────────────────────────────────────────────┘     │

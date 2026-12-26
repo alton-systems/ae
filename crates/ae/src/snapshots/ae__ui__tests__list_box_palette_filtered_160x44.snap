@@ -13,7 +13,7 @@ expression: "render_to_string(&mut app, width, height)"
  9 line 9 of the text behind the box, which stays there                         │ 9 line 9 of the text behind the box, which stays there                        
 10 line 10 of the text behind th▐ commands · 44 of 132                                                                         ▌ays there                       
 11 line 11 of the text behind th│ › win                                                                                        │ays there                       
-12 line 12 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
+12 line 12 of the text behind th│ ──────────────────────────────────────────────────────────────────────────────────────────── │ays there                       
 13 line 13 of the text behind th│ close this window                                                             windows  # q q │ays there                       
 14 line 14 of the text behind th│ close window 1                                                                windows  # q 1 │ays there                       
 15 line 15 of the text behind th│ close window 2                                                                windows  # q 2 │ays there                       
@@ -33,7 +33,7 @@ expression: "render_to_string(&mut app, width, height)"
 29 line 29 of the text behind th│ go to window 2                                                                windows    # 2 │ays there                       
 30 line 30 of the text behind th│ go to window 3                                                                windows    # 3 │ays there                       
 31 line 31 of the text behind th│ go to window 4                                                                windows    # 4 │ays there                       
-32 line 32 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
+32 line 32 of the text behind th│ ──────────────────────────────────────────────────────────────────────────────────────────── │ays there                       
 33 line 33 of the text behind th│ enter run · ↑↓ move · tab name                                                     esc close │ays there                       
 34 line 34 of the text behind th│ = >close-window                                                                              │ays there                       
 35 line 35 of the text behind th└──────────────────────────────────────────────────────────────────────────────────────────────┘ays there                       

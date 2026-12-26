@@ -13,7 +13,7 @@ expression: "render_to_string(&mut app, width, height)"
  9 line 9 of the text behind the box, which stays there                         │ 9 line 9 of the text behind the box, which stays there                        
 10 line 10 of the text behind th▐ explain a command · 132                                                                      ▌ays there                       
 11 line 11 of the text behind th│ ›   type to filter                                                                           │ays there                       
-12 line 12 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
+12 line 12 of the text behind th│ ──────────────────────────────────────────────────────────────────────────────────────────── │ays there                       
 13 line 13 of the text behind th│ recent                                                                                       │ays there                       
 14 line 14 of the text behind th│ split to the right                                                        windows        / ; │ays there                       
 15 line 15 of the text behind th│ movement                                                                                     │ays there                       
@@ -34,7 +34,7 @@ expression: "render_to_string(&mut app, width, height)"
 30 line 30 of the text behind th│ search                                                                               space f │ays there                       
 31 line 31 of the text behind th│ next match of the last search                                                            tab │ays there                       
 32 line 32 of the text behind th│ word                                                                                       w │ays there                       
-33 line 33 of the text behind th├──────────────────────────────────────────────────────────────────────────────────────────────┤ays there                       
+33 line 33 of the text behind th│ ──────────────────────────────────────────────────────────────────────────────────────────── │ays there                       
 34 line 34 of the text behind th│ enter explain · ↑↓ move · tab name                                                 esc close │ays there                       
 35 line 35 of the text behind th└──────────────────────────────────────────────────────────────────────────────────────────────┘ays there                       
 36 line 36 of the text behind the box, which stays there                        │36 line 36 of the text behind the box, which stays there                       

@@ -4,11 +4,11 @@ expression: rendered
 ---
  commands · 132                                   
  ›   type to filter                               
-──────────────────────────────────────────────────
+ ──────────────────────────────────────────────── 
  movement                                         
  end of line                                    : 
  next character                                 ; 
  go to a line                                 g - 
-──────────────────────────────────────────────────
+ ──────────────────────────────────────────────── 
  enter run · ↑↓ move · tab name         esc close 
  = >move-line-end

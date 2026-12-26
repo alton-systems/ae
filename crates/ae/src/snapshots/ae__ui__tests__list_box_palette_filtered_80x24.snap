@@ -9,7 +9,7 @@ expression: "render_to_string(&mut app, width, height)"
  5 line 5 of the text behind the box, wh│ 5 line 5 of the text behind the box, w
  6 line 6 ▐ commands · 44 of 132                                     ▌the box, w
  7 line 7 │ › win                                                    │the box, w
- 8 line 8 ├──────────────────────────────────────────────────────────┤the box, w
+ 8 line 8 │ ──────────────────────────────────────────────────────── │the box, w
  9 line 9 │ close this window                         windows  # q q │the box, w
 10 line 10│ close window 1                            windows  # q 1 │ the box, 
 11 line 11│ close window 2                            windows  # q 2 │ the box, 
@@ -17,7 +17,7 @@ expression: "render_to_string(&mut app, width, height)"
 13 line 13│ close window 4                            windows  # q 4 │ the box, 
 14 line 14│ close window 5                            windows  # q 5 │ the box, 
 15 line 15│ close window 6                            windows  # q 6 │ the box, 
-16 line 16├──────────────────────────────────────────────────────────┤ the box, 
+16 line 16│ ──────────────────────────────────────────────────────── │ the box, 
 17 line 17│ enter run · ↑↓ move · tab name                 esc close │ the box, 
 18 line 18│ = >close-window                                          │ the box, 
 19 line 19└──────────────────────────────────────────────────────────┘ the box, 
