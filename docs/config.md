@@ -68,6 +68,7 @@ de qualquer valor ser aplicado:
 | `indent_with_spaces` | booleano | `false` | **sim** | Se `Tab` insere `tab_width` espaços (`true`) ou um caractere de tabulação (`false`, o que o ae já fazia antes desta opção existir). |
 | `line_numbers` | booleano | `true` | não | Se a régua de números de linha aparece à esquerda do texto. The margin's marks (docs/fossa.md) stay either way. |
 | `syntax` | booleano | `true` | não | Se o destaque de sintaxe (`theme.toml`, abaixo) é aplicado. Desligada, nenhuma extensão destaca nada. |
+| `theme` | `"fossa"` \| `"fossa-matrix"` | `"fossa"` | no | The built-in theme: `fossa-matrix` has the code all in aqua (docs/fossa.md, "The code"). Your `theme.toml`, if there is one, goes over it. |
 | `wrap` | `"auto"` \| `"on"` \| `"off"` | `"auto"` | não | Quebra de linha visual (docs/decisions/0011-quebra-de-linha.md) — `"auto"` liga em `.md`/`.txt`, desliga no resto; `"on"`/`"off"` forçam um lado em qualquer arquivo. `/ -` (ver `crates/zigen/SPEC.md`) liga/desliga por cima disto, só na sessão atual. |
 | `language` | `"en"` \| `"pt-BR"` | nenhum (usa o locale do sistema, depois inglês) | não | Catálogo de mensagens da interface (docs/decisions/0016-i18n.md). Without this option, ae reads the system locale from `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the first one set and not empty); if none is set, or the one found names no catalog, English. Diferente das outras opções, um valor aqui precisa ser exatamente um dos catálogos existentes — não há "valor desconhecido cai no padrão em silêncio" pra esta, porque é o usuário escrevendo, não o sistema detectando. |
 | `dim_inactive_windows` | booleano | `true` | não | Se o texto, o destaque de sintaxe e a régua de uma janela inativa aparecem apagados, pra deixar óbvio qual janela está ativa com várias abertas (docs/decisions/0015-windows.md, emenda de estilo da janela ativa). The modeline doesn't depend on it: only the active window's has the mode's block (docs/fossa.md, "The modeline"). |
@@ -82,7 +83,7 @@ de qualquer valor ser aplicado:
 | `record_prompts` | boolean | `true` | no | Whether ae keeps the text of what you ask an agent, in the project's local history, so that a hunk can say which request made it (docs/observacao.md, "`prompts.jsonl`"). Off, it keeps only that there was a request, and when. It counts from the next prompt, with no need to open anything again; what was kept before stays. While `config.toml` has an error, no text is kept: it may say `false`. |
 | `scratchpad_width`, `scratchpad_height` | integer, 20 to 100 | `60` | no | The size a floating window opens with, the scratchpad's (`# s`, crates/zigen/SPEC.md §5.8) or a rule's `float`, in percent of the windows' area. `# +` and `# -` resize one that is open; a new value here is for the next to open |
 
-`keyboard_layout`, `line_numbers`, `syntax`, `wrap`, `language`,
+`keyboard_layout`, `line_numbers`, `syntax`, `theme`, `wrap`, `language`,
 `dim_inactive_windows`, `start_screen`, `scratch_at_start`,
 `notification_seconds`, `notification_allow`, `desktop_notifications`,
 `modeline_arrow`, `spinner`, `record_prompts`,
@@ -545,19 +546,22 @@ means is in [fossa.md](fossa.md).
 |---|---|---|
 | `text` | `fg = "#D6E4EA"` | Texto normal — função, variável, o resto |
 | `comment` | `fg = "#71808B"`, `italic` | Comentário (Rust, TOML) |
-| `keyword` | `fg = "#EEF6F9"`, `bold` | Palavra-chave (Rust) |
-| `string` | `fg = "#A9BCC6"` | String (Rust, TOML) |
-| `number` | `fg = "#B5C3CA"` | Número (Rust, TOML) |
-| `constant` | `fg = "#B5C3CA"` | Booleano (Rust, TOML) |
-| `type` | `fg = "#C4D2D9"` | Tipo (Rust) |
+| `keyword` | `fg = "#5EEAD4"`, `bold` | Palavra-chave (Rust) |
+| `string` | `fg = "#8FCFC5"` | String (Rust, TOML) |
+| `number` | `fg = "#CCFBF1"`, `bold` | Número (Rust, TOML) |
+| `constant` | `fg = "#CCFBF1"`, `bold` | A boolean (Rust, TOML), a constant (Rust: a name in capitals, or declared as one) |
+| `type` | `fg = "#A7F3E4"` | A type or a constructor, where it is used (Rust: any other name that starts with a capital) |
+| `definition` | `fg = "#E6FFFA"`, `bold` | The name of a function, a macro or a type, where it is defined (Rust) |
 | `punctuation` | `fg = "#8A9BA6"` | Brackets and separators (Rust, TOML) |
+| `operator` | `fg = "#8A9BA6"` | `=` (Rust, TOML), `+`, `->`, `?` (Rust) |
+| `builtin` | `fg = "#8A9BA6"` | `self` (Rust) |
 | `heading` | `bold` | Título (Markdown) |
-| `code` | `fg = "#A9BCC6"` | Bloco/span de código (Markdown) |
+| `code` | `fg = "#8FCFC5"` | Bloco/span de código (Markdown) |
 | `link` | `underline` | Link (Markdown) |
 | `"ui.replace.new"` | `fg = "#86EFAC"`, `bold` | The replacement text the replace preview shows (docs/decisions/0017-search-and-replace.md §4) |
-| `"ui.replace.current"` | `bg = "#134E4A"` | The match the replace prompt is on |
-| `"ui.selection"` | `bg = "#23384A"` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
-| `"ui.selection.secondary"` | `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
+| `"ui.replace.current"` | `fg = "#D6E4EA"`, `bg = "#134E4A"` | The match the replace prompt is on |
+| `"ui.selection"` | `fg = "#D6E4EA"`, `bg = "#23384A"` | The primary selection (docs/decisions/0018-multiple-selections.md §5) |
+| `"ui.selection.secondary"` | `fg = "#D6E4EA"`, `bg = "#192A38"` | Every other selection — a darker background, never underline (that means a link) |
 | `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
 | `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the filter's `›`, the letters it matched, the `>` of the `=` line. In the echo line, the `>` and a pending prefix; in the modeline, the `+` |
 | `"ui.cursor.line"` | `fg = "#26323C"` | The background of the cursor's line. `fg` is drawn faint; a `bg` is drawn as it is, and `fg = "none"` turns it off |
@@ -662,6 +666,9 @@ kitty --config ~/.config/kitty/kitty.conf \
       --config /path/to/ae/contrib/themes/fossa/kitty.conf ae
 ```
 
+**fossa-matrix** was drawn on a darker background. For it, add
+`background #060b0d` after the `include`.
+
 **dunst** (1.12 or later), for the desktop's notifications:
 
 ```sh
@@ -677,12 +684,14 @@ only the three rules at the end, `[ae_agent]`, `[ae_alarm]` and
 
 **Anything else:** `base16-fossa.yaml` is a
 [base16](https://github.com/tinted-theming/home) scheme, for a base16
-builder or a program that reads one.
+builder or a program that reads one. Its slots for code are the default
+theme's colours. `base08` stays the error's red: base16 uses it for
+variables, but also for errors and removed lines.
 
 **The old name:** fossa was called abissal until 2026-12-24. The old name
 is an alias that loads fossa: a `kitty.conf` that includes
 `contrib/themes/abissal/kitty.conf` keeps working. Only that path needs
-it, since ae itself never loads a theme by name. The base16 scheme has no
+it: the option `theme` knows only the two names above. The base16 scheme has no
 alias: `base16-abissal.yaml` is now `contrib/themes/fossa/base16-fossa.yaml`.
 
 ### Exemplo

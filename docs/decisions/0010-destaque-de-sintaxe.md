@@ -258,3 +258,10 @@ role colours (`agent`, `other`, `live`, `error`, `attention`) and the
 "console" theme with "fossa"; the rule about them stays.
 `ui.state.alarm` is now `ui.state.error`. Syntax gets a `punctuation`
 scope. The values are in [docs/fossa.md](../fossa.md).
+
+## Amendment (2026-12-26): the code theme
+
+Code is no longer only blue-greys, and there are three more scopes,
+`definition`, `operator` and `builtin` (ADR 0027, "the code theme"). In
+`highlights.scm`, when two patterns capture the same node, the first one in
+the file wins, and the spans never overlap.
