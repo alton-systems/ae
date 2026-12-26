@@ -37,6 +37,7 @@ pub const SPINNER_STANDS_STILL: &str = "spinner-stands-still";
 pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
 pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const AGENT_STATE_TRUE: &str = "agent-state-true";
+pub const WAITING_NOTICE_TRUE: &str = "waiting-notice-true";
 pub const REQUESTS_KEPT: &str = "requests-kept";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
@@ -77,6 +78,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     modeline_fits(&desk.app)?;
     spinner_stands_still(&desk.app)?;
     agent_state_true(&desk.app)?;
+    waiting_notice_true(&desk.app)?;
     message_kind_true(&desk.app)?;
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
@@ -383,6 +385,29 @@ fn agent_state_true(app: &App) -> Result<(), Broken> {
             AGENT_STATE_TRUE,
             !asked || state >= AgentState::Working,
             "{name} is {state:?}, and was just asked something"
+        );
+    }
+    Ok(())
+}
+
+/// A notification that an agent waits is there only while that is the
+/// last its session said, and counts from then.
+fn waiting_notice_true(app: &App) -> Result<(), Broken> {
+    for notice in app.notices.live() {
+        let Some(since) = notice.waits_since else {
+            continue;
+        };
+        let last = app.agent_events().iter().rfind(|event| {
+            let session = format!("agent {} {}", event.agent, event.session);
+            notice.key == Some(session)
+        });
+        // What a session said over a day ago isn't kept.
+        let Some(last) = last else { continue };
+        ensure!(
+            WAITING_NOTICE_TRUE,
+            last.event == AgentEventKind::Notification && last.ts == since,
+            "{:?} since {since}, and the last was {last:?}",
+            notice.text
         );
     }
     Ok(())
