@@ -11,6 +11,7 @@ use ae_config::{Theme, ThemeName};
 use ae_history::{AgentEvent, AgentEventKind, Author, JournalEntry, Prompt, clock};
 use ae_keys::ModalState;
 use ae_text::Cursors;
+use ae_translations::tr;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,7 @@ use super::desk::Desk;
 use super::generate::SESSIONS;
 use crate::app::{AgentState, App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor, Said};
 use crate::command_line::{CommandLine, CommandLineMode};
+use crate::hook::AGENT;
 use crate::replace::ReplaceField;
 use crate::window::{Arrangement, FloatKind, Placement, WindowId, WindowTree};
 
@@ -45,6 +47,7 @@ pub const LIST_KEEPS_ITS_BOX: &str = "list-keeps-its-box";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
 pub const THEME_IS_CHOSEN: &str = "theme-is-chosen";
+pub const NOTICE_SAID_ONCE: &str = "notice-said-once";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
 
@@ -84,6 +87,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     agent_state_true(&desk.app)?;
     waiting_notice_true(&desk.app)?;
     message_kind_true(&desk.app)?;
+    notice_said_once(desk)?;
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
     list_keeps_its_box(desk)?;
@@ -470,6 +474,54 @@ fn waiting_notice_true(app: &App) -> Result<(), Broken> {
         );
     }
     Ok(())
+}
+
+/// The echo line says nothing that a notification on the screen does.
+fn notice_said_once(desk: &Desk) -> Result<(), Broken> {
+    let app = &desk.app;
+    let catalog = app.catalog();
+    let key = app.command_key_label("review-open");
+    let review = format!("{key} {}", catalog.get("echo-review"));
+    let there = catalog.get("agent-answer-there");
+    let waits = [AGENT, "fuzz"].map(|agent| {
+        let waits = tr!(catalog, "echo-agent-waits", "agent" => agent);
+        (agent, waits)
+    });
+    let twice = said_twice(&desk.rows(), &waits, &there, (&key, &review));
+    ensure!(
+        NOTICE_SAID_ONCE,
+        twice.is_none(),
+        "{:?} is in a notification and in the echo line",
+        twice.unwrap_or_default()
+    );
+    Ok(())
+}
+
+/// What the last of `rows` says that a box above it does too, read as it
+/// was drawn: of each agent that it `waits`, in a box that says to answer
+/// `there`; and the `review`'s key, in the corner of one.
+pub fn said_twice(
+    rows: &[String],
+    waits: &[(&str, String)],
+    there: &str,
+    review: (&str, &str),
+) -> Option<String> {
+    let (line, above) = rows.split_last()?;
+    let line = line.trim();
+    // From its title on, to the bottom of the box.
+    let box_with = |title: &str, text: &str| {
+        above.iter().enumerate().any(|(y, row)| {
+            let inside = || above[y..].iter().take_while(|row| !row.ends_with('┘'));
+            row.contains(title) && row.ends_with('┐') && inside().any(|row| row.contains(text))
+        })
+    };
+    for (agent, says) in waits {
+        if line.starts_with(says.as_str()) && box_with(&format!("┌─ ◆ {agent} ─"), there) {
+            return Some(says.clone());
+        }
+    }
+    let (key, says) = review;
+    (line == says && box_with(&format!("─ {key} ─┐"), "")).then(|| says.to_string())
 }
 
 /// Only what was done offers to be undone, and a message fits in its

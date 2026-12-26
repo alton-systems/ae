@@ -82,7 +82,13 @@ fn draw_all(frame: &mut Frame, app: &mut App, now: std::time::Instant) {
             lines.extend(line);
         }
         if lines.is_empty() {
-            lines.extend(echo::hint(app, root.width as usize));
+            // The hint is one line, so the windows have the rest.
+            let windows = Rect {
+                height: root.height.saturating_sub(1),
+                ..root
+            };
+            let told = crate::notice_view::in_boxes(app, root, windows, now);
+            lines.extend(echo::hint(app, root.width as usize, &told));
         }
         lines
     };
