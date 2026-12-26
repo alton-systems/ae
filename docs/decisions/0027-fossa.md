@@ -251,3 +251,27 @@ docs/fossa.md, "The lists". What was decided:
 - **No row is kept for a `=` line that isn't there.** The keys take its
   place; the row goes to the list, so the box doesn't change.
 - The title bar stays as it was.
+
+## Amendment (2026-12-26): the code theme
+
+§4 said that code has only blue-greys. Now it has the logo's aqua scale for
+its structure and blue-greys for the rest; the values, the two themes and
+the rule are in docs/fossa.md, "The code". What stays from §4: no reserved
+colour is in the default themes' code, and the accent isn't either. What was
+decided to build it:
+
+- **`theme` names a built-in theme**, and `theme.toml` still goes over it,
+  field by field. It is yours, not the project's. No key switches it:
+  `>config` does, and the theme changes when the file is saved.
+- **Three new scopes**, `definition`, `operator` and `builtin`. A theme that
+  doesn't have them gets fossa's, so console says them too.
+- **What a name is comes from the grammar and from Rust's conventions**, not
+  from the compiler: a name in capitals is a constant, one that starts with
+  a capital is a type or a constructor. A single capital used as a value is
+  a type to ae, even when it is a constant.
+- **The text in a match and in marked text is in `fg`**, a field of
+  `ui.replace.current` and `ui.selection*`, so a theme can give it back with
+  `"none"`. The new text of a replacement keeps its own colour.
+- **The base16 scheme's code slots are the default theme's**, but `base08`,
+  which is an error's too. The terminal's 16 colours stay fossa's roles:
+  there, red and green say something.

@@ -390,22 +390,42 @@ author's colour. The commits that changed the file are between them, in
 `@ o` is reserved for the origin view (where a line came from). Nothing is
 bound to it yet.
 
-## Syntax
+## The code
 
-Only blue-greys, never a role that says something: colour in the text is
-left for authorship and state.
+Code has the logo's aqua scale for its structure (keywords, definitions,
+constants, types) and blue-greys for the rest. The pure `#2dd4bf` is in no
+token: it is the cursor's, the focus's, the mode's block's and yours in
+the margin. No other role's colour is ever in code either, but for the
+greys, which are text.
 
-| Scope | Value | Style |
-|---|---|---|
-| `keyword` | `#eef6f9` | bold |
-| `text` | `#d6e4ea` | |
-| `type` | `#c4d2d9` | |
-| `number`, `constant` | `#b5c3ca` | |
-| `string`, `code` | `#a9bcc6` | |
-| `punctuation` | `#8a9ba6` | |
-| `comment` | `#71808b` | italic |
-| `heading` | the text's | bold |
-| `link` | the text's | underline |
+There are two themes, chosen with `theme` in `config.toml`: `fossa`, the
+default, and `fossa-matrix`, all in aqua, for reading at length.
+
+| Scope | What | fossa | fossa-matrix | Style |
+|---|---|---|---|---|
+| `keyword` | | `#5eead4` | the same | bold |
+| `definition` | a function's or a type's name, where it is defined | `#e6fffa` | the same | bold |
+| `constant`, `number` | constants, numbers, booleans | `#ccfbf1` | the same | bold |
+| `type` | types and constructors, where they are used | `#a7f3e4` | the same | |
+| `string`, `code` | strings, and Markdown's code | `#8fcfc5` | `#99f6e4` | |
+| `text` | the rest | `#d6e4ea` (`fg`) | `#b6e8e0` | |
+| `builtin`, `punctuation`, `operator` | `self`, `( , ;`, `= ->` | `#8a9ba6` (`muted`) | `#4fb3a6` | |
+| `comment` | documentation too | `#71808b` (`dim`) | `#3f8f86` | italic |
+| `heading` | Markdown's | the text's | the text's | bold |
+| `link` | Markdown's | the text's | the text's | underline |
+| `ui.margin` | the line numbers | `#71808b` (`dim`) | `#3f8f86` | |
+
+- **A type is semibold in the design, and normal here**: a terminal has only
+  normal and bold. In bold, a signature would have nothing left to stand
+  out from.
+- **In a search match and in marked text, the text is in `fg`**, whatever
+  the token, and keeps its weight. A comment there would be at 2.3:1 on
+  `match` and 3.0:1 on `region`, and punctuation at 3.3:1 and 4.2:1. In a
+  window that isn't active, marked text is dimmed as the rest is.
+- Every token is at 4.5:1 or more on the background, and on `match` and
+  `region` with that rule, in both themes. The tests compute it.
+- Everything else in fossa-matrix is fossa's. It was drawn on `#060b0d`:
+  ae doesn't paint the background, so that is for the terminal to set.
 
 ## The terminal's own colours
 
