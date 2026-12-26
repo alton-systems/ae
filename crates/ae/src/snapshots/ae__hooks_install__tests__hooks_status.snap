@@ -1,0 +1,72 @@
+---
+source: crates/ae/src/hooks_install.rs
+expression: both(&status)
+---
+Claude Code's folder: /home/you/.claude-two (from CLAUDE_CONFIG_DIR)
+
+personal (/p/.claude/settings.local.json):
+  SessionStart: binary path matches the current one, binary exists
+  PreToolUse: binary path differs from the current one, binary not found
+  PostToolUse: outdated, still calls nas hook — run ae hooks install
+  Stop: missing
+
+shared (/p/.claude/settings.json):
+  no ae hooks
+
+user (/home/you/.claude-two/settings.json):
+  doesn't exist
+
+hook_pending/: 1 pending
+
+{
+  "user_folder": {
+    "path": "/home/you/.claude-two",
+    "from": "CLAUDE_CONFIG_DIR"
+  },
+  "files": [
+    {
+      "scope": "personal",
+      "path": "/p/.claude/settings.local.json",
+      "state": "installed",
+      "events": [
+        {
+          "name": "SessionStart",
+          "state": "installed",
+          "path_matches": true,
+          "binary_exists": true
+        },
+        {
+          "name": "PreToolUse",
+          "state": "installed",
+          "path_matches": false,
+          "binary_exists": false
+        },
+        {
+          "name": "PostToolUse",
+          "state": "outdated",
+          "path_matches": null,
+          "binary_exists": null
+        },
+        {
+          "name": "Stop",
+          "state": "missing",
+          "path_matches": null,
+          "binary_exists": null
+        }
+      ]
+    },
+    {
+      "scope": "shared",
+      "path": "/p/.claude/settings.json",
+      "state": "no-ae-hooks",
+      "events": []
+    },
+    {
+      "scope": "user",
+      "path": "/home/you/.claude-two/settings.json",
+      "state": "not-found",
+      "events": []
+    }
+  ],
+  "pending": 1
+}

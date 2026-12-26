@@ -92,6 +92,7 @@ fn ae_hooks_status_under_pt_br_prints_portuguese_scope_labels() {
     let dir = tempfile::tempdir().expect("temp directory");
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["hooks", "status"])
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("XDG_CONFIG_HOME", dir.path())
         .env("XDG_STATE_HOME", dir.path())
         .env("HOME", dir.path())
@@ -123,6 +124,7 @@ fn ae_hooks_status_language_option_wins_over_lang_env_var() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["hooks", "status"])
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("XDG_CONFIG_HOME", dir.path())
         .env("XDG_STATE_HOME", dir.path())
         .env("HOME", dir.path())

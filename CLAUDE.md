@@ -126,6 +126,9 @@ uma ADR própria decida o contrário.
   `config-label-…` in both catalogs.
 - **The modeline and the echo line don't repeat what their buffer shows.**
   A buffer declares it (`Segment`, `crates/ae/src/app.rs`; docs/fossa.md).
+- **Output for programs is `--json`, with one set of rules**: the same
+  content as the text, written from the same value, with stable names and
+  the same exit code (docs/observacao.md, "The rules of `--json`").
 - **`git` is run in one place, `crates/ae/src/last_commit.rs`**: only to
   read, never the network, on a thread for the margin
   (`docs/decisions/0027-fossa.md`, amendment of 2026-12-24).

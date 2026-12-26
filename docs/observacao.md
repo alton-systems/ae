@@ -31,7 +31,9 @@ espaço; instalações antigas (sem aspas) continuam reconhecidas, e
   silenciosamente (nunca bloqueando a edição, "falhar aberto" abaixo)
   em qualquer máquina sem `ae` no mesmo caminho.
 - `--user` grava em `~/.claude/settings.json` (fora do projeto,
-  "sempre, em todo projeto") em vez dos dois arquivos de projeto.
+  "sempre, em todo projeto") em vez dos dois arquivos de projeto. With
+  `CLAUDE_CONFIG_DIR` set, it is `settings.json` in that folder; see
+  below.
 - `--yes` pula a confirmação — sem ela, o comando mostra o diff do
   arquivo (antes/depois) e pergunta `[s/N]`; sem terminal interativo
   e sem `--yes`, não grava nada e sai com código de saída diferente
@@ -72,17 +74,93 @@ entradas do ae, com o mesmo diff e confirmação — nunca os hooks de
 outra ferramenta no mesmo arquivo, mesmo que compartilhem o mesmo
 `matcher`.
 
-`ae hooks status` mostra, para os três arquivos possíveis
-(`.claude/settings.local.json`, `.claude/settings.json`,
-`~/.claude/settings.json`), se cada um existe, se tem os hooks do
+`ae hooks status` first says which folder is Claude Code's (below).
+Depois mostra, para os três arquivos possíveis
+(`.claude/settings.local.json`, `.claude/settings.json` e o
+`settings.json` dessa pasta), se cada um existe, se tem os hooks do
 ae, se o caminho gravado confere com o binário atual e se esse
 binário ainda existe — e quantos registros pendentes (`hook_pending/`)
 um `PreToolUse` sem `PostToolUse` ainda deixou em aberto.
+
+**Claude Code's folder** is `~/.claude`, or what `CLAUDE_CONFIG_DIR` says
+when it is set and not empty, as Claude Code itself does. `install`,
+`uninstall`, `status` and the editor all follow it, each from its own
+environment. So if you set it only for Claude Code (`CLAUDE_CONFIG_DIR=…
+claude`) and install with `--user`, set it for ae too:
+
+```sh
+CLAUDE_CONFIG_DIR=$HOME/.claude-two ae hooks install --user
+CLAUDE_CONFIG_DIR=$HOME/.claude-two ae hooks status
+CLAUDE_CONFIG_DIR=$HOME/.claude-two ae
+```
+
+The project's two files don't depend on it.
 
 **O Claude Code só lê os hooks no início da sessão** — depois de rodar
 `ae hooks install` (ou `uninstall`), abra uma sessão nova para que a
 mudança valha; uma sessão já aberta continua com a configuração de
 hooks de quando começou.
+
+## Output for programs
+
+`ae hooks status --json` says the same as `ae hooks status`, for a
+program to read:
+
+```json
+{
+  "user_folder": { "path": "/home/you/.claude", "from": "default" },
+  "files": [
+    {
+      "scope": "personal",
+      "path": "/home/you/project/.claude/settings.local.json",
+      "state": "installed",
+      "events": [
+        {
+          "name": "SessionStart",
+          "state": "installed",
+          "path_matches": true,
+          "binary_exists": true
+        }
+      ]
+    }
+  ],
+  "pending": 0
+}
+```
+
+| Field | What it is |
+|---|---|
+| `user_folder.path` | Claude Code's folder |
+| `user_folder.from` | `CLAUDE_CONFIG_DIR`, or `default` if it isn't set |
+| `files` | always three, in this order of `scope`: `personal`, `shared`, `user` |
+| `files[].path` | the file, whether it exists or not |
+| `files[].state` | `installed` (some of ae's hooks are there), `no-ae-hooks`, `not-found`, `invalid-json`, `unexpected-structure` |
+| `files[].events` | with `installed`, every event ae installs; otherwise empty |
+| `files[].events[].name` | the event, as Claude Code calls it |
+| `files[].events[].state` | `installed`, `missing`, or `outdated` (it still calls `nas hook`) |
+| `files[].events[].path_matches` | the hook calls the `ae` that is running; `null` unless `installed` |
+| `files[].events[].binary_exists` | the binary the hook calls exists; `null` unless `installed` |
+| `pending` | how many records a `PreToolUse` left with no `PostToolUse` |
+
+### The rules of `--json`
+
+This is ae's first output for programs. Every command that gets a
+`--json` follows the same rules:
+
+1. **It says what the text says**, no more and no less. Both are written
+   from the same value in the code, so one can't change alone.
+2. **One JSON object, alone on stdout.** Warnings and errors go to stderr,
+   as with the text.
+3. **Names are stable.** Fields are in `snake_case` and states in
+   `kebab-case`, in English whatever the interface's language is. A name
+   that exists isn't renamed or removed, and doesn't change its meaning or
+   type; a new one may appear, so a program ignores those it doesn't know.
+4. **A field is always there.** One that doesn't apply is `null`, and a
+   list with nothing in it is `[]`.
+5. **The exit code is the text's.** `--json` never changes it. A command
+   that fails before it has anything to say prints nothing on stdout.
+6. **Its fields are documented** beside the command, and a snapshot test
+   holds them. Order and spacing aren't part of it.
 
 ## Configurando os hooks à mão (referência)
 
