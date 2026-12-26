@@ -58,7 +58,7 @@ Wherever the palette is shown as a strip, in this order:
   or waits.
 - **The author is shown in four ways:** you in `accent`, an agent in
   `agent`, another person in `other`, and external in `muted`, dashed
-  where there is a bar (the margin's `┆`, in `dim`). A plugin's edit
+  where there is a bar (the margin's `┆`). A plugin's edit
   counts as external.
 - **Honest about what it knows:** what is only partly an agent's, or
   whose author isn't known, is external.
@@ -89,7 +89,7 @@ Three columns at the left of a file's text:
 |---|---|
 | marker | `●` on every line of a hunk to review, in its author's colour. One mark to a line: `●` to review, then `◆` a note, then `E` a diagnostic. Only `●` exists yet |
 | number | the line's, in `dim`; the cursor's line in `fg`, bold. `line_numbers = false` hides only this column |
-| change | the line against the last commit: `▌` added or changed, in its author's colour; `┆` in `dim`, the same by someone external or unknown; `▔` on the line after something deleted. Nothing: as in the last commit |
+| change | the line against the last commit: `▌` added or changed, in its author's colour; `┆` in `dim` (`muted` on the cursor's line), the same by someone external or unknown; `▔` on the line after something deleted. Nothing: as in the last commit |
 
 - **A hunk to review** is what `@ h` would show and you haven't accepted,
   unless it is only yours.
@@ -123,7 +123,7 @@ There are two rules, because the two places answer different questions:
 
 At the right end of the cursor's line: `◆ claude-code · session a1b2 ·
 4 min ago · ● not reviewed`. The name and the `●` part are in the author's
-colour, the rest in `dim`. It has no key.
+colour, the rest in `muted`. It has no key.
 
 - `◆` means an agent. Nobody else has it here, in the review, in a
   checkpoint's preview or in the authorship list: unknown or external
@@ -422,6 +422,9 @@ default, and `fossa-matrix`, all in aqua, for reading at length.
   the token, and keeps its weight. A comment there would be at 2.6:1 on
   `match` and 3.4:1 on `region`, and punctuation at 3.3:1 and 4.2:1. In a
   window that isn't active, marked text is dimmed as the rest is.
+- **On the cursor's line, what is in `dim` elsewhere is in `muted`**: an
+  external change's `┆`, the `↪` of a line that wraps, a message's time.
+  There `dim` is at 4.35:1.
 - **A comment is a little lighter than `dim`** in fossa: `dim` would be at
   4.35:1 on the cursor's line, and `#7a8995` is at 4.93:1.
 - Every token is at 4.5:1 or more on the background, on the cursor's line,

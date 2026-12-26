@@ -327,6 +327,14 @@ mod tests {
             assert_eq!(mark.unwrap_or(shown.0), shown.0, "{text}");
             assert_eq!([source, said], [(muted, false); 2], "{text}");
         }
+        // On the cursor's line that wouldn't be readable enough.
+        press(&mut app, "l");
+        let (shown, moved) = draw(&mut app, 70);
+        let tint = fossa::blend(fossa::LINE, fossa::BG, fossa::CURSOR_LINE_TINT);
+        let here = (0..24u16).find(|y| moved[(2, *y)].bg == rgb(tint));
+        let here = here.expect("the cursor's line is on screen");
+        assert!(shown[usize::from(here)].contains("14:3"), "{shown:?}");
+        assert_eq!(moved[(2, here)].fg, muted);
     }
 
     #[test]
