@@ -48,9 +48,11 @@ corrige — só nesse grupo, nunca no de outra ferramenta, mesmo que
 compartilhe o mesmo evento. Um JSON já inválido no arquivo nunca é
 tocado — o comando explica o erro e sai com código diferente de zero.
 
-Hooks installed before 2026-12-25 lack `UserPromptSubmit` and
+Hooks installed before 2026-12-26 lack `PermissionRequest`: run `ae hooks
+install` again, or ae doesn't say which tool a permission is for. Those
+from before 2026-12-25 also lack `UserPromptSubmit` and
 `PostToolUseFailure`, and their `PostToolUse` sees only the tools that
-edit: run `ae hooks install` again. ae says so once per project, and `ae
+edit. ae says so once per project, and `ae
 hooks status` lists what is missing. Until then an agent is at work only
 from its first edit, and no request is kept. Those from before 2026-12-23
 have only `SessionStart`, `PreToolUse` and `PostToolUse`: ae also takes 30
@@ -166,6 +168,13 @@ E grave os eventos **juntos** em `.claude/settings.local.json`
         ]
       }
     ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/caminho/para/ae hook permission-request" }
+        ]
+      }
+    ],
     "Notification": [
       {
         "matcher": "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
@@ -232,9 +241,15 @@ desta etapa.
 - **`Notification`**, only of the types that wait for an answer (the
   matcher above): "asks for permission" or "is waiting for you", and that
   you answer in its own terminal, until the same session goes on. After a
-  minute it says for how long. If the hook has a `tool_name`, "asks for
-  permission to run Bash"; Claude Code 2.1.358 doesn't send one here (see
-  the table below), so ae doesn't say which.
+  minute it says for how long. For a permission it says which tool, "asks
+  for permission to run Bash", from the `PermissionRequest` before it.
+- **`PermissionRequest`**: only keeps the tool's name, for the
+  `Notification` that comes about 6 seconds later without one. It answers
+  nothing: it prints nothing and exits 0, so Claude Code asks you as it
+  would without ae. By itself it changes nothing on the screen, not even
+  what the modeline says of the agent. If several are open at once for
+  different tools, the notification names none: nothing says which one
+  the agent is showing.
 - **`SessionEnd`**: the session ended. Until then, pruning never takes
   the session's checkpoint; a session that died without it counts as
   open for 24 hours more.
@@ -261,7 +276,7 @@ Each of these events is a line in `agent_events.jsonl`, in the
 project's history folder: when, which agent, which session, which event,
 for an error its kind (`rate_limit`), for an interruption who made
 it (`user`, `session` or `system`), and for a notification which one it
-was (`permission_prompt`) and the tool's name, if the hook has it.
+was (`permission_prompt`), and for a `PermissionRequest` the tool's name.
 **Nothing that was said is
 in it**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
@@ -330,7 +345,7 @@ that wrote down what it got. All of them have `session_id`,
 | `SessionStart` | it opens | `source`; no `prompt_id` |
 | `UserPromptSubmit` | at `Enter`, before the model gets it | `prompt_id`, `prompt`, `permission_mode` |
 | `PreToolUse` | before the permission is asked | `prompt_id`, `tool_name`, `tool_input`, `tool_use_id` |
-| `PermissionRequest` | at once, with the question (ae doesn't use it) | `prompt_id`, `tool_name`, `tool_input`; no `tool_use_id` |
+| `PermissionRequest` | at once, with the question (ae keeps only the tool's name) | `prompt_id`, `tool_name`, `tool_input`; no `tool_use_id` |
 | `Notification` | about 6 s after the question | `prompt_id`, `notification_type`, `message`; not which tool |
 | `PostToolUse` | the tool ended | as `PreToolUse`, with `tool_response`, `duration_ms` |
 | `PostToolUseFailure` | it ended with an error; no `PostToolUse` then | as `PreToolUse`, with `error`, `is_interrupt`, `duration_ms` |

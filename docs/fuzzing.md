@@ -36,7 +36,7 @@ dropped before `Enter`.
 | `modeline-fits` | at any width, no window's modeline is drawn past it, and from 30 columns on the position and the count to review are there |
 | `spinner-stands-still` | the spinner moves only with the terminal's focus and `spinner` on, and ae wakes up for it only while an agent works |
 | `agent-state-true` | an agent asks exactly while a session's last event is that it waits for you, and is at work from the prompt on |
-| `waiting-notice-true` | a notification that an agent waits is there only while that is the last its session said, and counts from then |
+| `waiting-notice-true` | a notification that an agent waits is there only while that is the last its session said, and counts from then; a tool it names is the last one the session asked for |
 | `requests-kept` | an agent's edit says which call made it, its request is one its own session got, and pruning takes none that an edit still answers |
 | `message-kind-true` | only what was done offers `u`, and a message fits in its line |
 | `count-is-fresh` | what ae remembers of each open file's hunks to review is what counting them again gives |

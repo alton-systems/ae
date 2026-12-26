@@ -181,6 +181,7 @@ pub(crate) fn dispatch_with(
         "stop" => AgentEventKind::Stop,
         "stop-failure" => AgentEventKind::StopFailure,
         "interrupt" => AgentEventKind::Interrupt,
+        "permission-request" => AgentEventKind::PermissionRequest,
         "notification" => AgentEventKind::Notification,
         other => return Err(format!("evento desconhecido: {other}")),
     };
@@ -276,7 +277,8 @@ struct EventPayload {
     /// about something else.)
     source: Option<String>,
     notification_type: Option<String>,
-    /// `Notification`: the tool a permission is asked for, if it says.
+    /// `PermissionRequest`, and `Notification` if it says: the tool a
+    /// permission is asked for.
     tool_name: Option<String>,
 }
 
@@ -298,8 +300,9 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
     if kind == AgentEventKind::SessionStart {
         let _ = ae_history::drop_old_agent_events(&history_dir, now);
     }
-    let asks_permission = kind == AgentEventKind::Notification
-        && payload.notification_type.as_deref() == Some(PERMISSION);
+    let asks_permission = kind == AgentEventKind::PermissionRequest
+        || kind == AgentEventKind::Notification
+            && payload.notification_type.as_deref() == Some(PERMISSION);
     let event = AgentEvent {
         ts: now,
         agent: AGENT.to_string(),

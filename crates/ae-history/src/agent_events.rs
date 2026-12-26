@@ -35,6 +35,9 @@ pub enum AgentEventKind {
     StopFailure,
     /// The turn was stopped, by whoever [`AgentEvent::by`] says.
     Interrupt,
+    /// It asks to run [`AgentEvent::tool`]. Only for the `Notification`
+    /// after it to say which: nothing else follows from it.
+    PermissionRequest,
     /// It waits for an answer.
     Notification,
 }

@@ -601,3 +601,22 @@ allowed to run a command went on "asking" until its next edit.
   after it is the tool's end.
 
 What each hook sends, and when, is in `docs/observacao.md`.
+
+## Amendment (2026-12-26, which tool a permission is for)
+
+The notification that an agent asks for permission could say for which
+tool, but Claude Code's `Notification` hook doesn't tell. `ae hooks
+install` now installs one more:
+
+| Hook | `ae hook` | Tells |
+| --- | --- | --- |
+| `PermissionRequest` | `permission-request` | which tool the next permission is for |
+
+- **It never answers.** Claude Code takes this hook's output, or its exit
+  code, for a decision. ae prints nothing and exits 0, even on an error,
+  so you are asked as without it.
+- **Only the tool's name is kept**, never what it was asked to do.
+- **It changes nothing by itself**: neither the agent's state nor an
+  alarm. A permission you answer within seconds still shows nothing.
+- **With several open for different tools, none is named.** Nothing says
+  which one the agent is showing, and a wrong name is worse than none.

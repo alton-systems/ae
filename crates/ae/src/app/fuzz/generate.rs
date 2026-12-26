@@ -615,9 +615,21 @@ impl Generator {
             }
             11..15 => AgentStep::Stop,
             15 => AgentStep::StopFailure,
-            16 => match self.random.percent(50) {
-                true => AgentStep::Notification,
-                false => AgentStep::AsksToRun("Bash".to_string()),
+            16 => match self.random.below(4) {
+                0 => AgentStep::Notification,
+                1 => AgentStep::AsksToRun("Bash".to_string()),
+                _ => {
+                    // You may answer, or it asks for another, before the
+                    // notification comes.
+                    if self.random.percent(70) {
+                        self.planned.push_back(Action::Agent {
+                            session: session.clone(),
+                            does: AgentStep::Notification,
+                        });
+                    }
+                    let tool = self.random.pick(&["Bash", "WebFetch"]);
+                    AgentStep::PermissionRequest(tool.to_string())
+                }
             },
             17 => AgentStep::Idle,
             18 => {
