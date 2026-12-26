@@ -565,9 +565,9 @@ means is in [fossa.md](fossa.md).
 | `"ui.cursor.secondary"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"` | Every cursor but the primary, one cell at its head |
 | `"ui.cursor"` | `fg = "#2DD4BF"`, `bold` | The lists' accent: the filter's `›`, the letters it matched, the `>` of the `=` line. In the echo line, the `>` and a pending prefix; in the modeline, the `+` |
 | `"ui.cursor.line"` | `fg = "#26323C"` | The background of the cursor's line. `fg` is drawn faint; a `bg` is drawn as it is, and `fg = "none"` turns it off |
-| `"ui.margin"` | `fg = "#71808B"` | The line numbers, an external change's `┆`, and the time in the line's label |
+| `"ui.margin"` | `fg = "#71808B"` | The line numbers and an external change's `┆`. On the cursor's line, `ui.label` takes its place |
 | `"ui.margin.current"` | `fg = "#D6E4EA"`, `bold` | The number of the cursor's line |
-| `"ui.label"` | `fg = "#8A9BA6"` | What a key does and a prompt's label, in the echo line; the branch, an idle agent and the position in the modeline |
+| `"ui.label"` | `fg = "#8A9BA6"` | What a key does and a prompt's label, in the echo line; the time in the line's label; the branch, an idle agent and the position in the modeline |
 | `"ui.modeline"` | `fg = "#D6E4EA"`, `bg = "#0F1419"` | The active window's modeline (docs/fossa.md), and the file's name on it |
 | `"ui.modeline.inactive"` | `fg = "#71808B"`, `bg = "#0F1419"` | Any other window's |
 | `"ui.modeline.mode"` | `fg = "#0A0F14"`, `bg = "#2DD4BF"`, `bold` | The mode's block |

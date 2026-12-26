@@ -763,7 +763,7 @@ mod tests {
         for name in BUILT_IN {
             let theme = Theme::built_in(name);
             let text = theme.style("text").fg.expect("the text has a colour");
-            for key in code_scopes().chain(["ui.margin", "ui.margin.current"]) {
+            for key in code_scopes().chain(["ui.margin", "ui.margin.current", "ui.label"]) {
                 let token = theme.style(key).fg.unwrap_or(text);
                 for (under, background) in [
                     ("bg", fossa::BG),
@@ -774,8 +774,8 @@ mod tests {
                         cursor_line(&theme, MATRIX_BG),
                     ),
                 ] {
-                    // The cursor's line has its number in
-                    // `ui.margin.current`.
+                    // There the number is in `ui.margin.current`, and
+                    // the rest that is quiet in `ui.label`.
                     if key == "ui.margin" && under.starts_with("the cursor") {
                         continue;
                     }

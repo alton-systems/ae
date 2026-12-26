@@ -1049,6 +1049,42 @@ mod tests {
         assert_eq!(desk.rows(least - 1, 4)[3], "● 4 ▌ THEIRS");
     }
 
+    /// In both themes, whatever is drawn on the cursor's line, wrapped or
+    /// not: the number, the marks, the text and the label.
+    #[test]
+    fn all_of_the_cursors_line_is_readable_on_its_background() {
+        use ae_config::{Theme, ThemeName, fossa};
+
+        let mut desk = desk();
+        desk.app.config.wrap = ae_config::AutoSwitch::On;
+        for name in ThemeName::NAMES {
+            let theme = Theme::built_in(ThemeName::from_name(name).unwrap());
+            let label = theme.style("ui.label").fg.unwrap();
+            desk.app.attach_theme(theme);
+            let mut quiet = String::new();
+            // At 9 columns the longer lines wrap.
+            for (line, width) in (0..8).flat_map(|line| [(line, 80), (line, 9)]) {
+                desk.go_to_line(line);
+                let buffer = desk.draw(width);
+                // The modeline is below, with a background of its own.
+                for cell in &buffer.content()[..usize::from(width) * 9] {
+                    let (Color::Rgb(r, g, b), Color::Rgb(br, bg, bb)) = (cell.fg, cell.bg) else {
+                        continue;
+                    };
+                    let ratio = fossa::contrast((r, g, b), (br, bg, bb));
+                    let symbol = cell.symbol();
+                    assert!(ratio >= 4.5, "{name}, line {line}, {symbol:?}: {ratio:.2}");
+                    if (r, g, b) == label {
+                        quiet.push_str(symbol);
+                    }
+                }
+            }
+            for part in ["┆", "↪", "4 min ago"] {
+                assert!(quiet.contains(part), "{name}, {part}: {quiet}");
+            }
+        }
+    }
+
     #[test]
     fn an_inactive_window_has_no_label_and_no_cursor_line() {
         let mut desk = desk();

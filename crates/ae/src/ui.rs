@@ -1157,12 +1157,17 @@ fn draw_gutter(
 ) {
     let theme = app.theme();
     let shapes = app.margin_shapes();
-    let numbers = ui_scope_style(theme, "ui.margin");
     let current = (window_id == app.active_window).then(|| cursor_line(app));
     let shade = |style: Style| if dim { dim_style(style) } else { style };
     let marks = app.marks_for_window(window_id);
     let line = |&(line, is_first): &(usize, bool)| {
         let marks = marks.get(&line).filter(|_| gutter.marks);
+        let quiet = if current == Some(line) {
+            QUIET_ON_CURSOR_LINE
+        } else {
+            "ui.margin"
+        };
+        let quiet = ui_scope_style(theme, quiet);
         let mut spans = Vec::new();
         if gutter.marks {
             let marker = marks.and_then(|marks| marks.marker).filter(|_| is_first);
@@ -1176,12 +1181,12 @@ fn draw_gutter(
         }
         if let Some(digits) = gutter.numbers {
             let (number, style) = if !is_first {
-                ("↪".to_string(), numbers)
+                ("↪".to_string(), quiet)
             } else if current == Some(line) {
                 let style = ui_scope_style(theme, "ui.margin.current");
                 ((line + 1).to_string(), style)
             } else {
-                ((line + 1).to_string(), numbers)
+                ((line + 1).to_string(), quiet)
             };
             spans.push(Span::styled(format!("{number:>digits$} "), shade(style)));
         }
@@ -1191,7 +1196,7 @@ fn draw_gutter(
         if let Some(change) = change {
             let (Change::Changed(who) | Change::DeletedBefore(who)) = change;
             let style = match who {
-                Who::External => numbers,
+                Who::External => quiet,
                 who => ui_scope_style(theme, who.scope()),
             };
             spans.push(Span::styled(shapes.change(change), shade(style)));
@@ -1206,6 +1211,11 @@ fn draw_gutter(
 fn cursor_line(app: &App) -> usize {
     app.document().cursor_position(app.cursor()).line
 }
+
+/// What is quiet on the cursor's line, in place of `ui.margin`: that
+/// isn't readable enough on the line's background (docs/fossa.md, "The
+/// margin").
+const QUIET_ON_CURSOR_LINE: &str = "ui.label";
 
 /// The faint background of the active window's cursor line, and at its
 /// end, if it fits, who changed it. Where something already has a
@@ -1274,7 +1284,7 @@ fn draw_line_label(
         return;
     };
     let who = ui_scope_style(app.theme(), label.who.scope());
-    let rest = ui_scope_style(app.theme(), "ui.margin");
+    let rest = ui_scope_style(app.theme(), QUIET_ON_CURSOR_LINE);
     let mut pieces = vec![(label.who.signed(&label.name), who)];
     pieces.extend(label.about.into_iter().map(|about| (about, rest)));
     if label.to_review {
@@ -1468,13 +1478,20 @@ fn render_visual_row(
     let painted = app.painted_for_window(window_id);
     let first = painted.partition_point(|piece| piece.to <= seg_start_char);
     let last = painted.partition_point(|piece| piece.from < line_start_char + seg.end_char);
-    let painted = &painted[first..last.max(first)];
+    let mut painted = painted[first..last.max(first)].to_vec();
+    if window_id == app.active_window && row.logical_line == cursor_line(app) {
+        for piece in &mut painted {
+            if piece.scope == "ui.margin" {
+                piece.scope = QUIET_ON_CURSOR_LINE;
+            }
+        }
+    }
     let mut line = styled_line(
         seg_text,
         seg_start_char,
         seg_start_byte,
         highlights,
-        painted,
+        &painted,
         app.theme(),
         selection,
         seg.end_char == line_len_chars,
@@ -3668,7 +3685,7 @@ pub(crate) mod tests {
 
         assert_eq!(buffer[(0u16, 0)].symbol(), "1");
         assert_eq!(buffer[(0u16, 1)].symbol(), "↪");
-        assert_eq!(buffer[(0u16, 1)].fg, rgb(fossa::DIM));
+        assert_eq!(buffer[(0u16, 1)].fg, rgb(fossa::MUTED), "the cursor's line");
 
         assert_eq!(buffer[(2u16, 0)].symbol(), "0");
         assert_eq!(buffer[(2u16, 1)].symbol(), "a");
