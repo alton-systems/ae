@@ -47,8 +47,14 @@ pub enum Scope {
     Number,
     Constant,
     Type,
+    /// The name of a function or a type where it is defined.
+    Definition,
     /// Brackets and what separates: `( , ; :`.
     Punctuation,
+    /// `=`, `+`, `->`.
+    Operator,
+    /// `self`.
+    Builtin,
     /// Título de Markdown (`#`, `##`, ...).
     Heading,
     /// Código de Markdown — bloco cercado (` ``` `) ou span inline
@@ -72,7 +78,10 @@ impl Scope {
             Scope::Number => "number",
             Scope::Constant => "constant",
             Scope::Type => "type",
+            Scope::Definition => "definition",
             Scope::Punctuation => "punctuation",
+            Scope::Operator => "operator",
+            Scope::Builtin => "builtin",
             Scope::Heading => "heading",
             Scope::Code => "code",
             Scope::Link => "link",
@@ -87,7 +96,10 @@ impl Scope {
             "number" => Scope::Number,
             "constant" => Scope::Constant,
             "type" => Scope::Type,
+            "definition" => Scope::Definition,
             "punctuation" => Scope::Punctuation,
+            "operator" => Scope::Operator,
+            "builtin" => Scope::Builtin,
             "heading" => Scope::Heading,
             "code" => Scope::Code,
             "link" => Scope::Link,
@@ -284,9 +296,17 @@ impl TreeSitterState {
         let cursor = InactiveQueryCursor::new(byte_range, u32::MAX);
         let mut cursor = cursor.execute_query(&compiled.query, &root, StrInput { text: source });
 
-        let mut spans = Vec::new();
+        // Captures come by where they start, the longest first, then in
+        // the query file's order. So on one node the first pattern of
+        // the file wins, and the spans never overlap: the `/` that a
+        // doc comment has inside stays the comment's.
+        let mut spans: Vec<HighlightSpan> = Vec::new();
         while let Some((query_match, idx)) = cursor.next_matched_node() {
             let matched = query_match.matched_node(idx);
+            let covered = spans.last().map_or(0, |span| span.end_byte);
+            if matched.node.start_byte() < covered {
+                continue;
+            }
             if let Some(scope) = compiled
                 .capture_scopes
                 .get(matched.capture.idx())
@@ -484,6 +504,73 @@ mod tests {
         assert_eq!(span(&spans, "true", source).scope, Scope::Constant);
     }
 
+    fn marked(file: &str, source: &str, scope: Scope) -> Vec<String> {
+        Highlighter::new(Some(&PathBuf::from(file)), true, source)
+            .highlights(source, 0..source.len() as u32)
+            .iter()
+            .filter(|span| span.scope == scope)
+            .map(|span| source[span.start_byte as usize..span.end_byte as usize].to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_name_is_a_definition_only_where_it_is_defined() {
+        let source = "struct Pair<T>(T);\ntrait Show { type Out; fn show(&self); }\n\
+                      enum Way { Up }\ntype Alias = Pair<u8>;\n\
+                      macro_rules! twice { () => {} }\n\
+                      fn make() -> Pair<u8> { make(); Pair(Way::Up) }\n";
+        assert_eq!(
+            marked("a.rs", source, Scope::Definition),
+            [
+                "Pair", "Show", "Out", "show", "Way", "Alias", "twice", "make"
+            ]
+        );
+        // Used, they are types, constructors too; a call is plain code.
+        assert_eq!(
+            marked("a.rs", source, Scope::Type),
+            [
+                "T", "T", "Up", "Pair", "u8", "Pair", "u8", "Pair", "Way", "Up"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_constant_is_told_by_its_capitals_or_where_it_is_declared() {
+        let source = "const MAX_LEN: usize = 3;\nstatic s: u8 = 1;\n\
+                      fn f<const N: usize>() { if MAX_LEN > N { X } }\n";
+        assert_eq!(
+            marked("a.rs", source, Scope::Constant),
+            ["MAX_LEN", "s", "N", "MAX_LEN"]
+        );
+    }
+
+    #[test]
+    fn self_and_operators_are_told_apart_from_the_code() {
+        let source = "/// a / b\nfn f(&self) -> u8 { self.x += 1; !self.y? }\n";
+        assert_eq!(marked("a.rs", source, Scope::Builtin), ["self"; 3]);
+        assert_eq!(
+            marked("a.rs", source, Scope::Operator),
+            ["&", "->", "+=", "!", "?"]
+        );
+        assert_eq!(marked("a.toml", "a = 1\n", Scope::Operator), ["="]);
+    }
+
+    /// Whatever draws them takes the one that covers each piece.
+    #[test]
+    fn the_spans_never_overlap() {
+        for (file, source) in [
+            ("highlight.rs", include_str!("highlight.rs")),
+            ("Cargo.toml", include_str!("../Cargo.toml")),
+        ] {
+            let spans = Highlighter::new(Some(&PathBuf::from(file)), true, source)
+                .highlights(source, 0..source.len() as u32);
+            assert!(!spans.is_empty());
+            for pair in spans.windows(2) {
+                assert!(pair[0].end_byte <= pair[1].start_byte, "{file}: {pair:?}");
+            }
+        }
+    }
+
     /// Brackets are punctuation, but not inside a string or a comment,
     /// and `<` only around types.
     #[test]
@@ -496,6 +583,7 @@ mod tests {
                 .map(|span| &source[span.start_byte as usize..span.end_byte as usize])
                 .collect()
         };
+        assert_eq!(marked("a.rs", "#[test]\nfn f() {}\n"), "#[](){}");
         let source = "// (a)\nfn f(v: Vec<u8>) { g(\"[;]\", 1 < 2); }\n";
         assert_eq!(marked("a.rs", source), "(:<>){(,);}");
         assert_eq!(marked("a.toml", "[t] # [\na.b = [1, 2]\n"), "[].[,]");
