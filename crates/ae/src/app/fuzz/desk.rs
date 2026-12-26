@@ -20,6 +20,7 @@ use super::action::{Action, AgentStep, Page, Start};
 use super::generate::FILES;
 use super::invariants::{self, Broken, HistoryWatch, Typing, Writers};
 use super::real_now;
+use crate::agent_terminal::tests::Fake;
 use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
 use crate::list::Opened;
 use crate::notices::Notice;
@@ -67,6 +68,10 @@ pub struct Desk {
     muted: bool,
     /// The list that was open before the last step.
     pub(super) list_before: Option<Opened>,
+    /// What stands for tmux, Kitty and i3.
+    pub(super) programs: Arc<Fake>,
+    /// The sessions `@ a` could go to before the last step.
+    pub(super) may_go_to: Vec<String>,
     begun: Vec<Begun>,
     turns: HashMap<String, Turn>,
     /// How many prompts there were, for a text of its own each.
@@ -104,8 +109,12 @@ impl Desk {
             fs::write(project.join(file), text).unwrap();
         }
 
+        // One session's terminal is found, and the other's isn't.
+        let programs = Arc::new(Fake::where_work(&["kitty"]));
         let mut desk = Desk {
-            app: open(root, start),
+            app: open(root, start, &programs),
+            programs,
+            may_go_to: Vec::new(),
             root: root.to_path_buf(),
             start: start.clone(),
             clock,
@@ -164,6 +173,7 @@ impl Desk {
         let started = real_now();
         self.mute();
         self.list_before = self.app.list_room.opened();
+        self.may_go_to = invariants::who_waits(&self.app);
         let acted = self.act(action);
         self.stay_inside();
         self.give_up_on_hooks();
@@ -211,8 +221,13 @@ impl Desk {
         }
         // The one answer about the notifications themselves: on a small
         // screen its row changes what there is room for.
-        let none = self.app.catalog.get("notice-none");
-        if self.app.status_message() == Some(none.as_str()) {
+        // So is where `@ a` went: to the newest one on the screen.
+        let about_them = ["notice-none", "agent-none-waits", "agent-terminal-unknown"];
+        let said = self.app.status_message();
+        if about_them
+            .iter()
+            .any(|key| said == Some(self.app.catalog.get(key).as_str()))
+        {
             self.app.status_message = None;
         }
     }
@@ -333,6 +348,10 @@ impl Desk {
             self.app.poll_file_selector();
             std::thread::yield_now();
         }
+        while self.app.is_going_to_agent() {
+            self.app.poll_going_to_agent();
+            std::thread::yield_now();
+        }
         self.mute();
         if self.checks.due(clock::now()) {
             crate::periodic_checks(&mut self.app, clock::now());
@@ -344,7 +363,7 @@ impl Desk {
         }
         if self.app.should_quit {
             // Opened again, on the same project and history.
-            self.app = open(&self.root, &self.start);
+            self.app = open(&self.root, &self.start, &self.programs);
         }
         self.history.keep_the_time(&self.history_dir());
     }
@@ -543,7 +562,9 @@ impl Desk {
         payload.as_object_mut().unwrap().extend(more);
         // A failure is only logged, as `hook::run` does; what it leaves
         // behind is what the invariants look at.
-        let _ = crate::hook::dispatch(event, &payload.to_string(), &self.state());
+        let payload = payload.to_string();
+        let terminal = Some(invariants::terminal_of(session));
+        let _ = crate::hook::dispatch_with(event, &payload, &self.state(), None, terminal);
     }
 
     fn open_and_close(&mut self, page: Page) -> Result<(), Broken> {
@@ -584,7 +605,7 @@ impl Desk {
 }
 
 /// Opens ae as `main` does.
-fn open(root: &Path, start: &Start) -> App {
+fn open(root: &Path, start: &Start, programs: &Arc<Fake>) -> App {
     let project = root.join("project");
     let config_dir = root.join("config");
     let key_system = crate::load_key_system();
@@ -618,6 +639,7 @@ fn open(root: &Path, start: &Start) -> App {
     } else {
         |_| vec!["PostToolUse"]
     };
+    app.agents.programs = programs.clone();
     app.attach_history(Arc::new(Mutex::new(journal)));
     app.attach_config(config, Some(config_dir), Some(project));
     app.attach_theme(theme);

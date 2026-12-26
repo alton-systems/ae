@@ -2,7 +2,7 @@
 source: crates/ae/src/ui.rs
 expression: rendered
 ---
- commands · 43 of 132                             
+ commands · 43 of 133                             
  › line                                           
  go to a line                       movement  g - 
  line below                         movement    k 

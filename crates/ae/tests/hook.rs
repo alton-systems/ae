@@ -1071,3 +1071,70 @@ fn a_permission_request_is_never_answered_by_ae() {
     assert_eq!(ran.status.code(), Some(0));
     assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
 }
+
+/// Whatever else is in the environment, and whatever the event.
+#[test]
+fn the_hook_keeps_where_the_agent_runs_and_nothing_else_of_its_environment() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let history_dir = history_dir_for(project.path(), state.path());
+    let hook = |event: &str, variables: &[(&str, &str)]| {
+        let payload = json!({
+            "session_id": "s1",
+            "cwd": project.path(),
+            "notification_type": "permission_prompt",
+            "tool_name": "Bash",
+            "tool_use_id": "t1",
+        });
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+        command
+            .args(["hook", event])
+            .env_clear()
+            .env("HOME", state.path())
+            .env("XDG_STATE_HOME", state.path())
+            .env("API_KEY", "SECRET")
+            .envs(variables.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(payload.to_string().as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{event}");
+        assert!(output.stdout.is_empty(), "{event}");
+        let events = ae_history::read_agent_events(&history_dir).unwrap();
+        events.last().unwrap().terminal.clone()
+    };
+    let everywhere = [
+        ("TMUX", "/tmp/tmux-1000/default,42,0"),
+        ("TMUX_PANE", "%3"),
+        ("KITTY_LISTEN_ON", "unix:/tmp/kitty-1"),
+        ("KITTY_WINDOW_ID", "7"),
+        ("WINDOWID", "41943054"),
+    ];
+    let expected = ae_history::AgentTerminal {
+        tmux: Some("/tmp/tmux-1000/default,42,0".into()),
+        tmux_pane: Some("%3".into()),
+        kitty_listen_on: Some("unix:/tmp/kitty-1".into()),
+        kitty_window_id: Some(7),
+        window_id: Some(41943054),
+    };
+    for event in [
+        "session-start",
+        "permission-request",
+        "notification",
+        "stop",
+    ] {
+        assert_eq!(hook(event, &everywhere), Some(expected.clone()), "{event}");
+        assert_eq!(hook(event, &[]), None, "{event}");
+    }
+    assert_eq!(hook("post-tool-use", &everywhere), None);
+    assert_eq!(hook("stop", &[("WINDOWID", "SECRET")]), None);
+    let kept = std::fs::read_to_string(ae_history::agent_events_path(&history_dir)).unwrap();
+    assert!(
+        !kept.contains("SECRET") && !kept.contains("API_KEY"),
+        "{kept}"
+    );
+}

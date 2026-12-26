@@ -129,6 +129,11 @@ uma ADR própria decida o contrário.
 - **`git` is run in one place, `crates/ae/src/last_commit.rs`**: only to
   read, never the network, on a thread for the margin
   (`docs/decisions/0027-fossa.md`, amendment of 2026-12-24).
+- **`tmux`, `kitty` and `i3-msg` are run in one place,
+  `crates/ae/src/agent_terminal.rs`**: only to focus an agent's terminal
+  (`@ a`), on a thread, with a timeout, never through a shell. Tests and
+  the fuzzer use a fake (`docs/decisions/0009-integracao-por-observacao.md`,
+  amendment of 2026-12-26 on the agent's terminal).
 - **Names (`docs/decisions/0024-the-name.md`):** a piece is named for
   what it does, or has a proper name of its own; it never carries the
   editor's name. The `ae-` prefix on a crate means "internal part of

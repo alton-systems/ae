@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use ae_config::{Theme, ThemeName};
-use ae_history::{AgentEvent, AgentEventKind, Author, JournalEntry, Prompt, clock};
+use ae_history::{AgentEvent, AgentEventKind, AgentTerminal, Author, JournalEntry, Prompt, clock};
 use ae_keys::ModalState;
 use ae_text::Cursors;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -40,6 +40,7 @@ pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
 pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const AGENT_STATE_TRUE: &str = "agent-state-true";
 pub const WAITING_NOTICE_TRUE: &str = "waiting-notice-true";
+pub const GOES_TO_WHO_WAITS: &str = "goes-to-who-waits";
 pub const REQUESTS_KEPT: &str = "requests-kept";
 pub const LIST_KEEPS_ITS_BOX: &str = "list-keeps-its-box";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
@@ -83,6 +84,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     spinner_stands_still(&desk.app)?;
     agent_state_true(&desk.app)?;
     waiting_notice_true(&desk.app)?;
+    goes_to_who_waits(desk)?;
     message_kind_true(&desk.app)?;
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
@@ -467,6 +469,59 @@ fn waiting_notice_true(app: &App) -> Result<(), Broken> {
             "{:?} names {:?}, and the last asked for was {asked_for:?}",
             notice.text,
             notice.strong
+        );
+    }
+    Ok(())
+}
+
+/// Each session is in a terminal of its own.
+pub fn terminal_of(session: &str) -> AgentTerminal {
+    let number = SESSIONS.iter().position(|known| *known == session);
+    let number = 101 + number.unwrap_or(SESSIONS.len()) as u64;
+    AgentTerminal {
+        kitty_listen_on: (number == 101).then(|| "unix:/fuzz".to_string()),
+        kitty_window_id: Some(number),
+        window_id: Some(number),
+        ..AgentTerminal::default()
+    }
+}
+
+/// The sessions `@ a` may go to: those whose last word is that they wait
+/// for you, or any with a row in `*messages*` while you are in it.
+pub fn who_waits(app: &App) -> Vec<String> {
+    let active = &app.buffers[app.active_buffer_index()];
+    if active.special.as_deref() == Some(MESSAGES) {
+        return SESSIONS.map(str::to_string).to_vec();
+    }
+    let mut last: BTreeMap<&str, AgentEventKind> = BTreeMap::new();
+    for event in app.agent_events() {
+        if event.event != AgentEventKind::PermissionRequest {
+            last.insert(&event.session, event.event);
+        }
+    }
+    last.retain(|_, event| *event == AgentEventKind::Notification);
+    last.into_keys().map(str::to_string).collect()
+}
+
+/// Every program ae ran got the terminal of a session that waited for you,
+/// and ae is on its way nowhere.
+fn goes_to_who_waits(desk: &Desk) -> Result<(), Broken> {
+    ensure!(
+        GOES_TO_WHO_WAITS,
+        !desk.app.is_going_to_agent(),
+        "it is still on its way"
+    );
+    for ran in desk.programs.ran() {
+        let is_of = |session: &&str| {
+            let id = terminal_of(session).window_id.unwrap_or_default();
+            ran.contains(&id.to_string())
+        };
+        let session = SESSIONS.iter().copied().find(is_of);
+        ensure!(
+            GOES_TO_WHO_WAITS,
+            session.is_some_and(|session| desk.may_go_to.iter().any(|may| may == session)),
+            "{ran:?} ran, and who waited was {:?}",
+            desk.may_go_to
         );
     }
     Ok(())

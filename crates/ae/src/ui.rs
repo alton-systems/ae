@@ -3059,7 +3059,7 @@ pub(crate) mod tests {
             app.press_keys("* SPC");
             let screen = render_to_string(&mut app, width, height);
             assert!(
-                screen.starts_with(" commands · 132 "),
+                screen.starts_with(" commands · 133 "),
                 "{width}x{height}:\n{screen}"
             );
             for part in ["\n › ", "esc close", "\n = >move-line-end"] {

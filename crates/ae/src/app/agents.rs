@@ -5,12 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use ae_history::{AgentEvent, AgentEventKind, Author, LastPrune};
+use ae_history::{AgentEvent, AgentEventKind, Author, LastPrune, clock};
 use ae_translations::tr;
 
-use super::{App, notify};
+use super::{App, MESSAGES, Said, notify};
+use crate::agent_terminal::{Going, Programs};
 use crate::history_cli::pruned_text;
 use crate::notices::Notice;
 
@@ -153,6 +155,9 @@ pub(super) struct Agents {
     pruned: Option<LastPrune>,
     /// The events of the hooks installed for a project.
     pub(super) installed: fn(&Path) -> Vec<&'static str>,
+    /// What goes to an agent's terminal.
+    pub(super) programs: Arc<dyn Programs>,
+    going: Option<Going>,
 }
 
 impl Default for Agents {
@@ -166,6 +171,12 @@ impl Default for Agents {
             told_until: HashMap::new(),
             pruned: None,
             installed: crate::hooks_install::installed_events,
+            // A test never runs the real ones, whatever it presses.
+            #[cfg(test)]
+            programs: Arc::new(crate::agent_terminal::tests::Fake::default()),
+            #[cfg(not(test))]
+            programs: Arc::new(crate::agent_terminal::Installed),
+            going: None,
         }
     }
 }
@@ -264,6 +275,88 @@ impl App {
         self.note_pruning(&history_dir);
     }
 
+    /// `@ a`: to the terminal of an agent that waits for you. It is found on
+    /// a thread; [`App::poll_going_to_agent`] tells if it wasn't.
+    pub(super) fn go_to_agent(&mut self) {
+        if self.is_going_to_agent() {
+            return;
+        }
+        let Some(about) = self.agent_to_go_to() else {
+            self.say(Said::Note, tr!(self.catalog, "agent-none-waits"));
+            return;
+        };
+        let mut events = self.agents.seen.iter().rev();
+        let last = events.find(|e| e.terminal.is_some() && self::about(e) == about);
+        let Some(terminal) = last.and_then(|event| event.terminal.clone()) else {
+            self.say(Said::Error, tr!(self.catalog, "agent-terminal-unknown"));
+            return;
+        };
+        let programs = Arc::clone(&self.agents.programs);
+        self.agents.going = Some(Going::to(about, terminal, programs));
+    }
+
+    /// The session `@ a` goes to: of the row the cursor is on in
+    /// `*messages*`, of the newest notification on the screen, or else the
+    /// last that said that it waits.
+    fn agent_to_go_to(&self) -> Option<String> {
+        self.agent_of_message_row()
+            .or_else(|| {
+                let (shown, _) = self.notices.on_screen(usize::MAX, clock::now());
+                let mut notices = shown.iter().map(|shown| &shown.message.notice);
+                let goes = notices.find(|n| n.action == Some(notify::GO_TO_AGENT));
+                goes.and_then(|notice| notice.key.clone())
+            })
+            .or_else(|| self.last_to_wait())
+    }
+
+    fn agent_of_message_row(&self) -> Option<String> {
+        let buffer = &self.buffers[self.active_buffer_index()];
+        if buffer.special.as_deref() != Some(MESSAGES) {
+            return None;
+        }
+        let row = buffer.document.char_to_line(self.cursor().position);
+        self.message_rows.get(row).cloned().flatten()
+    }
+
+    fn last_to_wait(&self) -> Option<String> {
+        let now = ae_history::now_unix();
+        let mut later: BTreeSet<String> = BTreeSet::new();
+        let events = self.agents.seen.iter().rev();
+        let events = events
+            .filter(|event| event.event != AgentEventKind::PermissionRequest)
+            .take_while(|event| now.saturating_sub(event.ts) <= ae_history::KEPT_FOR);
+        for event in events {
+            let about = about(event);
+            let is_last = !later.contains(&about);
+            if is_last && event.event == AgentEventKind::Notification {
+                return Some(about);
+            }
+            later.insert(about);
+        }
+        None
+    }
+
+    pub fn is_going_to_agent(&self) -> bool {
+        self.agents.going.is_some()
+    }
+
+    /// Once there, the agent's notification was seen.
+    pub fn poll_going_to_agent(&mut self) {
+        let Some(going) = &self.agents.going else {
+            return;
+        };
+        let Some(arrived) = going.arrived() else {
+            return;
+        };
+        let about = going.about.clone();
+        self.agents.going = None;
+        if arrived {
+            self.notices.command_ran(notify::GO_TO_AGENT, Some(&about));
+        } else {
+            self.say(Said::Error, tr!(self.catalog, "agent-terminal-unknown"));
+        }
+    }
+
     /// The history was pruned: only a line in `* >`, nothing to see to.
     fn note_pruning(&mut self, history_dir: &Path) {
         let last = ae_history::last_prune(history_dir);
@@ -308,9 +401,11 @@ impl App {
                 let notice = Notice {
                     strong: tool,
                     detail: Some(tr!(self.catalog, "agent-answer-there")),
+                    short_detail: Some(tr!(self.catalog, "agent-answer-there-short")),
                     waits_since: Some(event.ts),
                     ..Notice::alarm(event.agent, text)
                 };
+                let notice = notice.action(notify::GO_TO_AGENT);
                 self.notify(notice.by_ai().about(about));
                 return;
             }
@@ -477,8 +572,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_terminal::tests::Fake;
     use crate::notices::Kind;
-    use ae_history::clock;
     use ae_history::{Evidence, Journal, ProjectId};
     use ae_keys::Layout;
     use ae_text::Document;
@@ -554,6 +649,7 @@ mod tests {
                 by: None,
                 waits_for: None,
                 tool: None,
+                terminal: None,
             };
             ae_history::append_agent_event(&self.history(), &event).unwrap();
         }
@@ -591,6 +687,173 @@ mod tests {
         }
     }
 
+    /// ae with several sessions, each in the X11 window of its number, and
+    /// `work`ing programs.
+    struct Terminals {
+        desk: Desk,
+        programs: Arc<Fake>,
+    }
+
+    impl Terminals {
+        fn new(work: &[&'static str]) -> Self {
+            let mut desk = Desk::new();
+            let programs = Arc::new(Fake::where_work(work));
+            desk.app.agents.programs = programs.clone();
+            Terminals { desk, programs }
+        }
+
+        fn hook(&mut self, event: &str, session: &str) {
+            self.hook_in(event, session, Some(session.parse().unwrap()));
+        }
+
+        fn hook_in(&mut self, event: &str, session: &str, window_id: Option<u64>) {
+            let payload = serde_json::json!({
+                "session_id": session,
+                "cwd": self.desk.project.path(),
+                "notification_type": "permission_prompt",
+                "tool_name": "Bash",
+                "tool_use_id": "t",
+            });
+            let terminal = window_id.map(|id| ae_history::AgentTerminal {
+                window_id: Some(id),
+                ..Default::default()
+            });
+            let state = self.desk.state.path();
+            crate::hook::dispatch_with(event, &payload.to_string(), state, None, terminal).unwrap();
+            self.desk.check();
+        }
+
+        /// Types `keys`, and the windows it asked i3 for.
+        fn goes(&mut self, keys: &str) -> Vec<u64> {
+            let app = &mut self.desk.app;
+            app.press_keys(keys);
+            while app.is_going_to_agent() {
+                app.poll_going_to_agent();
+                std::thread::yield_now();
+            }
+            let window = |ran: String| {
+                let id = ran.strip_prefix("i3-msg [id=\"").unwrap();
+                id.strip_suffix("\"] focus").unwrap().parse().unwrap()
+            };
+            self.programs.ran().into_iter().map(window).collect()
+        }
+
+        fn waiting(&self) -> usize {
+            let live = self.desk.app.notices.live();
+            live.filter(|n| n.waits_since.is_some()).count()
+        }
+
+        fn says(&self) -> Option<&str> {
+            self.desk.app.status_message()
+        }
+    }
+
+    const UNKNOWN: Option<&str> = Some("ae doesn't know where that agent's terminal is.");
+    const COMMAND: &str = "> g o - t o - a g e n t RET";
+
+    #[test]
+    fn it_goes_to_the_agent_whose_notification_came_last() {
+        for keys in ["@ a", "M-@ a", COMMAND] {
+            let mut all = Terminals::new(&["i3-msg"]);
+            all.hook("notification", "1");
+            all.hook("notification", "2");
+            all.hook("session-start", "3");
+            assert_eq!(all.goes(keys), [2], "{keys}");
+            assert_eq!(all.says(), None);
+            assert_eq!(all.waiting(), 1, "that one was seen, and the other wasn't");
+            assert_eq!(all.goes(keys), [1], "{keys}: the one still there");
+            // Both still wait, with nothing on the screen.
+            assert_eq!((all.waiting(), all.goes(keys)), (0, vec![2]), "{keys}");
+            all.hook("post-tool-use", "2");
+            assert_eq!(all.goes(keys), [1], "{keys}: 2 went on");
+            all.hook("session-end", "1");
+            assert_eq!(all.goes(keys), [0; 0], "{keys}");
+            assert_eq!(all.says(), Some("No agent waits for you."));
+        }
+    }
+
+    /// Do not disturb, `! >`: it waits all the same.
+    #[test]
+    fn it_goes_there_with_no_notification_on_the_screen() {
+        for before in ["> d n d RET", "! >"] {
+            let mut all = Terminals::new(&["i3-msg"]);
+            all.hook("notification", "1");
+            assert_eq!(all.goes(before), [0; 0]);
+            assert_eq!(all.goes("@ a"), [1], "{before}");
+        }
+    }
+
+    #[test]
+    fn in_the_messages_it_goes_to_the_one_of_the_row() {
+        let mut all = Terminals::new(&["i3-msg"]);
+        for session in ["1", "2"] {
+            all.hook("notification", session);
+        }
+        // Of two lines, and no agent's.
+        all.desk.app.notify(Notice::info("disk", "a\nb"));
+        all.hook("notification", "3");
+        // What it was about is over, and the row is still its own.
+        all.hook("stop", "1");
+        all.desk.app.press_keys("* >");
+        let went: Vec<Vec<u64>> = (0..5)
+            .map(|_| {
+                let went = all.goes("@ a");
+                all.desk.app.press_keys("k");
+                went
+            })
+            .collect();
+        // On another's row, as anywhere else.
+        assert_eq!(went, [vec![3], vec![3], vec![3], vec![2], vec![1]]);
+    }
+
+    #[test]
+    fn it_says_when_it_doesnt_know_where_that_is() {
+        // Nothing worked: the notification is still to be seen.
+        let mut all = Terminals::new(&[]);
+        all.hook("notification", "1");
+        assert_eq!(all.goes("@ a"), [1]);
+        assert_eq!((all.says(), all.waiting()), (UNKNOWN, 1));
+
+        // Hooks of an ae from before this, or a terminal that says nothing.
+        let mut all = Terminals::new(&["i3-msg"]);
+        all.hook_in("notification", "1", None);
+        assert_eq!(all.goes("@ a"), [0; 0]);
+        assert_eq!((all.says(), all.waiting()), (UNKNOWN, 1));
+        // Known since another event.
+        all.hook_in("notification", "1", Some(7));
+        all.hook_in("notification", "1", None);
+        assert_eq!(all.goes("@ a"), [7]);
+    }
+
+    /// The program is still running, and ae goes on.
+    #[test]
+    fn a_slow_program_doesnt_hold_the_editor() {
+        struct Slow(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+        impl Programs for Slow {
+            fn run(&self, _: &str, _: &[&str]) -> bool {
+                self.0.lock().unwrap().recv().is_ok()
+            }
+            fn own_tmux(&self) -> Option<String> {
+                None
+            }
+        }
+        let (ends, waits) = std::sync::mpsc::channel();
+        let mut all = Terminals::new(&[]);
+        all.desk.app.agents.programs = Arc::new(Slow(waits.into()));
+        all.hook("notification", "1");
+        let app = &mut all.desk.app;
+        app.press_keys("@ a RET h i @ ESC @ a");
+        app.poll_going_to_agent();
+        assert!(app.is_going_to_agent(), "once, however often it is asked");
+        assert_eq!(app.document().text_in(0, 3), "hi@");
+        ends.send(()).unwrap();
+        while app.is_going_to_agent() {
+            app.poll_going_to_agent();
+            std::thread::yield_now();
+        }
+        assert_eq!(all.waiting(), 0);
+    }
+
     /// The states that `events` leave `claude-code` in, at `now`.
     fn state_after(now: u64, events: &[(u64, &str, AgentEventKind, &str)]) -> Option<AgentState> {
         let desk = Desk::new();
@@ -605,6 +868,7 @@ mod tests {
                 by: None,
                 waits_for: (!waits_for.is_empty()).then(|| waits_for.to_string()),
                 tool: None,
+                terminal: None,
             };
             ae_history::append_agent_event(&desk.history(), &event).unwrap();
         }
@@ -745,7 +1009,7 @@ mod tests {
             ("idle_prompt", "Bash", "is waiting for you"),
         ] {
             desk.hook("notification", "s", of_tool(kind, tool));
-            assert_eq!(desk.shown(), [alarm(text)]);
+            assert_eq!(desk.shown(), [waits(text)]);
             let notice = &desk.app.message_history().last().unwrap().notice;
             let detail = Some("answer in its own terminal");
             assert_eq!(notice.detail.as_deref(), detail);
@@ -796,7 +1060,7 @@ mod tests {
                 Some(tool) => format!("asks for permission to run {tool}"),
                 None => "asks for permission".to_string(),
             };
-            assert!(desk.shown().contains(&alarm(&text)), "{before:?}");
+            assert!(desk.shown().contains(&waits(&text)), "{before:?}");
             let notice = &desk.app.message_history().last().unwrap().notice;
             assert_eq!(notice.strong.as_deref(), tool, "{before:?}");
             let events = ae_history::agent_events_path(&desk.history());
@@ -827,7 +1091,7 @@ mod tests {
         let asks = serde_json::json!({ "notification_type": "permission_prompt" });
         desk.hook("notification", "s", asks);
         desk.hook("permission-request", "s", bash);
-        assert_eq!(desk.shown(), [alarm("asks for permission to run Bash")]);
+        assert_eq!(desk.shown(), [waits("asks for permission to run Bash")]);
         assert_eq!(desk.app.agents_now(), [("claude-code", AgentState::Asks)]);
     }
 
@@ -856,6 +1120,11 @@ mod tests {
 
     fn alarm(text: &str) -> (Kind, String) {
         (Kind::Alarm, text.to_string())
+    }
+
+    /// With the key to where it is answered.
+    fn waits(text: &str) -> (Kind, String) {
+        alarm(&format!("{text} · @ a"))
     }
 
     #[test]
@@ -956,7 +1225,7 @@ mod tests {
                 "permission_prompt" => "asks for permission",
                 _ => "is waiting for you",
             };
-            assert_eq!(desk.shown(), [alarm(text)]);
+            assert_eq!(desk.shown(), [waits(text)]);
             desk.edits("s", "a.txt", kind);
             assert_eq!(desk.shown(), [], "{kind}: answered");
         }
@@ -969,7 +1238,7 @@ mod tests {
         let asks = serde_json::json!({ "notification_type": "permission_prompt" });
         for event in ["post-tool-use", "post-tool-use-failure"] {
             desk.hook("notification", "s", asks.clone());
-            assert_eq!(desk.shown(), [alarm("asks for permission")]);
+            assert_eq!(desk.shown(), [waits("asks for permission")]);
             assert_eq!(desk.app.agents_now(), [("claude-code", AgentState::Asks)]);
             let bash = serde_json::json!({
                 "tool_name": "Bash",

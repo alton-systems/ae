@@ -240,12 +240,14 @@ pub enum SystemAction {
     /// Palette and command line only, no key: nothing pops up until
     /// it runs again, or for as long as its argument says.
     DoNotDisturb,
+    /// `@ a`: focuses the terminal of the agent that waits for you.
+    GoToAgent,
 }
 
 impl SystemAction {
     /// Every system action that exists — the name source for
     /// [`all_command_names`], instead of a TOML table (ADR 0016 §2).
-    pub(crate) const ALL: [SystemAction; 24] = [
+    pub(crate) const ALL: [SystemAction; 25] = [
         SystemAction::Save,
         SystemAction::Quit,
         SystemAction::OpenFile,
@@ -270,6 +272,7 @@ impl SystemAction {
         SystemAction::ListWindows,
         SystemAction::DismissNotifications,
         SystemAction::DoNotDisturb,
+        SystemAction::GoToAgent,
     ];
 
     /// O nome usado como comando (também a chave `command-desc-<nome>`
@@ -300,6 +303,7 @@ impl SystemAction {
             SystemAction::ListWindows => "list-windows",
             SystemAction::DismissNotifications => "dismiss-notifications",
             SystemAction::DoNotDisturb => "do-not-disturb",
+            SystemAction::GoToAgent => "go-to-agent",
         }
     }
 }
@@ -2437,13 +2441,14 @@ mod tests {
                 | SystemAction::ListLists
                 | SystemAction::ListWindows
                 | SystemAction::DismissNotifications
-                | SystemAction::DoNotDisturb => {}
+                | SystemAction::DoNotDisturb
+                | SystemAction::GoToAgent => {}
             }
         }
         for a in SystemAction::ALL {
             exhaustive(a);
         }
-        assert_eq!(SystemAction::ALL.len(), 24);
+        assert_eq!(SystemAction::ALL.len(), 25);
     }
 
     /// Guards against a new `Action` variant silently missing from
@@ -3337,6 +3342,7 @@ mod tests {
                 ('r', SystemAction::CheckpointRestore),
                 ('-', SystemAction::CheckpointBlame),
                 ('h', SystemAction::ReviewOpen),
+                ('a', SystemAction::GoToAgent),
                 ('z', SystemAction::HistoryDelete),
             ] {
                 let mut machine = zigen_on(layout);
@@ -3557,7 +3563,7 @@ mod tests {
             .map(|(key, _, _)| *key)
             .collect();
         assert_eq!(destructive, vec![Key::char('z')]);
-        assert_eq!(hint.entries.len(), 6);
+        assert_eq!(hint.entries.len(), 7);
     }
 
     #[test]

@@ -28,6 +28,8 @@ const MAX_WIDTH: u16 = 48;
 /// The most notifications on the screen.
 const MOST: usize = 3;
 const MAX_TEXT_LINES: usize = 2;
+/// The least between the quiet line and the time at its end.
+const BEFORE_FACT: usize = 2;
 /// Between a notification's text and its action's key, on one line.
 const BEFORE_KEY: &str = " · ";
 
@@ -42,6 +44,9 @@ struct Card {
     lines: Vec<String>,
     /// Under the text, quiet.
     detail: Option<String>,
+    /// At the end of that line, when the corner has the key: for how long
+    /// an agent waits.
+    fact: Option<String>,
     corner: Option<Corner>,
 }
 
@@ -64,13 +69,28 @@ impl Card {
                 *line = clip(line, width);
             }
         }
+        let mut fact = app.notice_fact(message);
         let corner = match notice.action {
             Some(command) => Some(Corner::Key(app.command_key_label(command))),
-            None => app.notice_fact(message).map(Corner::Fact),
+            None => fact.take().map(Corner::Fact),
         };
+        // Beside the time, in fewer words or not at all, but never cut.
+        let room = match &fact {
+            Some(fact) => width.saturating_sub(fact.width() + BEFORE_FACT),
+            None => width,
+        };
+        let detail = notice.detail.as_ref().map(|detail| {
+            let short = notice.short_detail.as_ref().unwrap_or(detail);
+            match [detail, short].into_iter().find(|d| d.width() <= room) {
+                Some(fits) => fits.clone(),
+                None if fact.is_some() => String::new(),
+                None => clip(detail, width),
+            }
+        });
         Card {
             lines,
-            detail: notice.detail.as_ref().map(|detail| clip(detail, width)),
+            fact: fact.filter(|_| detail.is_some()),
+            detail,
             corner,
         }
     }
@@ -240,6 +260,10 @@ fn draw_card(
     }
     if let Some(detail) = &card.detail {
         put(buffer, x, y, detail, width, colours.dim);
+    }
+    if let Some(fact) = &card.fact {
+        let columns = (fact.width() as u16).min(width);
+        put(buffer, x + width - columns, y, fact, columns, colours.dim);
     }
 
     if notice.kind != Kind::Alarm {
@@ -416,8 +440,11 @@ mod tests {
         Notice {
             strong: tool.map(str::to_string),
             detail: Some("answer in its own terminal".to_string()),
+            short_detail: Some("in its terminal".to_string()),
             waits_since: Some(ae_history::now_unix()),
-            ..Notice::alarm("claude-code", text).by_ai()
+            ..Notice::alarm("claude-code", text)
+                .by_ai()
+                .action("go-to-agent")
         }
     }
 
@@ -429,9 +456,31 @@ mod tests {
         screen.notify(asks(Some("Bash")), "14:32");
         let top = |screen: &mut Screen| screen.draw(80, 24).lines().next().unwrap().to_string();
         time.advance(Duration::from_secs(59));
-        assert!(top(&mut screen).ends_with("claude-code ──────────────────┐"));
+        let second = |screen: &mut Screen, width| {
+            let screen = screen.draw(width, 24);
+            let line = screen.lines().nth(2).unwrap().to_string();
+            let line = line.trim_end_matches([' ', '│']).to_string();
+            line[line.rfind('│').unwrap() + '│'.len_utf8()..]
+                .trim()
+                .to_string()
+        };
+        assert!(top(&mut screen).ends_with("claude-code ──────────── @ a ─┐"));
+        assert_eq!(second(&mut screen, 80), "answer in its own terminal");
         time.advance(Duration::from_secs(61));
-        assert!(top(&mut screen).ends_with("─ 2 min ago ─┐"));
+        assert!(top(&mut screen).ends_with("─ @ a ─┐"));
+        // Whole, in fewer words, or only the time.
+        let whole = "answer in its own terminal         2 min ago";
+        assert_eq!(second(&mut screen, 110), whole);
+        assert_eq!(second(&mut screen, 80), "in its terminal        2 min ago");
+        time.advance(Duration::from_secs(12 * 60 * 60));
+        for width in 60..110 {
+            let drawn = screen.draw(width, 24);
+            let line = drawn.lines().find(|line| line.contains(" ago"));
+            let line = line.unwrap_or_else(|| panic!("{width}: no time in\n{drawn}"));
+            assert!(line.trim_end().ends_with(" ago │"), "{width}: {line}");
+            assert!(!line.contains('…'), "{width}: {line}");
+        }
+        time.advance(Duration::from_secs(1));
         screen.notify(asks(None), "14:34");
         screen.notify(
             Notice::error("claude-code", "stopped: rate limit").by_ai(),

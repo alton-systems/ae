@@ -60,6 +60,8 @@ fn of_system(action: SystemAction) -> Effect {
         }
         // Closing drops what wasn't saved, and reloading replaces it.
         SystemAction::CloseBuffer | SystemAction::ReloadBuffer => Effect::WriteBuffer,
+        // tmux, Kitty and i3, to focus the agent's terminal.
+        SystemAction::GoToAgent => Effect::Shell,
         SystemAction::CheckpointNew | SystemAction::HistoryDelete => Effect::WriteHistory,
         SystemAction::OpenFile
         | SystemAction::ListCheckpoints
