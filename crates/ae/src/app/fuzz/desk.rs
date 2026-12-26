@@ -3,6 +3,7 @@
 //! clock that only the actions move.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,13 +14,13 @@ use ae_history::clock::{self, SetClock};
 use ae_keys::Layout;
 use ae_text::Document;
 use ratatui::Terminal;
-use ratatui::backend::TestBackend;
+use ratatui::backend::{Backend as _, TestBackend};
 use ratatui::crossterm::event::KeyEvent;
 
 use super::action::{Action, AgentStep, Page, Start};
 use super::generate::FILES;
 use super::invariants::{self, Broken, HistoryWatch, Typing, Writers};
-use super::real_now;
+use super::{Told, Way, real_now};
 use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
 use crate::list::Opened;
 use crate::notices::Notice;
@@ -62,9 +63,7 @@ pub struct Desk {
     clock: SetClock,
     checks: Checks,
     terminal: Terminal<TestBackend>,
-    /// Hears no notification: for each, what the keys do must be the
-    /// same as with them.
-    muted: bool,
+    way: Way,
     /// The list that was open before the last step.
     pub(super) list_before: Option<Opened>,
     begun: Vec<Begun>,
@@ -83,7 +82,7 @@ pub struct Desk {
 
 impl Desk {
     /// Everything of the run is under `root`, which is emptied first.
-    pub fn new(root: &Path, start: &Start, muted: bool) -> Self {
+    pub fn new(root: &Path, start: &Start, way: Way) -> Self {
         for part in ["project", "state", "config"] {
             empty(&root.join(part));
         }
@@ -105,13 +104,13 @@ impl Desk {
         }
 
         let mut desk = Desk {
-            app: open(root, start),
+            app: open(root, start, way),
             root: root.to_path_buf(),
             start: start.clone(),
             clock,
             checks: Checks::every(crate::EXTERNAL_CHANGE_CHECK_INTERVAL, clock::now()),
             terminal: Terminal::new(TestBackend::new(start.width, start.height)).unwrap(),
-            muted,
+            way,
             list_before: None,
             begun: Vec::new(),
             turns: HashMap::new(),
@@ -159,7 +158,7 @@ impl Desk {
             || app.is_typing_a_number()
     }
 
-    /// One turn of the event loop, then every invariant.
+    /// One turn of the event loop, then every invariant, in the first pass.
     pub fn step(&mut self, action: &Action) -> Result<(), Broken> {
         let started = real_now();
         self.mute();
@@ -171,6 +170,9 @@ impl Desk {
         self.times.act += real_now() - started;
         acted?;
         self.draw();
+        if self.way != Way::First {
+            return Ok(());
+        }
         let started = real_now();
         let checked = invariants::check(self);
         self.times.check += real_now() - started;
@@ -182,7 +184,10 @@ impl Desk {
         self.app.flush_history();
         // What is counted from the history is counted at each drawing.
         self.draw();
-        invariants::check(self)
+        match self.way {
+            Way::First => invariants::check(self),
+            _ => Ok(()),
+        }
     }
 
     /// The edits ae may journal as nobody's before their hook comes: it
@@ -206,7 +211,7 @@ impl Desk {
     }
 
     fn mute(&mut self) {
-        if self.muted {
+        if self.way == Way::Muted {
             self.app.notices.forget_live();
         }
         // The one answer about the notifications themselves: on a small
@@ -274,7 +279,7 @@ impl Desk {
                     self.app.set_last_commit(&path, text.as_deref());
                 }
             }
-            Action::Notify { .. } if self.muted => {}
+            Action::Notify { .. } if self.way == Way::Muted => {}
             Action::Notify {
                 alarm,
                 error,
@@ -344,7 +349,7 @@ impl Desk {
         }
         if self.app.should_quit {
             // Opened again, on the same project and history.
-            self.app = open(&self.root, &self.start);
+            self.app = open(&self.root, &self.start, self.way);
         }
         self.history.keep_the_time(&self.history_dir());
     }
@@ -356,6 +361,29 @@ impl Desk {
             .draw(|frame| crate::ui::draw(frame, &mut self.app))
             .unwrap();
         self.times.draw += real_now() - started;
+    }
+
+    /// All that is seen of the screen: its text, its colours and where the
+    /// cursor is.
+    pub(super) fn screen(&mut self) -> Told {
+        let backend = self.terminal.backend_mut();
+        let cursor = backend.get_cursor_position().unwrap();
+        let cells = &backend.buffer().content;
+        // Only where they change.
+        let mut colours = String::new();
+        let mut last = None;
+        for (at, cell) in cells.iter().enumerate() {
+            let looks = (cell.fg, cell.bg, cell.modifier);
+            if last != Some(looks) {
+                write!(colours, "{at}: {looks:?} ").unwrap();
+                last = Some(looks);
+            }
+        }
+        vec![
+            ("the screen", self.rows().join("\n")),
+            ("the colours", colours),
+            ("the cursor", format!("{cursor:?}")),
+        ]
     }
 
     /// The screen, as it was last drawn.
@@ -593,7 +621,7 @@ impl Desk {
 }
 
 /// Opens ae as `main` does.
-fn open(root: &Path, start: &Start) -> App {
+fn open(root: &Path, start: &Start, way: Way) -> App {
     let project = root.join("project");
     let config_dir = root.join("config");
     let key_system = crate::load_key_system();
@@ -622,6 +650,7 @@ fn open(root: &Path, start: &Start) -> App {
     let start_screen = crate::wants_start_screen(start.file, &config);
 
     let mut app = App::new(document, layout, key_system);
+    app.reversed = way == Way::Reversed;
     app.agents.installed = if start.stop_hook {
         |_| vec!["PostToolUse", "Stop"]
     } else {

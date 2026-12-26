@@ -1978,7 +1978,7 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<Option<PermissionsNotKep
             }
         }
     }
-    let tmp = builder.tempfile_in(dir)?;
+    let tmp = builder.tempfile_in(dir).map_err(without_its_path)?;
     #[cfg(unix)]
     let not_kept = match original {
         Some(original) => keep_permissions(tmp.as_file(), original, fs::File::set_permissions)?,
@@ -2003,6 +2003,16 @@ fn write_atomic(path: &Path, rope: &Rope) -> io::Result<Option<PermissionsNotKep
     }
 
     Ok(not_kept)
+}
+
+/// `tempfile` ends its errors with the temporary file's name: a random
+/// one, of a file that isn't there, and nothing to you. It gives the
+/// error without it in no other way.
+fn without_its_path(err: io::Error) -> io::Error {
+    match err.to_string().split_once(" at path ") {
+        Some((what, _)) => io::Error::new(err.kind(), what),
+        None => err,
+    }
 }
 
 /// Puts `original` on `file`, still empty, which was created with those
@@ -2987,6 +2997,19 @@ mod tests {
         let works = fs::File::set_permissions;
         assert_eq!(keep(0o664, 0o644, &works).unwrap(), None);
         assert_eq!(keep(0o600, 0o644, &works).unwrap(), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_save_that_fails_doesnt_name_a_file_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("sub");
+        fs::create_dir(&folder).unwrap();
+        let mut document = Document::open(folder.join("a.txt")).unwrap();
+        fs::remove_dir(&folder).unwrap();
+        let err = document.save().unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(err.to_string(), "No such file or directory (os error 2)");
     }
 
     #[test]
