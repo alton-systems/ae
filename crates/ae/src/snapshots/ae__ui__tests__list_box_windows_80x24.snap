@@ -11,10 +11,10 @@ expression: "render_to_string(&mut app, width, height)"
  7 line 7 of the text behind the box, wh│ 7 line 7 of the text behind the box, w
  8 line 8 ▐ windows · 2                                              ▌the box, w
  9 line 9 │ ›   type to filter                                       │the box, w
-10 line 10├──────────────────────────────────────────────────────────┤ the box, 
+10 line 10│ ──────────────────────────────────────────────────────── │ the box, 
 11 line 11│ [no name] [+]                                          1 │ the box, 
 12 line 12│ [no name] [+]                                          2 │ the box, 
-13 line 13├──────────────────────────────────────────────────────────┤ the box, 
+13 line 13│ ──────────────────────────────────────────────────────── │ the box, 
 14 line 14│ enter go · ↑↓ move · tab name                  esc close │ the box, 
 15 line 15│ = >focus-window-2                                        │ the box, 
 16 line 16└──────────────────────────────────────────────────────────┘ the box, 

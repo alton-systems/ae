@@ -17,6 +17,8 @@
 //! Fuzzy matching with `nucleo`, configured like the palette and the
 //! file selector.
 
+use std::cell::RefCell;
+
 use ae_config::Theme;
 use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Matcher, Utf32Str};
@@ -74,8 +76,8 @@ pub(crate) struct ListView<'a> {
     pub message: Option<&'a str>,
     /// How many there are, after the title.
     pub count: Option<String>,
-    /// How many rows the list has with nothing filtered: the box keeps
-    /// the height that takes while a filter narrows it.
+    /// How many rows the list has with nothing filtered: what the box
+    /// opens for ([`Room`]).
     pub full_len: usize,
     /// The list's own keys and what they do, for its last line. The last
     /// one, the way out, goes to the right.
@@ -88,10 +90,102 @@ pub(crate) struct ListView<'a> {
     pub preview: Option<Vec<PreviewLine>>,
 }
 
+/// How many rows the open list's box has room for. It opens with what the
+/// list has then, and typing never changes it: the box stays where it is
+/// while a filter narrows what is in it.
+#[derive(Debug, Default)]
+pub(crate) struct Room(RefCell<Option<Opened>>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Opened {
+    title: String,
+    query: Option<String>,
+    selected: usize,
+    full_len: usize,
+    rows: usize,
+    /// Where the box was drawn, and whether a message was in it.
+    #[cfg(test)]
+    drawn: Option<(Rect, Rect, bool)>,
+}
+
+#[cfg(test)]
+impl Opened {
+    /// The boxes of the two, when typing is all there was between them.
+    pub fn after_typing(&self, now: &Opened) -> Option<(Rect, Rect)> {
+        let (screen, before, message) = self.drawn?;
+        let (screen_now, after, message_now) = now.drawn?;
+        let only_typed = self.title == now.title
+            && self.query != now.query
+            && self.full_len == now.full_len
+            && screen == screen_now
+            && !message
+            && !message_now;
+        only_typed.then_some((before, after))
+    }
+}
+
+impl Room {
+    /// No list is open: the next one opens with its own.
+    pub fn forget(&self) {
+        self.0.take();
+    }
+
+    /// The rows for `view`, which would fill `wanted`. More than before
+    /// only if there is more to list (the files are still being found), or
+    /// if you moved to an item with a longer preview.
+    fn rows(&self, view: &ListView, selected: usize, wanted: usize) -> usize {
+        let mut opened = self.0.borrow_mut();
+        let rows = match &*opened {
+            Some(before) if before.title == view.title => {
+                let typed = before.query.as_deref() != view.query;
+                let moved = !typed && before.selected != selected;
+                if moved {
+                    before.rows.max(wanted)
+                } else if view.full_len > before.full_len {
+                    before.rows.max(view.full_len)
+                } else {
+                    before.rows
+                }
+            }
+            _ => wanted,
+        };
+        *opened = Some(Opened {
+            title: view.title.clone(),
+            query: view.query.map(str::to_string),
+            selected,
+            full_len: view.full_len,
+            rows,
+            #[cfg(test)]
+            drawn: None,
+        });
+        rows
+    }
+
+    #[cfg(test)]
+    fn drawn(&self, screen: Rect, outer: Rect, message: bool) {
+        if let Some(opened) = &mut *self.0.borrow_mut() {
+            opened.drawn = Some((screen, outer, message));
+        }
+    }
+
+    /// Loses the rows the box opened with.
+    #[cfg(test)]
+    pub fn squeeze(&self) {
+        if let Some(opened) = &mut *self.0.borrow_mut() {
+            opened.rows = 1;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn opened(&self) -> Option<Opened> {
+        self.0.borrow().clone()
+    }
+}
+
 /// The line under a list's keys, after its `=`.
 pub(crate) enum Does {
     /// The command line that does the same, without its `>`. Empty when
-    /// this item has none, and the line is blank.
+    /// this item has none, and then there is no line.
     Command(String),
     /// What it writes, and where.
     Writes(String, String),
@@ -240,12 +334,13 @@ pub(crate) fn draw(
     area: Rect,
     theme: &Theme,
     shapes: Shapes,
+    room: &Room,
     view: &ListView,
 ) -> Option<Position> {
     if !is_small(area) {
         dim_backdrop(frame.buffer_mut(), area, theme);
     }
-    draw_list(frame, area, theme, shapes, view)
+    draw_list(frame, area, theme, shapes, room, view)
 }
 
 /// Whether `screen` is too small for a box over the text.
@@ -415,7 +510,7 @@ fn box_width(area: Rect) -> u16 {
 }
 
 impl Parts {
-    /// `len` is how many rows it could fill.
+    /// `len` is how many rows the box has room for.
     fn of(area: Rect, view: &ListView, len: usize, message_lines: usize) -> Self {
         let framed = !is_small(area);
         let most = if framed {
@@ -456,15 +551,16 @@ impl Parts {
                 footer = 0;
             }
         }
+        // With nothing after the `=` there is no line for it: the keys are
+        // the last one, and the box as high.
+        let shows_command =
+            command && !matches!(&view.does, Some(Does::Command(command)) if command.is_empty());
+        let without_command = around(bar, rules, footer, shows_command);
         let around = around(bar, rules, footer, command);
 
         let outer = if framed {
             let width = box_width(area);
-            let wanted = match view.preview {
-                Some(_) => most,
-                None => around + len,
-            };
-            let height = wanted.min(most) as u16;
+            let height = (around + len).min(most) as u16;
             Rect {
                 x: area.x + (area.width - width) / 2,
                 y: area.y + (area.height - height) / 2,
@@ -491,7 +587,7 @@ impl Parts {
         let prompt_rule = row(has_prompt && rules);
         let rows = Rect {
             y,
-            height: (usize::from(outer.height)).saturating_sub(around) as u16,
+            height: (usize::from(outer.height)).saturating_sub(without_command) as u16,
             ..inner
         };
         y += rows.height;
@@ -506,7 +602,7 @@ impl Parts {
             height: footer as u16,
             ..inner
         });
-        let command = row(usize::from(command));
+        let command = row(usize::from(shows_command));
         let has_preview = framed && view.preview.is_some();
         Parts {
             outer,
@@ -528,6 +624,7 @@ fn draw_list(
     area: Rect,
     theme: &Theme,
     shapes: Shapes,
+    room: &Room,
     view: &ListView,
 ) -> Option<Position> {
     let colours = Palette::for_list(theme, shapes);
@@ -558,10 +655,16 @@ fn draw_list(
         .map(|message| wrap(message, text_width))
         .unwrap_or_default();
     let len = match view.place {
-        Place::Selected(_) => view.len.max(view.full_len).max(1),
+        Place::Selected(selected) => {
+            let preview = view.preview.as_ref().map_or(0, Vec::len);
+            let wanted = view.len.max(view.full_len).max(preview).max(1);
+            room.rows(view, selected, wanted)
+        }
         Place::Scrolled(_) => wrapped.len().max(1),
     };
     let parts = Parts::of(area, view, len, message.len());
+    #[cfg(test)]
+    room.drawn(area, parts.outer, view.message.is_some());
     frame.render_widget(Clear, parts.outer);
     let buffer = frame.buffer_mut();
     buffer.set_style(parts.outer, colours.base);
@@ -609,7 +712,6 @@ fn draw_list(
         let x = parts.rows.x + 1;
         let room = parts.rows.width.saturating_sub(5);
         match does {
-            Does::Command(command) if command.is_empty() => {}
             Does::Command(command) => {
                 put(buffer, x, y, "=", 1, colours.dim);
                 put(buffer, x + 2, y, ">", 1, colours.accent);
@@ -695,14 +797,10 @@ fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Pal
     }
     for (y, joint) in [(parts.prompt_rule, "┬"), (parts.footer_rule, "┴")] {
         let Some(y) = y else { continue };
-        for x in rows.left()..rows.right() {
+        // A column short of the sides, where the text is too.
+        for x in rows.left() + 1..rows.right().saturating_sub(1) {
             let symbol = if parts.split == Some(x) { joint } else { "─" };
             buffer[(x, y)].set_symbol(symbol).set_style(colours.border);
-        }
-        if parts.framed {
-            // The sides' own cells, which keep their colour.
-            buffer[(outer.left(), y)].set_symbol("├");
-            buffer[(outer.right() - 1, y)].set_symbol("┤");
         }
     }
     if let Some(split) = parts.split {

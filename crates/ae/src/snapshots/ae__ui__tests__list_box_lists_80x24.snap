@@ -9,14 +9,14 @@ expression: "render_to_string(&mut app, width, height)"
  5 line 5 of the text behind the box, wh│ 5 line 5 of the text behind the box, w
  6 line 6 ▐ lists · 6                                                ▌the box, w
  7 line 7 │ ›   type to filter                                       │the box, w
- 8 line 8 ├──────────────────────────────────────────────────────────┤the box, w
+ 8 line 8 │ ──────────────────────────────────────────────────────── │the box, w
  9 line 9 │ windows                                              * # │the box, w
 10 line 10│ messages                                             * > │ the box, 
 11 line 11│ checkpoints                                          * @ │ the box, 
 12 line 12│ commands                                         * space │ the box, 
 13 line 13│ buffers                                              * b │ the box, 
 14 line 14│ review                                               * h │ the box, 
-15 line 15├──────────────────────────────────────────────────────────┤ the box, 
+15 line 15│ ──────────────────────────────────────────────────────── │ the box, 
 16 line 16│ enter open · ↑↓ move · tab name                esc close │ the box, 
 17 line 17│ = >list-windows                                          │ the box, 
 18 line 18└──────────────────────────────────────────────────────────┘ the box, 

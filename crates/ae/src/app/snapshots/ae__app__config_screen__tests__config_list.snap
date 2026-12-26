@@ -17,7 +17,7 @@ tela                                                                  │
  *scr▐ passam no não perturbe · 2                               ▌     │
  larg│ ✓ biji                                                   │     │
  altu│   claude-code                                            │     │
-     ├──────────────────────────────────────────────────────────┤     │
+     │ ──────────────────────────────────────────────────────── │     │
 agent│ enter gravar · space marcar · ↑↓ mover        esc fechar │     │
  guar│ = notification_allow = ["biji"] → config.toml:1          │     │
  avis└──────────────────────────────────────────────────────────┘     │

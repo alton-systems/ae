@@ -12,10 +12,10 @@ expression: "render_to_string(&mut app, width, height)"
  8 line 08 of th│2 (+ 1 2)                                     │of the text of t
  9 line 09▐ buffers · 2                                              ▌ text of t
 10 line 10│ ›   type to filter                                       │ text of t
-11 line 11├──────────────────────────────────────────────────────────┤ text of t
+11 line 11│ ──────────────────────────────────────────────────────── │ text of t
 12 line 12│ *scratch*                                            # 3 │ text of t
 13 line 13│ [no name] [+]                                    # 1 # 2 │ text of t
-14 line 14├──────────────────────────────────────────────────────────┤ text of t
+14 line 14│ ──────────────────────────────────────────────────────── │ text of t
 15 line 15│ enter open · ↑↓ move · del close buffer        esc close │ text of t
 16 line 16└──────────────────────────────────────────────────────────┘ text of t
 17 line 17 of th│ VISUAL  *scratch*                        2:8 │of the text of t
