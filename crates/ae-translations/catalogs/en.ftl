@@ -958,8 +958,8 @@ notice-quiet-on = Do not disturb is on. Messages go to { $key }.
 notice-quiet-for = Do not disturb for { $time }. Messages go to { $key }.
 notice-quiet-off = Do not disturb is off.
 invalid-duration = Not a time: "{ $typed }". Type it like 30m, 90s or 1h30m.
-# An agent's turn, as its hooks tell (app/agents.rs). The two parts of
-# "4 files changed, 6 hunks".
+# An agent's turn, as its hooks tell (app/agents.rs), under its name:
+# "finished · ● 6 hunks", or the files when there is nothing to review.
 agent-files-changed = { $count ->
     [one] 1 file changed
    *[other] { $count } files changed
@@ -968,11 +968,20 @@ agent-hunks = { $count ->
     [one] 1 hunk
    *[other] { $count } hunks
 }
-agent-waiting = { $agent } is waiting for you
-agent-stopped-on-error = { $agent } stopped: { $error }
+agent-finished = finished
+agent-hunks-to-review = { $count ->
+    [one] 1 hunk to review
+   *[other] { $count } hunks to review
+}
+# It asks for permission, and the hook may say for which tool.
+agent-asks = asks for permission
+agent-asks-to-run = asks for permission to run { $tool }
+agent-waiting = is waiting for you
+agent-answer-there = answer in its own terminal
+agent-stopped-on-error = stopped: { $error }
 # Someone other than you interrupted it: a session of the agent, or a
 # hook (also a plugin, a permission check or a service).
-agent-stopped-by = { $agent } was stopped by { $who }
+agent-stopped-by = was stopped by { $who }
 agent-stopped-by-session = another session
 agent-stopped-by-hook = a hook
 hooks-newer-events = ae can tell when claude-code starts, finishes, stops or waits for you: run ae hooks install

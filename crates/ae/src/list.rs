@@ -653,16 +653,24 @@ pub(crate) fn draw_border(buffer: &mut Buffer, outer: Rect, style: Style) {
     }
 }
 
+/// [`draw_border`] with square corners, as a list's or a notification's.
+pub(crate) fn draw_square_border(buffer: &mut Buffer, outer: Rect, style: Style) {
+    draw_border(buffer, outer, style);
+    let (left, right) = (outer.x, outer.right() - 1);
+    let (top, bottom) = (outer.y, outer.bottom() - 1);
+    buffer[(left, top)].set_symbol("┌");
+    buffer[(right, top)].set_symbol("┐");
+    buffer[(left, bottom)].set_symbol("└");
+    buffer[(right, bottom)].set_symbol("┘");
+}
+
 /// The bar on top, with the title and the count, the lines around and the
 /// ones across. Everything in it is square, as the bar's ends are.
 fn draw_frame(buffer: &mut Buffer, parts: &Parts, view: &ListView, colours: &Palette) {
     let outer = parts.outer;
     let rows = parts.rows;
     if parts.framed {
-        draw_border(buffer, outer, colours.frame);
-        let bottom = outer.bottom() - 1;
-        buffer[(outer.left(), bottom)].set_symbol("└");
-        buffer[(outer.right() - 1, bottom)].set_symbol("┘");
+        draw_square_border(buffer, outer, colours.frame);
     }
     if let Some(y) = parts.bar {
         for x in outer.left()..outer.right() {

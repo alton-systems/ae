@@ -2,9 +2,9 @@
 source: crates/ae/src/notice_view.rs
 expression: "screen.draw(100, 24)"
 ---
- 1 line 01 of the text of the text of the text of the t╭ ● claude-code ───────────────────── 14:32 ╮
- 2 line 02 of the text of the text of the text of the t│ 4 files changed, 6 hunks · @ h            │
- 3 line 03 of the text of the text of the text of the t╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
+ 1 line 01 of the text of the text of the text of the t┌─ ◆ claude-code ───────────────────── @ h ─┐
+ 2 line 02 of the text of the text of the text of the t│ finished · ● 6 hunks                      │
+ 3 line 03 of the text of the text of the text of the t└━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘
  4 line 04 of the text of the text of the text of the text of the text of the text of the text
  5 line 05 of the text of the text of the text of the text of the text of the text of the text
  6 line 06 of the te▐ commands · 132                                           ▌xt of the text

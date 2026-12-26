@@ -19,9 +19,9 @@ expression: "rows.join(\"\\n\")"
                                                                       
  [no name]                                                        1:1 
 1 14:34    disk         notes.md changed                              
-2 14:33  ▲ claude-code  waits for you                                 
-3 14:32  ◆ claude-code  4 files changed, 6 hunks · @ h                
-4 14:31  ▲ config       It is wrong                                   
+2 14:33  ◆ claude-code  waits for you                                 
+3 14:32  ◆ claude-code  finished · ● 6 hunks · @ h                    
+4 14:31  ✗ config       It is wrong                                   
 5 14:30  ▲ biji         Call the dentist                              
 6 14:29    ae           Saved.                                        
  VISUAL  *messages*                                               1:1

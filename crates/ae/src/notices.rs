@@ -37,6 +37,15 @@ pub struct Notice {
     /// colour.
     pub error: bool,
     pub text: String,
+    /// The word of `text` in bold: the tool an agent asks for.
+    pub strong: Option<String>,
+    /// A quiet line under the text: where to answer.
+    pub detail: Option<String>,
+    /// What the desktop says in place of `text`, where nothing around it
+    /// tells which project it is.
+    pub on_desktop: Option<String>,
+    /// An agent waits for you since then, in Unix seconds.
+    pub waits_since: Option<u64>,
     /// The command to act on it. Shown by its key; running it, in
     /// whatever way, sees the notification.
     pub action: Option<&'static str>,
@@ -53,6 +62,10 @@ impl Notice {
             ai: false,
             error: false,
             text: text.into(),
+            strong: None,
+            detail: None,
+            on_desktop: None,
+            waits_since: None,
             action: None,
             key: None,
         }
@@ -89,6 +102,23 @@ impl Notice {
             key: Some(key.into()),
             ..self
         }
+    }
+
+    /// The shape that says what it is (docs/fossa.md, "The
+    /// notifications"); its colour says whose. Background work has none.
+    pub fn mark(&self) -> Option<&'static str> {
+        match (self.kind, self.ai) {
+            _ if self.error => Some("✗"),
+            (_, true) => Some("◆"),
+            (Kind::Alarm, false) => Some("▲"),
+            (_, false) => None,
+        }
+    }
+
+    /// Whether its time of day says something: an alarm's does, and what
+    /// just happened is always "now".
+    pub fn has_a_time(&self) -> bool {
+        self.kind == Kind::Alarm && !self.ai && !self.error
     }
 }
 
@@ -281,14 +311,27 @@ impl Notices {
         if self.focused {
             return;
         }
-        let Some(notice) = self.message(id).map(|m| &m.notice) else {
+        let Some(message) = self.message(id) else {
             return;
         };
+        let notice = &message.notice;
+        // The mark first: a desktop's rules tell them apart by it
+        // (contrib/themes/fossa/dunstrc).
+        let title = match notice.mark() {
+            Some(mark) => format!("{mark} {}", notice.source),
+            None => notice.source.clone(),
+        };
+        let text = notice.on_desktop.as_ref().unwrap_or(&notice.text);
+        let clock = notice.has_a_time().then_some(&message.clock);
+        let lines = [Some(text), notice.detail.as_ref(), clock];
+        let lines: Vec<&str> = lines.into_iter().flatten().map(String::as_str).collect();
+        let is_alarm = notice.kind == Kind::Alarm;
         let show = Desktop::Show {
             id,
-            title: notice.source.clone(),
-            body: notice.text.clone(),
-            alarm: notice.kind == Kind::Alarm,
+            title,
+            body: lines.join("\n"),
+            alarm: is_alarm,
+            leaves_after: (!is_alarm).then_some(self.info_time),
         };
         self.pending_desktop.push(show);
         if !self.on_desktop.contains(&id) {
@@ -464,6 +507,13 @@ impl Notices {
     #[cfg(test)]
     pub fn forget_live(&mut self) {
         self.live.clear();
+    }
+
+    /// What isn't seen yet, on the screen or held.
+    #[cfg(test)]
+    pub fn live(&self) -> impl Iterator<Item = &Notice> {
+        let messages = self.live.iter().filter_map(|live| self.message(live.id));
+        messages.map(|message| &message.notice)
     }
 
     /// Whether the notification about `key` is on the screen or held.
@@ -796,7 +846,7 @@ mod tests {
     fn desktop(desk: &mut Desk) -> Vec<String> {
         let told = desk.notices.take_desktop().into_iter();
         told.map(|change| match change {
-            Desktop::Show { id, body, .. } => format!("{id} {body}"),
+            Desktop::Show { id, body, .. } => format!("{id} {}", body.replace('\n', " / ")),
             Desktop::Close { id } => format!("{id} closes"),
         })
         .collect()
@@ -811,7 +861,10 @@ mod tests {
         desk.alarm("two");
         desk.notify(Notice::info("disk", "three").about("x"));
         desk.notify(Notice::info("disk", "three again").about("x"));
-        assert_eq!(desktop(&mut desk), ["2 two", "3 three", "3 three again"]);
+        assert_eq!(
+            desktop(&mut desk),
+            ["2 two / 14:32", "3 three", "3 three again"]
+        );
         desk.notices.set_focused(true, desk.now);
         desk.info("four");
         assert_eq!(desktop(&mut desk), [""; 0]);
@@ -825,7 +878,7 @@ mod tests {
     fn what_ends_while_out_of_focus_leaves_the_desktop() {
         let mut desk = Desk::new();
         desk.notices.set_focused(false, desk.now);
-        desk.notify(Notice::alarm("claude-code", "waiting").about("s"));
+        desk.notify(Notice::alarm("claude-code", "waiting").by_ai().about("s"));
         desk.notices.withdraw("s");
         assert_eq!(desktop(&mut desk), ["1 waiting", "1 closes"]);
     }
@@ -841,8 +894,66 @@ mod tests {
         desk.info("one");
         desk.notify(Notice::alarm("disk", "two"));
         desk.alarm("three, allowed");
-        assert_eq!(desktop(&mut desk), ["3 three, allowed"]);
+        assert_eq!(desktop(&mut desk), ["3 three, allowed / 14:32"]);
         desk.wait(60_000);
-        assert_eq!(desktop(&mut desk), ["2 two"], "the alarm it held");
+        assert_eq!(desktop(&mut desk), ["2 two / 14:32"], "the alarm it held");
+    }
+
+    #[test]
+    fn the_desktop_has_the_mark_what_it_needs_and_how_long() {
+        let mut desk = Desk::new();
+        let time = Duration::from_secs(8);
+        desk.notices.configure(time, Vec::new());
+        desk.notices.set_focused(false, desk.now);
+        let told = |notice: Notice, desk: &mut Desk| {
+            desk.notify(notice);
+            let Some(Desktop::Show {
+                title,
+                body,
+                alarm,
+                leaves_after,
+                ..
+            }) = desk.notices.take_desktop().pop()
+            else {
+                panic!("it shows");
+            };
+            (title, body, alarm, leaves_after)
+        };
+        let of = |title: &str, body: &str, stays: bool| {
+            let leaves_after = (!stays).then_some(time);
+            (title.to_string(), body.to_string(), stays, leaves_after)
+        };
+        let finished = Notice {
+            on_desktop: Some("4 hunks to review\nnas · a.rs".to_string()),
+            ..Notice::info("claude-code", "● 4 hunks").by_ai()
+        };
+        let asks = Notice {
+            detail: Some("answer in its terminal".to_string()),
+            ..Notice::alarm("claude-code", "asks").by_ai()
+        };
+        for (notice, expected) in [
+            (
+                finished,
+                of("◆ claude-code", "4 hunks to review\nnas · a.rs", false),
+            ),
+            (
+                asks,
+                of("◆ claude-code", "asks\nanswer in its terminal", true),
+            ),
+            (
+                Notice::error("claude-code", "stopped").by_ai(),
+                of("✗ claude-code", "stopped", true),
+            ),
+            (
+                Notice::alarm("biji", "call"),
+                of("▲ biji", "call\n14:32", true),
+            ),
+            (
+                Notice::info("disk", "changed"),
+                of("disk", "changed", false),
+            ),
+        ] {
+            assert_eq!(told(notice, &mut desk), expected);
+        }
     }
 }

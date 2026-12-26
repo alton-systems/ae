@@ -22,6 +22,9 @@ const FINISHED_AFTER: Duration = Duration::from_secs(30);
 /// have died: it isn't said to be at work any more.
 const GONE_AFTER: u64 = 10 * 60;
 
+/// How many of the files it edited the desktop names.
+const FILES_NAMED: usize = 3;
+
 /// What an agent does, as far as its hooks tell (docs/observacao.md,
 /// "What the modeline knows of an agent"). In the order they need you:
 /// of an agent's several sessions, the last one here is shown.
@@ -258,8 +261,20 @@ impl App {
             | AgentEventKind::UserPromptSubmit
             | AgentEventKind::PreToolUse => return,
             AgentEventKind::Notification => {
-                let text = tr!(self.catalog, "agent-waiting", "agent" => event.agent.as_str());
-                self.notify(Notice::alarm(event.agent, text).by_ai().about(about));
+                let text = match (event.waits_for.as_deref(), &event.tool) {
+                    (Some(crate::hook::PERMISSION), Some(tool)) => {
+                        tr!(self.catalog, "agent-asks-to-run", "tool" => tool.as_str())
+                    }
+                    (Some(crate::hook::PERMISSION), None) => tr!(self.catalog, "agent-asks"),
+                    _ => tr!(self.catalog, "agent-waiting"),
+                };
+                let notice = Notice {
+                    strong: event.tool,
+                    detail: Some(tr!(self.catalog, "agent-answer-there")),
+                    waits_since: Some(event.ts),
+                    ..Notice::alarm(event.agent, text)
+                };
+                self.notify(notice.by_ai().about(about));
                 return;
             }
             AgentEventKind::SessionEnd
@@ -278,14 +293,13 @@ impl App {
                     .iter()
                     .rfind(|e| e.is_of(&event) && e.event.closes_the_turn())
                     .map_or(0, |e| e.ts);
-                self.notify_edits(history_dir, &event, since);
+                self.notify_edits(history_dir, &event, since, true);
             }
             AgentEventKind::StopFailure => {
                 let error = self.agent_error(event.error.as_deref().unwrap_or("unknown"));
                 let text = tr!(
                     self.catalog,
                     "agent-stopped-on-error",
-                    "agent" => event.agent.as_str(),
                     "error" => error
                 );
                 self.notify(Notice::error(event.agent, text).by_ai().about(about));
@@ -301,7 +315,6 @@ impl App {
                 let text = tr!(
                     self.catalog,
                     "agent-stopped-by",
-                    "agent" => event.agent.as_str(),
                     "who" => who
                 );
                 self.notify(Notice::info(event.agent, text).by_ai().about(about));
@@ -317,10 +330,11 @@ impl App {
         if text == key { kind.to_string() } else { text }
     }
 
-    /// "4 files changed, 6 hunks": the files `event`'s session edited
-    /// after `since`, up to `event`, and the hunks in them still to
-    /// review, as `@ h` shows. Nothing if it edited none.
-    fn notify_edits(&mut self, history_dir: &Path, event: &AgentEvent, since: u64) {
+    /// "finished · ● 6 hunks": those still to review, as `@ h` shows, in
+    /// the files `event`'s session edited after `since`, up to `event`.
+    /// With none to review, how many files. Nothing if it edited none.
+    /// Only the hook says that it `finished`.
+    fn notify_edits(&mut self, history_dir: &Path, event: &AgentEvent, since: u64, finished: bool) {
         let about = about(event);
         let told = self.agents.told_until.get(&about).copied();
         // A turn from before the oldest event kept has no start.
@@ -348,16 +362,47 @@ impl App {
                 .filter(|hunk| files.contains(&hunk.file))
                 .count()
         });
-        let mut text = tr!(self.catalog, "agent-files-changed", "count" => files.len());
-        if hunks > 0 {
-            let hunks = tr!(self.catalog, "agent-hunks", "count" => hunks);
-            text = format!("{text}, {hunks}");
+        let mut start = String::new();
+        if finished {
+            start = tr!(self.catalog, "agent-finished") + " · ";
         }
-        let mut notice = Notice::info(event.agent.clone(), text).by_ai().about(about);
+        let (text, on_desktop) = if hunks > 0 {
+            let count = tr!(self.catalog, "agent-hunks", "count" => hunks);
+            let to_review = tr!(self.catalog, "agent-hunks-to-review", "count" => hunks);
+            (format!("● {count}"), to_review)
+        } else {
+            let count = tr!(self.catalog, "agent-files-changed", "count" => files.len());
+            (count.clone(), count)
+        };
+        let place = self.where_edited(&files);
+        let mut notice = Notice {
+            on_desktop: Some(format!("{start}{on_desktop}\n{place}")),
+            ..Notice::info(event.agent.clone(), start + text.as_str())
+        };
         if hunks > 0 {
             notice = notice.action("review-open");
         }
-        self.notify(notice);
+        self.notify(notice.by_ai().about(about));
+    }
+
+    /// "nas · registry.rs, context.rs": the project and the first files'
+    /// names.
+    fn where_edited(&self, files: &BTreeSet<String>) -> String {
+        let name = |path: &Path| {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            name.to_string_lossy().into_owned()
+        };
+        let mut names: Vec<String> = files
+            .iter()
+            .take(FILES_NAMED)
+            .map(|file| name(Path::new(file)))
+            .collect();
+        if files.len() > FILES_NAMED {
+            names.push("…".to_string());
+        }
+        let project = self.project_root().map(name);
+        let parts = project.into_iter().chain([names.join(", ")]);
+        parts.collect::<Vec<_>>().join(" · ")
     }
 
     /// Without the `Stop` hook nobody says when a turn ends: a while
@@ -386,7 +431,7 @@ impl App {
                 event.is_of(&last) && event.event.closes_the_turn() && event.ts <= last.ts
             });
             let since = closed.map_or(0, |event| event.ts);
-            self.notify_edits(history_dir, &last, since);
+            self.notify_edits(history_dir, &last, since, false);
             self.agents.told_until.insert(about, last.ts);
         }
     }
@@ -471,6 +516,7 @@ mod tests {
                 error: None,
                 by: None,
                 waits_for: None,
+                tool: None,
             };
             ae_history::append_agent_event(&self.history(), &event).unwrap();
         }
@@ -521,6 +567,7 @@ mod tests {
                 error: None,
                 by: None,
                 waits_for: (!waits_for.is_empty()).then(|| waits_for.to_string()),
+                tool: None,
             };
             ae_history::append_agent_event(&desk.history(), &event).unwrap();
         }
@@ -635,6 +682,61 @@ mod tests {
         assert_eq!(events[0].waits_for.as_deref(), Some("permission_prompt"));
     }
 
+    #[test]
+    fn a_permission_says_for_which_tool_if_the_hook_does() {
+        let mut desk = Desk::new();
+        let of_tool = |kind: &str, tool: &str| {
+            serde_json::json!({
+                "notification_type": kind,
+                "tool_name": tool,
+                "tool_input": { "command": "SECRET" },
+            })
+        };
+        let mcp = "mcp__some_very_long_server_name__and_its_own_long_tool_name";
+        for (kind, tool, text) in [
+            (
+                "permission_prompt",
+                "Bash",
+                "asks for permission to run Bash",
+            ),
+            (
+                "permission_prompt",
+                mcp,
+                &format!("asks for permission to run {mcp}"),
+            ),
+            ("permission_prompt", "SECRET words", "asks for permission"),
+            ("idle_prompt", "Bash", "is waiting for you"),
+        ] {
+            desk.hook("notification", "s", of_tool(kind, tool));
+            assert_eq!(desk.shown(), [alarm(text)]);
+            let notice = &desk.app.message_history().last().unwrap().notice;
+            let detail = Some("answer in its own terminal");
+            assert_eq!(notice.detail.as_deref(), detail);
+            assert!(notice.waits_since.is_some());
+        }
+        let kept = std::fs::read_to_string(ae_history::agent_events_path(&desk.history())).unwrap();
+        assert!(!kept.contains("SECRET"), "{kept}");
+    }
+
+    #[test]
+    fn the_desktop_says_where_the_agent_worked() {
+        let mut desk = Desk::new();
+        desk.app.notices.set_focused(false, desk.now);
+        for file in ["/p/a.rs", "/p/b.rs", "/p/c.rs", "/p/d.rs"] {
+            desk.edit_at(10, "s", file);
+        }
+        desk.event_at(11, "s", AgentEventKind::Stop);
+        desk.check();
+        let project = desk.app.project_root().unwrap().file_name().unwrap();
+        let project = project.to_str().unwrap();
+        let text = format!("finished · 4 files changed\n{project} · a.rs, b.rs, c.rs, …");
+        let told = desk.app.notices.take_desktop();
+        let [crate::desktop::Desktop::Show { title, body, .. }] = told.as_slice() else {
+            panic!("one: {told:?}");
+        };
+        assert_eq!((title.as_str(), body), ("◆ claude-code", &text));
+    }
+
     fn info(text: &str) -> (Kind, String) {
         (Kind::Info, text.to_string())
     }
@@ -659,7 +761,7 @@ mod tests {
         // The Stop before was in this same second.
         ae_history::drop_old_agent_events(&desk.history(), u64::MAX).unwrap();
         desk.plain_hook("stop", "s");
-        assert_eq!(desk.shown(), [info("2 files changed, 2 hunks · @ h")]);
+        assert_eq!(desk.shown(), [info("finished · ● 2 hunks · @ h")]);
     }
 
     #[test]
@@ -716,8 +818,8 @@ mod tests {
         let error = |kind: &str| serde_json::json!({ "error": kind });
         desk.hook("stop-failure", "one", error("rate_limit"));
         desk.hook("stop-failure", "two", error("solar_flare"));
-        let one = alarm("claude-code stopped: rate limit");
-        let two = alarm("claude-code stopped: solar_flare");
+        let one = alarm("stopped: rate limit");
+        let two = alarm("stopped: solar_flare");
         assert_eq!(desk.shown(), [two.clone(), one]);
         let bash = serde_json::json!({ "tool_name": "Bash", "tool_use_id": "t" });
         desk.hook("pre-tool-use", "one", bash);
@@ -737,7 +839,11 @@ mod tests {
         assert_eq!(desk.shown(), []);
         for kind in crate::hook::WAITING {
             desk.hook("notification", "s", of_type(kind));
-            assert_eq!(desk.shown(), [alarm("claude-code is waiting for you")]);
+            let text = match kind {
+                "permission_prompt" => "asks for permission",
+                _ => "is waiting for you",
+            };
+            assert_eq!(desk.shown(), [alarm(text)]);
             desk.edits("s", "a.txt", kind);
             assert_eq!(desk.shown(), [], "{kind}: answered");
         }
@@ -750,7 +856,7 @@ mod tests {
         let asks = serde_json::json!({ "notification_type": "permission_prompt" });
         for event in ["post-tool-use", "post-tool-use-failure"] {
             desk.hook("notification", "s", asks.clone());
-            assert_eq!(desk.shown(), [alarm("claude-code is waiting for you")]);
+            assert_eq!(desk.shown(), [alarm("asks for permission")]);
             assert_eq!(desk.app.agents_now(), [("claude-code", AgentState::Asks)]);
             let bash = serde_json::json!({
                 "tool_name": "Bash",
@@ -777,7 +883,7 @@ mod tests {
         desk.edit_at(20, "s", "/c");
         desk.edit_at(20, "other session", "/d");
         desk.event_at(21, "s", AgentEventKind::Stop);
-        assert_eq!(desk.shown(), [info("1 file changed")]);
+        assert_eq!(desk.shown(), [info("finished · 1 file changed")]);
     }
 
     #[test]
@@ -790,7 +896,7 @@ mod tests {
         ] {
             let by = serde_json::json!({ "source": source, "reason": "stop" });
             desk.hook("interrupt", "s", by);
-            let text = format!("claude-code was stopped by {who}");
+            let text = format!("was stopped by {who}");
             assert_eq!(desk.shown(), [info(&text)]);
         }
         desk.app.dismiss_notifications();
@@ -807,7 +913,7 @@ mod tests {
         desk.edit_at(20, "s", "/b");
         desk.edit_at(21, "s", "/b");
         desk.event_at(22, "s", AgentEventKind::Stop);
-        assert_eq!(desk.shown(), [info("2 files changed")]);
+        assert_eq!(desk.shown(), [info("finished · 2 files changed")]);
     }
 
     #[test]
@@ -841,7 +947,7 @@ mod tests {
         desk.app.notify_review_update(1);
         desk.edit_at(10, "s", "/a");
         desk.event_at(11, "s", AgentEventKind::Stop);
-        assert_eq!(desk.shown(), [info("1 file changed")]);
+        assert_eq!(desk.shown(), [info("finished · 1 file changed")]);
     }
 
     #[test]

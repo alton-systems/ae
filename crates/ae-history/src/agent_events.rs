@@ -63,6 +63,10 @@ pub struct AgentEvent {
     /// what an older ae wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<String>,
+    /// The tool a permission is asked for: `Bash`. `None` when the hook
+    /// doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
 }
 
 impl AgentEvent {
@@ -138,6 +142,7 @@ mod tests {
             error: None,
             by: None,
             waits_for: None,
+            tool: None,
         }
     }
 

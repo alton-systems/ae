@@ -2,16 +2,16 @@
 source: crates/ae/src/notice_view.rs
 expression: "screen.draw(80, 24)"
 ---
- 1 line 01 of the text of the text of the te╭ · disk ─────────────────── 14:31 ╮
+ 1 line 01 of the text of the text of the te┌─ disk ───────────────────────────┐
  2 line 02 of the text of the text of the te│ 4.rs was reloaded                │
- 3 line 03 of the text of the text of the te╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
- 4 line 04 of the text of the text of the te╭ · disk ─────────────────── 14:31 ╮
+ 3 line 03 of the text of the text of the te└━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘
+ 4 line 04 of the text of the text of the te┌─ disk ───────────────────────────┐
  5 line 05 of the text of the text of the te│ 3.rs was reloaded                │
- 6 line 06 of the text of the text of the te╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
- 7 line 07 of the text of the text of the te╭ ▲ biji ─────────────────── 14:30 ╮
+ 6 line 06 of the text of the text of the te└━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘
+ 7 line 07 of the text of the text of the te┌─ ▲ biji ───────────────── 14:30 ─┐
  8 line 08 of the text of the text of the te│ Call the dentist                 │
- 9 line 09 of the text of the text of the te╰──────────────────────────────────╯
-10 line 10 of the text of the text of the te  +2 more · * >
+ 9 line 09 of the text of the text of the te└──────────────────────────────────┘
+10 line 10 of the text of the text of the text of the text of the  +2 more · * >
 11 line 11 of the text of the text of the text of the text of the text of the te
 12 line 12 of the text of the text of the text of the text of the text of the te
 13 line 13 of the text of the text of the text of the text of the text of the te

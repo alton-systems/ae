@@ -10,8 +10,9 @@ use ae_text::Document;
 use ae_translations::tr;
 use unicode_width::UnicodeWidthStr;
 
+use super::authorship::ago;
 use super::{App, PaintedPiece, Said, history_key};
-use crate::notices::{Kind, Notice};
+use crate::notices::{Message, Notice};
 
 /// Sources, as shown.
 pub(crate) const DISK: &str = "disk";
@@ -40,6 +41,18 @@ pub(super) fn about_disk(document: &Document) -> String {
 impl App {
     pub(crate) fn notify(&mut self, notice: Notice) {
         self.notices.notify(notice, time_of_day(), clock::now());
+    }
+
+    /// What a notification with no key has in its corner: for how long an
+    /// agent waits, from a minute on, or an alarm's time.
+    pub(crate) fn notice_fact(&self, message: &Message) -> Option<String> {
+        if let Some(since) = message.notice.waits_since {
+            let now = ae_history::now_unix();
+            let waits = now.saturating_sub(since);
+            return (waits >= 60).then(|| ago(&self.catalog, since, now));
+        }
+        let has_a_time = message.notice.has_a_time();
+        has_a_time.then(|| message.clock.clone())
     }
 
     /// The options about notifications changed.
@@ -143,15 +156,13 @@ impl App {
             };
             write(&message.clock, Some("ui.margin"), false);
             write("  ", None, false);
-            // The shape says what it is, the colour whose. Only an alarm
-            // or an agent's has one.
-            let (mark, scope) = match (notice.kind, notice.ai) {
-                (Kind::Alarm, _) if notice.error => ("▲", Some("ui.notice.error")),
-                (Kind::Alarm, true) => ("▲", Some("ui.notice.ai")),
-                (Kind::Alarm, false) => ("▲", Some("ui.notice.alarm")),
-                (_, true) => ("◆", Some("ui.notice.ai")),
-                (_, false) => (" ", None),
-            };
+            // The same mark as on the screen, in the same colour.
+            let scope = notice.mark().map(|mark| match mark {
+                "✗" => "ui.notice.error",
+                "◆" => "ui.notice.ai",
+                _ => "ui.notice.alarm",
+            });
+            let mark = notice.mark().unwrap_or(" ");
             write(mark, scope, false);
             write(" ", None, false);
             // Read, all of it is quiet; what is new stands out.
@@ -163,7 +174,13 @@ impl App {
             let start = message.clock.width() + 2 + 2 + source_width + 2;
             let below = format!("\n{}", " ".repeat(start));
             let said = notice.text.trim_end().replace('\n', &below);
-            write(&said, muted, false);
+            // What is to review, in its author's colour.
+            for (n, piece) in said.split('●').enumerate() {
+                if n > 0 {
+                    write("●", scope.filter(|_| notice.ai).or(muted), false);
+                }
+                write(piece, muted, false);
+            }
             if let Some(command) = notice.action {
                 write(" · ", Some(muted.unwrap_or("ui.margin")), false);
                 let key = self.command_key_label(command);
@@ -186,6 +203,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notices::Kind;
     use ae_keys::Layout;
     use ae_text::Document;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -213,7 +231,7 @@ mod tests {
     }
 
     fn agent() -> Notice {
-        let text = "4 files changed, 6 hunks";
+        let text = "finished · ● 6 hunks";
         let notice = Notice::info("claude-code", text).by_ai();
         notice.action("review-open").about("claude-code s1")
     }
@@ -228,7 +246,7 @@ mod tests {
         assert_eq!(
             text(&app),
             "\
-14:32  ◆ claude-code  4 files changed, 6 hunks · @ h
+14:32  ◆ claude-code  finished · ● 6 hunks · @ h
 14:31    ae           Saved.
 14:30  ▲ biji         Call the dentist
 "
@@ -285,7 +303,7 @@ mod tests {
         let marks = [
             ("Call the", Some(rgb(fossa::ATTENTION))),
             ("It is", Some(rgb(fossa::ERROR))),
-            ("4 files", Some(rgb(fossa::AGENT))),
+            ("finished", Some(rgb(fossa::AGENT))),
             ("waits for", Some(rgb(fossa::AGENT))),
             ("notes.md", None),
         ];
