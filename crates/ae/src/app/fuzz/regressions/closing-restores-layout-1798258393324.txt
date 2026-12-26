@@ -1,0 +1,13 @@
+# closing-restores-layout (seed 1798258393324)
+#   a window was {WindowId(0): (BufferUid(7136), Cursors { ranges: [Cursor { position: 1, selection_anchor: None }], primary: 0 }), WindowId(2): (BufferUid(7136), Cursors { ranges: [Cursor { position: 2, selection_anchor: None }], primary: 0 }), WindowId(3): (BufferUid(7139), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })} and is {WindowId(0): (BufferUid(7136), Cursors { ranges: [Cursor { position: 1, selection_anchor: None }], primary: 0 }), WindowId(2): (BufferUid(7136), Cursors { ranges: [Cursor { position: 1, selection_anchor: None }], primary: 0 }), WindowId(3): (BufferUid(7139), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })}
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"open-and-close":"config"}
+{"key":"RET"}
+{"notify":{"alarm":true,"error":false,"ai":false,"text":"","action":"review-open"}}
+{"key":"M-b"}
+{"key":"M-/"}
+{"key":"l"}
+{"key":"M-SPC"}
+{"key":"k"}
+{"open-and-close":"config"}
+{"open-and-close":"messages"}

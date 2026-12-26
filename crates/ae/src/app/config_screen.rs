@@ -472,10 +472,14 @@ impl App {
         };
         let resumed = place(&buffer.last_cursor, &buffer.document);
         let mut places = Vec::new();
+        let mut kept = Vec::new();
         for (id, window) in self.windows.iter_mut() {
             if window.buffer == index {
                 let place = place(window.cursors.primary_ref(), &buffer.document);
                 places.push((id, place));
+            } else if let Some(cursors) = window.kept_cursors(buffer.uid) {
+                // A page is over it, and closing that gives it back.
+                kept.push((id, place(cursors.primary_ref(), &buffer.document)));
             }
         }
         let text = painter.text;
@@ -486,6 +490,14 @@ impl App {
             if let Some(window) = self.windows.get_mut(id) {
                 window.cursors.set_single(cursor);
                 window.session_group = None;
+            }
+        }
+        let uid = self.buffers[index].uid;
+        for (id, place) in kept {
+            let cursor = self.config_cursor(index, place);
+            let window = self.windows.get_mut(id);
+            if let Some(cursors) = window.and_then(|window| window.kept_cursors(uid)) {
+                cursors.set_single(cursor);
             }
         }
         self.clamp_windows_on_buffer(index);
@@ -1381,6 +1393,37 @@ notification_seconds = 5
 
     fn rgb((r, g, b): ae_config::fossa::Rgb) -> Color {
         Color::Rgb(r, g, b)
+    }
+
+    /// The rows are written again for another width, and a cursor stays
+    /// on its option: also one that a page is over meanwhile.
+    #[test]
+    fn closing_a_page_over_the_screen_goes_back_to_the_same_option() {
+        let mut desk = Desk::open(YOURS, None);
+        desk.app.say(Said::Done, "hello");
+        desk.app.run_command("split-right");
+        desk.draw(400, 32);
+        desk.go_to("spinner");
+        let option = |app: &App| {
+            let line = app.document().cursor_position(app.cursor()).line;
+            app.document().line(line).trim_start().to_string()
+        };
+        let (window, before) = (desk.app.active_window, option(&desk.app));
+        assert!(before.starts_with("spinner"), "{before}");
+        let index = desk.app.config_screen_index().unwrap();
+        let wide = desk.app.buffers[index].document.full_text().to_string();
+        let text = desk.app.messages_text().0;
+        let messages = desk.app.special_buffer(crate::app::MESSAGES, &text);
+        let messages = desk.app.buffers[messages].uid;
+        desk.app.open_here(messages);
+        desk.draw(100, 32);
+        assert_eq!(desk.app.active_window, window);
+        assert!(!desk.app.shows_config(window));
+        assert_ne!(desk.app.buffers[index].document.full_text(), wide);
+        desk.app.close_window_by_id(window);
+        assert!(desk.app.shows_config(window));
+        let after = option(&desk.app);
+        assert!(after.starts_with("spinner"), "{after}");
     }
 
     #[test]
