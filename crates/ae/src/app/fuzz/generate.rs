@@ -107,6 +107,7 @@ open = "here"
     r#"
 line_numbers = false
 spinner = false
+theme = "fossa-matrix"
 [[window_rule]]
 buffer = "*help*"
 open = "side"

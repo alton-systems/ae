@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
+use ae_config::{Theme, ThemeName};
 use ae_history::{AgentEvent, AgentEventKind, Author, JournalEntry, Prompt, clock};
 use ae_keys::ModalState;
 use ae_text::Cursors;
@@ -42,6 +44,7 @@ pub const REQUESTS_KEPT: &str = "requests-kept";
 pub const LIST_KEEPS_ITS_BOX: &str = "list-keeps-its-box";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
+pub const THEME_IS_CHOSEN: &str = "theme-is-chosen";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
 
@@ -84,6 +87,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
     list_keeps_its_box(desk)?;
+    theme_is_chosen(&desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
 }
@@ -345,6 +349,22 @@ fn modeline_fits(app: &App) -> Result<(), Broken> {
             );
         }
     }
+    Ok(())
+}
+
+/// The run has no `theme.toml`, so what is drawn is the theme that the
+/// option `theme` names, whole.
+fn theme_is_chosen(app: &App) -> Result<(), Broken> {
+    static THEMES: LazyLock<[(ThemeName, Theme); 2]> = LazyLock::new(|| {
+        [ThemeName::Fossa, ThemeName::FossaMatrix].map(|name| (name, Theme::built_in(name)))
+    });
+    let named = THEMES.iter().find(|(name, _)| *name == app.config.theme);
+    ensure!(
+        THEME_IS_CHOSEN,
+        named.is_some_and(|(_, theme)| *theme == app.theme),
+        "the theme in use isn't {:?}",
+        app.config.theme
+    );
     Ok(())
 }
 

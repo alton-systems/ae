@@ -42,6 +42,7 @@ dropped before `Enter`.
 | `count-is-fresh` | what ae remembers of each open file's hunks to review is what counting them again gives |
 | `list-keeps-its-box` | typing in a list, or moving in it, never moves or resizes its box |
 | `config-screen-true` | `*config*` says what is in use, and that is what the files say since they were read; a number is typed only there, and nothing is chosen while they have an error |
+| `theme-is-chosen` | the colours in use are, whole, those of the theme that `theme` names |
 | `typed-as-sent` | a character typed in Insert or in any line of text goes in as the terminal sent it, on ABNT2 too |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
 | `same-run-twice` | about the fuzzer: two runs of one case are the same |

@@ -590,7 +590,9 @@ fn open(root: &Path, start: &Start) -> App {
         key_system.keymap_source(),
     );
     // The run may have left an error in it.
-    let config = loaded.map(|loaded| loaded.config).unwrap_or_default();
+    let (config, theme) = loaded
+        .map(|loaded| (loaded.config, loaded.theme))
+        .unwrap_or_default();
     let document = if start.file {
         Document::open(project.join(FILES[0])).unwrap_or_else(|_| Document::empty())
     } else {
@@ -614,6 +616,7 @@ fn open(root: &Path, start: &Start) -> App {
     };
     app.attach_history(Arc::new(Mutex::new(journal)));
     app.attach_config(config, Some(config_dir), Some(project));
+    app.attach_theme(theme);
     app.attach_project(id, state);
     if start_screen {
         app.start_on_intro();
