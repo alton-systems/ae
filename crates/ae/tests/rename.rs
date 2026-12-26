@@ -42,6 +42,8 @@ impl Home {
             .env("XDG_STATE_HOME", self.path("state"))
             .env("HOME", self.dir.path())
             .env("LANG", "en_US.UTF-8")
+            // Or it would write to the settings of who runs the tests.
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("LC_ALL")
             .env_remove("LC_MESSAGES")
             .env_remove("NAS_KEYBOARD_LAYOUT")

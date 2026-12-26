@@ -718,7 +718,10 @@ hooks-scope-shared = shared
 hooks-scope-user = user
 hooks-unknown-subcommand = ae hooks: unknown subcommand: { $name }
 hooks-usage = usage: ae hooks <install|uninstall|status> [--shared|--user] [--yes]
+    ae hooks status --json
 hooks-unknown-option = ae hooks: unknown option: { $name }
+hooks-status-folder-from-variable = Claude Code's folder: { $path } (from { $variable })
+hooks-status-folder-default = Claude Code's folder: { $path } ({ $variable } isn't set)
 hooks-status-header = { $scope } ({ $path }):
 hooks-status-pending = hook_pending/: { $count ->
         [0] no pending

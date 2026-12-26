@@ -1,0 +1,35 @@
+---
+source: crates/ae/src/hooks_install.rs
+expression: both(&status)
+---
+Claude Code's folder: /home/you/.claude (CLAUDE_CONFIG_DIR isn't set)
+
+personal (/p/.claude/settings.local.json):
+  invalid JSON
+
+shared (/p/.claude/settings.json):
+  unexpected structure (expected an object at the top)
+
+hook_pending/: 1 pending
+
+{
+  "user_folder": {
+    "path": "/home/you/.claude",
+    "from": "default"
+  },
+  "files": [
+    {
+      "scope": "personal",
+      "path": "/p/.claude/settings.local.json",
+      "state": "invalid-json",
+      "events": []
+    },
+    {
+      "scope": "shared",
+      "path": "/p/.claude/settings.json",
+      "state": "unexpected-structure",
+      "events": []
+    }
+  ],
+  "pending": 1
+}

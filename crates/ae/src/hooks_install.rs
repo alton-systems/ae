@@ -10,12 +10,13 @@
 //! segura aqui, porque o arquivo pode ter outros hooks e permissões
 //! que não são do ae.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
 
 use ae_translations::tr;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// The events `docs/observacao.md` installs, always together: without
 /// the pre/post pair every edit silently falls to "unknown" (ADR 0009
@@ -136,7 +137,7 @@ enum Scope {
     Personal,
     /// `.claude/settings.json` — versionado, só por escolha explícita.
     Shared,
-    /// `~/.claude/settings.json` — fora do projeto.
+    /// `settings.json` in [`UserFolder`] — fora do projeto.
     User,
 }
 
@@ -147,15 +148,16 @@ impl Scope {
         match self {
             Scope::Personal => Ok(project_root.join(".claude").join("settings.local.json")),
             Scope::Shared => Ok(project_root.join(".claude").join("settings.json")),
-            Scope::User => {
-                let home = std::env::var_os("HOME").ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "variável de ambiente HOME não definida",
-                    )
-                })?;
-                Ok(PathBuf::from(home).join(".claude").join("settings.json"))
-            }
+            Scope::User => Ok(UserFolder::current()?.path.join("settings.json")),
+        }
+    }
+
+    /// Its name in `--json`, the same in every language.
+    fn id(self) -> &'static str {
+        match self {
+            Scope::Personal => "personal",
+            Scope::Shared => "shared",
+            Scope::User => "user",
         }
     }
 
@@ -168,9 +170,49 @@ impl Scope {
     }
 }
 
+/// Where Claude Code moves its own folder to, when it is set.
+const CONFIG_DIR_VARIABLE: &str = "CLAUDE_CONFIG_DIR";
+
+/// The folder Claude Code keeps your settings in, outside any project.
+#[derive(Debug, PartialEq, Eq)]
+struct UserFolder {
+    path: PathBuf,
+    /// [`CONFIG_DIR_VARIABLE`] says so; if not, it is `~/.claude`.
+    from_variable: bool,
+}
+
+impl UserFolder {
+    fn current() -> io::Result<Self> {
+        Self::from_variables(
+            std::env::var_os(CONFIG_DIR_VARIABLE),
+            std::env::var_os("HOME"),
+        )
+    }
+
+    fn from_variables(config_dir: Option<OsString>, home: Option<OsString>) -> io::Result<Self> {
+        if let Some(dir) = config_dir.filter(|dir| !dir.is_empty()) {
+            return Ok(UserFolder {
+                path: std::path::absolute(dir)?,
+                from_variable: true,
+            });
+        }
+        let home = home.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "variável de ambiente HOME não definida",
+            )
+        })?;
+        Ok(UserFolder {
+            path: PathBuf::from(home).join(".claude"),
+            from_variable: false,
+        })
+    }
+}
+
 struct Options {
     scope: Scope,
     yes: bool,
+    json: bool,
 }
 
 /// `ae hooks <subcomando>` — ponto de entrada chamado por `main`.
@@ -183,9 +225,12 @@ pub fn run(catalog: &ae_translations::Catalog, args: Vec<String>) -> io::Result<
     };
 
     match subcommand.as_str() {
-        "install" => install(catalog, &parse_options(catalog, iter)?),
-        "uninstall" => uninstall(catalog, &parse_options(catalog, iter)?),
-        "status" => status(catalog),
+        "install" => install(catalog, &parse_writing_options(catalog, iter)?),
+        "uninstall" => uninstall(catalog, &parse_writing_options(catalog, iter)?),
+        "status" => {
+            let options = parse_options(catalog, iter)?;
+            status(catalog, options.json)
+        }
         other => {
             eprintln!(
                 "{}",
@@ -201,28 +246,41 @@ fn print_usage(catalog: &ae_translations::Catalog) {
     eprintln!("{}", tr!(catalog, "hooks-usage"));
 }
 
+/// Those of a subcommand that writes, which has no `--json`.
+fn parse_writing_options(
+    catalog: &ae_translations::Catalog,
+    args: impl Iterator<Item = String>,
+) -> io::Result<Options> {
+    let options = parse_options(catalog, args)?;
+    if options.json {
+        return Err(unknown_option(catalog, "--json"));
+    }
+    Ok(options)
+}
+
+fn unknown_option(catalog: &ae_translations::Catalog, name: &str) -> io::Error {
+    eprintln!("{}", tr!(catalog, "hooks-unknown-option", "name" => name));
+    print_usage(catalog);
+    io::Error::other("opção desconhecida")
+}
+
 fn parse_options(
     catalog: &ae_translations::Catalog,
     args: impl Iterator<Item = String>,
 ) -> io::Result<Options> {
     let mut scope = Scope::Personal;
     let mut yes = false;
+    let mut json = false;
     for arg in args {
         match arg.as_str() {
             "--shared" => scope = Scope::Shared,
             "--user" => scope = Scope::User,
             "--yes" => yes = true,
-            other => {
-                eprintln!(
-                    "{}",
-                    tr!(catalog, "hooks-unknown-option", "name" => other.to_string())
-                );
-                print_usage(catalog);
-                return Err(io::Error::other("opção desconhecida"));
-            }
+            "--json" => json = true,
+            other => return Err(unknown_option(catalog, other)),
         }
     }
-    Ok(Options { scope, yes })
+    Ok(Options { scope, yes, json })
 }
 
 fn current_project() -> io::Result<ae_history::ProjectId> {
@@ -265,106 +323,223 @@ fn uninstall(catalog: &ae_translations::Catalog, options: &Options) -> io::Resul
     uninstall_at(catalog, &path, options.yes)
 }
 
-fn status(catalog: &ae_translations::Catalog) -> io::Result<()> {
-    let project = current_project()?;
-    let exe = exe_path()?;
+/// What `ae hooks status` says, before it is text or JSON: both are
+/// written from this, so they can't say different things.
+struct Status {
+    user_folder: UserFolder,
+    files: Vec<(Scope, PathBuf, FileStatus)>,
+    /// `PreToolUse` records whose `PostToolUse` never came.
+    pending: usize,
+}
 
-    for scope in Scope::ALL {
-        let path = scope.path(project.root())?;
-        println!(
-            "{}",
-            tr!(
-                catalog,
-                "hooks-status-header",
-                "scope" => scope.label(catalog),
-                "path" => path.display().to_string()
-            )
-        );
-        report_status(catalog, &path, &exe);
-        println!();
+#[derive(Debug, PartialEq, Eq)]
+enum FileStatus {
+    NotFound,
+    UnexpectedStructure,
+    InvalidJson,
+    NoAeHooks,
+    /// One for each of [`EVENTS`], in its order.
+    Installed(Vec<(&'static str, EventStatus)>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum EventStatus {
+    Installed {
+        /// It calls the binary that is running.
+        path_matches: bool,
+        binary_exists: bool,
+    },
+    /// It still calls `nas hook`.
+    Outdated,
+    Missing,
+}
+
+fn status(catalog: &ae_translations::Catalog, json: bool) -> io::Result<()> {
+    let status = read_status(catalog)?;
+    match json {
+        true => print!("{}", pretty(&status_json(&status))),
+        false => print!("{}", status_text(catalog, &status)),
     }
-
-    let state_home = ae_history::state_home()?;
-    let history_dir = project.ensure_history_dir(&state_home)?;
-    let pending = ae_history::count_pending(&history_dir)?;
-    println!(
-        "{}",
-        tr!(catalog, "hooks-status-pending", "count" => pending)
-    );
     Ok(())
 }
 
-fn report_status(catalog: &ae_translations::Catalog, path: &Path, exe: &str) {
-    if !path.exists() {
-        println!("  {}", tr!(catalog, "hooks-status-not-found"));
-        return;
+fn read_status(catalog: &ae_translations::Catalog) -> io::Result<Status> {
+    let project = current_project()?;
+    let exe = exe_path()?;
+    let mut files = Vec::new();
+    for scope in Scope::ALL {
+        let path = scope.path(project.root())?;
+        let status = file_status(catalog, &path, &exe);
+        files.push((scope, path, status));
     }
+    let history_dir = project.ensure_history_dir(&ae_history::state_home()?)?;
+    Ok(Status {
+        user_folder: UserFolder::current()?,
+        files,
+        pending: ae_history::count_pending(&history_dir)?,
+    })
+}
 
+fn file_status(catalog: &ae_translations::Catalog, path: &Path, exe: &str) -> FileStatus {
+    if !path.exists() {
+        return FileStatus::NotFound;
+    }
     let root = match read_settings(catalog, path) {
         Ok(Some(Value::Object(map))) => map,
-        Ok(Some(_)) => {
-            println!("  {}", tr!(catalog, "hooks-status-unexpected-structure"));
-            return;
-        }
-        Ok(None) => {
-            println!("  {}", tr!(catalog, "hooks-status-not-found"));
-            return;
-        }
-        Err(_) => {
-            println!("  {}", tr!(catalog, "hooks-status-invalid-json"));
-            return;
-        }
+        Ok(Some(_)) => return FileStatus::UnexpectedStructure,
+        Ok(None) => return FileStatus::NotFound,
+        Err(_) => return FileStatus::InvalidJson,
     };
-
     let commands = find_ae_commands(&root);
     if commands.is_empty() {
-        println!("  {}", tr!(catalog, "hooks-status-no-ae-hooks"));
-        return;
+        return FileStatus::NoAeHooks;
     }
+    let event_status = |spec: &EventSpec| {
+        let mut commands = commands.iter().filter(|(name, _)| *name == spec.name);
+        if commands
+            .clone()
+            .any(|(_, command)| is_outdated(command, spec.suffix))
+        {
+            return EventStatus::Outdated;
+        }
+        let Some((_, command)) = commands.next() else {
+            return EventStatus::Missing;
+        };
+        let binary = recorded_binary(command, spec.suffix);
+        EventStatus::Installed {
+            path_matches: binary.as_deref() == Some(exe),
+            binary_exists: binary.is_some_and(|binary| Path::new(&binary).exists()),
+        }
+    };
+    let events = EVENTS.iter().map(|spec| (spec.name, event_status(spec)));
+    FileStatus::Installed(events.collect())
+}
 
-    for spec in &EVENTS {
-        let outdated = commands
-            .iter()
-            .any(|(name, command)| *name == spec.name && is_outdated(command, spec.suffix));
-        if outdated {
-            println!(
-                "  {}",
-                tr!(catalog, "hooks-status-event-outdated", "name" => spec.name)
-            );
-            continue;
-        }
-        match commands.iter().find(|(name, _)| *name == spec.name) {
-            Some((_, command)) => {
-                let binario = recorded_binary(command, spec.suffix);
-                let path_confere = binario.as_deref() == Some(exe);
-                let binario_existe = binario.as_deref().map(Path::new).is_some_and(Path::exists);
-                let path_status = if path_confere {
-                    tr!(catalog, "hooks-status-path-matches")
-                } else {
-                    tr!(catalog, "hooks-status-path-differs")
-                };
-                let binary_status = if binario_existe {
-                    tr!(catalog, "hooks-status-binary-exists")
-                } else {
-                    tr!(catalog, "hooks-status-binary-not-found")
-                };
-                println!(
-                    "  {}",
-                    tr!(
-                        catalog,
-                        "hooks-status-event-row",
-                        "name" => spec.name,
-                        "path_status" => path_status,
-                        "binary_status" => binary_status
-                    )
-                );
+fn status_text(catalog: &ae_translations::Catalog, status: &Status) -> String {
+    let folder = status.user_folder.path.display().to_string();
+    let folder = match status.user_folder.from_variable {
+        true => tr!(
+            catalog,
+            "hooks-status-folder-from-variable",
+            "path" => folder,
+            "variable" => CONFIG_DIR_VARIABLE
+        ),
+        false => tr!(
+            catalog,
+            "hooks-status-folder-default",
+            "path" => folder,
+            "variable" => CONFIG_DIR_VARIABLE
+        ),
+    };
+    let mut text = format!("{folder}\n\n");
+    for (scope, path, file) in &status.files {
+        text += &tr!(
+            catalog,
+            "hooks-status-header",
+            "scope" => scope.label(catalog),
+            "path" => path.display().to_string()
+        );
+        text.push('\n');
+        let lines = match file {
+            FileStatus::NotFound => vec![tr!(catalog, "hooks-status-not-found")],
+            FileStatus::UnexpectedStructure => {
+                vec![tr!(catalog, "hooks-status-unexpected-structure")]
             }
-            None => println!(
-                "  {}",
-                tr!(catalog, "hooks-status-event-missing", "name" => spec.name)
-            ),
+            FileStatus::InvalidJson => vec![tr!(catalog, "hooks-status-invalid-json")],
+            FileStatus::NoAeHooks => vec![tr!(catalog, "hooks-status-no-ae-hooks")],
+            FileStatus::Installed(events) => events
+                .iter()
+                .map(|(name, event)| event_line(catalog, name, event))
+                .collect(),
+        };
+        for line in lines {
+            text += &format!("  {line}\n");
+        }
+        text.push('\n');
+    }
+    text += &tr!(catalog, "hooks-status-pending", "count" => status.pending);
+    text.push('\n');
+    text
+}
+
+fn event_line(
+    catalog: &ae_translations::Catalog,
+    name: &'static str,
+    event: &EventStatus,
+) -> String {
+    match event {
+        EventStatus::Outdated => tr!(catalog, "hooks-status-event-outdated", "name" => name),
+        EventStatus::Missing => tr!(catalog, "hooks-status-event-missing", "name" => name),
+        EventStatus::Installed {
+            path_matches,
+            binary_exists,
+        } => {
+            let path_status = match path_matches {
+                true => tr!(catalog, "hooks-status-path-matches"),
+                false => tr!(catalog, "hooks-status-path-differs"),
+            };
+            let binary_status = match binary_exists {
+                true => tr!(catalog, "hooks-status-binary-exists"),
+                false => tr!(catalog, "hooks-status-binary-not-found"),
+            };
+            tr!(
+                catalog,
+                "hooks-status-event-row",
+                "name" => name,
+                "path_status" => path_status,
+                "binary_status" => binary_status
+            )
         }
     }
+}
+
+/// The same as [`status_text`], for a program. What each field is, and
+/// the rules every `--json` follows: docs/observacao.md, "Output for
+/// programs".
+fn status_json(status: &Status) -> Value {
+    let from = match status.user_folder.from_variable {
+        true => CONFIG_DIR_VARIABLE,
+        false => "default",
+    };
+    let files = status.files.iter().map(|(scope, path, file)| {
+        let (state, events) = match file {
+            FileStatus::NotFound => ("not-found", None),
+            FileStatus::UnexpectedStructure => ("unexpected-structure", None),
+            FileStatus::InvalidJson => ("invalid-json", None),
+            FileStatus::NoAeHooks => ("no-ae-hooks", None),
+            FileStatus::Installed(events) => ("installed", Some(events)),
+        };
+        let events = events.into_iter().flatten().map(|(name, event)| {
+            let (state, path_matches, binary_exists) = match event {
+                EventStatus::Installed {
+                    path_matches,
+                    binary_exists,
+                } => ("installed", Some(*path_matches), Some(*binary_exists)),
+                EventStatus::Outdated => ("outdated", None, None),
+                EventStatus::Missing => ("missing", None, None),
+            };
+            json!({
+                "name": name,
+                "state": state,
+                "path_matches": path_matches,
+                "binary_exists": binary_exists,
+            })
+        });
+        json!({
+            "scope": scope.id(),
+            "path": path.display().to_string(),
+            "state": state,
+            "events": events.collect::<Vec<_>>(),
+        })
+    });
+    json!({
+        "user_folder": {
+            "path": status.user_folder.path.display().to_string(),
+            "from": from,
+        },
+        "files": files.collect::<Vec<_>>(),
+        "pending": status.pending,
+    })
 }
 
 /// O caminho do binário que foi gravado em `command` (a parte antes
@@ -1405,5 +1580,87 @@ mod tests {
             let unknown = known.is_err_and(|err| err.contains("desconhecido"));
             assert!(!unknown, "ae hook {}", spec.suffix);
         }
+    }
+
+    #[test]
+    fn the_user_folder_is_the_one_claude_code_uses() {
+        let folder = |config_dir: Option<&str>, home: Option<&str>| {
+            UserFolder::from_variables(config_dir.map(Into::into), home.map(Into::into))
+        };
+        let default = UserFolder {
+            path: "/home/you/.claude".into(),
+            from_variable: false,
+        };
+        let moved = |path: PathBuf| UserFolder {
+            path,
+            from_variable: true,
+        };
+        let home = Some("/home/you");
+        assert_eq!(folder(None, home).unwrap(), default);
+        assert_eq!(folder(Some(""), home).unwrap(), default);
+        for home in [home, None] {
+            assert_eq!(folder(Some("/two"), home).unwrap(), moved("/two".into()));
+        }
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(folder(Some("two"), home).unwrap(), moved(here.join("two")));
+        assert!(folder(None, None).is_err());
+    }
+
+    /// The text and the JSON of every state there is, side by side.
+    #[test]
+    fn the_status_as_text_and_as_json() {
+        let events = vec![
+            (
+                "SessionStart",
+                EventStatus::Installed {
+                    path_matches: true,
+                    binary_exists: true,
+                },
+            ),
+            (
+                "PreToolUse",
+                EventStatus::Installed {
+                    path_matches: false,
+                    binary_exists: false,
+                },
+            ),
+            ("PostToolUse", EventStatus::Outdated),
+            ("Stop", EventStatus::Missing),
+        ];
+        let file = |name: &str| PathBuf::from("/p/.claude").join(name);
+        let mut status = Status {
+            user_folder: UserFolder {
+                path: "/home/you/.claude-two".into(),
+                from_variable: true,
+            },
+            files: vec![
+                (
+                    Scope::Personal,
+                    file("settings.local.json"),
+                    FileStatus::Installed(events),
+                ),
+                (Scope::Shared, file("settings.json"), FileStatus::NoAeHooks),
+                (
+                    Scope::User,
+                    "/home/you/.claude-two/settings.json".into(),
+                    FileStatus::NotFound,
+                ),
+            ],
+            pending: 1,
+        };
+        let both = |status: &Status| {
+            let text = status_text(&test_catalog(), status);
+            format!("{text}\n{}", pretty(&status_json(status)))
+        };
+        insta::assert_snapshot!("hooks_status", both(&status));
+
+        status.user_folder = UserFolder {
+            path: "/home/you/.claude".into(),
+            from_variable: false,
+        };
+        status.files[0].2 = FileStatus::InvalidJson;
+        status.files[1].2 = FileStatus::UnexpectedStructure;
+        status.files.pop();
+        insta::assert_snapshot!("hooks_status_unreadable", both(&status));
     }
 }
