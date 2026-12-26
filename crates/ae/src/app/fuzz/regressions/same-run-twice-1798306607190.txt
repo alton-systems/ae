@@ -1,0 +1,43 @@
+# same-run-twice (seed 1798306607190)
+#   closing a buffer shown in several windows listed the others by chance
+{"width":60,"height":15,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"key":"/"}
+{"key":";"}
+{"key":"RET"}
+{"config":{"project":false,"text":"line_numbers = false\ntab_width =\n"}}
+{"key":"M-SPC"}
+{"key":"g"}
+{"key":"RET"}
+{"key":">"}
+{"key":"c"}
+{"key":"o"}
+{"key":"n"}
+{"key":"f"}
+{"key":"i"}
+{"key":"g"}
+{"key":"RET"}
+{"key":"RET"}
+{"key":"/"}
+{"key":"l"}
+{"open-and-close":"sponsor"}
+{"key":"/"}
+{"key":"k"}
+{"key":"@"}
+{"key":"SPC"}
+{"key":"<f1>"}
+{"key":">"}
+{"key":"g"}
+{"key":"o"}
+{"key":"t"}
+{"key":"o"}
+{"key":"-"}
+{"key":"l"}
+{"key":"i"}
+{"key":"n"}
+{"key":"e"}
+{"key":"SPC"}
+{"key":"7"}
+{"key":"RET"}
+{"key":"*"}
+{"key":"b"}
+{"key":"<delete>"}

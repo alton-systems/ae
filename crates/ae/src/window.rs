@@ -8,7 +8,7 @@
 //! two (never an n-ary layout with a weight list) — the same thing
 //! Emacs/Vim/Helix do.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use ae_config::Edge;
 use ae_text::Cursors;
@@ -970,13 +970,13 @@ fn distance(from: Rect, candidate: Rect, direction: Direction) -> u16 {
     }
 }
 
-/// A flat `HashMap`-backed registry of open windows, keyed by
-/// monotonic, never-recycled `WindowId`s — closing a window removes
-/// its entry here (and from the `WindowTree`), but never reuses its
-/// id.
+/// A flat registry of open windows, keyed by monotonic, never-recycled
+/// `WindowId`s — closing a window removes its entry here (and from the
+/// `WindowTree`), but never reuses its id. In order, the oldest first:
+/// what is done to every window must leave the same every time.
 #[derive(Debug, Default)]
 pub struct Windows {
-    map: HashMap<WindowId, Window>,
+    map: BTreeMap<WindowId, Window>,
     next_id: u64,
 }
 

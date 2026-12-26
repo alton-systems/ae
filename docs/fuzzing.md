@@ -46,7 +46,30 @@ dropped before `Enter`.
 | `theme-is-chosen` | the colours in use are, whole, those of the theme that `theme` names |
 | `typed-as-sent` | a character typed in Insert or in any line of text goes in as the terminal sent it, on ABNT2 too |
 | `history-readable` | every file of the history reads whole, and every text it points to is there |
-| `same-run-twice` | about the fuzzer: two runs of one case are the same |
+| `same-run-twice` | the same run, done again, looks the same after every step: text, colours, cursor, and what is in the windows and lists behind |
+
+## The passes
+
+A run that breaks nothing is done again, in the same process, and compared
+with the first after every step. Only the first pass checks the other
+invariants:
+
+1. **The same way**, for `same-run-twice`. What ae shows must come from
+   what was done, never from the order a `HashMap` happens to have. Each
+   `HashMap` of the standard library gets keys of its own, so every pass
+   goes through all of them in another order, with nothing to turn on.
+2. **Reversed**, for the same invariant: `App::reversed`, which only tests
+   have, gives the buffer list its buffers from the other end before they
+   are put in order. If two were equal for that order, they would change
+   places. A list that puts things in order can do the same there. Only
+   `fuzz_long` and the regressions have this pass.
+3. **Without the notifications**, for `notifications-change-nothing`, and
+   only until `*messages*`, which lists them, is open.
+
+A `HashMap` with two things in it has the same order twice half of the
+time, so a difference may not show in every run of its case. A case that
+`fuzz_long` writes for `same-run-twice` may then pass now and then with the
+bug still there: a fix needs a test of its own beside it.
 
 ## Running it
 

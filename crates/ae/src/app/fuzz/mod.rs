@@ -58,6 +58,8 @@ enum Order {
         step: u64,
         runs: u64,
         seconds: u64,
+        /// Each once more, [`Way::Reversed`].
+        reversed: bool,
     },
     /// These cases, by name.
     Cases(Vec<(String, String)>),
@@ -70,8 +72,8 @@ struct Report {
     steps: u64,
     generate: Duration,
     first_pass: Times,
-    /// The same steps without the notifications, and comparing.
-    second_pass: Duration,
+    /// The same steps again, the other ways, and comparing.
+    other_passes: Duration,
     shrink: Duration,
     /// By what broke.
     found: BTreeMap<String, Found>,
@@ -94,7 +96,7 @@ impl Report {
         self.first_pass.act += other.first_pass.act;
         self.first_pass.draw += other.first_pass.draw;
         self.first_pass.check += other.first_pass.check;
-        self.second_pass += other.second_pass;
+        self.other_passes += other.other_passes;
         self.shrink += other.shrink;
         for (what, found) in other.found {
             match self.found.get_mut(&what) {
@@ -136,7 +138,7 @@ impl Report {
         println!("  ae acting           {}", seconds(self.first_pass.act));
         println!("  ae drawing          {}", seconds(self.first_pass.draw));
         println!("  the invariants      {}", seconds(self.first_pass.check));
-        println!("  the second pass     {}", seconds(self.second_pass));
+        println!("  the other passes    {}", seconds(self.other_passes));
         println!("  shrinking           {}", seconds(self.shrink));
         for (what, found) in &self.found {
             println!(
@@ -197,7 +199,37 @@ fn no_panic<T>(act: impl FnOnce() -> Result<T, Broken>) -> Result<T, Broken> {
 }
 
 /// What the keys did after each step, while it can be told.
-type Trace = Vec<Vec<(&'static str, String)>>;
+/// By name, what a step left.
+type Told = Vec<(&'static str, String)>;
+
+/// What each step left, to compare two passes of a case.
+#[derive(Debug, PartialEq)]
+struct Step {
+    /// Everything a key can change ([`invariants::what_keys_did`]).
+    keys: Told,
+    /// What it looks like.
+    screen: Told,
+    /// `*messages*` is there: it lists the notifications, so a pass that
+    /// hears none may differ from here on.
+    lists_notifications: bool,
+}
+
+type Trace = Vec<Step>;
+
+/// What is different about a pass of a case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// The only one that checks the invariants: the others are compared
+    /// with it.
+    First,
+    /// The same.
+    Again,
+    /// Hears no notification.
+    Muted,
+    /// What ae puts in order comes to it the other way round
+    /// ([`App::reversed`]).
+    Reversed,
+}
 
 struct Pass {
     trace: Trace,
@@ -210,26 +242,24 @@ struct Pass {
 fn pass(
     root: &Path,
     start: &action::Start,
-    muted: bool,
+    way: Way,
     mut next: impl FnMut(&Desk, usize) -> Option<Action>,
 ) -> Pass {
     let mut times = Times::default();
     let mut trace = Trace::new();
-    let mut telling = true;
     let mut step = 0;
     let done = no_panic(|| {
-        let mut desk = Desk::new(root, start, muted);
+        let mut desk = Desk::new(root, start, way);
         while let Some(action) = next(&desk, step) {
             watch(|_| {});
             let result = desk.step(&action);
             times = desk.times;
             result?;
-            if telling {
-                match invariants::what_keys_did(&desk) {
-                    Some(did) => trace.push(did),
-                    None => telling = false,
-                }
-            }
+            trace.push(Step {
+                keys: invariants::what_keys_did(&desk),
+                screen: desk.screen(),
+                lists_notifications: invariants::lists_notifications(&desk),
+            });
             step += 1;
         }
         desk.finish()
@@ -241,62 +271,106 @@ fn pass(
     }
 }
 
-fn replay(root: &Path, case: &Case, muted: bool) -> Pass {
-    pass(root, &case.start, muted, |_, step| {
+fn replay(root: &Path, case: &Case, way: Way) -> Pass {
+    pass(root, &case.start, way, |_, step| {
         case.actions.get(step).cloned()
     })
 }
 
-/// The first step after which two passes of the same case differ.
-fn difference(one: &Trace, other: &Trace) -> Option<(usize, String)> {
-    one.iter()
-        .zip(other)
-        .enumerate()
-        .find_map(|(step, (one, other))| {
-            let ((what, one), (_, other)) = one.iter().zip(other).find(|(a, b)| a != b)?;
-            // Only around where they part.
-            let same = one
-                .chars()
-                .zip(other.chars())
-                .take_while(|(a, b)| a == b)
-                .count();
-            let around = |text: &str| -> String {
-                text.chars()
-                    .skip(same.saturating_sub(40))
-                    .take(160)
-                    .collect()
-            };
-            Some((
-                step,
-                format!("{what}: …{}… and …{}…", around(one), around(other)),
-            ))
-        })
+/// The first step after which two passes of the same case differ, in what
+/// `of` takes of each.
+fn difference<'a>(
+    one: impl Iterator<Item = &'a Step>,
+    other: impl Iterator<Item = &'a Step>,
+    of: impl Fn(&'a Step) -> Vec<&'a Told>,
+) -> Option<(usize, String)> {
+    one.zip(other).enumerate().find_map(|(step, (one, other))| {
+        let both = of(one)
+            .into_iter()
+            .flatten()
+            .zip(of(other).into_iter().flatten());
+        let ((what, one), (_, other)) = both.into_iter().find(|(a, b)| a != b)?;
+        // Only around where they part.
+        let same = one
+            .chars()
+            .zip(other.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let around = |text: &str| -> String {
+            text.chars()
+                .skip(same.saturating_sub(40))
+                .take(160)
+                .collect()
+        };
+        Some((
+            step,
+            format!("{what}: …{}… and …{}…", around(one), around(other)),
+        ))
+    })
 }
 
-/// The second pass: the case again without the notifications, which has
-/// to do the same.
+/// The case once more, `way`, which has to look the same at every step as
+/// it did in its `first` pass. In the same process, every `HashMap` still
+/// has another order: each gets keys of its own from the standard library.
+fn check_repeats(root: &Path, case: &Case, first: &Trace, way: Way) -> Result<(), (usize, Broken)> {
+    let again = replay(root, case, way);
+    let how = match way {
+        Way::Reversed => "with the lists put in order from the other end, ",
+        _ => "",
+    };
+    let differs = difference(first.iter(), again.trace.iter(), |step| {
+        vec![&step.screen, &step.keys]
+    });
+    if let Some((step, differs)) = differs {
+        let how = format!("{how}{differs}");
+        return Err((step, broken(invariants::SAME_RUN_TWICE, how)));
+    }
+    // A panic, or what a step itself looks at.
+    again.result.map_err(|(step, broke)| {
+        let how = format!("{how}only one broke {}: {}", broke.invariant, broke.how);
+        (step, broken(invariants::SAME_RUN_TWICE, how))
+    })
+}
+
+/// The case without the notifications, which has to do the same.
 fn check_notifications(root: &Path, case: &Case, first: &Trace) -> Result<(), (usize, Broken)> {
-    let muted = replay(root, case, true);
-    let Some((step, how)) = difference(first, &muted.trace) else {
+    let muted = replay(root, case, Way::Muted);
+    let heard = first.iter().take_while(|step| !step.lists_notifications);
+    let muted = muted
+        .trace
+        .iter()
+        .take_while(|step| !step.lists_notifications);
+    let Some((step, how)) = difference(heard, muted, |step| vec![&step.keys]) else {
         return Ok(());
     };
     // Or no two runs are the same, whatever they hear.
-    let again = replay(root, case, false);
-    if let Some((step, how)) = difference(first, &again.trace) {
-        return Err((step, broken(invariants::SAME_RUN_TWICE, how)));
-    }
+    check_repeats(root, case, first, Way::Again)?;
     let how = format!("with and without, {how}");
     Err((step, broken(invariants::NOTIFICATIONS_CHANGE_NOTHING, how)))
 }
 
-/// Every invariant over a whole case.
-fn run_case(root: &Path, case: &Case) -> Result<(), (usize, Broken)> {
-    let first = replay(root, case, false);
-    first.result?;
-    check_notifications(root, case, &first.trace)
+/// Every other pass of a case whose `first` broke nothing.
+fn check_passes(
+    root: &Path,
+    case: &Case,
+    first: &Trace,
+    reversed: bool,
+) -> Result<(), (usize, Broken)> {
+    check_repeats(root, case, first, Way::Again)?;
+    if reversed {
+        check_repeats(root, case, first, Way::Reversed)?;
+    }
+    check_notifications(root, case, first)
 }
 
-fn run_seed(root: &Path, seed: u64, report: &mut Report) {
+/// Every invariant over a whole case.
+fn run_case(root: &Path, case: &Case) -> Result<(), (usize, Broken)> {
+    let first = replay(root, case, Way::First);
+    first.result?;
+    check_passes(root, case, &first.trace, true)
+}
+
+fn run_seed(root: &Path, seed: u64, reversed: bool, report: &mut Report) {
     let mut generator = Generator::new(seed);
     let start = generator.start();
     let length = generator.length();
@@ -310,7 +384,7 @@ fn run_seed(root: &Path, seed: u64, report: &mut Report) {
         step_since: real_now(),
     });
 
-    let first = pass(root, &start, false, |desk, step| {
+    let first = pass(root, &start, Way::First, |desk, step| {
         if step == length {
             return None;
         }
@@ -330,8 +404,8 @@ fn run_seed(root: &Path, seed: u64, report: &mut Report) {
     let mut result = first.result;
     if result.is_ok() {
         let started = real_now();
-        result = check_notifications(root, &case, &first.trace);
-        report.second_pass += real_now() - started;
+        result = check_passes(root, &case, &first.trace, reversed);
+        report.other_passes += real_now() - started;
     }
     let Err((step, broken)) = result else {
         return;
@@ -469,13 +543,14 @@ fn worker() {
             step,
             runs,
             seconds,
+            reversed,
         } => {
             let started = real_now();
             for run in 0..runs {
                 if real_now() - started > Duration::from_secs(seconds) {
                     break;
                 }
-                run_seed(&root, first + run * step, &mut report);
+                run_seed(&root, first + run * step, reversed, &mut report);
             }
         }
         Order::Cases(cases) => {
@@ -556,7 +631,7 @@ fn number(name: &str) -> Option<u64> {
     )
 }
 
-fn seeds(first: u64, runs: u64, seconds: u64) -> Vec<Order> {
+fn seeds(first: u64, runs: u64, seconds: u64, reversed: bool) -> Vec<Order> {
     let workers = std::thread::available_parallelism().map_or(2, usize::from) as u64;
     let workers = workers.min(8).min(runs);
     (0..workers)
@@ -565,6 +640,7 @@ fn seeds(first: u64, runs: u64, seconds: u64) -> Vec<Order> {
             step: workers,
             runs: (runs - worker).div_ceil(workers),
             seconds,
+            reversed,
         })
         .collect()
 }
@@ -572,7 +648,7 @@ fn seeds(first: u64, runs: u64, seconds: u64) -> Vec<Order> {
 /// The short pass: the same seeds every time.
 #[test]
 fn a_short_run_breaks_nothing() {
-    let report = run(seeds(0, SHORT_RUNS, u64::MAX));
+    let report = run(seeds(0, SHORT_RUNS, u64::MAX, false));
     report.print();
     assert_eq!(report.runs, SHORT_RUNS);
     assert!(
@@ -589,10 +665,10 @@ fn fuzz_long() {
     let seed = number("AE_FUZZ_SEED");
     let seconds = number("AE_FUZZ_SECONDS");
     let orders = match (seed, seconds) {
-        (Some(seed), None) => seeds(seed, 1, u64::MAX),
+        (Some(seed), None) => seeds(seed, 1, u64::MAX, true),
         (seed, seconds) => {
             let first = seed.unwrap_or_else(|| ae_history::now_unix() * 1_000);
-            seeds(first, u64::MAX / 2, seconds.unwrap_or(60))
+            seeds(first, u64::MAX / 2, seconds.unwrap_or(60), true)
         }
     };
     let report = run(orders);
@@ -872,14 +948,14 @@ fn every_invariant_can_break() {
         ),
     ];
     for (name, break_it) in breaks {
-        let mut desk = Desk::new(root.path(), &a_start(), false);
+        let mut desk = Desk::new(root.path(), &a_start(), Way::First);
         assert_eq!(check(&mut desk), Ok(()), "{name}");
         break_it(&mut desk);
         let broken = check(&mut desk).expect_err(name);
         assert_eq!(broken.invariant, name, "{}", broken.how);
     }
 
-    let mut desk = Desk::new(root.path(), &a_start(), false);
+    let mut desk = Desk::new(root.path(), &a_start(), Way::First);
     let before = Layout::of(&desk.app);
     keys(&mut desk, "/ ;");
     let broken = before.is_back(&desk.app).unwrap_err();
@@ -918,7 +994,7 @@ fn every_invariant_can_break() {
     assert_eq!(with("ai waits · there"), None);
 
     // Told apart by the character, not by who typed it.
-    let mut desk = Desk::new(root.path(), &a_start(), false);
+    let mut desk = Desk::new(root.path(), &a_start(), Way::First);
     for open in ["RET", "M-SPC > a"] {
         desk.app.press_keys(open);
         let sent = ratatui::crossterm::event::KeyCode::Char(':').into();
@@ -928,9 +1004,17 @@ fn every_invariant_can_break() {
         assert_eq!(broken.invariant, TYPED_AS_SENT);
     }
 
-    let trace = |mode: &str| vec![vec![("the mode", mode.to_string())]];
-    let (step, how) = difference(&trace("Visual"), &trace("Insert")).unwrap();
-    assert_eq!((step, how.starts_with("the mode")), (0, true));
+    // One step, whose screen isn't always the same.
+    let step = |screen: &str| Step {
+        keys: vec![("the mode", "Visual".to_string())],
+        screen: vec![("the screen", screen.to_string())],
+        lists_notifications: false,
+    };
+    let (one, other) = ([step("a b")], [step("b a")]);
+    let differs = |of: fn(&Step) -> Vec<&Told>| difference(one.iter(), other.iter(), of);
+    let (at, how) = differs(|step| vec![&step.keys, &step.screen]).unwrap();
+    assert_eq!((at, how.starts_with("the screen")), (0, true));
+    assert_eq!(differs(|step| vec![&step.keys]), None);
 }
 
 fn an_edit_by(session: &str) -> ae_history::JournalEntry {
@@ -961,7 +1045,7 @@ fn a_seed_makes_the_same_run_twice() {
         let mut generator = Generator::new(7);
         let start = generator.start();
         let mut actions = Vec::new();
-        let pass = pass(root.path(), &start, false, |desk, step| {
+        let pass = pass(root.path(), &start, Way::First, |desk, step| {
             let action = (step < 120).then(|| generator.next(desk));
             actions.extend(action.clone());
             action

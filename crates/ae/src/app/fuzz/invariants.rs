@@ -807,19 +807,15 @@ impl Layout {
     }
 }
 
-/// Everything a key can change, by name, to compare a run that hears
-/// notifications with one that doesn't. `None` from the time
-/// `*messages*` is there: it lists them.
-pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
+/// Whether `*messages*`, which lists the notifications, is there.
+pub fn lists_notifications(desk: &Desk) -> bool {
+    let mut buffers = desk.app.buffers.iter();
+    buffers.any(|b| b.special.as_deref() == Some(MESSAGES))
+}
+
+/// Everything a key can change, by name, to compare two passes of a run.
+pub fn what_keys_did(desk: &Desk) -> Vec<(&'static str, String)> {
     let app = &desk.app;
-    let special = |name| {
-        app.buffers
-            .iter()
-            .any(|b| b.special.as_deref() == Some(name))
-    };
-    if special(MESSAGES) {
-        return None;
-    }
     let texts: Vec<_> = app
         .buffers
         .iter()
@@ -876,15 +872,9 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
             .as_ref()
             .map(|prompt| (&prompt.search, &prompt.replacement)),
     );
-    // Without the name of a temporary file, which is never the same.
-    let says = app.said().map(|said| {
-        (
-            said.kind,
-            said.can_undo,
-            said.text.split(" at path ").next(),
-        )
-    });
-    Some(vec![
+    let says = app.said();
+    let says = says.map(|said| (said.kind, said.can_undo, &said.text));
+    vec![
         ("the texts", format!("{texts:?}")),
         ("the windows", format!("{windows:?}")),
         (
@@ -900,7 +890,7 @@ pub fn what_keys_did(desk: &Desk) -> Option<Vec<(&'static str, String)>> {
         ("the line", format!("{line:?}")),
         ("the clipboard", app.clipboard.clone()),
         ("the message", format!("{says:?}")),
-    ])
+    ]
 }
 
 /// Who put each line in the project's files from outside ae: every

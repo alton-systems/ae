@@ -866,6 +866,10 @@ pub struct App {
     pub(crate) notice_columns: u16,
     /// What the agents' hooks told.
     agents: agents::Agents,
+    /// What is put in order starts from the other end: the fuzzer's, to
+    /// see that nothing stays in the order it happened to come in.
+    #[cfg(test)]
+    reversed: bool,
     /// How many hunks the notification about the open review tells of.
     review_update: i64,
     pub prompt: Option<Prompt>,
@@ -1084,6 +1088,8 @@ impl App {
             notices_low: false,
             notice_columns: 1,
             agents: agents::Agents::default(),
+            #[cfg(test)]
+            reversed: false,
             review_update: 0,
             prompt: None,
             last_search: None,
@@ -5882,7 +5888,9 @@ impl App {
             self.buffers.push(Buffer::new(Document::empty()));
         }
         let last = self.buffers.len() - 1;
-        let window_ids: Vec<_> = self.windows.iter_mut().map(|(id, _)| id).collect();
+        let mut window_ids: Vec<_> = self.windows.iter_mut().map(|(id, _)| id).collect();
+        // Yours last: what it shows now is the buffer used last.
+        window_ids.sort_by_key(|id| *id == self.active_window);
         let mut focus_lost = None;
         let mut uncovered = None;
         for id in window_ids {
@@ -8435,6 +8443,10 @@ impl App {
 
     fn buffer_items(&self) -> Vec<ListItem> {
         let mut order: Vec<usize> = (0..self.buffers.len()).collect();
+        #[cfg(test)]
+        if self.reversed {
+            order.reverse();
+        }
         let current = self.active_buffer_index();
         order.sort_by_key(|&index| {
             (
@@ -15793,6 +15805,46 @@ mod tests {
             app.windows.get(second_window).unwrap().buffer,
             "both windows fall back to the same remaining buffer"
         );
+    }
+
+    /// Each window goes back to its own buffer. `* b` had them in another
+    /// order from one time to the next, so this looks a few times.
+    #[test]
+    fn closing_a_buffer_shown_in_three_windows_leaves_the_list_in_one_order() {
+        let files = ["1.txt", "2.txt", "3.txt", "shared.txt"];
+        for active in [0, 1, 2].repeat(5) {
+            let (mut app, _dir) = app_with_files(Layout::Qwerty, &files);
+            let of = |app: &App, name: &str| {
+                let mut buffers = app.buffers.iter();
+                let index = buffers.position(|b| app.display_name(b).ends_with(name));
+                index.unwrap()
+            };
+            let shared = of(&app, "shared.txt");
+            let mut windows = Vec::new();
+            for name in &files[..3] {
+                if !windows.is_empty() {
+                    app.press_keys("/ ;");
+                }
+                app.set_active_buffer_index(of(&app, name));
+                app.set_active_buffer_index(shared);
+                windows.push(app.active_window);
+            }
+            assert!(windows.is_sorted_by(|a, b| a < b), "three of them");
+            app.set_active_window(windows[active]);
+            app.run_command("close-buffer");
+
+            // Yours, then the others', the newest window first.
+            let mut expected = vec!["3.txt", "2.txt", "1.txt"];
+            let yours = expected.remove(2 - active);
+            expected.insert(0, yours);
+            expected.push("[no name]");
+            let items = app.buffer_items();
+            let listed: Vec<_> = items
+                .iter()
+                .map(|item| item.name.rsplit('/').next().unwrap())
+                .collect();
+            assert_eq!(listed, expected);
+        }
     }
 
     /// Closes the review of [`app_with_review_open`] and gives it this
