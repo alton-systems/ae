@@ -39,6 +39,7 @@ dropped before `Enter`.
 | `waiting-notice-true` | a notification that an agent waits is there only while that is the last its session said, and counts from then; a tool it names is the last one the session asked for |
 | `requests-kept` | an agent's edit says which call made it, its request is one its own session got, and pruning takes none that an edit still answers |
 | `message-kind-true` | only what was done offers `u`, and a message fits in its line |
+| `notice-said-once` | the echo line says nothing that a notification on the screen does: that the same agent waits, or the key to the review |
 | `count-is-fresh` | what ae remembers of each open file's hunks to review is what counting them again gives |
 | `list-keeps-its-box` | typing in a list, or moving in it, never moves or resizes its box |
 | `config-screen-true` | `*config*` says what is in use, and that is what the files say since they were read; a number is typed only there, and nothing is chosen while they have an error |

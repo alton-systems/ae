@@ -85,6 +85,51 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The notifications that `area` has room for, how many more there are,
+/// and the rows it all takes.
+struct Stack<'a> {
+    shown: Vec<Shown<'a>>,
+    cards: Vec<Card>,
+    more: usize,
+    height: u16,
+}
+
+impl<'a> Stack<'a> {
+    fn new(app: &'a App, area: Rect, now: Instant) -> Option<Self> {
+        // One row less than half: the two places never overlap, nor does
+        // the lower one cover the status line.
+        let room = area.height.saturating_sub(1) / 2;
+        let text_width = usize::from(width_on(area)).saturating_sub(4);
+        let fits = (0..=MOST).rev().find_map(|most| {
+            let (shown, more) = app.notices.on_screen(most, now);
+            let cards: Vec<Card> = shown
+                .iter()
+                .map(|shown| Card::new(app, shown.message, text_width))
+                .collect();
+            let height = cards.iter().map(Card::height).sum::<u16>() + u16::from(more > 0);
+            (height <= room).then_some(Stack {
+                shown,
+                cards,
+                more,
+                height,
+            })
+        });
+        fits.filter(|stack| stack.height > 0)
+    }
+}
+
+/// The notifications that [`draw`] puts in boxes over `area`, on a
+/// terminal of `screen`: not those held, nor the ones that "+2 more" is
+/// for.
+pub(crate) fn in_boxes(app: &App, screen: Rect, area: Rect, now: Instant) -> Vec<&Notice> {
+    if list::is_small(screen) {
+        return Vec::new();
+    }
+    let shown = Stack::new(app, area, now).map(|stack| stack.shown);
+    let shown = shown.into_iter().flatten();
+    shown.map(|shown| &shown.message.notice).collect()
+}
+
 /// The notifications' stack over `area`, the windows' part of the
 /// screen, out of the way of the terminal's `cursor`.
 pub(crate) fn draw(
@@ -100,20 +145,13 @@ pub(crate) fn draw(
     if small {
         return;
     }
-    // One row less than half: the two places never overlap, nor does
-    // the lower one cover the status line.
-    let room = area.height.saturating_sub(1) / 2;
-    let text_width = width as usize - 4;
-    let fits = (0..=MOST).rev().find_map(|most| {
-        let (shown, more) = app.notices.on_screen(most, now);
-        let cards: Vec<Card> = shown
-            .iter()
-            .map(|shown| Card::new(app, shown.message, text_width))
-            .collect();
-        let height = cards.iter().map(Card::height).sum::<u16>() + u16::from(more > 0);
-        (height <= room).then_some((shown, cards, more, height))
-    });
-    let Some((shown, cards, more, height)) = fits.filter(|(.., height)| *height > 0) else {
+    let Some(Stack {
+        shown,
+        cards,
+        more,
+        height,
+    }) = Stack::new(app, area, now)
+    else {
         app.notices_low = false;
         return;
     };

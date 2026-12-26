@@ -16,6 +16,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::{AgentState, App, PromptKind, Said, Segment, StatusMessage};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::list;
+use crate::notices::Notice;
 use crate::ui::{
     answer_lines, key_style, key_text, replace_prompt_lines, replace_tone_style, ui_scope_style,
 };
@@ -123,8 +124,9 @@ pub(crate) fn lines(app: &App, width: usize) -> Vec<Line<'static>> {
 
 /// What the line shows on the right when it has nothing else to say: an
 /// agent that waits for you, or else the key to what waits for review.
-/// Nothing if it doesn't fit.
-pub(crate) fn hint(app: &App, width: usize) -> Option<Line<'static>> {
+/// Not what the notifications on the screen, `told`, already say, and
+/// nothing if it doesn't fit.
+pub(crate) fn hint(app: &App, width: usize, told: &[&Notice]) -> Option<Line<'static>> {
     let (theme, catalog) = (app.theme(), app.catalog());
     let shown = app.already_shown_in(app.active_window);
     let is_visual = app.modal.state() == ae_keys::ModalState::Visual;
@@ -144,7 +146,15 @@ pub(crate) fn hint(app: &App, width: usize) -> Option<Line<'static>> {
             .then(|| with_right(Vec::new(), hint, width));
     }
     let agents = app.agents_now();
-    let asks = agents.iter().find(|(_, state)| *state == AgentState::Asks);
+    let is_told = |agent: &str| {
+        let mut told = told.iter().filter(|notice| notice.ai);
+        told.any(|notice| notice.waits_since.is_some() && notice.source == agent)
+    };
+    let asks = agents
+        .iter()
+        .find(|(agent, state)| *state == AgentState::Asks && !is_told(agent));
+    let review = "review-open";
+    let review_is_told = told.iter().any(|notice| notice.action == Some(review));
     let hints = if let Some((agent, _)) = asks {
         let waits = Span::styled(
             tr!(catalog, "echo-agent-waits", "agent" => *agent),
@@ -153,9 +163,13 @@ pub(crate) fn hint(app: &App, width: usize) -> Option<Line<'static>> {
         let place = tr!(catalog, "echo-answer-there");
         let place = Span::styled(format!(" · {place}"), label_style(theme));
         vec![vec![waits.clone(), place], vec![waits]]
-    } else if app.to_review().count > 0 && is_visual && !shown.contains(&Segment::ToReview) {
+    } else if app.to_review().count > 0
+        && is_visual
+        && !shown.contains(&Segment::ToReview)
+        && !review_is_told
+    {
         // In Insert the key would type.
-        let key = app.command_key_label("review-open");
+        let key = app.command_key_label(review);
         vec![key_spans(theme, key, &tr!(catalog, "echo-review"))]
     } else {
         return None;
@@ -479,7 +493,6 @@ mod tests {
         };
         ae_history::append_agent_event(&history, &event).unwrap();
         app.check_agents(ae_history::clock::now());
-        app.press_keys("! >"); // its notification, which isn't the line's
     }
 
     /// Each case of the approved board (PontoAeEco-v2).
@@ -520,6 +533,7 @@ mod tests {
         case("the review", &mut app, 1);
         app.press_keys("ESC");
         an_agent_asks(&project, &state, &mut app);
+        app.press_keys("! >"); // while it is there, it says so
         case("an agent asks: before what there is to review", &mut app, 1);
         insta::assert_snapshot!(rows);
     }
@@ -547,7 +561,7 @@ mod tests {
         let (project, state, mut app) = with_a_hunk();
         last_rows(&mut app, 80, 1); // counts the hunks
         let text = |app: &App, width| {
-            let line = hint(app, width);
+            let line = hint(app, width, &[]);
             line.map(|line| line.to_string().trim_start().to_string())
         };
         assert_eq!(text(&app, 14).as_deref(), Some("@ h revisar"));
@@ -558,6 +572,84 @@ mod tests {
         assert_eq!(text(&app, 48).as_deref(), Some("claude-code espera"));
         assert_eq!(text(&app, 21).as_deref(), Some("claude-code espera"));
         assert_eq!(text(&app, 20), None);
+    }
+
+    /// While the notification is there the line is for something else; the
+    /// modeline's chip stays all along.
+    #[test]
+    fn what_a_notification_says_isnt_said_again() {
+        let (project, state, mut app) = with_a_hunk();
+        app.attach_catalog(ae_translations::Catalog::load("en", None).0);
+        let screen = |app: &mut App| -> String {
+            let mut terminal = Terminal::new(TestBackend::new(100, 16)).unwrap();
+            terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let row = |y| -> String { (0..100).map(|x| buffer[(x, y)].symbol()).collect() };
+            (0..16)
+                .map(|y| row(y).trim_end().to_string() + "\n")
+                .collect()
+        };
+        let mut steps = String::new();
+        let mut step = |what: &str, app: &mut App| {
+            let screen = screen(app);
+            assert!(screen.contains("claude-code asks"), "the chip: {screen}");
+            steps.push_str(&format!("# {what}\n{screen}"));
+        };
+        an_agent_asks(&project, &state, &mut app);
+        step("the notification says it", &mut app);
+        app.press_keys("! >");
+        step("it was dismissed, so the line does", &mut app);
+        let hunks = Notice::info("claude-code", "finished · ● 1 hunk").by_ai();
+        app.notify(hunks.action("review-open"));
+        step("the one there is about something else", &mut app);
+        insta::assert_snapshot!(steps);
+
+        let asks = Notice {
+            waits_since: Some(1),
+            ..Notice::alarm("claude-code", "asks").by_ai()
+        };
+        let hint = |told: &Notice| hint(&app, 100, &[told]).map(|line| line.to_string());
+        let hint = |told: &Notice| hint(told).unwrap_or_default().trim().to_string();
+        let waits = "claude-code waits · answer in its own terminal";
+        assert_eq!(hint(&asks), "@ h review");
+        let other = Notice {
+            source: "other".into(),
+            ..asks.clone()
+        };
+        assert_eq!(hint(&other), waits);
+        let stopped = Notice::error("claude-code", "stopped").by_ai();
+        assert_eq!(hint(&stopped), waits);
+    }
+
+    /// Held, or past what the screen has room for, it isn't on the screen.
+    #[test]
+    fn a_notification_out_of_sight_leaves_the_line_to_say_it() {
+        let (project, state, mut app) = with_a_hunk();
+        let waits = |app: &mut App| last_rows(app, 118, 1).contains("claude-code espera");
+        an_agent_asks(&project, &state, &mut app);
+        assert!(!waits(&mut app));
+        for n in 0..3 {
+            app.notify(Notice::alarm("biji", format!("{n}")));
+        }
+        assert!(waits(&mut app), "it is the one in \"+1 more\"");
+        app.press_keys("! >");
+        assert!(waits(&mut app));
+
+        let (project, state, mut app) = with_a_hunk();
+        an_agent_asks(&project, &state, &mut app);
+        app.notices.start_quiet(None, ae_history::clock::now());
+        assert!(waits(&mut app));
+    }
+
+    #[test]
+    fn the_key_to_the_review_is_said_once() {
+        let (_project, _state, mut app) = with_a_hunk();
+        assert!(last_rows(&mut app, 118, 1).contains("revisar"));
+        let hunks = Notice::info("claude-code", "● 1").by_ai();
+        app.notify(hunks.action("review-open"));
+        assert!(!last_rows(&mut app, 118, 1).contains("revisar"));
+        app.press_keys("! >");
+        assert!(last_rows(&mut app, 118, 1).contains("revisar"));
     }
 
     /// What was typed stands out in an error about it.

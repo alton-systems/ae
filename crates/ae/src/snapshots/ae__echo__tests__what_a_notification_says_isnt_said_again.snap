@@ -1,0 +1,55 @@
+---
+source: crates/ae/src/echo.rs
+expression: steps
+---
+# the notification says it
+1                                                      ┌─ ◆ claude-code ───────────────────────────┐
+                                                       │ asks for permission                       │
+                                                       │ answer in its own terminal                │
+                                                       └───────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+
+
+ VISUAL  [no name]                                                       claude-code asks  ● 1  1:1
+                                                                                         @ h review
+# it was dismissed, so the line does
+1
+
+
+
+
+
+
+
+
+
+
+
+
+
+ VISUAL  [no name]                                                       claude-code asks  ● 1  1:1
+                                                     claude-code waits · answer in its own terminal
+# the one there is about something else
+1                                                      ┌─ ◆ claude-code ───────────────────── @ h ─┐
+                                                       │ finished · ● 1 hunk                       │
+                                                       └━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘
+
+
+
+
+
+
+
+
+
+
+
+ VISUAL  [no name]                                                       claude-code asks  ● 1  1:1
+                                                     claude-code waits · answer in its own terminal

@@ -358,6 +358,15 @@ impl Desk {
         self.times.draw += real_now() - started;
     }
 
+    /// The screen, as it was last drawn.
+    pub(super) fn rows(&self) -> Vec<String> {
+        let buffer = self.terminal.backend().buffer();
+        let width = usize::from(buffer.area.width).max(1);
+        let rows = buffer.content.chunks(width);
+        rows.map(|row| row.iter().map(|cell| cell.symbol()).collect())
+            .collect()
+    }
+
     /// Writes from outside ae. Each has its own time, or two in a row
     /// could look like one to ae only when the disk is quick.
     fn write(&mut self, file: &str, text: &[u8]) {
