@@ -823,6 +823,16 @@ fn every_invariant_can_break() {
             }),
         ),
         (
+            LIST_KEEPS_ITS_BOX,
+            Box::new(|desk| {
+                keys(desk, "* *");
+                desk.list_before = desk.app.list_room.opened();
+                desk.app.press_keys("~");
+                desk.app.list_room.squeeze();
+                desk.draw();
+            }),
+        ),
+        (
             CONFIG_SCREEN_TRUE,
             Box::new(|desk| {
                 keys(desk, "> c o n f i g RET");

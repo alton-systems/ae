@@ -21,6 +21,7 @@ use super::generate::FILES;
 use super::invariants::{self, Broken, HistoryWatch, Typing, Writers};
 use super::real_now;
 use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
+use crate::list::Opened;
 use crate::notices::Notice;
 use crate::pace::Checks;
 
@@ -64,6 +65,8 @@ pub struct Desk {
     /// Hears no notification: for each, what the keys do must be the
     /// same as with them.
     muted: bool,
+    /// The list that was open before the last step.
+    pub(super) list_before: Option<Opened>,
     begun: Vec<Begun>,
     turns: HashMap<String, Turn>,
     /// How many prompts there were, for a text of its own each.
@@ -109,6 +112,7 @@ impl Desk {
             checks: Checks::every(crate::EXTERNAL_CHANGE_CHECK_INTERVAL, clock::now()),
             terminal: Terminal::new(TestBackend::new(start.width, start.height)).unwrap(),
             muted,
+            list_before: None,
             begun: Vec::new(),
             turns: HashMap::new(),
             prompts: 0,
@@ -159,6 +163,7 @@ impl Desk {
     pub fn step(&mut self, action: &Action) -> Result<(), Broken> {
         let started = real_now();
         self.mute();
+        self.list_before = self.app.list_room.opened();
         let acted = self.act(action);
         self.stay_inside();
         self.give_up_on_hooks();
@@ -344,7 +349,7 @@ impl Desk {
         self.history.keep_the_time(&self.history_dir());
     }
 
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         let started = real_now();
         self.mute();
         self.terminal
