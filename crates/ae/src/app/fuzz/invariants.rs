@@ -39,6 +39,7 @@ pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const AGENT_STATE_TRUE: &str = "agent-state-true";
 pub const WAITING_NOTICE_TRUE: &str = "waiting-notice-true";
 pub const REQUESTS_KEPT: &str = "requests-kept";
+pub const LIST_KEEPS_ITS_BOX: &str = "list-keeps-its-box";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
 /// Not about ae: without it the others can't be trusted or shrunk.
@@ -82,8 +83,26 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     message_kind_true(&desk.app)?;
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
+    list_keeps_its_box(desk)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
+}
+
+/// Typing in a list narrows what is in its box, and never the box.
+fn list_keeps_its_box(desk: &mut Desk) -> Result<(), Broken> {
+    let boxes = desk
+        .list_before
+        .take()
+        .zip(desk.app.list_room.opened())
+        .and_then(|(before, now)| before.after_typing(&now));
+    ensure!(
+        LIST_KEEPS_ITS_BOX,
+        boxes.is_none_or(|(before, after)| before == after),
+        "it was at {:?} before what you typed, and is at {:?}",
+        boxes.unwrap_or_default().0,
+        boxes.unwrap_or_default().1
+    );
+    Ok(())
 }
 
 fn cursors_inside_text(app: &App) -> Result<(), Broken> {
