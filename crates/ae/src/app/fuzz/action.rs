@@ -56,6 +56,9 @@ pub enum Action {
         /// An alarm because something went wrong.
         #[serde(default)]
         error: bool,
+        /// From an agent.
+        #[serde(default)]
+        ai: bool,
         text: String,
         action: Option<String>,
     },
@@ -106,6 +109,8 @@ pub enum AgentStep {
     StopFailure,
     /// It asks you to allow something.
     Notification,
+    /// The same, saying for which tool.
+    AsksToRun(String),
     /// It finished a while ago and waits for you.
     Idle,
     /// Made by `user`, `session` or `system`.

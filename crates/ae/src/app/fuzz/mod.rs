@@ -674,6 +674,7 @@ fn a_start() -> action::Start {
 /// break, and did (`regressions/`).
 #[test]
 fn every_invariant_can_break() {
+    use crate::notices::Notice;
     use invariants::*;
 
     let root = tempfile::tempdir().unwrap();
@@ -775,6 +776,20 @@ fn every_invariant_can_break() {
                 desk.step(&Action::Agent { session, does }).unwrap();
                 desk.step(&Action::Wait(4_000)).unwrap();
                 desk.app.forget_agent_states();
+            }),
+        ),
+        (
+            WAITING_NOTICE_TRUE,
+            Box::new(|desk| {
+                let session = "one".into();
+                let does = action::AgentStep::Stop;
+                desk.step(&Action::Agent { session, does }).unwrap();
+                desk.step(&Action::Wait(4_000)).unwrap();
+                let notice = Notice {
+                    waits_since: Some(1),
+                    ..Notice::alarm("claude-code", "asks")
+                };
+                desk.app.notify(notice.about("agent claude-code one"));
             }),
         ),
         (

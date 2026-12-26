@@ -273,6 +273,7 @@ impl Desk {
             Action::Notify {
                 alarm,
                 error,
+                ai,
                 text,
                 action,
             } => {
@@ -281,6 +282,7 @@ impl Desk {
                     notice = Notice::alarm("fuzz", text.clone());
                     notice.error = *error;
                 }
+                notice.ai = *ai;
                 match action.as_deref() {
                     Some("review-open") => notice = notice.action("review-open"),
                     Some(_) => notice = notice.action("reload-buffer"),
@@ -427,6 +429,13 @@ impl Desk {
             }
             AgentStep::Notification => {
                 let waits = serde_json::json!({ "notification_type": "permission_prompt" });
+                self.hook("notification", session, waits);
+            }
+            AgentStep::AsksToRun(tool) => {
+                let waits = serde_json::json!({
+                    "notification_type": "permission_prompt",
+                    "tool_name": tool,
+                });
                 self.hook("notification", session, waits);
             }
             AgentStep::Idle => {

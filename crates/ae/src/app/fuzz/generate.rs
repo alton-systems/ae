@@ -315,6 +315,7 @@ impl Generator {
             "notify" => Action::Notify {
                 alarm: self.random.percent(50),
                 error: self.random.percent(50),
+                ai: self.random.percent(30),
                 text: self.text(),
                 action: self.random.percent(30).then(|| {
                     self.random
@@ -614,7 +615,10 @@ impl Generator {
             }
             11..15 => AgentStep::Stop,
             15 => AgentStep::StopFailure,
-            16 => AgentStep::Notification,
+            16 => match self.random.percent(50) {
+                true => AgentStep::Notification,
+                false => AgentStep::AsksToRun("Bash".to_string()),
+            },
             17 => AgentStep::Idle,
             18 => {
                 AgentStep::Interrupt(self.random.pick(&["user", "session", "system"]).to_string())
