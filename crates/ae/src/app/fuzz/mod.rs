@@ -890,6 +890,32 @@ fn every_invariant_can_break() {
     assert!(wrong(&format!("{line} !!!")).is_some());
     assert!(wrong(&format!("{}!!!!", line.replace('2', "3"))).is_some());
 
+    let twice = |rows: [&str; 5]| {
+        let waits = [("ai", "ai waits".to_string())];
+        said_twice(
+            &rows.map(String::from),
+            &waits,
+            "there",
+            ("@ h", "@ h review"),
+        )
+    };
+    let asks = ["┌─ ◆ ai ──┐", "│ asks    │", "│ there   │", "└─────────┘"];
+    let [top, text, detail, bottom] = asks;
+    let with = |line: &'static str| twice([top, text, detail, bottom, line]);
+    assert_eq!(with("  ai waits · there").as_deref(), Some("ai waits"));
+    assert_eq!(with(" @ h review"), None);
+    assert_eq!(twice([top, text, text, bottom, "ai waits"]), None);
+    let hunks = [
+        "┌─ ◆ ai ─ @ h ─┐",
+        "│ finished     │",
+        "└──────────────┘",
+        "",
+    ];
+    let [top, text, bottom, none] = hunks;
+    let with = |line: &'static str| twice([top, text, bottom, none, line]);
+    assert_eq!(with(" @ h review").as_deref(), Some("@ h review"));
+    assert_eq!(with("ai waits · there"), None);
+
     // Told apart by the character, not by who typed it.
     let mut desk = Desk::new(root.path(), &a_start(), false);
     for open in ["RET", "M-SPC > a"] {

@@ -240,7 +240,8 @@ desta etapa.
   "was stopped by a hook".
 - **`Notification`**, only of the types that wait for an answer (the
   matcher above): "asks for permission" or "is waiting for you", and that
-  you answer in its own terminal, until the same session goes on. After a
+  you answer in its own terminal, until the same session goes on. While
+  the notification is on the screen, the echo line doesn't say it too. After a
   minute it says for how long. For a permission it says which tool, "asks
   for permission to run Bash", from the `PermissionRequest` before it.
 - **`PermissionRequest`**: only keeps the tool's name, for the

@@ -79,7 +79,8 @@ Wherever the palette is shown as a strip, in this order:
   leave out what the buffer in their window already shows. Each buffer
   declares what that is (`Segment`, in `crates/ae/src/app.rs`): `*review*`
   and `*intro*` show the hunks to review, and `*config*` its files' error.
-  Other windows don't count.
+  Other windows don't count. Nor does the echo line say what a
+  notification on the screen does.
 
 ## The margin
 
@@ -230,7 +231,11 @@ colour is the only one; the text stays `fg`:
 an agent that asks comes first, in `agent` ("claude-code waits · answer in
 its own terminal": it has no key, because the answer is given there), then the
 hunks to review (`@ h review`, in Visual, where the keys do it), or else
-nothing. In `*config*` with an error, the only hint is the key that goes to
+nothing. What a notification on the screen already says is left out, and the
+next one takes its place: that the same agent waits, or the key to the
+review. When the notification goes, or while do not disturb holds it, the
+line says it again. The modeline's `claude-code asks` stays through both.
+In `*config*` with an error, the only hint is the key that goes to
 it.
 
 ## The lists
