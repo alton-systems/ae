@@ -401,7 +401,10 @@ fn spinner_stands_still(app: &App) -> Result<(), Broken> {
 fn agent_state_true(app: &App) -> Result<(), Broken> {
     let mut last: HashMap<(&str, &str), &AgentEvent> = HashMap::new();
     for event in app.agent_events() {
-        last.insert((&event.agent, &event.session), event);
+        // It only names the tool.
+        if event.event != AgentEventKind::PermissionRequest {
+            last.insert((&event.agent, &event.session), event);
+        }
     }
     // A session that said nothing for a day isn't shown.
     let now = ae_history::now_unix();
@@ -431,23 +434,39 @@ fn agent_state_true(app: &App) -> Result<(), Broken> {
 }
 
 /// A notification that an agent waits is there only while that is the
-/// last its session said, and counts from then.
+/// last its session said, and counts from then. A tool it names is the
+/// last one the session asked for.
 fn waiting_notice_true(app: &App) -> Result<(), Broken> {
     for notice in app.notices.live() {
         let Some(since) = notice.waits_since else {
             continue;
         };
-        let last = app.agent_events().iter().rfind(|event| {
+        let of_session = |event: &&AgentEvent| {
             let session = format!("agent {} {}", event.agent, event.session);
             notice.key == Some(session)
-        });
+        };
+        let events: Vec<_> = app.agent_events().iter().filter(of_session).collect();
+        let last = events
+            .iter()
+            .rposition(|event| event.event != AgentEventKind::PermissionRequest);
         // What a session said over a day ago isn't kept.
-        let Some(last) = last else { continue };
+        let Some(at) = last else { continue };
+        let last = events[at];
         ensure!(
             WAITING_NOTICE_TRUE,
             last.event == AgentEventKind::Notification && last.ts == since,
             "{:?} since {since}, and the last was {last:?}",
             notice.text
+        );
+        let asked_for = events[..=at].iter().rfind(|event| event.tool.is_some());
+        ensure!(
+            WAITING_NOTICE_TRUE,
+            asked_for.is_none() || notice.strong.is_none() || {
+                notice.strong == asked_for.and_then(|event| event.tool.clone())
+            },
+            "{:?} names {:?}, and the last asked for was {asked_for:?}",
+            notice.text,
+            notice.strong
         );
     }
     Ok(())

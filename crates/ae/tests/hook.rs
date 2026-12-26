@@ -46,6 +46,7 @@ fn canonical_file(project_dir: &Path, name: &str) -> String {
 struct HookRun {
     status: std::process::ExitStatus,
     stdout: String,
+    stderr: String,
 }
 
 fn run_hook_raw(event: &str, project_dir: &Path, state_home: &Path, body: &str) -> HookRun {
@@ -70,6 +71,7 @@ fn run_hook_raw(event: &str, project_dir: &Path, state_home: &Path, body: &str) 
     HookRun {
         status: output.status,
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
 }
 
@@ -1034,4 +1036,38 @@ fn with_record_prompts_off_only_the_text_isnt_kept() {
             ae_history::AgentEventKind::UserPromptSubmit
         );
     }
+}
+
+/// Claude Code takes what this hook prints, or an exit code of 2, for
+/// your answer.
+#[test]
+fn a_permission_request_is_never_answered_by_ae() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let history_dir = history_dir_for(project.path(), state.path());
+    let payload = json!({
+        "session_id": "s1",
+        "cwd": project.path(),
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "tool_input": { "command": "SECRET" },
+    });
+    let ran = run_hook("permission-request", project.path(), state.path(), &payload);
+    assert_eq!(ran.status.code(), Some(0));
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
+    let events = ae_history::read_agent_events(&history_dir).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].tool.as_deref(), Some("Bash"));
+    let kept = std::fs::read_to_string(ae_history::agent_events_path(&history_dir)).unwrap();
+    assert!(!kept.contains("SECRET"), "{kept}");
+
+    // Nor when it can't be read.
+    let ran = run_hook(
+        "permission-request",
+        project.path(),
+        state.path(),
+        &json!({}),
+    );
+    assert_eq!(ran.status.code(), Some(0));
+    assert_eq!((ran.stdout.as_str(), ran.stderr.as_str()), ("", ""));
 }

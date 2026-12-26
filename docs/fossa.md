@@ -371,8 +371,8 @@ most three at a time:
 - **The bottom line is the time left:** `━` in the source's colour, and
   `─` in `line` for what passed. One that stays until you see it has a
   plain line. Without colours the two characters are the same.
-- **An agent that asks for permission** says for which tool, in bold, only
-  if its hook does ([observacao.md](observacao.md)). It has no key, because
+- **An agent that asks for permission** says for which tool, in bold, if
+  its hooks do ([observacao.md](observacao.md)). It has no key, because
   the answer is given in its own terminal, and it stays until the agent
   goes on.
 - `●` in an agent's text is what it left to review, in `agent`.

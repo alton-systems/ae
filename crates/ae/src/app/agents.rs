@@ -54,6 +54,9 @@ struct Session {
 fn sessions(events: &[AgentEvent]) -> Vec<Session> {
     let mut sessions: Vec<Session> = Vec::new();
     for event in events {
+        if event.event == AgentEventKind::PermissionRequest {
+            continue;
+        }
         if event.event == AgentEventKind::SessionStart {
             sessions.retain(|known| !(known.ended && known.agent == event.agent));
         }
@@ -84,13 +87,42 @@ fn sessions(events: &[AgentEvent]) -> Vec<Session> {
                 Some(_) => AgentState::Asks,
             },
             AgentEventKind::SessionEnd => session.state.once_over(),
-            AgentEventKind::SessionStart | AgentEventKind::Stop | AgentEventKind::Interrupt => {
-                AgentState::Idle
-            }
+            AgentEventKind::SessionStart
+            | AgentEventKind::Stop
+            | AgentEventKind::Interrupt
+            | AgentEventKind::PermissionRequest => AgentState::Idle,
         };
     }
     sessions.retain(|known| !known.ended || known.state == AgentState::Stopped);
     sessions
+}
+
+/// The tool that the permission `events[index]` waits for is about: the
+/// one of the `PermissionRequest` before it. `None` if several are open
+/// and they aren't all for the same tool, as nothing says which one the
+/// agent shows.
+fn tool_asked_for(events: &[AgentEvent], index: usize) -> Option<String> {
+    let asks = &events[index];
+    if asks.tool.is_some() || asks.waits_for.as_deref() != Some(crate::hook::PERMISSION) {
+        return asks.tool.clone();
+    }
+    let mut tool: Option<&str> = None;
+    for event in events[..index].iter().rev().filter(|e| e.is_of(asks)) {
+        match event.event {
+            AgentEventKind::PermissionRequest => {
+                let named = event.tool.as_deref()?;
+                if tool.is_some_and(|tool| tool != named) {
+                    return None;
+                }
+                tool = Some(named);
+            }
+            AgentEventKind::PreToolUse => {}
+            // One that ran beside the one asked for.
+            AgentEventKind::PostToolUse | AgentEventKind::PostToolUseFailure if tool.is_none() => {}
+            _ => break,
+        }
+    }
+    tool.map(str::to_string)
 }
 
 impl AgentState {
@@ -249,6 +281,9 @@ impl App {
 
     fn agent_did(&mut self, history_dir: &Path, index: usize, now: Instant) {
         let event = self.agents.seen[index].clone();
+        if event.event == AgentEventKind::PermissionRequest {
+            return;
+        }
         let about = about(&event);
         // It goes on, so it isn't stopped or waiting any more.
         self.notices.withdraw_alarm(&about);
@@ -259,9 +294,11 @@ impl App {
             }
             AgentEventKind::SessionStart
             | AgentEventKind::UserPromptSubmit
-            | AgentEventKind::PreToolUse => return,
+            | AgentEventKind::PreToolUse
+            | AgentEventKind::PermissionRequest => return,
             AgentEventKind::Notification => {
-                let text = match (event.waits_for.as_deref(), &event.tool) {
+                let tool = tool_asked_for(&self.agents.seen, index);
+                let text = match (event.waits_for.as_deref(), &tool) {
                     (Some(crate::hook::PERMISSION), Some(tool)) => {
                         tr!(self.catalog, "agent-asks-to-run", "tool" => tool.as_str())
                     }
@@ -269,7 +306,7 @@ impl App {
                     _ => tr!(self.catalog, "agent-waiting"),
                 };
                 let notice = Notice {
-                    strong: event.tool,
+                    strong: tool,
                     detail: Some(tr!(self.catalog, "agent-answer-there")),
                     waits_since: Some(event.ts),
                     ..Notice::alarm(event.agent, text)
@@ -716,6 +753,82 @@ mod tests {
         }
         let kept = std::fs::read_to_string(ae_history::agent_events_path(&desk.history())).unwrap();
         assert!(!kept.contains("SECRET"), "{kept}");
+    }
+
+    /// As Claude Code does it: the request has the tool's name, and the
+    /// notification that comes later doesn't.
+    #[test]
+    fn a_permission_is_for_the_tool_of_the_request_before_it() {
+        let ran = ("post-tool-use", "Read");
+        let ask = |tool| ("permission-request", tool);
+        for (before, tool) in [
+            (vec![], None),
+            (vec![ask("Bash")], Some("Bash")),
+            // Answered before a notification came.
+            (vec![ask("Bash"), ran, ask("WebFetch")], Some("WebFetch")),
+            (vec![ask("Bash"), ran], Some("Bash")),
+            (vec![ask("Bash"), ask("Bash")], Some("Bash")),
+            // Several at once: no event says which one it shows.
+            (vec![ask("Bash"), ask("WebFetch")], None),
+            (vec![ask("SECRET words")], None),
+            // Of a turn before.
+            (vec![ask("Bash"), ("stop", "")], None),
+            (vec![ask("Bash"), ("user-prompt-submit", "")], None),
+        ] {
+            let mut desk = Desk::new();
+            for (event, tool) in &before {
+                let payload = serde_json::json!({
+                    "tool_name": tool,
+                    "tool_use_id": "t",
+                    "prompt": "go",
+                    "tool_input": { "command": "SECRET" },
+                });
+                desk.hook(event, "s", payload);
+            }
+            desk.hook(
+                "permission-request",
+                "other",
+                serde_json::json!({ "tool_name": "Edit" }),
+            );
+            let asks = serde_json::json!({ "notification_type": "permission_prompt" });
+            desk.hook("notification", "s", asks);
+            let text = match tool {
+                Some(tool) => format!("asks for permission to run {tool}"),
+                None => "asks for permission".to_string(),
+            };
+            assert!(desk.shown().contains(&alarm(&text)), "{before:?}");
+            let notice = &desk.app.message_history().last().unwrap().notice;
+            assert_eq!(notice.strong.as_deref(), tool, "{before:?}");
+            let events = ae_history::agent_events_path(&desk.history());
+            let kept = std::fs::read_to_string(events).unwrap();
+            assert!(!kept.contains("SECRET"), "{kept}");
+        }
+    }
+
+    /// It only names the tool: the state and the alarms are as without it.
+    #[test]
+    fn a_permission_request_alone_changes_nothing() {
+        let mut desk = Desk::new();
+        let bash = serde_json::json!({ "tool_name": "Bash" });
+        desk.hook("permission-request", "s", bash.clone());
+        assert_eq!(desk.shown(), []);
+        assert_eq!(desk.app.agents_now(), []);
+
+        desk.hook(
+            "user-prompt-submit",
+            "s",
+            serde_json::json!({ "prompt": "go" }),
+        );
+        desk.hook("permission-request", "s", bash.clone());
+        assert_eq!(desk.shown(), []);
+        let working = [("claude-code", AgentState::Working)];
+        assert_eq!(desk.app.agents_now(), working);
+
+        let asks = serde_json::json!({ "notification_type": "permission_prompt" });
+        desk.hook("notification", "s", asks);
+        desk.hook("permission-request", "s", bash);
+        assert_eq!(desk.shown(), [alarm("asks for permission to run Bash")]);
+        assert_eq!(desk.app.agents_now(), [("claude-code", AgentState::Asks)]);
     }
 
     #[test]

@@ -230,7 +230,9 @@ when they leave is still ADR 0026 §3. What was decided to build them:
 - **The text no longer repeats the source**, which is on the border.
 - **Which tool a permission is for is said only if the `Notification` hook
   has it**, as `tool_name`. Claude Code 2.1.358 sends none there. Only the
-  name is kept, never what the tool was asked to do.
+  name is kept, never what the tool was asked to do. (Since 2026-12-26 it
+  comes from the `PermissionRequest` hook: [ADR 0009](0009-integracao-por-observacao.md),
+  amendment of that date.)
 - **ae tells the desktop how long a notification stays** (OSC 99's `w`):
   `notification_seconds`, or 0, never, for an alarm.
 - **In the dunst file a click goes to ae.** dunst's own default for the

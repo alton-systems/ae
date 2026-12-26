@@ -109,7 +109,9 @@ pub enum AgentStep {
     StopFailure,
     /// It asks you to allow something.
     Notification,
-    /// The same, saying for which tool.
+    /// It asks to run a tool, which its next `Notification` is about.
+    PermissionRequest(String),
+    /// A `Notification` that itself says for which tool.
     AsksToRun(String),
     /// It finished a while ago and waits for you.
     Idle,

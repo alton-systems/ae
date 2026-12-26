@@ -436,6 +436,10 @@ impl Desk {
                 let waits = serde_json::json!({ "notification_type": "permission_prompt" });
                 self.hook("notification", session, waits);
             }
+            AgentStep::PermissionRequest(tool) => {
+                let asks = serde_json::json!({ "tool_name": tool });
+                self.hook("permission-request", session, asks);
+            }
             AgentStep::AsksToRun(tool) => {
                 let waits = serde_json::json!({
                     "notification_type": "permission_prompt",

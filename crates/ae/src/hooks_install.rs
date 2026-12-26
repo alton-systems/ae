@@ -38,7 +38,7 @@ const WATCHED_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit";
 const WAITING_MATCHER: &str =
     "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
 
-const EVENTS: [EventSpec; 10] = [
+const EVENTS: [EventSpec; 11] = [
     EventSpec {
         name: "SessionStart",
         suffix: "session-start",
@@ -78,6 +78,11 @@ const EVENTS: [EventSpec; 10] = [
     EventSpec {
         name: "Interrupt",
         suffix: "interrupt",
+        matcher: None,
+    },
+    EventSpec {
+        name: "PermissionRequest",
+        suffix: "permission-request",
         matcher: None,
     },
     EventSpec {
