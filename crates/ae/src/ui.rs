@@ -1631,8 +1631,10 @@ fn selection_marks(cursors: &ae_text::Cursors, from: usize, to: usize) -> Vec<Se
 }
 
 /// Builds a line from syntax highlighting and selections — each
-/// selection mark's `ui.*` style laid over the syntax colour, never
-/// erasing it (docs/decisions/0018-multiple-selections.md §5).
+/// selection mark's `ui.*` style laid over the syntax's
+/// (docs/decisions/0018-multiple-selections.md §5): in fossa its `fg`
+/// takes the colour's place, and the weight stays (docs/fossa.md, "The
+/// code").
 /// `line_start_char`/`line_start_byte` are where `text` starts in the
 /// document, in the two units the layers use (selections in
 /// characters, highlights in bytes). `ends_line`: `text` runs to the
@@ -1752,7 +1754,12 @@ fn styled_line(
             .map(|&(.., kind)| kind)
             .max()
         {
-            style = style.patch(ui_scope_style(theme, kind.scope()));
+            let mut over = ui_scope_style(theme, kind.scope());
+            // An inactive window's marked text is as quiet as the rest.
+            if dim && kind != SelectionKind::Cursor && over.fg.is_some() {
+                over = dim_style(over);
+            }
+            style = style.patch(over);
         }
         spans.push(Span::styled(chunk.to_string(), style));
     }
@@ -1873,7 +1880,8 @@ fn preview_cells(
                 .filter(|m| m.to == pos && matches!(m.kind, MarkKind::Pending | MarkKind::Accepted))
             {
                 let style = if mark.current {
-                    new_style.patch(current_style)
+                    // Still the colour of new text, on the match.
+                    current_style.patch(new_style)
                 } else {
                     new_style
                 };
@@ -3601,7 +3609,10 @@ pub(crate) mod tests {
             ae_syntax::Scope::Number,
             ae_syntax::Scope::Constant,
             ae_syntax::Scope::Type,
+            ae_syntax::Scope::Definition,
             ae_syntax::Scope::Punctuation,
+            ae_syntax::Scope::Operator,
+            ae_syntax::Scope::Builtin,
             ae_syntax::Scope::Heading,
             ae_syntax::Scope::Code,
             ae_syntax::Scope::Link,
@@ -4513,6 +4524,61 @@ pub(crate) mod tests {
         insta::assert_snapshot!(render_to_string(&mut app, 60, 5));
     }
 
+    /// docs/fossa.md, "The code": in a match and in marked text a
+    /// token's colour gives way to `fg`, and its weight stays.
+    #[test]
+    fn marked_text_and_a_match_are_drawn_in_fg() {
+        let source = "fn f() {} // why";
+        let path = std::path::PathBuf::from("a.rs");
+        let highlights = ae_syntax::Highlighter::new(Some(&path), true, source)
+            .highlights(source, 0..source.len() as u32);
+        let whole = [SelectionMark {
+            start: 0,
+            end: source.len(),
+            kind: SelectionKind::Primary,
+        }];
+        let line = |theme: &ae_config::Theme, marks: &[SelectionMark], dim: bool| {
+            let text = source.to_string();
+            styled_line(text, 0, 0, &highlights, &[], theme, marks, false, dim)
+        };
+        for name in ae_config::ThemeName::NAMES {
+            let name = ae_config::ThemeName::from_name(name).unwrap();
+            let theme = ae_config::Theme::built_in(name);
+            let marked = line(&theme, &whole, false);
+            for span in &marked.spans {
+                assert_eq!(span.style.fg, Some(rgb(fossa::FG)), "{span:?}");
+                assert_eq!(span.style.bg, Some(rgb(fossa::REGION)), "{span:?}");
+            }
+            assert!(marked.spans[0].style.add_modifier.contains(Modifier::BOLD));
+
+            let matched = PreviewMark {
+                from: 0,
+                to: source.len(),
+                text: String::new(),
+                kind: MarkKind::Highlight,
+                current: true,
+            };
+            let plain = line(&theme, &[], false);
+            let end = source.len();
+            for (c, style, _) in preview_cells(&plain, 0, end, true, &[matched], &theme) {
+                assert_eq!(style.fg, Some(rgb(fossa::FG)), "{c:?}");
+                assert_eq!(style.bg, Some(rgb(fossa::MATCH)), "{c:?}");
+            }
+            // A window that isn't active stays quiet.
+            let quiet = Some(dim_toward_background(rgb(fossa::FG)));
+            let away = line(&theme, &whole, true);
+            assert!(away.spans.iter().all(|span| span.style.fg == quiet));
+        }
+        // console reverses the token's own colour.
+        let console = include_str!("../../../contrib/themes/console.toml");
+        let console = ae_config::Theme::over_default(console).unwrap();
+        let colours = |marks: &[SelectionMark]| -> Vec<Option<Color>> {
+            let line = line(&console, marks, false);
+            line.spans.iter().map(|span| span.style.fg).collect()
+        };
+        assert_eq!(colours(&whole), colours(&[]));
+    }
+
     /// Snapshots only show symbols; this checks the styles §4 asks for:
     /// old text struck through and dim, new text in `ui.replace.new`,
     /// the current match in `ui.replace.current`.
@@ -4538,6 +4604,7 @@ pub(crate) mod tests {
         assert!(old.add_modifier.contains(Modifier::CROSSED_OUT));
         assert!(old.add_modifier.contains(Modifier::DIM));
         let current_new = buffer[(gutter + 2, 0)].style();
+        assert_eq!(current_new.fg, Some(rgb(fossa::LIVE)), "still new text");
         assert_eq!(current_new.bg, Some(rgb(fossa::MATCH)), "current match");
         let other_new = buffer[(gutter + 6, 0)].style();
         assert_ne!(other_new.bg, Some(rgb(fossa::MATCH)));

@@ -10,6 +10,7 @@ editor                                                                │  1   #
  cores da sintaxe         syntax                 = sim                │  6 ▌ notification_seconds = 8  pela tela · agora
                                                                       │  7
 tela                                                                  │
+ tema                     theme                  = fossa              │
  apagar janelas inativas  dim_inactive_windows   = sim                │
  seta na modeline         modeline_arrow         = auto               │
  spinner do agente        spinner                = sim                │
@@ -31,6 +32,5 @@ teclado                                                               │
                                                                       │
                                                                       │
                                                                       │
-                                                                      │
- VISUAL  *config*                                                20:1 │ config.toml                                6:25
+ VISUAL  *config*                                                21:1 │ config.toml                                6:25
  ✓ notification_seconds = 8 → config.toml:6  u desfaz

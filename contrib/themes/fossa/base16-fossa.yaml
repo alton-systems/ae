@@ -1,18 +1,21 @@
 scheme: "fossa"
 author: "fossa, the ishell family's design system"
+# Code as in ae's default theme. base08 is the one slot that isn't: it
+# is a variable's, but an error's and a removed line's too, so it stays
+# the error's red.
 base00: "0a0f14" # bg
 base01: "0f1419" # panel
 base02: "26323c" # line
-base03: "71808b" # dim
-base04: "8a9ba6" # muted
+base03: "71808b" # comments
+base04: "8a9ba6" # muted: punctuation, operators
 base05: "d6e4ea" # fg
 base06: "e6eef2"
-base07: "eef6f9"
+base07: "e6fffa"
 base08: "ef4444" # error
-base09: "d49a4a" # agent
-base0A: "f5c26b" # selected
-base0B: "86efac" # live
-base0C: "2dd4bf" # accent
-base0D: "6ea8ff" # other
-base0E: "a78bfa" # attention
+base09: "ccfbf1" # constants, numbers
+base0A: "a7f3e4" # types
+base0B: "8fcfc5" # strings
+base0C: "8fcfc5" # a string's escapes
+base0D: "e6fffa" # functions
+base0E: "5eead4" # keywords
 base0F: "1e8a9a" # teal-dark

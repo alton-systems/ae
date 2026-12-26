@@ -10,6 +10,7 @@ editor                                                                │  1   #
  cores da sintaxe         syntax                 = sim                │  6   notification_seconds = 5
                                                                       │  7
 tela                                                                  │
+ tema                     theme                  = fossa              │
  apagar janelas inativas  dim_inactive_windows   = sim                │
  seta na modeline         modeline_arrow         = auto               │
  spinner do agente        spinner                = sim                │
@@ -27,7 +28,6 @@ agentes e avisos                                                      │
 teclado                                                               │
  layout do teclado        keyboard_layout        = qwerty-abnt  seu :2│
  idioma                   language               = o do sistema       │
-                                                                      │
                                                                       │
                                                                       │
                                                                       │

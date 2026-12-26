@@ -10,17 +10,18 @@ editor                                                                │  1   n
  cores da sintaxe         syntax                 = sim                │
                                                                       │
 tela                                                                  │
+ tema                     theme                  = fossa              │
  apagar janelas inativas  dim_inactive_windows   = sim                │
  seta na modeline         modeline_arrow         = auto               │
  spinner do agente        spinner                = sim                │
- tela inicial ao abrir    start_screen           = sim                │
- *scr▐ passam no não perturbe · 2                               ▌     │
- larg│ ✓ biji                                                   │     │
- altu│   claude-code                                            │     │
-     │ ──────────────────────────────────────────────────────── │     │
-agent│ enter gravar · space marcar · ↑↓ mover        esc fechar │     │
- guar│ = notification_allow = ["biji"] → config.toml:1          │     │
- avis└──────────────────────────────────────────────────────────┘     │
+ tela▐ passam no não perturbe · 2                               ▌     │
+ *scr│ ✓ biji                                                   │     │
+ larg│   claude-code                                            │     │
+ altu│ ──────────────────────────────────────────────────────── │     │
+     │ enter gravar · space marcar · ↑↓ mover        esc fechar │     │
+agent│ = notification_allow = ["biji"] → config.toml:1          │     │
+ guar└──────────────────────────────────────────────────────────┘     │
+ avisos no desktop        desktop_notifications  = auto               │
  tempo do aviso           notification_seconds   = 5 s                │
  passam no não perturbe   notification_allow     = biji         seu :1│
                                                                       │
@@ -31,5 +32,4 @@ teclado                                                               │
                                                                       │
                                                                       │
                                                                       │
-                                                                      │
- VISUAL  *config*                                                21:1 │ config.toml                                 1:1
+ VISUAL  *config*                                                22:1 │ config.toml                                 1:1

@@ -284,6 +284,7 @@ config-error-expected-string-list = { $key }: expected a list of strings
 config-error-unknown-keyboard-layout = { $key }: unknown keyboard layout { $value } — use "qwerty" or "qwerty-abnt"
 config-error-unknown-wrap-value = { $key }: unknown value { $value } — use "auto", "on" or "off"
 config-error-unknown-language = { $key }: unknown language { $value } — use { $supported }
+config-error-unknown-theme = { $key }: unknown theme { $value } — use "fossa" or "fossa-matrix"
 
 # App's palette & direct command-line dispatch (docs/decisions/
 # 0016-i18n.md §2) — PR 4a.
@@ -1009,6 +1010,7 @@ config-label-indent-with-spaces = spaces for tabs
 config-label-wrap = line wrapping
 config-label-line-numbers = line numbers
 config-label-syntax = syntax colours
+config-label-theme = theme
 config-label-dim-inactive-windows = dim inactive windows
 config-label-modeline-arrow = arrow in the modeline
 config-label-spinner = agent's spinner

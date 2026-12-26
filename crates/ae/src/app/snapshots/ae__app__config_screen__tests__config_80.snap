@@ -10,6 +10,7 @@ editor                                         │  1   # my ae
  cores da sintaxe         = sim                │  6   notification_seconds = 5
                                                │  7
 tela                                           │
+ tema                     = fossa              │
  apagar janelas inativas  = sim                │
  seta na modeline         = auto               │
  spinner do agente        = sim                │
@@ -27,7 +28,6 @@ agentes e avisos                               │
 teclado                                        │
  layout do teclado        = qwerty-abnt  seu :2│
  idioma                   = o do sistema       │
-                                               │
                                                │
                                                │
  VISUAL  *config*                          2:1 │ config.toml                1:1

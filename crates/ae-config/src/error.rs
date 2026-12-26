@@ -368,6 +368,7 @@ pub enum OptionProblem {
     UnknownKeyboardLayout { value: String },
     UnknownWrapValue { value: String },
     UnknownLanguage { value: String },
+    UnknownTheme { value: String },
 }
 
 impl OptionProblem {
@@ -381,6 +382,7 @@ impl OptionProblem {
             OptionProblem::UnknownKeyboardLayout { .. } => "config-error-unknown-keyboard-layout",
             OptionProblem::UnknownWrapValue { .. } => "config-error-unknown-wrap-value",
             OptionProblem::UnknownLanguage { .. } => "config-error-unknown-language",
+            OptionProblem::UnknownTheme { .. } => "config-error-unknown-theme",
         }
     }
 
@@ -397,7 +399,9 @@ impl OptionProblem {
             OptionProblem::UnknownKeyboardLayout { value } => {
                 vec![("value", value.clone().into())]
             }
-            OptionProblem::UnknownWrapValue { value } => vec![("value", value.clone().into())],
+            OptionProblem::UnknownWrapValue { value } | OptionProblem::UnknownTheme { value } => {
+                vec![("value", value.clone().into())]
+            }
             OptionProblem::UnknownLanguage { value } => vec![
                 ("value", value.clone().into()),
                 ("supported", supported_languages_list().into()),
@@ -423,6 +427,10 @@ impl fmt::Display for OptionProblem {
             OptionProblem::UnknownWrapValue { value } => write!(
                 f,
                 "unknown value {value:?} — use \"auto\", \"on\" or \"off\""
+            ),
+            OptionProblem::UnknownTheme { value } => write!(
+                f,
+                "unknown theme {value:?} — use \"fossa\" or \"fossa-matrix\""
             ),
             OptionProblem::UnknownLanguage { value } => {
                 write!(
@@ -768,6 +776,9 @@ mod tests {
             OptionProblem::UnknownLanguage {
                 value: "x".to_string(),
             },
+            OptionProblem::UnknownTheme {
+                value: "x".to_string(),
+            },
         ];
         fn exhaustive(problem: &OptionProblem) {
             match problem {
@@ -778,7 +789,8 @@ mod tests {
                 | OptionProblem::ExpectedStringList
                 | OptionProblem::UnknownKeyboardLayout { .. }
                 | OptionProblem::UnknownWrapValue { .. }
-                | OptionProblem::UnknownLanguage { .. } => {}
+                | OptionProblem::UnknownLanguage { .. }
+                | OptionProblem::UnknownTheme { .. } => {}
             }
         }
 
