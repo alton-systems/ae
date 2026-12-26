@@ -359,7 +359,8 @@ SPC = "help-command"
 # checkpoints and the review. These stay system commands, named here
 # in a modal prefix. "-" is the line: who wrote each one; "h" is the
 # hunk, as in the review it opens. The checkpoint list, the checkpoint
-# to review from and the message history are lists, so "*". "z"
+# to review from and the message history are lists, so "*". "a" is the
+# agent that waits for you: it goes to its terminal. "z"
 # is destructive: the hint and the palette show it apart, and it still
 # asks for the confirmation word.
 [prefixes.time]
@@ -368,6 +369,7 @@ n = "checkpoint-new"
 r = "checkpoint-restore"
 "-" = "checkpoint-blame"
 h = "review-open"
+a = "go-to-agent"
 z = { action = "history-delete", destructive = true }
 
 # "*" in [visual] (SPEC.md §5.15): the second key is the radical of what

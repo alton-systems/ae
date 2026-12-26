@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use ae_config::{Theme, ThemeName};
-use ae_history::{AgentEvent, AgentEventKind, Author, JournalEntry, Prompt, clock};
+use ae_history::{AgentEvent, AgentEventKind, AgentTerminal, Author, JournalEntry, Prompt, clock};
 use ae_keys::ModalState;
 use ae_text::Cursors;
 use ae_translations::tr;
@@ -42,6 +42,7 @@ pub const MESSAGE_KIND_TRUE: &str = "message-kind-true";
 pub const COUNT_IS_FRESH: &str = "count-is-fresh";
 pub const AGENT_STATE_TRUE: &str = "agent-state-true";
 pub const WAITING_NOTICE_TRUE: &str = "waiting-notice-true";
+pub const GOES_TO_WHO_WAITS: &str = "goes-to-who-waits";
 pub const REQUESTS_KEPT: &str = "requests-kept";
 pub const LIST_KEEPS_ITS_BOX: &str = "list-keeps-its-box";
 pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
@@ -86,6 +87,7 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     spinner_stands_still(&desk.app)?;
     agent_state_true(&desk.app)?;
     waiting_notice_true(&desk.app)?;
+    goes_to_who_waits(desk)?;
     message_kind_true(&desk.app)?;
     notice_said_once(desk)?;
     count_is_fresh(&mut desk.app)?;
@@ -482,12 +484,12 @@ fn notice_said_once(desk: &Desk) -> Result<(), Broken> {
     let catalog = app.catalog();
     let key = app.command_key_label("review-open");
     let review = format!("{key} {}", catalog.get("echo-review"));
-    let there = catalog.get("agent-answer-there");
+    let goes = app.command_key_label("go-to-agent");
     let waits = [AGENT, "fuzz"].map(|agent| {
         let waits = tr!(catalog, "echo-agent-waits", "agent" => agent);
         (agent, waits)
     });
-    let twice = said_twice(&desk.rows(), &waits, &there, (&key, &review));
+    let twice = said_twice(&desk.rows(), &waits, &goes, (&key, &review));
     ensure!(
         NOTICE_SAID_ONCE,
         twice.is_none(),
@@ -498,30 +500,83 @@ fn notice_said_once(desk: &Desk) -> Result<(), Broken> {
 }
 
 /// What the last of `rows` says that a box above it does too, read as it
-/// was drawn: of each agent that it `waits`, in a box that says to answer
-/// `there`; and the `review`'s key, in the corner of one.
+/// was drawn: of each agent that it `waits`, in a box of its own with the
+/// key that `goes` there; and the `review`'s key, in the corner of one.
 pub fn said_twice(
     rows: &[String],
     waits: &[(&str, String)],
-    there: &str,
+    goes: &str,
     review: (&str, &str),
 ) -> Option<String> {
     let (line, above) = rows.split_last()?;
     let line = line.trim();
-    // From its title on, to the bottom of the box.
-    let box_with = |title: &str, text: &str| {
-        above.iter().enumerate().any(|(y, row)| {
-            let inside = || above[y..].iter().take_while(|row| !row.ends_with('┘'));
-            row.contains(title) && row.ends_with('┐') && inside().any(|row| row.contains(text))
-        })
+    // The words in it get fewer beside the time; its title is whole.
+    let box_with = |title: &str, key: &str| {
+        let corner = format!("─ {key} ─┐");
+        above
+            .iter()
+            .any(|row| row.contains(title) && row.ends_with(&corner))
     };
     for (agent, says) in waits {
-        if line.starts_with(says.as_str()) && box_with(&format!("┌─ ◆ {agent} ─"), there) {
+        if line.starts_with(says.as_str()) && box_with(&format!("┌─ ◆ {agent} ─"), goes) {
             return Some(says.clone());
         }
     }
     let (key, says) = review;
-    (line == says && box_with(&format!("─ {key} ─┐"), "")).then(|| says.to_string())
+    (line == says && box_with("", key)).then(|| says.to_string())
+}
+
+/// Each session is in a terminal of its own.
+pub fn terminal_of(session: &str) -> AgentTerminal {
+    let number = SESSIONS.iter().position(|known| *known == session);
+    let number = 101 + number.unwrap_or(SESSIONS.len()) as u64;
+    AgentTerminal {
+        kitty_listen_on: (number == 101).then(|| "unix:/fuzz".to_string()),
+        kitty_window_id: Some(number),
+        window_id: Some(number),
+        ..AgentTerminal::default()
+    }
+}
+
+/// The sessions `@ a` may go to: those whose last word is that they wait
+/// for you, or any with a row in `*messages*` while you are in it.
+pub fn who_waits(app: &App) -> Vec<String> {
+    let active = &app.buffers[app.active_buffer_index()];
+    if active.special.as_deref() == Some(MESSAGES) {
+        return SESSIONS.map(str::to_string).to_vec();
+    }
+    let mut last: BTreeMap<&str, AgentEventKind> = BTreeMap::new();
+    for event in app.agent_events() {
+        if event.event != AgentEventKind::PermissionRequest {
+            last.insert(&event.session, event.event);
+        }
+    }
+    last.retain(|_, event| *event == AgentEventKind::Notification);
+    last.into_keys().map(str::to_string).collect()
+}
+
+/// Every program ae ran got the terminal of a session that waited for you,
+/// and ae is on its way nowhere.
+fn goes_to_who_waits(desk: &Desk) -> Result<(), Broken> {
+    ensure!(
+        GOES_TO_WHO_WAITS,
+        !desk.app.is_going_to_agent(),
+        "it is still on its way"
+    );
+    for ran in desk.programs.ran() {
+        let is_of = |session: &&str| {
+            let id = terminal_of(session).window_id.unwrap_or_default();
+            ran.contains(&id.to_string())
+        };
+        let session = SESSIONS.iter().copied().find(is_of);
+        ensure!(
+            GOES_TO_WHO_WAITS,
+            session.is_some_and(|session| desk.may_go_to.iter().any(|may| may == session)),
+            "{ran:?} ran, and who waited was {:?}",
+            desk.may_go_to
+        );
+    }
+    Ok(())
 }
 
 /// Only what was done offers to be undone, and a message fits in its

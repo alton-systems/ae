@@ -11,6 +11,6 @@ expression: rendered
  VISUAL  [no name] +                                                       1:10 
  @  time (checkpoints and history)                                   esc cancel 
  - authorship (file history)          = diff between checkpoints                
- h review the most recent AI session  n new checkpoint                          
- r restore checkpoint                                                           
+ a go to the agent's terminal         h review the most recent AI session       
+ n new checkpoint                     r restore checkpoint                      
  z delete project history

@@ -85,7 +85,7 @@ commands = [
     "review-accept-rest", "review-reject-rest",
     "hunk", "review-next-hunk", "review-prev-hunk",
     "file", "review-next-file", "review-prev-file",
-    "goto-hunk",
+    "goto-hunk", "go-to-agent",
 ]
 
 [[group]]

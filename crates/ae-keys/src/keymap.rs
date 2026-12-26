@@ -1419,6 +1419,7 @@ fn parse_system_action(name: &str) -> Result<SystemAction, KeymapError> {
         "list-windows" => SystemAction::ListWindows,
         "dismiss-notifications" => SystemAction::DismissNotifications,
         "do-not-disturb" => SystemAction::DoNotDisturb,
+        "go-to-agent" => SystemAction::GoToAgent,
         _ => return Err(KeymapError::UnknownAction(name.to_string())),
     })
 }
@@ -2052,6 +2053,7 @@ z = "move-right"
             ('r', SystemAction::CheckpointRestore),
             ('-', SystemAction::CheckpointBlame),
             ('h', SystemAction::ReviewOpen),
+            ('a', SystemAction::GoToAgent),
             ('z', SystemAction::HistoryDelete),
         ] {
             assert_eq!(

@@ -2,7 +2,7 @@
 source: crates/ae/src/ui.rs
 expression: "render_to_string(&mut app, 70, 6)"
 ---
- explain a command · 1 of 132                                         
+ explain a command · 1 of 133                                         
  › history-delete                                                     
  ! delete project history                     history and review  @ z 
                                                                       
