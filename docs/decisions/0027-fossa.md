@@ -235,3 +235,19 @@ when they leave is still ADR 0026 §3. What was decided to build them:
   `notification_seconds`, or 0, never, for an alarm.
 - **In the dunst file a click goes to ae.** dunst's own default for the
   left button only closes the notification, so the file sets it.
+
+## Amendment (2026-12-25): the lists' proportions
+
+Stage 4 in real use: an almost empty list looked broken. What changed is in
+docs/fossa.md, "The lists". What was decided:
+
+- **The lines across don't join the sides.** `├` and `┤` were in `accent` and
+  the line in `line`, so they looked like loose ends. The lines now stop a
+  column before the sides.
+- **The box opens at the height of what it has, and keeps it while you
+  type.** The checkpoints' too, which always took the most: their preview
+  is part of what they have, and one you move to may need more, so there
+  the box grows, but never by typing.
+- **No row is kept for a `=` line that isn't there.** The keys take its
+  place; the row goes to the list, so the box doesn't change.
+- The title bar stays as it was.
