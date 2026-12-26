@@ -221,18 +221,20 @@ desta etapa.
   Claude Code would add it to your prompt.
 - **`PostToolUseFailure`**: a tool failed, a command that exits with an
   error for example. Claude Code sends this one instead of `PostToolUse`.
-- **`Stop`**: the turn ended. If it edited files, ae notifies: "4 files
-  changed, 6 hunks · @ h", with the hunks of those files still to
-  review.
-- **`StopFailure`**: the turn ended on an API error: "claude-code
-  stopped: rate limit", which stays until the same session does
-  something else. Its edits count in the next turn's notification.
+- **`Stop`**: the turn ended. If it edited files, ae notifies, under the
+  agent's name: "finished · ● 6 hunks", with the hunks of those files
+  still to review, or "finished · 4 files changed" with none.
+- **`StopFailure`**: the turn ended on an API error: "stopped: rate
+  limit", which stays until the same session does something else. Its edits count in the next turn's notification.
 - **`Interrupt`** (Claude Code 2.1.335 and later): the turn was stopped.
   If you did it, ae says nothing; if another session or a hook did,
-  "claude-code was stopped by a hook".
+  "was stopped by a hook".
 - **`Notification`**, only of the types that wait for an answer (the
-  matcher above): "claude-code is waiting for you", until the same
-  session goes on.
+  matcher above): "asks for permission" or "is waiting for you", and that
+  you answer in its own terminal, until the same session goes on. After a
+  minute it says for how long. If the hook has a `tool_name`, "asks for
+  permission to run Bash"; Claude Code 2.1.358 doesn't send one here (see
+  the table below), so ae doesn't say which.
 - **`SessionEnd`**: the session ended. Until then, pruning never takes
   the session's checkpoint; a session that died without it counts as
   open for 24 hours more.
@@ -259,7 +261,8 @@ Each of these events is a line in `agent_events.jsonl`, in the
 project's history folder: when, which agent, which session, which event,
 for an error its kind (`rate_limit`), for an interruption who made
 it (`user`, `session` or `system`), and for a notification which one it
-was (`permission_prompt`). **Nothing that was said is
+was (`permission_prompt`) and the tool's name, if the hook has it.
+**Nothing that was said is
 in it**: no message, no error details, no text of the agent's. ae reads
 the file every 3 seconds, and tells only what came after it opened.
 `SessionStart` drops what is older than a day.
