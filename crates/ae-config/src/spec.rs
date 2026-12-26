@@ -15,6 +15,7 @@
 
 use crate::config::AutoSwitch;
 use crate::error::OptionProblem;
+use crate::theme::ThemeName;
 use crate::value::OptionValue;
 use toml_edit::Item;
 
@@ -179,6 +180,18 @@ pub(crate) fn options() -> Vec<OptionSpec> {
             project_allowed: false,
             group: OptionGroup::Editor,
             kind: OptionKind::Switch,
+        },
+        // The built-in theme `theme.toml` goes over (docs/fossa.md, "The
+        // code") — about whoever is looking at the screen, not the
+        // project.
+        OptionSpec {
+            name: "theme",
+            default: OptionValue::Str("fossa".to_string()),
+            project_allowed: false,
+            group: OptionGroup::Screen,
+            kind: choice(ThemeName::NAMES.to_vec(), |value| {
+                OptionProblem::UnknownTheme { value }
+            }),
         },
         // Dim inactive windows' text/syntax/gutter so the active one
         // is obvious with several on screen (docs/decisions/0015-
@@ -348,6 +361,9 @@ mod tests {
     fn every_name_a_choice_offers_is_one_the_config_knows() {
         for name in ae_keys::Layout::names() {
             assert!(ae_keys::Layout::from_name(name).is_some());
+        }
+        for name in ThemeName::NAMES {
+            assert!(ThemeName::from_name(name).is_some());
         }
         for name in AutoSwitch::NAMES {
             assert!(AutoSwitch::from_name(name).is_some());

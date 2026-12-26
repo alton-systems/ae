@@ -147,10 +147,11 @@ pub fn load(
         }
     });
 
+    let mut config = Config::from_values(&values);
     let theme_file = user_theme_path
         .clone()
         .unwrap_or_else(|| Path::new("theme.toml").to_path_buf());
-    let theme = match theme::load_theme(&theme_file, user_theme_source.as_deref()) {
+    let theme = match theme::load_theme(&theme_file, config.theme, user_theme_source.as_deref()) {
         Ok((theme, theme_warnings)) => {
             warnings.extend(theme_warnings);
             Some(theme)
@@ -165,7 +166,6 @@ pub fn load(
         return Err(fatal_errors);
     }
 
-    let mut config = Config::from_values(&values);
     config.window_rules = window_rules.rules;
 
     Ok(Loaded {

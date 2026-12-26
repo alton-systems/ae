@@ -267,6 +267,7 @@ config-error-expected-string-list = { $key }: esperava uma lista de textos
 config-error-unknown-keyboard-layout = { $key }: layout de teclado desconhecido { $value } — use "qwerty" ou "qwerty-abnt"
 config-error-unknown-wrap-value = { $key }: valor desconhecido { $value } — use "auto", "on" ou "off"
 config-error-unknown-language = { $key }: idioma desconhecido { $value } — use { $supported }
+config-error-unknown-theme = { $key }: tema desconhecido { $value } — use "fossa" ou "fossa-matrix"
 
 # Mesmas chaves do bloco de en.ftl — paleta & linha de comando
 # direta (PR 4a).
@@ -979,6 +980,7 @@ config-label-indent-with-spaces = espaços no lugar do tab
 config-label-wrap = quebra de linha
 config-label-line-numbers = números de linha
 config-label-syntax = cores da sintaxe
+config-label-theme = tema
 config-label-dim-inactive-windows = apagar janelas inativas
 config-label-modeline-arrow = seta na modeline
 config-label-spinner = spinner do agente

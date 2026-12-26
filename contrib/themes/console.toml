@@ -23,14 +23,26 @@ fg = "#C9BFAE"
 
 [number]
 fg = "#B7C0CA"
+bold = false
 
 [constant]
 fg = "#B7C0CA"
+bold = false
 
 [type]
 fg = "#D6D9DD"
 
+[definition]
+fg = "#C9CDD2"
+bold = false
+
 [punctuation]
+fg = "#C9CDD2"
+
+[operator]
+fg = "#C9CDD2"
+
+[builtin]
 fg = "#C9CDD2"
 
 [heading]
@@ -47,14 +59,17 @@ fg = "#A3C9A0"
 bold = true
 
 ["ui.replace.current"]
+fg = "none"
 bg = "none"
 reverse = true
 
 ["ui.selection"]
+fg = "none"
 bg = "none"
 reverse = true
 
 ["ui.selection.secondary"]
+fg = "none"
 bg = "#51565C"
 
 ["ui.cursor.secondary"]

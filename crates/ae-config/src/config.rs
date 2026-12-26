@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use ae_keys::Layout;
 
 use crate::spec;
+use crate::theme::ThemeName;
 use crate::value::OptionValue;
 use crate::window_rules::WindowRule;
 
@@ -61,6 +62,8 @@ pub struct Config {
     /// embutido aqui mesmo, `language` precisa chegar a quem lê
     /// variável de ambiente pra decidir.
     pub language: Option<String>,
+    /// The built-in theme, which `theme.toml` goes over.
+    pub theme: ThemeName,
     /// Inactive windows render their text, syntax colors and gutter
     /// dimmed (docs/decisions/0015-windows.md, active-window-style
     /// amendment) — `ae` reads this in `ui::draw`. The
@@ -164,6 +167,10 @@ impl Config {
             syntax,
             wrap,
             language,
+            theme: get("theme")
+                .as_str()
+                .and_then(ThemeName::from_name)
+                .unwrap_or_default(),
             dim_inactive_windows,
             start_screen,
             scratch_at_start,

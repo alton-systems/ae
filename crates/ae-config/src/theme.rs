@@ -57,7 +57,10 @@ const SCOPE_KEYS: &[&str] = &[
     "number",
     "constant",
     "type",
+    "definition",
     "punctuation",
+    "operator",
+    "builtin",
     "heading",
     "code",
     "link",
@@ -132,8 +135,9 @@ pub const STATE_SCOPES: &[&str] = &[
 ];
 
 /// The built-in theme, "fossa": the palette of docs/fossa.md. Each
-/// `ui.*` scope has its role's colour, and syntax only blue-greys. A
-/// user's `theme.toml` overrides the fields it wants, scope by scope.
+/// `ui.*` scope has its role's colour, and code the logo's aqua scale
+/// for its structure and blue-greys for the rest. A user's
+/// `theme.toml` overrides the fields it wants, scope by scope.
 /// The theme before it is contrib/themes/console.toml.
 pub const DEFAULT_THEME_TOML: &str = r##"
 [text]
@@ -144,29 +148,44 @@ fg = "#71808B"
 italic = true
 
 [keyword]
-fg = "#EEF6F9"
+fg = "#5EEAD4"
 bold = true
 
-[string]
-fg = "#A9BCC6"
-
-[number]
-fg = "#B5C3CA"
+[definition]
+fg = "#E6FFFA"
+bold = true
 
 [constant]
-fg = "#B5C3CA"
+fg = "#CCFBF1"
+bold = true
+
+[number]
+fg = "#CCFBF1"
+bold = true
 
 [type]
-fg = "#C4D2D9"
+fg = "#A7F3E4"
 
+[string]
+fg = "#8FCFC5"
+
+# muted
 [punctuation]
+fg = "#8A9BA6"
+
+# muted
+[operator]
+fg = "#8A9BA6"
+
+# muted
+[builtin]
 fg = "#8A9BA6"
 
 [heading]
 bold = true
 
 [code]
-fg = "#A9BCC6"
+fg = "#8FCFC5"
 
 [link]
 underline = true
@@ -176,17 +195,20 @@ underline = true
 fg = "#86EFAC"
 bold = true
 
-# match
+# fg on match: comments and punctuation aren't readable on it
 ["ui.replace.current"]
+fg = "#D6E4EA"
 bg = "#134E4A"
 
-# region
+# fg on region, as on match
 ["ui.selection"]
+fg = "#D6E4EA"
 bg = "#23384A"
 
-# region, darker, so the primary stands out. Not underline: that means a
+# fg on region, darker, so the primary stands out. Not underline: that means a
 # link, and diagnostics later.
 ["ui.selection.secondary"]
+fg = "#D6E4EA"
 bg = "#192A38"
 
 # bg on accent: a cursor that isn't the terminal's own
@@ -351,6 +373,66 @@ fg = "#6EA8FF"
 fg = "#8A9BA6"
 "##;
 
+/// "fossa-matrix", laid over [`DEFAULT_THEME_TOML`]: the code all in
+/// aqua, and the interface the same but for the line numbers. Its
+/// background, `#060B0D`, is the terminal's to set.
+const MATRIX_THEME_TOML: &str = r##"
+[text]
+fg = "#B6E8E0"
+
+[comment]
+fg = "#3F8F86"
+
+[string]
+fg = "#99F6E4"
+
+[code]
+fg = "#99F6E4"
+
+[punctuation]
+fg = "#4FB3A6"
+
+[operator]
+fg = "#4FB3A6"
+
+[builtin]
+fg = "#4FB3A6"
+
+["ui.margin"]
+fg = "#3F8F86"
+"##;
+
+/// A theme that comes with ae: the option `theme`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThemeName {
+    #[default]
+    Fossa,
+    FossaMatrix,
+}
+
+impl ThemeName {
+    pub const NAMES: [&str; 2] = ["fossa", "fossa-matrix"];
+
+    pub fn from_name(name: &str) -> Option<ThemeName> {
+        match name {
+            "fossa" => Some(ThemeName::Fossa),
+            "fossa-matrix" => Some(ThemeName::FossaMatrix),
+            _ => None,
+        }
+    }
+
+    fn styles(self) -> HashMap<String, Style> {
+        let file = Path::new("theme.toml");
+        let mut styles = parse_theme_toml(file, DEFAULT_THEME_TOML, &HashMap::new())
+            .expect("the built-in theme is valid");
+        if self == ThemeName::FossaMatrix {
+            let matrix = parse_theme_toml(file, MATRIX_THEME_TOML, &styles);
+            styles.extend(matrix.expect("the built-in theme is valid"));
+        }
+        styles
+    }
+}
+
 /// O estilo de um escopo — qualquer campo ausente de um
 /// `theme.toml` do usuário herda o que o padrão embutido já tinha
 /// pra aquele escopo (merge por campo, não por escopo inteiro).
@@ -386,28 +468,33 @@ impl Theme {
     /// The default theme with `source`, a `theme.toml`, laid over it;
     /// warnings are dropped. For a theme that isn't read from disk.
     pub fn over_default(source: &str) -> Result<Theme, ConfigError> {
-        load_theme(Path::new("theme.toml"), Some(source)).map(|(theme, _)| theme)
+        load_theme(Path::new("theme.toml"), ThemeName::Fossa, Some(source)).map(|(theme, _)| theme)
+    }
+
+    /// The theme `name` as it comes, with no `theme.toml` over it.
+    pub fn built_in(name: ThemeName) -> Theme {
+        Theme {
+            styles: name.styles(),
+        }
     }
 }
 
 impl Default for Theme {
     fn default() -> Self {
-        load_theme(Path::new("theme.toml"), None)
-            .expect("DEFAULT_THEME_TOML embutido deveria ser válido")
-            .0
+        Theme::built_in(ThemeName::Fossa)
     }
 }
 
-/// Carrega o tema: [`DEFAULT_THEME_TOML`] com `user_source` (se
+/// Carrega o tema: o embutido `name` com `user_source` (se
 /// houver) aplicado por cima, campo a campo. `file` é só pra apontar
 /// erros/avisos — nunca lido aqui (quem chama já leu, como em
 /// `crate::loader`).
 pub(crate) fn load_theme(
     file: &Path,
+    name: ThemeName,
     user_source: Option<&str>,
 ) -> Result<(Theme, Vec<ConfigError>), ConfigError> {
-    let mut styles = parse_theme_toml(file, DEFAULT_THEME_TOML, &HashMap::new())
-        .expect("DEFAULT_THEME_TOML embutido deveria ser válido");
+    let mut styles = name.styles();
 
     if let Some(user_source) = user_source {
         // `&styles` (o padrão) é a base de cada escopo: um campo que
@@ -595,6 +682,7 @@ mod tests {
     fn a_user_theme_can_set_a_background() {
         let (theme, warnings) = load_theme(
             Path::new("theme.toml"),
+            ThemeName::Fossa,
             Some("[\"ui.selection.secondary\"]\nbg = \"#333333\"\n"),
         )
         .unwrap();
@@ -609,28 +697,160 @@ mod tests {
         Path::new("theme.toml")
     }
 
+    const BUILT_IN: [ThemeName; 2] = [ThemeName::Fossa, ThemeName::FossaMatrix];
+    /// What the terminal has under fossa-matrix.
+    const MATRIX_BG: Rgb = (0x06, 0x0B, 0x0D);
+
+    fn code_scopes() -> impl Iterator<Item = &'static str> {
+        let scopes = SCOPE_KEYS.iter().copied();
+        scopes.filter(|key| !key.starts_with("ui."))
+    }
+
     #[test]
-    fn the_default_syntax_uses_no_reserved_colour() {
-        let (theme, warnings) = load_theme(file(), None).expect("the default loads");
-        assert!(warnings.is_empty());
-        for key in SCOPE_KEYS.iter().filter(|key| !STATE_SCOPES.contains(key)) {
-            let style = theme.style(key);
-            for colour in [style.fg, style.bg].into_iter().flatten() {
-                assert!(!RESERVED_STATE_COLORS.contains(&colour), "{key}");
+    fn every_name_of_a_theme_is_a_theme() {
+        assert_eq!(
+            ThemeName::NAMES.map(ThemeName::from_name),
+            BUILT_IN.map(Some)
+        );
+    }
+
+    #[test]
+    fn no_built_in_theme_uses_a_reserved_colour_for_anything_else() {
+        for name in BUILT_IN {
+            let (_, warnings) = load_theme(file(), name, None).expect("it loads");
+            assert!(warnings.is_empty(), "{name:?}: {warnings:?}");
+        }
+    }
+
+    /// The accent is the cursor's, the focus's and yours, and the other
+    /// roles say something too: of them all, code has only the greys.
+    #[test]
+    fn code_never_has_a_roles_colour() {
+        let roles = [
+            fossa::ACCENT,
+            fossa::TEAL_DARK,
+            fossa::SELECTED,
+            fossa::AGENT,
+            fossa::OTHER,
+            fossa::LIVE,
+            fossa::ERROR,
+            fossa::ATTENTION,
+        ];
+        for name in BUILT_IN {
+            let theme = Theme::built_in(name);
+            for key in code_scopes() {
+                let style = theme.style(key);
+                assert_eq!(style.bg, None, "{name:?}, {key}");
+                assert!(
+                    !style.fg.is_some_and(|fg| roles.contains(&fg)),
+                    "{name:?}, {key}"
+                );
             }
         }
     }
 
-    /// Nor any other role's colour that would say something: only the
-    /// greys, which are text.
+    /// In a search match and in marked text the background's own `fg`
+    /// goes over the token's (`styled_line`, in `ae`).
     #[test]
-    fn the_default_syntax_is_only_blue_grey() {
+    fn every_token_is_readable_on_every_background_it_is_drawn_on() {
+        for name in BUILT_IN {
+            let theme = Theme::built_in(name);
+            let text = theme.style("text").fg.expect("the text has a colour");
+            for key in code_scopes().chain(["ui.margin", "ui.margin.current"]) {
+                let token = theme.style(key).fg.unwrap_or(text);
+                for (under, background) in [("bg", fossa::BG), ("matrix's bg", MATRIX_BG)] {
+                    let ratio = fossa::contrast(token, background);
+                    assert!(ratio >= 4.5, "{name:?}, {key} on {under}: {ratio:.2}");
+                }
+                for over in [
+                    "ui.replace.current",
+                    "ui.selection",
+                    "ui.selection.secondary",
+                ] {
+                    let over_style = theme.style(over);
+                    let background = over_style.bg.expect("it is a background");
+                    let drawn = over_style.fg.unwrap_or(token);
+                    let ratio = fossa::contrast(drawn, background);
+                    assert!(ratio >= 4.5, "{name:?}, {key} in {over}: {ratio:.2}");
+                }
+            }
+        }
+        // Why they have a `fg` of their own.
+        for quiet in [fossa::DIM, fossa::MUTED] {
+            assert!(fossa::contrast(quiet, fossa::MATCH) < 4.5);
+            assert!(fossa::contrast(quiet, fossa::REGION) < 4.5);
+        }
+    }
+
+    #[test]
+    fn matrix_is_fossa_but_for_the_code_and_the_line_numbers() {
+        let fossa = Theme::default();
+        let matrix = Theme::built_in(ThemeName::FossaMatrix);
+        for key in SCOPE_KEYS.iter().filter(|key| key.starts_with("ui.")) {
+            let same = fossa.style(key) == matrix.style(key);
+            assert_eq!(same, *key != "ui.margin", "{key}");
+        }
+        // Only the colour changes, never the weight.
+        for key in code_scopes() {
+            let fg = matrix.style(key).fg;
+            assert_eq!(
+                Style {
+                    fg,
+                    ..fossa.style(key)
+                },
+                matrix.style(key),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_users_theme_goes_over_the_one_chosen() {
+        let source = "[string]\nfg = \"#112233\"\n";
+        let (theme, _) = load_theme(file(), ThemeName::FossaMatrix, Some(source)).unwrap();
+        assert_eq!(theme.style("string").fg, Some((0x11, 0x22, 0x33)));
+        assert_eq!(theme.style("text").fg, Some((0xB6, 0xE8, 0xE0)));
+    }
+
+    /// The scheme's slots for code are the default theme's colours.
+    #[test]
+    fn the_exports_follow_the_default_theme() {
         let theme = Theme::default();
-        for key in SCOPE_KEYS.iter().filter(|key| !key.starts_with("ui.")) {
-            let style = theme.style(key);
-            assert_eq!(style.bg, None, "{key}");
-            let Some((r, g, b)) = style.fg else { continue };
-            assert!(r <= g && g <= b && b - r <= 0x20, "{key}: {r} {g} {b}");
+        let hex = |(r, g, b): Rgb| format!("{r:02x}{g:02x}{b:02x}");
+        let code = |key: &str| hex(theme.style(key).fg.expect("it has a colour"));
+        let base16 = include_str!("../../../contrib/themes/fossa/base16-fossa.yaml");
+        for (slot, colour) in [
+            ("base00", hex(fossa::BG)),
+            ("base02", hex(fossa::LINE)),
+            ("base03", code("comment")),
+            ("base04", code("punctuation")),
+            ("base05", code("text")),
+            ("base09", code("constant")),
+            ("base0A", code("type")),
+            ("base0B", code("string")),
+            ("base0C", code("string")),
+            ("base0D", code("definition")),
+            ("base0E", code("keyword")),
+        ] {
+            assert!(base16.contains(&format!("{slot}: \"{colour}\"")), "{slot}");
+        }
+        let kitty = include_str!("../../../contrib/themes/fossa/kitty.conf");
+        let setting = |name: &str| {
+            let mut lines = kitty.lines().filter_map(|line| line.split_once(' '));
+            let value = lines
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.trim());
+            value.unwrap_or_else(|| panic!("no {name}")).to_string()
+        };
+        for (name, colour) in [
+            ("background", hex(fossa::BG)),
+            ("foreground", code("text")),
+            ("selection_background", hex(fossa::REGION)),
+            ("selection_foreground", hex(fossa::FG)),
+            ("color8", code("comment")),
+            ("color15", code("definition")),
+        ] {
+            assert_eq!(setting(name), format!("#{colour}"), "{name}");
         }
     }
 
@@ -683,7 +903,7 @@ mod tests {
         assert_eq!(theme.style("text"), text);
         let keyword = Style {
             bold: true,
-            ..fg(0xEE, 0xF6, 0xF9)
+            ..fg(0x5E, 0xEA, 0xD4)
         };
         assert_eq!(theme.style("keyword"), keyword);
         let comment = Style {
@@ -706,23 +926,25 @@ mod tests {
     #[test]
     fn console_leaves_nothing_of_fossa() {
         let source = include_str!("../../../contrib/themes/console.toml");
-        let (theme, warnings) = load_theme(file(), Some(source)).unwrap();
-        assert!(warnings.is_empty(), "{warnings:?}");
-        let alone = parse_theme_toml(file(), source, &HashMap::new()).unwrap();
-        for key in SCOPE_KEYS {
-            assert_eq!(Some(&theme.style(key)), alone.get(*key), "{key}");
+        for name in BUILT_IN {
+            let (theme, warnings) = load_theme(file(), name, Some(source)).unwrap();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            let alone = parse_theme_toml(file(), source, &HashMap::new()).unwrap();
+            for key in SCOPE_KEYS {
+                assert_eq!(Some(&theme.style(key)), alone.get(*key), "{name:?}, {key}");
+            }
         }
     }
 
     #[test]
     fn a_renamed_scope_still_works_and_the_new_name_wins() {
         let old = "[\"ui.state.alarm\"]\nfg = \"#112233\"\nbold = true\n";
-        let (theme, warnings) = load_theme(file(), Some(old)).unwrap();
+        let (theme, warnings) = load_theme(file(), ThemeName::Fossa, Some(old)).unwrap();
         assert!(warnings.is_empty());
         assert_eq!(theme.style("ui.state.error").fg, Some((0x11, 0x22, 0x33)));
 
         let both = format!("{old}[\"ui.state.error\"]\nfg = \"#445566\"\n");
-        let (theme, _) = load_theme(file(), Some(&both)).unwrap();
+        let (theme, _) = load_theme(file(), ThemeName::Fossa, Some(&both)).unwrap();
         let error = theme.style("ui.state.error");
         assert_eq!(error.fg, Some((0x44, 0x55, 0x66)));
         assert!(error.bold);
@@ -731,15 +953,19 @@ mod tests {
     #[test]
     fn none_is_the_terminals_own_colour() {
         let source = "[\"ui.list\"]\nbg = \"none\"\n";
-        let (theme, _) = load_theme(file(), Some(source)).unwrap();
+        let (theme, _) = load_theme(file(), ThemeName::Fossa, Some(source)).unwrap();
         assert_eq!(theme.style("ui.list").bg, None);
         assert_eq!(theme.style("ui.list").fg, Some(fossa::FG));
     }
 
     #[test]
     fn usuario_sobrescreve_so_o_campo_que_declarar() {
-        let (theme, warnings) =
-            load_theme(file(), Some("[comment]\nfg = \"#112233\"\n")).expect("deveria carregar");
+        let (theme, warnings) = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[comment]\nfg = \"#112233\"\n"),
+        )
+        .expect("deveria carregar");
         assert!(warnings.is_empty());
         let comment = theme.style("comment");
         assert_eq!(comment.fg, Some((0x11, 0x22, 0x33)));
@@ -749,8 +975,12 @@ mod tests {
 
     #[test]
     fn usuario_pode_usar_cor_reservada_mas_gera_aviso() {
-        let (theme, warnings) =
-            load_theme(file(), Some("[comment]\nfg = \"#6EA8FF\"\n")).expect("deveria carregar");
+        let (theme, warnings) = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[comment]\nfg = \"#6EA8FF\"\n"),
+        )
+        .expect("deveria carregar");
         assert_eq!(theme.style("comment").fg, Some((0x6E, 0xA8, 0xFF)));
         assert_eq!(warnings.len(), 1);
         assert!(matches!(
@@ -767,6 +997,7 @@ mod tests {
 
         let (theme, warnings) = load_theme(
             file(),
+            ThemeName::Fossa,
             Some("[\"ui.replace.current\"]\nreverse = true\nunderline = true\n"),
         )
         .expect("quoted ui scope should load");
@@ -780,16 +1011,30 @@ mod tests {
     fn a_state_scope_takes_a_reserved_colour_without_warning() {
         let theme = Theme::default();
         assert_eq!(theme.style("ui.state.ai").fg, Some(fossa::AGENT));
-        let (_, warnings) =
-            load_theme(file(), Some("[\"ui.state.error\"]\nfg = \"#A78BFA\"\n")).unwrap();
+        let (_, warnings) = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[\"ui.state.error\"]\nfg = \"#A78BFA\"\n"),
+        )
+        .unwrap();
         assert!(warnings.is_empty());
-        let (_, warnings) = load_theme(file(), Some("[\"ui.list\"]\nfg = \"#A78BFA\"\n")).unwrap();
+        let (_, warnings) = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[\"ui.list\"]\nfg = \"#A78BFA\"\n"),
+        )
+        .unwrap();
         assert_eq!(warnings.len(), 1);
     }
 
     #[test]
     fn escopo_desconhecido_e_erro_fatal() {
-        let err = load_theme(file(), Some("[funcao]\nfg = \"#112233\"\n")).unwrap_err();
+        let err = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[funcao]\nfg = \"#112233\"\n"),
+        )
+        .unwrap_err();
         assert!(matches!(
             &*err.kind,
             ConfigErrorKind::UnknownThemeScope { scope } if scope == "funcao"
@@ -798,7 +1043,12 @@ mod tests {
 
     #[test]
     fn campo_desconhecido_e_erro_fatal() {
-        let err = load_theme(file(), Some("[comment]\nbackground = \"#112233\"\n")).unwrap_err();
+        let err = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[comment]\nbackground = \"#112233\"\n"),
+        )
+        .unwrap_err();
         assert!(matches!(
             &*err.kind,
             ConfigErrorKind::UnknownStyleField { field, .. } if field == "background"
@@ -807,7 +1057,12 @@ mod tests {
 
     #[test]
     fn cor_em_formato_invalido_e_erro_fatal() {
-        let err = load_theme(file(), Some("[comment]\nfg = \"vermelho\"\n")).unwrap_err();
+        let err = load_theme(
+            file(),
+            ThemeName::Fossa,
+            Some("[comment]\nfg = \"vermelho\"\n"),
+        )
+        .unwrap_err();
         assert!(matches!(
             &*err.kind,
             ConfigErrorKind::InvalidHexColor { .. }

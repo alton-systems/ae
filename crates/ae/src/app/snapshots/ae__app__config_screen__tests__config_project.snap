@@ -10,13 +10,14 @@ editor                                                                │  1   t
  cores da sintaxe         syntax                 = sim                │  6   # how long a notification stays
                                                                       │  7   notification_seconds = 5
 tela                                                                  │  8
- apagar janelas inativas  dim_inactive_windows   = sim                │
- seta na modeline         modeline_arrow         = auto               │─────────────────────────────────────────────────
- spinner do agente        spinner                = sim                │ .ae/config.toml · deste projeto
- tela inicial ao abrir    start_screen           = sim                │ # this project's
- *scratch* ao abrir       scratch_at_start       = sim                │ tab_width = 2
- largura do scratchpad    scratchpad_width       = 60 %               │ indent_with_spaces = true
- altura do scratchpad     scratchpad_height      = 60 %               │ ▲ o projeto vence nestas duas
+ tema                     theme                  = fossa              │
+ apagar janelas inativas  dim_inactive_windows   = sim                │─────────────────────────────────────────────────
+ seta na modeline         modeline_arrow         = auto               │ .ae/config.toml · deste projeto
+ spinner do agente        spinner                = sim                │ # this project's
+ tela inicial ao abrir    start_screen           = sim                │ tab_width = 2
+ *scratch* ao abrir       scratch_at_start       = sim                │ indent_with_spaces = true
+ largura do scratchpad    scratchpad_width       = 60 %               │ ▲ o projeto vence nestas duas
+ altura do scratchpad     scratchpad_height      = 60 %               │
                                                                       │
 agentes e avisos                                                      │
  guardar os pedidos       record_prompts         = sim                │
@@ -27,7 +28,6 @@ agentes e avisos                                                      │
 teclado                                                               │
  layout do teclado        keyboard_layout        = qwerty-abnt  seu :3│
  idioma                   language               = o do sistema       │
-                                                                      │
                                                                       │
                                                                       │
                                                                       │
