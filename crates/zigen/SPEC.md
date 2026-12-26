@@ -1248,7 +1248,8 @@ commands, buffers, windows, checkpoints, messages, review.
 **The box.** A list floats over the text in a box of box-drawing
 characters, centred, about 60% of the screen's width (60 to 100
 columns) and as high as what it has when it opens, up to 60% of the
-screen's; typing never changes that. The text behind it stays, the
+screen's, which one with a preview always takes; neither typing nor
+moving changes that. The text behind it stays, the
 same characters in a dimmed colour, and the windows don't move; `Esc`
 leaves the screen as it was. The list's name and its count (`87`, or
 `9 of 87` while a filter hides some) are in the bar on top. Under it,

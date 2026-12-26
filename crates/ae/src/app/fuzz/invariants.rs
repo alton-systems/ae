@@ -88,17 +88,18 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     desk.history.check(&history_dir, &desk.writers)
 }
 
-/// Typing in a list narrows what is in its box, and never the box.
+/// Typing in a list and moving in it change what is in its box, and never
+/// the box.
 fn list_keeps_its_box(desk: &mut Desk) -> Result<(), Broken> {
     let boxes = desk
         .list_before
         .take()
         .zip(desk.app.list_room.opened())
-        .and_then(|(before, now)| before.after_typing(&now));
+        .and_then(|(before, now)| before.same_list(&now));
     ensure!(
         LIST_KEEPS_ITS_BOX,
         boxes.is_none_or(|(before, after)| before == after),
-        "it was at {:?} before what you typed, and is at {:?}",
+        "it was at {:?} before the last step, and is at {:?}",
         boxes.unwrap_or_default().0,
         boxes.unwrap_or_default().1
     );
