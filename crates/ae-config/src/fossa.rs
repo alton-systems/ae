@@ -41,6 +41,19 @@ pub const REGION: Rgb = (0x23, 0x38, 0x4A);
 /// The background of a search result.
 pub const MATCH: Rgb = (0x13, 0x4E, 0x4A);
 
+/// How much of `ui.cursor.line`'s colour is behind the cursor's line.
+pub const CURSOR_LINE_TINT: f32 = 0.3;
+
+/// `amount` of `colour` over `under`.
+pub fn blend(colour: Rgb, under: Rgb, amount: f32) -> Rgb {
+    let mix = |c: u8, u: u8| (f32::from(u) + (f32::from(c) - f32::from(u)) * amount) as u8;
+    (
+        mix(colour.0, under.0),
+        mix(colour.1, under.1),
+        mix(colour.2, under.2),
+    )
+}
+
 /// WCAG 2's relative luminance, 0.0 (black) to 1.0 (white).
 pub fn luminance((r, g, b): Rgb) -> f64 {
     let linear = |channel: u8| {

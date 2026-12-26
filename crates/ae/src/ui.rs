@@ -1100,8 +1100,7 @@ pub(crate) fn faint_background(
     else {
         return None;
     };
-    let blend = |c: u8, u: u8| (f32::from(u) + (f32::from(c) - f32::from(u)) * amount) as u8;
-    Some(Color::Rgb(blend(r, ur), blend(g, ug), blend(b, ub)))
+    Some(rgb(fossa::blend((r, g, b), (ur, ug, ub), amount)))
 }
 
 /// Dims `style` for an inactive window: blends its foreground toward
@@ -1208,9 +1207,6 @@ fn cursor_line(app: &App) -> usize {
     app.document().cursor_position(app.cursor()).line
 }
 
-/// How much of `ui.cursor.line`'s colour is behind the cursor's line.
-const CURSOR_LINE_TINT: f32 = 0.3;
-
 /// The faint background of the active window's cursor line, and at its
 /// end, if it fits, who changed it. Where something already has a
 /// background, as a selection does, that one stays. `gutter_rows` is
@@ -1244,8 +1240,12 @@ fn draw_cursor_line(
     } else {
         None
     };
-    let Some(tint) = faint_background(app.theme(), "ui.cursor.line", under, CURSOR_LINE_TINT)
-    else {
+    let Some(tint) = faint_background(
+        app.theme(),
+        "ui.cursor.line",
+        under,
+        fossa::CURSOR_LINE_TINT,
+    ) else {
         return;
     };
     for y in rows.into_iter().map(|row| text_area.y + row) {
@@ -3549,7 +3549,8 @@ pub(crate) mod tests {
 
         let gutter_width = 6; // the marker's 2, "1 ", the change's 2
         let comment_cell = &buffer[(gutter_width as u16, 0)]; // a primeira "/"
-        assert_eq!(comment_cell.fg, rgb(fossa::DIM));
+        let comment = ae_config::Theme::default().style("comment").fg.unwrap();
+        assert_eq!(comment_cell.fg, rgb(comment));
         assert!(
             comment_cell.modifier.contains(Modifier::ITALIC),
             "comentário deveria ser itálico"
@@ -3813,7 +3814,8 @@ pub(crate) mod tests {
             .expect("desenhar");
         let buffer = terminal.backend().buffer();
 
-        let comment_color = rgb(fossa::DIM);
+        let comment = ae_config::Theme::default().style("comment").fg.unwrap();
+        let comment_color = rgb(comment);
         assert_eq!(
             buffer[(6u16, 0)].fg,
             comment_color,
