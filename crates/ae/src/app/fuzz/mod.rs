@@ -519,6 +519,7 @@ fn run(orders: Vec<Order>) -> Report {
                 .current_dir(root.path())
                 .env(ORDER, serde_json::to_string(order).unwrap())
                 .env("HOME", &home)
+                .env_remove("CLAUDE_CONFIG_DIR")
                 .env("XDG_CONFIG_HOME", home.join("config"))
                 .env("XDG_DATA_HOME", home.join("data"))
                 .env("XDG_STATE_HOME", home.join("state"))
