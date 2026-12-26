@@ -144,7 +144,7 @@ impl App {
     /// had. A page a rule opened there isn't worth going back to, so
     /// from one page to the next the window goes on remembering what it
     /// had before the first; one you can write in, `*scratch*`, is.
-    fn open_here(&mut self, uid: BufferUid) -> WindowId {
+    pub(super) fn open_here(&mut self, uid: BufferUid) -> WindowId {
         let window = self.active_window;
         if self.is_review_window(window) {
             self.end_review_session();
