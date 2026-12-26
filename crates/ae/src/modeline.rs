@@ -811,6 +811,7 @@ pub(crate) mod tests {
                 error: None,
                 by: None,
                 waits_for: None,
+                tool: None,
             };
             ae_history::append_agent_event(&history, &event).unwrap();
         }

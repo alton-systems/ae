@@ -2,14 +2,14 @@
 source: crates/ae/src/notice_view.rs
 expression: "screen.draw(80, 24)"
 ---
- 1 line 01 of the text of the text of the te╭ · disk ─────────────────── 14:32 ╮
+ 1 line 01 of the text of the text of the te┌─ disk ────────────────── ctrl+r ─┐
  2 line 02 of the text of the text of the te│ nine words that fill the whole   │
- 3 line 03 of the text of the text of the te│ first line up · ctrl+r           │
- 4 line 04 of the text of the text of the te╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
- 5 line 05 of the text of the text of the te╭ ▲ disk ─────────────────── 14:31 ╮
+ 3 line 03 of the text of the text of the te│ first line up                    │
+ 4 line 04 of the text of the text of the te└━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┘
+ 5 line 05 of the text of the text of the te┌─ ▲ disk ──────────────── ctrl+r ─┐
  6 line 06 of the text of the text of the te│ crates/ae/src/app.rs changed on  │
- 7 line 07 of the text of the text of the te│ disk, and it has edits… · ctrl+r │
- 8 line 08 of the text of the text of the te╰──────────────────────────────────╯
+ 7 line 07 of the text of the text of the te│ disk, and it has edits of yours… │
+ 8 line 08 of the text of the text of the te└──────────────────────────────────┘
  9 line 09 of the text of the text of the text of the text of the text of the te
 10 line 10 of the text of the text of the text of the text of the text of the te
 11 line 11 of the text of the text of the text of the text of the text of the te

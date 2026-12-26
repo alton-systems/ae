@@ -10,14 +10,14 @@ use ae_translations::tr;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::App;
 use crate::list::{self, Palette, clip, put, wrap};
-use crate::notices::{Kind, Notice, Shown};
+use crate::notices::{Kind, Message, Notice, Shown};
 use crate::ui::ui_scope_style;
 
 /// A notification's width: this share of the screen, in percent,
@@ -28,7 +28,7 @@ const MAX_WIDTH: u16 = 48;
 /// The most notifications on the screen.
 const MOST: usize = 3;
 const MAX_TEXT_LINES: usize = 2;
-/// Between a notification's text and its action's key.
+/// Between a notification's text and its action's key, on one line.
 const BEFORE_KEY: &str = " · ";
 
 fn width_on(area: Rect) -> u16 {
@@ -40,43 +40,43 @@ fn width_on(area: Rect) -> u16 {
 /// What a notification says, ready to draw.
 struct Card {
     lines: Vec<String>,
-    /// At the end of the last line, in bold.
-    key: Option<String>,
+    /// Under the text, quiet.
+    detail: Option<String>,
+    corner: Option<Corner>,
+}
+
+/// What the top border has at its right end.
+enum Corner {
+    /// The action's.
+    Key(String),
+    /// How long an agent waits, or an alarm's time.
+    Fact(String),
 }
 
 impl Card {
-    fn new(app: &App, notice: &Notice, width: usize) -> Self {
-        let key = notice.action.map(|command| app.command_key_label(command));
-        // Room the last line keeps for the key.
-        let key_width = key
-            .as_ref()
-            .map_or(0, |key| BEFORE_KEY.width() + key.width());
+    fn new(app: &App, message: &Message, width: usize) -> Self {
+        let notice = &message.notice;
         let mut lines = wrap(&one_line(&notice.text), width);
-        let last = lines.last().map_or(0, |line| line.width());
-        if key_width > 0 && last + key_width > width && lines.len() < MAX_TEXT_LINES {
-            // The key goes to the next line with the last word, so it
-            // never stands alone.
-            let line = lines.pop().unwrap_or_default();
-            let (before, word) = line.rsplit_once(' ').unwrap_or(("", &line));
-            if !before.is_empty() {
-                lines.push(before.to_string());
-            }
-            lines.push(word.to_string());
-        }
         if lines.len() > MAX_TEXT_LINES {
             lines.truncate(MAX_TEXT_LINES);
             if let Some(line) = lines.last_mut() {
                 line.push('…');
+                *line = clip(line, width);
             }
         }
-        if let Some(line) = lines.last_mut() {
-            *line = clip(line, width.saturating_sub(key_width));
+        let corner = match notice.action {
+            Some(command) => Some(Corner::Key(app.command_key_label(command))),
+            None => app.notice_fact(message).map(Corner::Fact),
+        };
+        Card {
+            lines,
+            detail: notice.detail.as_ref().map(|detail| clip(detail, width)),
+            corner,
         }
-        Card { lines, key }
     }
 
     fn height(&self) -> u16 {
-        self.lines.len() as u16 + 2
+        (self.lines.len() + usize::from(self.detail.is_some())) as u16 + 2
     }
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn draw(
         let (shown, more) = app.notices.on_screen(most, now);
         let cards: Vec<Card> = shown
             .iter()
-            .map(|shown| Card::new(app, &shown.message.notice, text_width))
+            .map(|shown| Card::new(app, shown.message, text_width))
             .collect();
         let height = cards.iter().map(Card::height).sum::<u16>() + u16::from(more > 0);
         (height <= room).then_some((shown, cards, more, height))
@@ -155,21 +155,23 @@ pub(crate) fn draw(
     }
     if more > 0 {
         let key = app.command_key_label("list-messages");
-        let text = tr!(app.catalog(), "notice-more", "count" => more, "key" => key);
+        let text = tr!(app.catalog(), "notice-more", "count" => more, "key" => key.as_str());
+        let text = format!(" {}", clip(&text, usize::from(width) - 1));
         let row = Rect {
+            x: stack.right() - text.width() as u16,
             y,
+            width: text.width() as u16,
             height: 1,
-            ..stack
         };
         frame.render_widget(Clear, row);
-        put(
-            frame.buffer_mut(),
-            row.x + 2,
-            y,
-            &text,
-            width - 2,
-            colours.dim,
-        );
+        // Not in a box, so on the terminal's own background.
+        let bare = |style: Style| Style { bg: None, ..style };
+        let buffer = frame.buffer_mut();
+        put(buffer, row.x, y, &text, row.width, bare(colours.dim));
+        if text.ends_with(&key) {
+            let at = row.right() - key.width() as u16;
+            put(buffer, at, y, &key, row.width, bare(colours.key));
+        }
     }
     app.notices_low = low;
 }
@@ -183,74 +185,89 @@ fn draw_card(
     colours: &Palette,
 ) {
     let notice = &shown.message.notice;
-    let (mark, tone) = look(notice, theme, colours);
+    let tone = tone(notice, theme, colours);
+    // Background work is nobody's: its lines are the panels' own.
+    let border = match notice.mark() {
+        Some(_) => tone,
+        None => colours.border,
+    };
     buffer.set_style(outer, colours.base);
-    list::draw_border(buffer, outer, colours.border);
+    list::draw_square_border(buffer, outer, border);
 
-    let right = outer.right() - 1;
-    let clock = format!(" {} ", shown.message.clock);
-    let clock_width = clock.width() as u16;
-    put(
-        buffer,
-        right - clock_width,
-        outer.y,
-        &clock,
-        clock_width,
-        colours.dim,
-    );
-    put(buffer, outer.x + 1, outer.y, &format!(" {mark} "), 3, tone);
-    let source_room = (outer.width - 2 - 3 - clock_width) as usize - 2;
-    let source = format!("{} ", clip(&notice.source, source_room));
-    let source_width = source.width() as u16;
-    put(
-        buffer,
-        outer.x + 4,
-        outer.y,
-        &source,
-        source_width,
-        colours.title,
-    );
+    // `┌─ ◆ claude-code ───── @ h ─┐`
+    let mut right = outer.right() - 2;
+    if let Some(corner) = &card.corner {
+        let (text, style) = match corner {
+            Corner::Key(key) => (key, colours.accent.add_modifier(Modifier::BOLD)),
+            Corner::Fact(fact) => (fact, colours.dim),
+        };
+        let text = format!(" {} ", clip(text, usize::from(outer.width) / 2));
+        let width = text.width() as u16;
+        right -= width;
+        put(buffer, right, outer.y, &text, width, style);
+    }
+    let left = outer.x + 2;
+    // A line at least between the two.
+    let room = usize::from(right - left).saturating_sub(3);
+    let title = match notice.mark() {
+        Some(mark) => format!("{mark} {}", notice.source),
+        None => notice.source.clone(),
+    };
+    let title = format!(" {} ", clip(&title, room));
+    let bold = tone.add_modifier(Modifier::BOLD);
+    put(buffer, left, outer.y, &title, title.width() as u16, bold);
 
-    let text_width = outer.width - 4;
-    for (i, line) in card.lines.iter().enumerate() {
-        let y = outer.y + 1 + i as u16;
-        put(buffer, outer.x + 2, y, line, text_width, colours.base);
-        if i + 1 == card.lines.len()
-            && let Some(key) = &card.key
-        {
-            let x = outer.x + 2 + line.width() as u16;
-            put(buffer, x, y, BEFORE_KEY, 3, colours.dim);
-            let room = (outer.x + 2 + text_width).saturating_sub(x + 3);
-            put(buffer, x + 3, y, key, room, colours.key);
+    let (x, width) = (outer.x + 2, outer.width - 4);
+    let mut y = outer.y + 1;
+    for line in &card.lines {
+        put(buffer, x, y, line, width, colours.base);
+        if notice.ai {
+            // What is to review, in its author's colour.
+            for x in x..x + width {
+                if buffer[(x, y)].symbol() == "●" {
+                    buffer[(x, y)].set_style(tone);
+                }
+            }
         }
+        if let Some(strong) = &notice.strong
+            && let Some(at) = line.rfind(strong.as_str())
+        {
+            let at = x + line[..at].width() as u16;
+            let bold = colours.base.add_modifier(Modifier::BOLD);
+            put(buffer, at, y, strong, x + width - at, bold);
+        }
+        y += 1;
+    }
+    if let Some(detail) = &card.detail {
+        put(buffer, x, y, detail, width, colours.dim);
     }
 
     if notice.kind != Kind::Alarm {
+        // The same two characters with no colour: the shape is enough.
         let columns = outer.width - 2;
         let full = (f32::from(columns) * shown.left).ceil() as u16;
-        for x in outer.x + 1..outer.x + 1 + full.min(columns) {
-            buffer[(x, outer.bottom() - 1)]
-                .set_symbol("━")
-                .set_style(tone);
+        for n in 0..columns {
+            let (symbol, style) = match n < full {
+                true => ("━", border),
+                false => ("─", colours.border),
+            };
+            buffer[(outer.x + 1 + n, outer.bottom() - 1)]
+                .set_symbol(symbol)
+                .set_style(style);
         }
     }
 }
 
-fn look(notice: &Notice, theme: &Theme, colours: &Palette) -> (&'static str, Style) {
-    // The shape says what it is, the colour whose (docs/fossa.md): the
-    // alarm's own colour is for what needs you and isn't the AI.
-    let mark = match (notice.kind, notice.ai) {
-        (Kind::Alarm, _) => "▲",
-        (_, true) => "●",
-        (_, false) => "·",
-    };
+/// The colour says whose it is (docs/fossa.md): the alarm's own is for
+/// what needs you and isn't the AI.
+fn tone(notice: &Notice, theme: &Theme, colours: &Palette) -> Style {
     let scope = match (notice.kind, notice.ai) {
         _ if notice.error => "ui.notice.error",
         (_, true) => "ui.notice.ai",
         (Kind::Alarm, false) => "ui.notice.alarm",
         (_, false) => "ui.notice",
     };
-    (mark, colours.base.patch(ui_scope_style(theme, scope)))
+    colours.base.patch(ui_scope_style(theme, scope))
 }
 
 /// The echo area's line on a terminal too small for boxes: one
@@ -259,17 +276,21 @@ pub(crate) fn line(app: &App, width: usize, now: Instant) -> Option<Line<'static
     let (shown, _) = app.notices.on_screen(1, now);
     let notice = &shown.first()?.message.notice;
     let colours = Palette::new(app.theme());
-    let (_, tone) = look(notice, app.theme(), &colours);
+    let tone = tone(notice, app.theme(), &colours);
     let key = notice.action.map(|command| app.command_key_label(command));
     let source = format!("{}: ", notice.source);
     let mut room = width.saturating_sub(source.width());
     if let Some(key) = &key {
         room = room.saturating_sub(BEFORE_KEY.width() + key.width());
     }
-    let mut spans = vec![
-        Span::styled(source, tone),
-        Span::styled(clip(&one_line(&notice.text), room), colours.base),
-    ];
+    let mut spans = vec![Span::styled(source, tone)];
+    for (n, piece) in clip(&one_line(&notice.text), room).split('●').enumerate() {
+        if n > 0 {
+            let style = if notice.ai { tone } else { colours.base };
+            spans.push(Span::styled("●", style));
+        }
+        spans.push(Span::styled(piece.to_string(), colours.base));
+    }
     if let Some(key) = key {
         spans.push(Span::styled(BEFORE_KEY, colours.dim));
         spans.push(Span::styled(key, colours.key));
@@ -317,7 +338,7 @@ mod tests {
         }
 
         fn agent(&mut self) {
-            let text = "4 files changed, 6 hunks";
+            let text = "finished · ● 6 hunks";
             let notice = Notice::info("claude-code", text).by_ai();
             self.notify(notice.action("review-open"), "14:32");
         }
@@ -334,7 +355,7 @@ mod tests {
                 .draw(|frame| crate::ui::draw_at(frame, app, now))
                 .unwrap();
             let cells = &terminal.backend().buffer().content;
-            let mark = cells.iter().find(|cell| "▲●·".contains(cell.symbol()));
+            let mark = cells.iter().find(|cell| "▲◆✗".contains(cell.symbol()));
             mark.map(|cell| cell.fg)
         }
 
@@ -373,7 +394,6 @@ mod tests {
     #[test]
     fn a_notifications_colour_says_whose_it_is_and_what_went_wrong() {
         let cases = [
-            (Notice::info("a", "x"), "ui.notice"),
             (Notice::info("a", "x").by_ai(), "ui.notice.ai"),
             (Notice::alarm("a", "x"), "ui.notice.alarm"),
             (Notice::alarm("a", "x").by_ai(), "ui.notice.ai"),
@@ -386,6 +406,73 @@ mod tests {
             let expected = ui_scope_style(screen.app.theme(), scope).fg;
             assert_eq!(screen.mark_colour(), expected, "{scope}");
         }
+    }
+
+    fn asks(tool: Option<&str>) -> Notice {
+        let text = match tool {
+            Some(tool) => format!("asks for permission to run {tool}"),
+            None => "asks for permission".to_string(),
+        };
+        Notice {
+            strong: tool.map(str::to_string),
+            detail: Some("answer in its own terminal".to_string()),
+            waits_since: Some(ae_history::now_unix()),
+            ..Notice::alarm("claude-code", text).by_ai()
+        }
+    }
+
+    #[test]
+    fn an_agent_that_asks_says_for_how_long_after_a_minute() {
+        let time = clock::SetClock::at(std::time::UNIX_EPOCH + Duration::from_secs(1_790_000_000));
+        let mut screen = Screen::new();
+        screen.press("kkkkkkkkkkkkkk");
+        screen.notify(asks(Some("Bash")), "14:32");
+        let top = |screen: &mut Screen| screen.draw(80, 24).lines().next().unwrap().to_string();
+        time.advance(Duration::from_secs(59));
+        assert!(top(&mut screen).ends_with("claude-code ──────────────────┐"));
+        time.advance(Duration::from_secs(61));
+        assert!(top(&mut screen).ends_with("─ 2 min ago ─┐"));
+        screen.notify(asks(None), "14:34");
+        screen.notify(
+            Notice::error("claude-code", "stopped: rate limit").by_ai(),
+            "14:35",
+        );
+        insta::assert_snapshot!(screen.draw(80, 24));
+    }
+
+    /// Whose it is, on every line around the box; what passed of its time,
+    /// and all of what is nobody's, in the panels' own.
+    #[test]
+    fn the_lines_have_the_sources_colour_and_the_key_the_accent() {
+        use ae_config::fossa;
+        use ratatui::style::Color;
+
+        let mut screen = Screen::new();
+        screen.press("kkkkkkkkkkkkkk");
+        screen.notify(Notice::info("disk", "app.rs was reloaded"), "14:31");
+        screen.agent();
+        screen.now += Duration::from_secs(2);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let (app, now) = (&mut screen.app, screen.now);
+        terminal
+            .draw(|frame| crate::ui::draw_at(frame, app, now))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rgb = |(r, g, b): fossa::Rgb| Color::Rgb(r, g, b);
+        let x = 80 - width_on(Rect::new(0, 0, 80, 23));
+        let look = |x: u16, y: u16| (buffer[(x, y)].symbol(), buffer[(x, y)].fg);
+        let (agent, line) = (rgb(fossa::AGENT), rgb(fossa::LINE));
+        assert_eq!(look(x, 0), ("┌", agent));
+        assert_eq!(look(79, 1), ("│", agent));
+        assert_eq!(look(x + 1, 2), ("━", agent));
+        assert_eq!(look(78, 2), ("─", line));
+        let find = |y, what| (x..80).find(|x| buffer[(*x, y)].symbol() == what);
+        assert_eq!(look(find(1, "●").unwrap(), 1).1, agent);
+        assert_eq!(look(find(0, "@").unwrap(), 0).1, rgb(fossa::ACCENT));
+        for at in [(x, 3), (79, 4), (x + 1, 5), (78, 5)] {
+            assert_eq!(look(at.0, at.1).1, line, "{at:?}");
+        }
+        assert_eq!(look(x + 3, 3), ("d", rgb(fossa::MUTED)));
     }
 
     #[test]
@@ -403,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_text_takes_two_lines_and_never_cuts_the_key() {
+    fn a_long_text_takes_two_lines_and_leaves_the_key_alone() {
         let mut screen = Screen::new();
         screen.press("kkkkkkkkkkkkkk");
         let long = "crates/ae/src/app.rs changed on disk, and it has edits \
@@ -419,7 +506,7 @@ mod tests {
         let mut screen = Screen::new();
         let at_top = |screen: &mut Screen| {
             let drawn = screen.draw(80, 24);
-            drawn.lines().next().unwrap().ends_with('╮')
+            drawn.lines().next().unwrap().ends_with('┐')
         };
         // The cursor at the end of the first line: under it.
         screen.press(";;;;;;;;;;");
@@ -463,10 +550,10 @@ mod tests {
         screen.agent();
         let last = |screen: &mut Screen| -> String {
             let drawn = screen.draw(50, 10);
-            assert!(!drawn.contains('╭'));
+            assert!(!drawn.contains('┌'));
             drawn.lines().last().unwrap().to_string()
         };
-        let agent = " claude-code: 4 files changed, 6 hunks · @ h";
+        let agent = " claude-code: finished · ● 6 hunks · @ h";
         assert_eq!(last(&mut screen), agent);
         screen.app.say(Said::Done, "Saved.");
         assert_eq!(last(&mut screen), " ✓ Saved.");
@@ -507,7 +594,7 @@ mod tests {
             for notices_low in [false, true] {
                 screen.app.notices_low = notices_low;
                 let drawn = screen.draw(width, height);
-                let boxed = drawn.lines().filter(|l| l.contains(['╮', '│', '╯']));
+                let boxed = drawn.lines().filter(|l| l.contains(['┐', '│', '┘']));
                 assert!(boxed.count() <= height as usize / 2);
             }
         }

@@ -922,7 +922,7 @@ review-preview-hunk = { $file } · trecho { $number } de { $of }
 
 # Notifications (docs/decisions/0026-placement-notifications-scratchpad.md
 # §3). Under the last one, when more don't fit; $key opens the messages.
-notice-more = +{ $count } · { $key }
+notice-more = +{ $count } mais · { $key }
 notice-none = Nenhuma notificação para dispensar.
 # do-not-disturb (alias dnd); $key opens the messages.
 notice-quiet-on = Não perturbe ligado. As mensagens vão para { $key }.
@@ -939,11 +939,20 @@ agent-hunks = { $count ->
     [one] 1 trecho
    *[other] { $count } trechos
 }
-agent-waiting = { $agent } está esperando você
-agent-stopped-on-error = { $agent } parou: { $error }
+agent-finished = terminou
+agent-hunks-to-review = { $count ->
+    [one] 1 trecho para revisar
+   *[other] { $count } trechos para revisar
+}
+# Pede permissão, e o hook pode dizer para qual ferramenta.
+agent-asks = pede permissão
+agent-asks-to-run = pede permissão para rodar { $tool }
+agent-waiting = está esperando você
+agent-answer-there = responda no terminal dele
+agent-stopped-on-error = parou: { $error }
 # Someone other than you interrupted it: a session of the agent, or a
 # hook (also a plugin, a permission check or a service).
-agent-stopped-by = { $agent } foi parado por { $who }
+agent-stopped-by = foi parado por { $who }
 agent-stopped-by-session = outra sessão
 agent-stopped-by-hook = um hook
 hooks-newer-events = o ae pode saber quando o claude-code começa, termina, para ou espera você: rode ae hooks install

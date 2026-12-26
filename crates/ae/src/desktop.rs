@@ -2,6 +2,8 @@
 //! (docs/decisions/0026-placement-notifications-scratchpad.md §3, "The
 //! desktop"). `crate::notices` decides what goes; `main` writes it.
 
+use std::time::Duration;
+
 use ae_config::AutoSwitch;
 use base64::Engine as _;
 
@@ -14,6 +16,8 @@ pub enum Desktop {
         title: String,
         body: String,
         alarm: bool,
+        /// `None`: it stays until closed.
+        leaves_after: Option<Duration>,
     },
     /// It was seen in ae, or is over.
     Close { id: u64 },
@@ -52,11 +56,17 @@ pub fn sequence(change: &Desktop, process: u32, in_tmux: bool) -> String {
             title,
             body,
             alarm,
+            leaves_after,
         } => {
             let id = format!("i=ae-{process}-{id}");
             let app = base64("ae");
             let urgency = if *alarm { 2 } else { 1 };
-            let title = osc(format!("{id}:d=0:e=1:f={app}:u={urgency}"), &base64(title));
+            // In milliseconds, and 0 is never.
+            let leaves = leaves_after.map_or(0, |time| time.as_millis());
+            let title = osc(
+                format!("{id}:d=0:e=1:f={app}:u={urgency}:w={leaves}"),
+                &base64(title),
+            );
             let body = osc(format!("{id}:p=body:e=1"), &base64(body));
             title + body.as_str()
         }
@@ -79,6 +89,7 @@ mod tests {
             title: "disk".to_string(),
             body: body.to_string(),
             alarm,
+            leaves_after: (!alarm).then_some(Duration::from_secs(5)),
         }
     }
 
@@ -86,10 +97,10 @@ mod tests {
     fn the_bytes_outside_tmux() {
         assert_eq!(
             sequence(&show("hi", false), 42, false),
-            "\x1b]99;i=ae-42-7:d=0:e=1:f=YWU=:u=1;ZGlzaw==\x1b\\\
+            "\x1b]99;i=ae-42-7:d=0:e=1:f=YWU=:u=1:w=5000;ZGlzaw==\x1b\\\
              \x1b]99;i=ae-42-7:p=body:e=1;aGk=\x1b\\"
         );
-        assert!(sequence(&show("hi", true), 42, false).contains(":u=2;"));
+        assert!(sequence(&show("hi", true), 42, false).contains(":u=2:w=0;"));
         assert_eq!(
             sequence(&Desktop::Close { id: 7 }, 42, false),
             "\x1b]99;i=ae-42-7:p=close;\x1b\\"
@@ -100,7 +111,7 @@ mod tests {
     fn the_bytes_inside_tmux_have_every_escape_doubled() {
         assert_eq!(
             sequence(&show("hi", false), 42, true),
-            "\x1bPtmux;\x1b\x1b]99;i=ae-42-7:d=0:e=1:f=YWU=:u=1;ZGlzaw==\x1b\x1b\\\x1b\\\
+            "\x1bPtmux;\x1b\x1b]99;i=ae-42-7:d=0:e=1:f=YWU=:u=1:w=5000;ZGlzaw==\x1b\x1b\\\x1b\\\
              \x1bPtmux;\x1b\x1b]99;i=ae-42-7:p=body:e=1;aGk=\x1b\x1b\\\x1b\\"
         );
         assert_eq!(

@@ -260,6 +260,9 @@ pub(crate) const WAITING: [&str; 5] = [
 /// answered since: nothing holds the agent.
 pub(crate) const FINISHED_AND_IDLE: &str = "idle_prompt";
 
+/// Of [`WAITING`], the one that asks to run a tool.
+pub(crate) const PERMISSION: &str = "permission_prompt";
+
 /// The part of an event ae keeps in `agent_events.jsonl`. The rest of it
 /// (`message`, `error_details`, `last_assistant_message`) isn't even
 /// read; `prompt` goes to a file of its own ([`keep_prompt`]).
@@ -273,6 +276,8 @@ struct EventPayload {
     /// about something else.)
     source: Option<String>,
     notification_type: Option<String>,
+    /// `Notification`: the tool a permission is asked for, if it says.
+    tool_name: Option<String>,
 }
 
 /// Appends the event to `agent_events.jsonl`, for ae to notify (ADR
@@ -293,6 +298,8 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
     if kind == AgentEventKind::SessionStart {
         let _ = ae_history::drop_old_agent_events(&history_dir, now);
     }
+    let asks_permission = kind == AgentEventKind::Notification
+        && payload.notification_type.as_deref() == Some(PERMISSION);
     let event = AgentEvent {
         ts: now,
         agent: AGENT.to_string(),
@@ -310,6 +317,9 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
             .notification_type
             .filter(|_| kind == AgentEventKind::Notification)
             .map(only_a_name),
+        tool: payload
+            .tool_name
+            .filter(|name| asks_permission && is_a_name(name)),
     };
     ae_history::append_agent_event(&history_dir, &event).map_err(|e| e.to_string())
 }
@@ -317,11 +327,19 @@ fn record_event(kind: AgentEventKind, input: &str, state_home: &Path) -> Result<
 /// `name` if it is a word like `rate_limit`. Anything longer would be
 /// text, which is never kept.
 fn only_a_name(name: String) -> String {
-    let is_name = (1..=40).contains(&name.len())
+    if name.len() <= 40 && is_a_name(&name) {
+        name
+    } else {
+        "unknown".to_string()
+    }
+}
+
+/// A single word. An MCP tool's has its server's in it, and is long.
+fn is_a_name(name: &str) -> bool {
+    (1..=128).contains(&name.len())
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if is_name { name } else { "unknown".to_string() }
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 #[derive(Deserialize)]
