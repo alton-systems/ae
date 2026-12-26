@@ -1,0 +1,7 @@
+# list-keeps-its-box (seed 1798258392307)
+#   it was at Rect { x: 20, y: 6, width: 60, height: 18 } before the last step, and is at Rect { x: 20, y: 12, width: 60, height: 5 }
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":""}
+{"agent":{"session":"one","does":"session-start"}}
+{"key":"*"}
+{"key":"@"}
+{"key":"RET"}

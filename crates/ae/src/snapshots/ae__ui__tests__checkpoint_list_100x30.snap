@@ -8,8 +8,6 @@ expression: "rendered(&mut app, 100, 30)"
                                                                                                     
                                                                                                     
                                                                                                     
-                                                                                                    
-                                                                                                    
                     ▐ checkpoints · 2                                          ▌                    
                     │ ›   type to filter                                       │                    
                     │ ──────────────────────┬───────────────────────────────── │                    
@@ -21,11 +19,13 @@ expression: "rendered(&mut app, 100, 30)"
                     │                       │ unknown authorship               │                    
                     │                       │ 2 - two                          │                    
                     │                       │ 2 + 2                            │                    
+                    │                       │                                  │                    
+                    │                       │                                  │                    
+                    │                       │                                  │                    
+                    │                       │                                  │                    
                     │ ──────────────────────┴───────────────────────────────── │                    
                     │ enter compare with now · alt+enter restore     esc close │                    
                     └──────────────────────────────────────────────────────────┘                    
-                                                                                                    
-                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     

@@ -252,10 +252,11 @@ The lines at the sides and under it are in `accent`, because it has the
 focus; the ones inside are in `line`.
 
 **The box is as high as what it has when it opens**, up to 60% of the
-screen, and typing never changes that: with no match, the reason is in the
-first row and the rest stays blank. It grows only when there is more to
-show than it opened with: files still being found, or a longer preview of
-the checkpoint you moved to. The keys, or the `=` line, are the last row
+screen, and neither typing nor moving changes that: with no match, the
+reason is in the first row and the rest stays blank. It grows only while
+files are still being found. A list with a preview (the checkpoints, `* h`
+and `* @`) opens at the full 60%, since each item's preview has its own
+length. The keys, or the `=` line, are the last row
 before the bottom border.
 
 **A list's frame is square**, as its title bar is: `└` and `┘` at the

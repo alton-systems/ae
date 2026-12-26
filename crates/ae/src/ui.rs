@@ -3078,8 +3078,8 @@ pub(crate) mod tests {
             ("* b", false),
             ("* #", false),
             ("* *", false),
-            ("* h", false),
-            ("* @", false),
+            ("* h", true),
+            ("* @", true),
         ] {
             app.press_keys(keys);
             let (top, bottom, _) = frame(&mut app);
@@ -3097,33 +3097,23 @@ pub(crate) mod tests {
         }
     }
 
-    /// The box of the checkpoints has the room of the preview it opened
-    /// with, and takes more when you move to a longer one.
+    /// The checkpoints have a preview, so their box opens with all the
+    /// room there is, however few they are.
     #[test]
-    fn moving_to_a_longer_preview_makes_room_for_it() {
+    fn moving_to_a_longer_preview_keeps_the_box() {
         let (project, state, mut app) =
             setup_review_project(&[("a.txt", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n")]);
         let proj = ae_history::ProjectId::discover(project.path()).unwrap();
         let history_dir = proj.ensure_history_dir(state.path()).unwrap();
         let you = ae_history::Author::User;
         ae_history::create_checkpoint(&history_dir, "by hand", you, 200, false, &[]).unwrap();
-        let height = |app: &mut App| {
-            let screen = screen_of(app, 100, 40);
-            find(&screen, "└").1 - find(&screen, "▐").1
-        };
         app.press_keys("* @");
-        let nothing_changed = height(&mut app);
-        app.press_keys("<down>");
-        let longer = height(&mut app);
-        assert!(longer > nothing_changed);
-        app.press_keys("<up>");
-        assert_eq!(height(&mut app), longer);
-        app.press_keys("ESC");
-        screen_of(&mut app, 100, 40);
-        app.press_keys("* @");
-        assert_eq!(height(&mut app), nothing_changed);
-        app.press_keys("s e s");
-        assert_eq!(height(&mut app), nothing_changed, "typing never does");
+        for moved in ["", "<down>", "<up>"] {
+            app.press_keys(moved);
+            let screen = screen_of(&mut app, 100, 40);
+            let height = find(&screen, "└").1 - find(&screen, "▐").1 + 1;
+            assert_eq!(height, 24, "{moved}");
+        }
     }
 
     /// The screen of `app`, and where `text` is on it.

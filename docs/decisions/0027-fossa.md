@@ -245,9 +245,9 @@ docs/fossa.md, "The lists". What was decided:
   the line in `line`, so they looked like loose ends. The lines now stop a
   column before the sides.
 - **The box opens at the height of what it has, and keeps it while you
-  type.** The checkpoints' too, which always took the most: their preview
-  is part of what they have, and one you move to may need more, so there
-  the box grows, but never by typing.
+  type.** The checkpoints' opens at the most it can have, as it did:
+  each one's preview has its own length, and moving must not change the
+  box either.
 - **No row is kept for a `=` line that isn't there.** The keys take its
   place; the row goes to the list, so the box doesn't change.
 - The title bar stays as it was.

@@ -91,16 +91,14 @@ pub(crate) struct ListView<'a> {
 }
 
 /// How many rows the open list's box has room for. It opens with what the
-/// list has then, and typing never changes it: the box stays where it is
-/// while a filter narrows what is in it.
+/// list has then, and neither typing nor moving changes it: the box stays
+/// where it is while a filter narrows what is in it.
 #[derive(Debug, Default)]
 pub(crate) struct Room(RefCell<Option<Opened>>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Opened {
     title: String,
-    query: Option<String>,
-    selected: usize,
     full_len: usize,
     rows: usize,
     /// Where the box was drawn, and whether a message was in it.
@@ -110,17 +108,17 @@ pub(crate) struct Opened {
 
 #[cfg(test)]
 impl Opened {
-    /// The boxes of the two, when typing is all there was between them.
-    pub fn after_typing(&self, now: &Opened) -> Option<(Rect, Rect)> {
+    /// The boxes of the two, when they are the same list with as much in
+    /// it: typing and moving are all there was between them.
+    pub fn same_list(&self, now: &Opened) -> Option<(Rect, Rect)> {
         let (screen, before, message) = self.drawn?;
         let (screen_now, after, message_now) = now.drawn?;
-        let only_typed = self.title == now.title
-            && self.query != now.query
+        let same = self.title == now.title
             && self.full_len == now.full_len
             && screen == screen_now
             && !message
             && !message_now;
-        only_typed.then_some((before, after))
+        same.then_some((before, after))
     }
 }
 
@@ -130,19 +128,20 @@ impl Room {
         self.0.take();
     }
 
-    /// The rows for `view`, which would fill `wanted`. More than before
-    /// only if there is more to list (the files are still being found), or
-    /// if you moved to an item with a longer preview.
-    fn rows(&self, view: &ListView, selected: usize, wanted: usize) -> usize {
+    /// The rows for `view`. More than before only if there is more to
+    /// list: the files are still being found. A list with a preview takes
+    /// all the box can have, so that moving to a longer one never
+    /// changes it.
+    fn rows(&self, view: &ListView) -> usize {
+        let wanted = match view.preview {
+            Some(_) => u16::MAX.into(),
+            None => view.len.max(view.full_len).max(1),
+        };
         let mut opened = self.0.borrow_mut();
         let rows = match &*opened {
             Some(before) if before.title == view.title => {
-                let typed = before.query.as_deref() != view.query;
-                let moved = !typed && before.selected != selected;
-                if moved {
+                if view.full_len > before.full_len || view.preview.is_some() {
                     before.rows.max(wanted)
-                } else if view.full_len > before.full_len {
-                    before.rows.max(view.full_len)
                 } else {
                     before.rows
                 }
@@ -151,8 +150,6 @@ impl Room {
         };
         *opened = Some(Opened {
             title: view.title.clone(),
-            query: view.query.map(str::to_string),
-            selected,
             full_len: view.full_len,
             rows,
             #[cfg(test)]
@@ -655,16 +652,14 @@ fn draw_list(
         .map(|message| wrap(message, text_width))
         .unwrap_or_default();
     let len = match view.place {
-        Place::Selected(selected) => {
-            let preview = view.preview.as_ref().map_or(0, Vec::len);
-            let wanted = view.len.max(view.full_len).max(preview).max(1);
-            room.rows(view, selected, wanted)
-        }
+        Place::Selected(_) => room.rows(view),
         Place::Scrolled(_) => wrapped.len().max(1),
     };
     let parts = Parts::of(area, view, len, message.len());
     #[cfg(test)]
-    room.drawn(area, parts.outer, view.message.is_some());
+    if matches!(view.place, Place::Selected(_)) {
+        room.drawn(area, parts.outer, view.message.is_some());
+    }
     frame.render_widget(Clear, parts.outer);
     let buffer = frame.buffer_mut();
     buffer.set_style(parts.outer, colours.base);
