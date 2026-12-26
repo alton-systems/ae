@@ -32,7 +32,9 @@ const WIDEST_VALUE: usize = 16;
 /// What a line of the buffer is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfigLine {
-    /// A group's name, an error, or nothing.
+    /// What is wrong with the files, above everything.
+    Problem,
+    /// A group's name, or nothing.
     Between,
     Option(ConfigRow),
 }
@@ -86,6 +88,8 @@ struct Written {
 pub(crate) struct ConfigScreen {
     pub lines: Vec<ConfigLine>,
     pub problem: Option<ConfigProblem>,
+    /// The problem `lines` says.
+    written_problem: Option<String>,
     edit: Option<NumberEdit>,
     /// The option the cursor was last on.
     selected: usize,
@@ -452,23 +456,28 @@ impl App {
             self.buffers.push(buffer);
             self.buffers.len() - 1
         });
-        let had = match &mut self.config_screen {
-            Some(screen) => std::mem::replace(&mut screen.lines, lines),
-            None => return,
+        let Some(screen) = &mut self.config_screen else {
+            return;
         };
+        let had = std::mem::replace(&mut screen.lines, lines);
+        let problem = screen.problem.as_ref().map(|p| p.message.clone());
+        let had_problem = std::mem::replace(&mut screen.written_problem, problem.clone());
+        // With an error a cursor may be on any line. A new one is to be
+        // seen: it goes to the top.
+        let any_line = problem.is_some() && problem == had_problem;
         let buffer = &mut self.buffers[index];
         buffer.painted = painter.painted;
         if buffer.document.full_text() == painter.text {
             return;
         }
-        // Each cursor's option, and its column.
+        // Each cursor's line and option, and its column.
         let place = |cursor: &Cursor, document: &Document| {
             let at = document.cursor_position(cursor);
             let option = match had.get(at.line) {
                 Some(ConfigLine::Option(row)) => Some(row.option),
                 _ => None,
             };
-            (option, at.column)
+            (at.line, option, at.column)
         };
         let resumed = place(&buffer.last_cursor, &buffer.document);
         let mut places = Vec::new();
@@ -484,9 +493,16 @@ impl App {
         }
         let text = painter.text;
         buffer.document.replace_all(&mut Cursor::at_start(), &text);
-        self.buffers[index].last_cursor = self.config_cursor(index, resumed);
+        let again = |app: &App, (line, option, column)| {
+            if any_line {
+                app.same_config_line(index, &had, line, column)
+            } else {
+                app.config_cursor(index, (option, column))
+            }
+        };
+        self.buffers[index].last_cursor = again(self, resumed);
         for (id, place) in places {
-            let cursor = self.config_cursor(index, place);
+            let cursor = again(self, place);
             if let Some(window) = self.windows.get_mut(id) {
                 window.cursors.set_single(cursor);
                 window.session_group = None;
@@ -494,7 +510,7 @@ impl App {
         }
         let uid = self.buffers[index].uid;
         for (id, place) in kept {
-            let cursor = self.config_cursor(index, place);
+            let cursor = again(self, place);
             let window = self.windows.get_mut(id);
             if let Some(cursors) = window.and_then(|window| window.kept_cursors(uid)) {
                 cursors.set_single(cursor);
@@ -526,6 +542,32 @@ impl App {
     }
 
     /// A new screen starts on its first option.
+    /// The line that was `line` when the screen's were `had`. They are the
+    /// same but for the problem's, which wrap: those count from the top (in
+    /// a wider window there may be fewer, and it is the last), and the
+    /// others from the bottom.
+    fn same_config_line(
+        &self,
+        index: usize,
+        had: &[ConfigLine],
+        line: usize,
+        column: usize,
+    ) -> Cursor {
+        let mut cursor = Cursor::at_start();
+        let lines = match &self.config_screen {
+            Some(screen) => &screen.lines,
+            None => return cursor,
+        };
+        let line = if had.get(line) == Some(&ConfigLine::Problem) {
+            let problem = lines.iter().take_while(|is| **is == ConfigLine::Problem);
+            line.min(problem.count().saturating_sub(1))
+        } else {
+            lines.len().saturating_sub(had.len().saturating_sub(line))
+        };
+        self.put_on_line(index, &mut cursor, line, column);
+        cursor
+    }
+
     fn put_config_cursor(&mut self, index: usize) {
         self.buffers[index].last_cursor = self.config_cursor(index, (None, 0));
     }
@@ -547,7 +589,7 @@ impl App {
             painter.write(&format!(" {}\n", what.join("\n  ")), None, false);
             let shown = note.join("\n  ");
             painter.write(&format!("  {shown}\n\n"), Some("ui.label"), false);
-            lines.resize(what.len() + note.len() + 1, ConfigLine::Between);
+            lines.resize(what.len() + note.len() + 1, ConfigLine::Problem);
         }
 
         let rows: Vec<_> = self
@@ -1393,6 +1435,35 @@ notification_seconds = 5
 
     fn rgb((r, g, b): ae_config::fossa::Rgb) -> Color {
         Color::Rgb(r, g, b)
+    }
+
+    /// With an error the cursor may be anywhere, and stays there when only
+    /// the width changes. A new error takes it to the top.
+    #[test]
+    fn with_an_error_the_cursor_keeps_its_line_too() {
+        let mut desk = Desk::open("tab_width = 99\n", None);
+        desk.draw(120, 32);
+        let line = |desk: &Desk| {
+            let at = desk.app.document().cursor_position(desk.app.cursor()).line;
+            desk.app.document().line(at).trim_end().to_string()
+        };
+        assert!(line(&desk).starts_with('✗'), "{}", line(&desk));
+        for down in 0..12 {
+            let before = line(&desk);
+            let start = before.split('=').next().unwrap().to_string();
+            // Narrower, as with a page beside it, and back.
+            for width in [60, 120] {
+                desk.draw(width, 32);
+            }
+            let after = line(&desk);
+            assert!(after.starts_with(&start), "{down}: {before:?}, {after:?}");
+            desk.app.press_keys("k");
+        }
+        fs::write(&desk.config, "tab_width = 0\nwrap = 3\nspinner = 1\n").unwrap();
+        desk.clock.advance(Duration::from_secs(60));
+        desk.app.check_external_changes();
+        desk.draw(120, 32);
+        assert!(line(&desk).starts_with('✗'), "{}", line(&desk));
     }
 
     /// The rows are written again for another width, and a cursor stays

@@ -1,0 +1,14 @@
+# closing-restores-layout (seed 1798259784303)
+#   a window was {WindowId(0): (BufferUid(9210), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 }), WindowId(1): (BufferUid(9217), Cursors { ranges: [Cursor { position: 1, selection_anchor: None }], primary: 0 }), WindowId(2): (BufferUid(9219), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })} and is {WindowId(0): (BufferUid(9210), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 }), WindowId(1): (BufferUid(9217), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 }), WindowId(2): (BufferUid(9219), Cursors { ranges: [Cursor { position: 0, selection_anchor: None }], primary: 0 })}
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":true,"config":"line_numbers = false\nspinner = false\n[[window_rule]]\nbuffer = \"*help*\"\nopen = \"side\"\nedge = \"right\"\ncolumns = 60\nfocus = false\n[[window_rule]]\nbuffer = \"*sponsor*\"\nopen = \"side\"\nedge = \"left\"\ncolumns = 25\n[[window_rule]]\nkind = \"output\"\nopen = \"scratchpad\"\n"}
+{"config":{"project":false,"text":"tab_width = 99\n"}}
+{"key":"RET"}
+{"agent":{"session":"two","does":"session-start"}}
+{"key":"M-SPC"}
+{"key":"#"}
+{"key":"RET"}
+{"key":"@"}
+{"key":"h"}
+{"open-and-close":"config"}
+{"key":"<down>"}
+{"open-and-close":"sponsor"}
