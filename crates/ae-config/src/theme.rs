@@ -6,7 +6,7 @@
 //! ([`DEFAULT_THEME_TOML`]): `[comment]\nfg = "#112233"` troca só a
 //! cor, mantém o itálico que o padrão já declarava pra aquele escopo.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::error::{ConfigError, ConfigErrorKind};
@@ -422,9 +422,9 @@ impl ThemeName {
         }
     }
 
-    fn styles(self) -> HashMap<String, Style> {
+    fn styles(self) -> BTreeMap<String, Style> {
         let file = Path::new("theme.toml");
-        let mut styles = parse_theme_toml(file, DEFAULT_THEME_TOML, &HashMap::new())
+        let mut styles = parse_theme_toml(file, DEFAULT_THEME_TOML, &BTreeMap::new())
             .expect("the built-in theme is valid");
         if self == ThemeName::FossaMatrix {
             let matrix = parse_theme_toml(file, MATRIX_THEME_TOML, &styles);
@@ -453,7 +453,7 @@ pub struct Style {
 /// (se houver) aplicado por cima, campo a campo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
-    styles: HashMap<String, Style>,
+    styles: BTreeMap<String, Style>,
 }
 
 impl Theme {
@@ -536,8 +536,8 @@ pub(crate) fn load_theme(
 fn parse_theme_toml(
     file: &Path,
     source: &str,
-    base: &HashMap<String, Style>,
-) -> Result<HashMap<String, Style>, ConfigError> {
+    base: &BTreeMap<String, Style>,
+) -> Result<BTreeMap<String, Style>, ConfigError> {
     let value: toml::Value = toml::from_str(source).map_err(|err| {
         ConfigError::new(
             file,
@@ -550,7 +550,7 @@ fn parse_theme_toml(
         .as_table()
         .ok_or_else(|| ConfigError::new(file, ConfigErrorKind::ExpectedTableAtRoot))?;
 
-    let mut styles = HashMap::new();
+    let mut styles = BTreeMap::new();
     for (written, scope_value) in table {
         let scope = &RENAMED_SCOPES
             .iter()
@@ -949,7 +949,7 @@ mod tests {
         for name in BUILT_IN {
             let (theme, warnings) = load_theme(file(), name, Some(source)).unwrap();
             assert!(warnings.is_empty(), "{warnings:?}");
-            let alone = parse_theme_toml(file(), source, &HashMap::new()).unwrap();
+            let alone = parse_theme_toml(file(), source, &BTreeMap::new()).unwrap();
             for key in SCOPE_KEYS {
                 assert_eq!(Some(&theme.style(key)), alone.get(*key), "{name:?}, {key}");
             }
@@ -1007,6 +1007,25 @@ mod tests {
             &*warnings[0].kind,
             ConfigErrorKind::ReservedColor { scope, .. } if scope == "comment"
         ));
+    }
+
+    #[test]
+    fn warnings_come_in_the_order_of_the_scopes_names() {
+        let scopes = ["comment", "keyword", "number", "string", "type"];
+        let source: String = scopes
+            .iter()
+            .rev()
+            .map(|scope| format!("[{scope}]\nfg = \"#6EA8FF\"\n"))
+            .collect();
+        let (_, warnings) = load_theme(file(), ThemeName::Fossa, Some(&source)).unwrap();
+        let warned: Vec<&str> = warnings
+            .iter()
+            .map(|warning| match &*warning.kind {
+                ConfigErrorKind::ReservedColor { scope, .. } => scope.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(warned, scopes);
     }
 
     #[test]

@@ -1,0 +1,10 @@
+# same-run-twice (seed 1798569223500)
+#   the screen: …                                    │ ● 2 hunks                                 │
+#                                                          └━━━━━━━━━━━━━━━━━━━━━━… and …                                    │ ● 1 hunk                                  │
+#                                                          └━━━━━━━━━━━━━━━━━━━━━━…
+{"width":100,"height":30,"file":true,"abnt":false,"stop_hook":false,"config":""}
+{"agent":{"session":"one","does":"session-start"}}
+{"agent":{"session":"one","does":{"edit":{"file":"a.txt","text":"\nw"}}}}
+{"agent":{"session":"two","does":{"edit":{"file":"b.md","text":""}}}}
+{"wait":25200000}
+{"wait":162000000}

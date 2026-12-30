@@ -108,6 +108,12 @@ uma ADR própria decida o contrário.
   to be in or to react to goes into its actions and invariants in the
   same pull request: a kind of input, a place for windows, a mode, an
   agent event, a list, a kind of notification, or any other new state.
+- **Nothing visible comes from a `HashMap`'s order**, nor a `HashSet`'s:
+  not the screen, the echo line, `*messages*`, a list, which of several
+  errors is told, nor a file ae writes. Sort before showing, or use a
+  `BTreeMap`; a `HashMap` is for looking up, counting and adding. The
+  fuzzer's `same-run-twice` catches some of it, not all: give the order a
+  test of its own.
 - **Colours follow fossa, the family's design system**
   (`docs/decisions/0027-fossa.md`; the reference is `docs/fossa.md`).
   The roles are fixed and a theme changes only their values: a new
