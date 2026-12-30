@@ -408,6 +408,10 @@ pub struct Session {
     /// The official packages loaded so far, each in an engine of its
     /// own.
     packages: Vec<Loaded>,
+    /// A line has only its fuel and memory, which are the same on a busy
+    /// machine, and not its second.
+    #[cfg(test)]
+    pub without_clock: bool,
 }
 
 /// An official package, loaded.
@@ -631,7 +635,16 @@ impl Session {
             }
             self.buffer = Some(active);
         }
-        let (result, lent) = host.lend(lent, || ashilla::repl::eval(source, engine));
+        #[cfg(test)]
+        let without_clock = self.without_clock;
+        let (result, lent) = host.lend(lent, || {
+            // The engine's own fuel is a line's.
+            #[cfg(test)]
+            if without_clock {
+                return engine.run(source);
+            }
+            ashilla::repl::eval(source, engine)
+        });
         let outcome = match result {
             Ok(Ok(value)) => Outcome::Value(value),
             Ok(Err(ashilla::Error::Internal(message))) => Outcome::Bug(message),
@@ -939,6 +952,13 @@ fn to_chars(
         .collect()
 }
 
+/// A line whose value is `depth` lists for the engine, each with the one
+/// before twice, and 2^`depth` numbers for whoever copies it.
+#[cfg(test)]
+pub(crate) fn shared(depth: u32) -> String {
+    format!("(let loop ((i 0) (v 5)) (if (= i {depth}) v (loop (+ i 1) (list v v))))")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1002,6 +1022,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// What the engine is charged for making a value and copying it for
+    /// ae, with no clock: `Package::run` has none.
+    #[test]
+    fn a_copy_is_charged_memory_and_fuel_until_it_is_refused() {
+        use ashilla::Error::{OutOfFuel, OutOfMemory};
+
+        let host = ashilla::Host::new(std::env::temp_dir());
+        let mut engine = new_session_engine(&host).unwrap();
+        let mut refusal = |depth, memory, fuel| {
+            engine.set_memory_limit(memory);
+            engine.set_fuel(fuel);
+            let refused = engine.run(&shared(depth)).err();
+            engine.collect_garbage();
+            (refused, engine.memory_used())
+        };
+        let line = ashilla::repl::LINE_FUEL;
+
+        // Memory: a value of twice the size needs twice as much.
+        let small = SESSION_MEMORY / 16;
+        assert_eq!(refusal(14, small, line).0, None);
+        // With no lists in it, once the stack is as large as they need.
+        let (_, before) = refusal(0, small, line);
+        assert_eq!(refusal(15, small, line).0, Some(OutOfMemory));
+        assert_eq!(refusal(15, small * 2, line).0, None);
+        assert_eq!(refusal(16, small * 2, line).0, Some(OutOfMemory));
+
+        // Fuel: every part copied burns it, and what fills the memory of
+        // a session is far from a line's.
+        let (refused, after) = refusal(40, SESSION_MEMORY, line / 10);
+        assert_eq!(refused, Some(OutOfMemory));
+        assert_eq!(refusal(40, SESSION_MEMORY, line / 50).0, Some(OutOfFuel));
+
+        // The copy that was refused gives back all it was charged.
+        assert_eq!(after, before);
     }
 
     #[test]
