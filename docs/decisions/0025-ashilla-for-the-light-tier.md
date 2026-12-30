@@ -560,3 +560,45 @@ language's first (`CONTRIBUTING.md`, "Changing Ashilla"). It supersedes,
 in the amendments of 2026-12-22, the `ashilla-independence` job and its
 script, and the part of `check-spdx.py` about the crate: both are now
 that repository's CI.
+
+## Amendment (2026-12-30): exact rationals
+
+Decision 7 asks for an ADR to grow the language. This adds a kind of
+value: **a number may be an exact rational.** airsteel's scores will be
+written in Ashilla (`.airs`), and they are full of numbers such as a gain
+of `0.53`, which was read as a symbol.
+
+- **`0.53` is 53/100, exactly**, and `1/3` is itself. A rational is kept
+  in lowest terms, and one equal to an integer is that integer.
+- **There is still no floating point.** Nothing is rounded, so the same
+  source gives the same numbers on every machine, and `(+ 0.1 0.2)` is
+  `0.3`.
+- **The numerator and the denominator are 64-bit each.** A result that
+  doesn't fit is an error, as for integers. It never becomes an
+  approximation, as in Raku, nor grows without limit, as in Common Lisp:
+  a number that grows would be one more thing to charge.
+- **The arithmetic and the comparisons take both kinds**, mixed.
+  `quotient`, `remainder` and `modulo` do too, and that is how an integer
+  is had from a rational. Bits, indexes and lengths still ask for
+  integers.
+- **Two new builtins, both pure:**
+  - `/`, which is exact for integers too: `(/ 1 2)` is `1/2`. It didn't
+    exist before, so no package changes meaning;
+  - `number->decimal`, which gives `"0.53"`, or `#f` for a number whose
+    decimal never ends. `repr` and `number->string` give `"53/100"`.
+
+**It gives no authority.** A rational is plain data: it crosses between
+packages as an integer does, and is refused where a capability is asked
+for. It is an object of the heap, charged 64 bytes before it is made, and
+each operation on one burns fuel for finding a common divisor.
+
+What it changes for source that exists: a token like `1/2` or `0.5` was a
+symbol, and is now a number. No package of ae's has one.
+
+What was left out: floats, numbers of any size, exponents (`1e3`), and
+`floor`, `round`, `numerator` and `denominator`, which nothing needs yet.
+
+How other languages do it, what they regret, and the measurements are in
+[the pull request that builds it](https://github.com/alton-systems/ashilla/pull/3). ae's
+pin doesn't move with this amendment. When it does, `docs/ashilla.md` here
+needs a look: a host now gets one more kind of `Data`.
