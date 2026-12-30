@@ -692,6 +692,14 @@ forge a pattern, change one, or erase a track.
   library and what it is given.
 - **It is charged as a vector of its arguments**, before it is made, and burns
   a unit of fuel for each.
+- **The host can ask which calls the last run made**, with the serial number
+  and the place of each, whether or not the value was returned. So it can
+  point at a track that a score made and lost. It is the first place kept for
+  a call. One that a macro makes is at the macro's use. The program sees
+  nothing of this.
+- **That record is charged too**, 16 bytes a call, before it grows, and given
+  back at the next call from the host. A program that makes values for ever
+  ends out of memory, even if it keeps none.
 
 **It gives no authority**, and decision 9 is unchanged: no host function runs,
 so there is none that isn't behind an effect. There is no new syntax and no
@@ -704,6 +712,7 @@ catch the rest.
 Not chosen: pure functions of the host's, which Ashilla can't check for being
 pure or for the memory they declare; and one gate through a capability, where
 even a pattern would need one. They are compared in
-[the survey](https://github.com/alton-systems/ashilla/pull/6), and the code
-is in [its pull request](https://github.com/alton-systems/ashilla/pull/7). ae's pin doesn't move
-with this amendment. When it does, a host gets one more kind of `Data`.
+[the survey](https://github.com/alton-systems/ashilla/blob/main/docs/research/host-functions.md),
+and the code is in
+[its pull request](https://github.com/alton-systems/ashilla/pull/7). ae's pin
+doesn't move with this amendment. When it does, a host gets one more kind of `Data`.
