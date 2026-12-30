@@ -10,6 +10,9 @@
 //! a história em si fica; só os dois registros que o checkpoint de
 //! sessão e a revisão usam pra saber "que arquivo rastrear".
 //!
+//! With `--json` it only lists them (docs/json.md), and never asks or
+//! removes.
+//!
 //! Nunca migra uma chave relativa pra canônica automaticamente, mesmo
 //! que o arquivo exista de forma inequívoca sob a raiz — só lista o
 //! motivo (`relativa`/`fora da raiz`) e remove, se confirmado; quem
@@ -21,22 +24,35 @@ use std::path::Path;
 
 use ae_history::InvalidKeyReason;
 use ae_translations::tr;
+use serde_json::{Value, json};
+
+use crate::json_output;
 
 pub fn run(catalog: &ae_translations::Catalog, args: Vec<String>) -> io::Result<()> {
+    let in_json = json_output::asked(&args);
     let mut iter = args.into_iter();
-    let Some(subcommand) = iter.next() else {
+    let subcommand = iter.next().filter(|arg| arg != "--json");
+    let Some(subcommand) = subcommand else {
+        if in_json {
+            let usage = [
+                tr!(catalog, "history-prune-usage"),
+                tr!(catalog, "history-prune-keys-usage"),
+            ];
+            return Err(json_output::failure("missing-subcommand", usage.join("\n")));
+        }
         print_usage(catalog);
         return Err(io::Error::other("subcomando ausente"));
     };
 
     match subcommand.as_str() {
-        "prune" => prune(catalog, iter),
-        "prune-keys" => prune_keys(catalog, iter),
+        "prune" => prune(catalog, iter, in_json),
+        "prune-keys" => prune_keys(catalog, iter, in_json),
         other => {
-            eprintln!(
-                "{}",
-                tr!(catalog, "history-unknown-subcommand", "name" => other.to_string())
-            );
+            let message = tr!(catalog, "history-unknown-subcommand", "name" => other.to_string());
+            if in_json {
+                return Err(json_output::failure("unknown-subcommand", message));
+            }
+            eprintln!("{message}");
             print_usage(catalog);
             Err(io::Error::other("subcomando desconhecido"))
         }
@@ -51,12 +67,14 @@ fn print_usage(catalog: &ae_translations::Catalog) {
 fn prune(
     catalog: &ae_translations::Catalog,
     mut args: impl Iterator<Item = String>,
+    in_json: bool,
 ) -> io::Result<()> {
     if let Some(option) = args.next() {
-        eprintln!(
-            "{}",
-            tr!(catalog, "history-prune-unknown-option", "name" => option)
-        );
+        let message = tr!(catalog, "history-prune-unknown-option", "name" => option);
+        if in_json {
+            return Err(json_output::failure("unknown-option", message));
+        }
+        eprintln!("{message}");
         print_usage(catalog);
         return Err(io::Error::other("unknown option"));
     }
@@ -139,16 +157,24 @@ fn reason_label(catalog: &ae_translations::Catalog, reason: InvalidKeyReason) ->
 fn prune_keys(
     catalog: &ae_translations::Catalog,
     args: impl Iterator<Item = String>,
+    in_json: bool,
 ) -> io::Result<()> {
     let mut yes = false;
     for arg in args {
         match arg.as_str() {
+            "--json" => {}
+            "--yes" if in_json => {
+                let message = tr!(catalog, "history-prune-keys-json-only-lists");
+                return Err(json_output::failure("unknown-option", message));
+            }
             "--yes" => yes = true,
             other => {
-                eprintln!(
-                    "{}",
-                    tr!(catalog, "history-prune-keys-unknown-option", "name" => other.to_string())
-                );
+                let message =
+                    tr!(catalog, "history-prune-keys-unknown-option", "name" => other.to_string());
+                if in_json {
+                    return Err(json_output::failure("unknown-option", message));
+                }
+                eprintln!("{message}");
                 print_usage(catalog);
                 return Err(io::Error::other("opção desconhecida"));
             }
@@ -160,7 +186,30 @@ fn prune_keys(
     let state_home = ae_history::state_home()?;
     let history_dir = project.ensure_history_dir(&state_home)?;
 
+    if in_json {
+        let invalid = find_invalid_entries(&history_dir, project.root())?;
+        let listed = invalid_keys_json(project.root(), &invalid);
+        print!("{}", json_output::document(listed));
+        return Ok(());
+    }
     prune_keys_at(catalog, &history_dir, project.root(), yes)
+}
+
+fn invalid_keys_json(root: &Path, invalid: &[InvalidEntry]) -> Value {
+    let keys = invalid.iter().map(|entry| {
+        json!({
+            "source": entry.source.label(),
+            "path": entry.path,
+            "reason": match entry.reason {
+                InvalidKeyReason::Relative => "relative",
+                InvalidKeyReason::OutsideRoot => "outside-root",
+            },
+        })
+    });
+    json!({
+        "root": root.display().to_string(),
+        "invalid_keys": keys.collect::<Vec<_>>(),
+    })
 }
 
 /// A lógica de verdade, sem nada de `std::env`/`ProjectId` — pra
@@ -244,6 +293,8 @@ fn find_invalid_entries(history_dir: &Path, root: &Path) -> io::Result<Vec<Inval
             });
         }
     }
+    // The folders are read in any order.
+    out.sort_by(|a, b| (a.source.label(), &a.path).cmp(&(b.source.label(), &b.path)));
     Ok(out)
 }
 
@@ -294,6 +345,26 @@ mod tests {
             "history pruned: 2 KiB freed, 1 old checkpoint gone, still over 500 MiB: \
              only named checkpoints and those of open sessions are left"
         );
+    }
+
+    #[test]
+    fn the_invalid_keys_are_as_documented() {
+        let entry = |source, path: &str, reason| InvalidEntry {
+            source,
+            path: path.to_string(),
+            reason,
+        };
+        let invalid = [
+            entry(
+                Source::LastSaves,
+                "/home/you/other/notes.md",
+                InvalidKeyReason::OutsideRoot,
+            ),
+            entry(Source::Originals, "src/main.rs", InvalidKeyReason::Relative),
+        ];
+        let listed = invalid_keys_json(Path::new("/home/you/project"), &invalid);
+        let written = json_output::document(listed);
+        json_output::tests::assert_documented("ae history prune-keys --json", &written);
     }
 
     #[test]

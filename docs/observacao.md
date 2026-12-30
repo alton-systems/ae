@@ -104,63 +104,8 @@ hooks de quando começou.
 ## Output for programs
 
 `ae hooks status --json` says the same as `ae hooks status`, for a
-program to read:
-
-```json
-{
-  "user_folder": { "path": "/home/you/.claude", "from": "default" },
-  "files": [
-    {
-      "scope": "personal",
-      "path": "/home/you/project/.claude/settings.local.json",
-      "state": "installed",
-      "events": [
-        {
-          "name": "SessionStart",
-          "state": "installed",
-          "path_matches": true,
-          "binary_exists": true
-        }
-      ]
-    }
-  ],
-  "pending": 0
-}
-```
-
-| Field | What it is |
-|---|---|
-| `user_folder.path` | Claude Code's folder |
-| `user_folder.from` | `CLAUDE_CONFIG_DIR`, or `default` if it isn't set |
-| `files` | always three, in this order of `scope`: `personal`, `shared`, `user` |
-| `files[].path` | the file, whether it exists or not |
-| `files[].state` | `installed` (some of ae's hooks are there), `no-ae-hooks`, `not-found`, `invalid-json`, `unexpected-structure` |
-| `files[].events` | with `installed`, every event ae installs; otherwise empty |
-| `files[].events[].name` | the event, as Claude Code calls it |
-| `files[].events[].state` | `installed`, `missing`, or `outdated` (it still calls `nas hook`) |
-| `files[].events[].path_matches` | the hook calls the `ae` that is running; `null` unless `installed` |
-| `files[].events[].binary_exists` | the binary the hook calls exists; `null` unless `installed` |
-| `pending` | how many records a `PreToolUse` left with no `PostToolUse` |
-
-### The rules of `--json`
-
-This is ae's first output for programs. Every command that gets a
-`--json` follows the same rules:
-
-1. **It says what the text says**, no more and no less. Both are written
-   from the same value in the code, so one can't change alone.
-2. **One JSON object, alone on stdout.** Warnings and errors go to stderr,
-   as with the text.
-3. **Names are stable.** Fields are in `snake_case` and states in
-   `kebab-case`, in English whatever the interface's language is. A name
-   that exists isn't renamed or removed, and doesn't change its meaning or
-   type; a new one may appear, so a program ignores those it doesn't know.
-4. **A field is always there.** One that doesn't apply is `null`, and a
-   list with nothing in it is `[]`.
-5. **The exit code is the text's.** `--json` never changes it. A command
-   that fails before it has anything to say prints nothing on stdout.
-6. **Its fields are documented** beside the command, and a snapshot test
-   holds them. Order and spacing aren't part of it.
+program to read. Its fields, those of ae's other commands, and the rules
+they all follow are in [`docs/json.md`](json.md).
 
 ## Configurando os hooks à mão (referência)
 

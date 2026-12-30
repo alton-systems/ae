@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use ae_translations::tr;
 use serde_json::{Map, Value, json};
 
+use crate::json_output;
+
 /// The events `docs/observacao.md` installs, always together: without
 /// the pre/post pair every edit silently falls to "unknown" (ADR 0009
 /// §5), and without the others nobody tells that a turn or a session
@@ -199,7 +201,7 @@ impl UserFolder {
         let home = home.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "variável de ambiente HOME não definida",
+                "the HOME environment variable isn't set",
             )
         })?;
         Ok(UserFolder {
@@ -218,24 +220,31 @@ struct Options {
 /// `ae hooks <subcomando>` — ponto de entrada chamado por `main`.
 /// `args` são os argumentos depois de `hooks` (`std::env::args().skip(2)`).
 pub fn run(catalog: &ae_translations::Catalog, args: Vec<String>) -> io::Result<()> {
+    let json = json_output::asked(&args);
     let mut iter = args.into_iter();
-    let Some(subcommand) = iter.next() else {
+    let subcommand = iter.next().filter(|arg| arg != "--json");
+    let Some(subcommand) = subcommand else {
+        if json {
+            let usage = tr!(catalog, "hooks-usage");
+            return Err(json_output::failure("missing-subcommand", usage));
+        }
         print_usage(catalog);
         return Err(io::Error::other("subcomando ausente"));
     };
 
     match subcommand.as_str() {
-        "install" => install(catalog, &parse_writing_options(catalog, iter)?),
-        "uninstall" => uninstall(catalog, &parse_writing_options(catalog, iter)?),
+        "install" => install(catalog, &parse_writing_options(catalog, iter, json)?),
+        "uninstall" => uninstall(catalog, &parse_writing_options(catalog, iter, json)?),
         "status" => {
-            let options = parse_options(catalog, iter)?;
+            let options = parse_options(catalog, iter, json)?;
             status(catalog, options.json)
         }
         other => {
-            eprintln!(
-                "{}",
-                tr!(catalog, "hooks-unknown-subcommand", "name" => other.to_string())
-            );
+            let message = tr!(catalog, "hooks-unknown-subcommand", "name" => other.to_string());
+            if json {
+                return Err(json_output::failure("unknown-subcommand", message));
+            }
+            eprintln!("{message}");
             print_usage(catalog);
             Err(io::Error::other("subcomando desconhecido"))
         }
@@ -250,16 +259,22 @@ fn print_usage(catalog: &ae_translations::Catalog) {
 fn parse_writing_options(
     catalog: &ae_translations::Catalog,
     args: impl Iterator<Item = String>,
+    json: bool,
 ) -> io::Result<Options> {
-    let options = parse_options(catalog, args)?;
+    let options = parse_options(catalog, args, json)?;
     if options.json {
-        return Err(unknown_option(catalog, "--json"));
+        return Err(unknown_option(catalog, "--json", json));
     }
     Ok(options)
 }
 
-fn unknown_option(catalog: &ae_translations::Catalog, name: &str) -> io::Error {
-    eprintln!("{}", tr!(catalog, "hooks-unknown-option", "name" => name));
+/// `in_json`: some argument is `--json`, so even this is JSON.
+fn unknown_option(catalog: &ae_translations::Catalog, name: &str, in_json: bool) -> io::Error {
+    let message = tr!(catalog, "hooks-unknown-option", "name" => name);
+    if in_json {
+        return json_output::failure("unknown-option", message);
+    }
+    eprintln!("{message}");
     print_usage(catalog);
     io::Error::other("opção desconhecida")
 }
@@ -267,6 +282,7 @@ fn unknown_option(catalog: &ae_translations::Catalog, name: &str) -> io::Error {
 fn parse_options(
     catalog: &ae_translations::Catalog,
     args: impl Iterator<Item = String>,
+    in_json: bool,
 ) -> io::Result<Options> {
     let mut scope = Scope::Personal;
     let mut yes = false;
@@ -277,7 +293,7 @@ fn parse_options(
             "--user" => scope = Scope::User,
             "--yes" => yes = true,
             "--json" => json = true,
-            other => return Err(unknown_option(catalog, other)),
+            other => return Err(unknown_option(catalog, other, in_json)),
         }
     }
     Ok(Options { scope, yes, json })
@@ -336,7 +352,8 @@ struct Status {
 enum FileStatus {
     NotFound,
     UnexpectedStructure,
-    InvalidJson,
+    /// Why it can't be read.
+    InvalidJson(String),
     NoAeHooks,
     /// One for each of [`EVENTS`], in its order.
     Installed(Vec<(&'static str, EventStatus)>),
@@ -355,21 +372,27 @@ enum EventStatus {
 }
 
 fn status(catalog: &ae_translations::Catalog, json: bool) -> io::Result<()> {
-    let status = read_status(catalog)?;
-    match json {
-        true => print!("{}", pretty(&status_json(&status))),
-        false => print!("{}", status_text(catalog, &status)),
+    let status = read_status()?;
+    if json {
+        print!("{}", json_output::document(status_json(&status)));
+        return Ok(());
     }
+    for (_, path, file) in &status.files {
+        if let FileStatus::InvalidJson(error) = file {
+            eprintln!("{}", invalid_json_text(catalog, path, error));
+        }
+    }
+    print!("{}", status_text(catalog, &status));
     Ok(())
 }
 
-fn read_status(catalog: &ae_translations::Catalog) -> io::Result<Status> {
+fn read_status() -> io::Result<Status> {
     let project = current_project()?;
     let exe = exe_path()?;
     let mut files = Vec::new();
     for scope in Scope::ALL {
         let path = scope.path(project.root())?;
-        let status = file_status(catalog, &path, &exe);
+        let status = file_status(&path, &exe);
         files.push((scope, path, status));
     }
     let history_dir = project.ensure_history_dir(&ae_history::state_home()?)?;
@@ -380,15 +403,15 @@ fn read_status(catalog: &ae_translations::Catalog) -> io::Result<Status> {
     })
 }
 
-fn file_status(catalog: &ae_translations::Catalog, path: &Path, exe: &str) -> FileStatus {
+fn file_status(path: &Path, exe: &str) -> FileStatus {
     if !path.exists() {
         return FileStatus::NotFound;
     }
-    let root = match read_settings(catalog, path) {
+    let root = match load_settings(path) {
         Ok(Some(Value::Object(map))) => map,
         Ok(Some(_)) => return FileStatus::UnexpectedStructure,
         Ok(None) => return FileStatus::NotFound,
-        Err(_) => return FileStatus::InvalidJson,
+        Err(error) => return FileStatus::InvalidJson(error.to_string()),
     };
     let commands = find_ae_commands(&root);
     if commands.is_empty() {
@@ -445,7 +468,7 @@ fn status_text(catalog: &ae_translations::Catalog, status: &Status) -> String {
             FileStatus::UnexpectedStructure => {
                 vec![tr!(catalog, "hooks-status-unexpected-structure")]
             }
-            FileStatus::InvalidJson => vec![tr!(catalog, "hooks-status-invalid-json")],
+            FileStatus::InvalidJson(_) => vec![tr!(catalog, "hooks-status-invalid-json")],
             FileStatus::NoAeHooks => vec![tr!(catalog, "hooks-status-no-ae-hooks")],
             FileStatus::Installed(events) => events
                 .iter()
@@ -494,20 +517,19 @@ fn event_line(
 }
 
 /// The same as [`status_text`], for a program. What each field is, and
-/// the rules every `--json` follows: docs/observacao.md, "Output for
-/// programs".
+/// the rules every `--json` follows: docs/json.md.
 fn status_json(status: &Status) -> Value {
     let from = match status.user_folder.from_variable {
         true => CONFIG_DIR_VARIABLE,
         false => "default",
     };
     let files = status.files.iter().map(|(scope, path, file)| {
-        let (state, events) = match file {
-            FileStatus::NotFound => ("not-found", None),
-            FileStatus::UnexpectedStructure => ("unexpected-structure", None),
-            FileStatus::InvalidJson => ("invalid-json", None),
-            FileStatus::NoAeHooks => ("no-ae-hooks", None),
-            FileStatus::Installed(events) => ("installed", Some(events)),
+        let (state, error, events) = match file {
+            FileStatus::NotFound => ("not-found", None, None),
+            FileStatus::UnexpectedStructure => ("unexpected-structure", None, None),
+            FileStatus::InvalidJson(error) => ("invalid-json", Some(error), None),
+            FileStatus::NoAeHooks => ("no-ae-hooks", None, None),
+            FileStatus::Installed(events) => ("installed", None, Some(events)),
         };
         let events = events.into_iter().flatten().map(|(name, event)| {
             let (state, path_matches, binary_exists) = match event {
@@ -529,6 +551,7 @@ fn status_json(status: &Status) -> Value {
             "scope": scope.id(),
             "path": path.display().to_string(),
             "state": state,
+            "error": error,
             "events": events.collect::<Vec<_>>(),
         })
     });
@@ -628,29 +651,37 @@ fn find_ae_commands(root: &Map<String, Value>) -> Vec<(&'static str, String)> {
 /// instalação). JSON inválido imprime o motivo e devolve erro — quem
 /// chama nunca toca o arquivo nesse caso.
 fn read_settings(catalog: &ae_translations::Catalog, path: &Path) -> io::Result<Option<Value>> {
+    load_settings(path).map_err(|error| {
+        if error.kind() != io::ErrorKind::InvalidData {
+            return error;
+        }
+        eprintln!("{}", invalid_json_text(catalog, path, &error.to_string()));
+        io::Error::other("JSON inválido")
+    })
+}
+
+/// [`read_settings`], saying nothing: what isn't JSON is `InvalidData`.
+fn load_settings(path: &Path) -> io::Result<Option<Value>> {
     let content = match fs::read_to_string(path) {
         Ok(content) => content,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    match serde_json::from_str(&content) {
-        Ok(value) => Ok(Some(value)),
-        Err(err) => {
-            eprintln!(
-                "{}",
-                tr!(
-                    catalog,
-                    "hooks-invalid-json-untouched",
-                    "path" => path.display().to_string(),
-                    "error" => err.to_string()
-                )
-            );
-            Err(io::Error::other("JSON inválido"))
-        }
-    }
+    serde_json::from_str(&content)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
 }
 
-fn pretty(value: &Value) -> String {
+fn invalid_json_text(catalog: &ae_translations::Catalog, path: &Path, error: &str) -> String {
+    tr!(
+        catalog,
+        "hooks-invalid-json-untouched",
+        "path" => path.display().to_string(),
+        "error" => error
+    )
+}
+
+pub(crate) fn pretty(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
     text.push('\n');
     text
@@ -1649,7 +1680,7 @@ mod tests {
         };
         let both = |status: &Status| {
             let text = status_text(&test_catalog(), status);
-            format!("{text}\n{}", pretty(&status_json(status)))
+            format!("{text}\n{}", json_output::document(status_json(status)))
         };
         insta::assert_snapshot!("hooks_status", both(&status));
 
@@ -1657,9 +1688,50 @@ mod tests {
             path: "/home/you/.claude".into(),
             from_variable: false,
         };
-        status.files[0].2 = FileStatus::InvalidJson;
+        status.files[0].2 = FileStatus::InvalidJson("expected `,` at line 3 column 5".into());
         status.files[1].2 = FileStatus::UnexpectedStructure;
         status.files.pop();
         insta::assert_snapshot!("hooks_status_unreadable", both(&status));
+    }
+
+    #[test]
+    fn the_status_is_as_documented() {
+        let folder = PathBuf::from("/home/you/project/.claude");
+        let events = vec![
+            (
+                "SessionStart",
+                EventStatus::Installed {
+                    path_matches: true,
+                    binary_exists: true,
+                },
+            ),
+            ("Interrupt", EventStatus::Missing),
+        ];
+        let status = Status {
+            user_folder: UserFolder {
+                path: "/home/you/.claude".into(),
+                from_variable: false,
+            },
+            files: vec![
+                (
+                    Scope::Personal,
+                    folder.join("settings.local.json"),
+                    FileStatus::Installed(events),
+                ),
+                (
+                    Scope::Shared,
+                    folder.join("settings.json"),
+                    FileStatus::InvalidJson("expected `,` or `}` at line 4 column 3".into()),
+                ),
+                (
+                    Scope::User,
+                    "/home/you/.claude/settings.json".into(),
+                    FileStatus::NotFound,
+                ),
+            ],
+            pending: 0,
+        };
+        let written = json_output::document(status_json(&status));
+        json_output::tests::assert_documented("ae hooks status --json", &written);
     }
 }

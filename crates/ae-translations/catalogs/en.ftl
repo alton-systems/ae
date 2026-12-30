@@ -670,7 +670,9 @@ history-pruned-checkpoints = { $count ->
     }
 history-still-over-limit = still over { $limit }: only named checkpoints and those of open sessions are left
 history-prune-keys-usage = usage: ae history prune-keys [--yes]
+    ae history prune-keys --json
 history-prune-keys-unknown-option = ae history prune-keys: unknown option: { $name }
+history-prune-keys-json-only-lists = with --json, ae history prune-keys only lists: --yes has nothing to confirm
 history-prune-reason-relative = relative
 history-prune-reason-outside-root = outside the root
 history-prune-keys-none-invalid = no invalid keys for this project ({ $root }) in originals/ or last_saves/.
