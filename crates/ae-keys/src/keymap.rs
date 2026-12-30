@@ -2,7 +2,7 @@
 //! data the caller passes in; this module only knows the format (the
 //! one in use is specified in `crates/zigen/SPEC.md`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -250,73 +250,75 @@ pub(crate) enum KeyResolution {
     None,
 }
 
+/// The tables are in order, by key or by name: their order says which of
+/// several errors is told, and which of several keys is shown.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Keymap {
-    pub insert: HashMap<Key, Binding>,
-    pub visual: HashMap<Key, Binding>,
+    pub insert: BTreeMap<Key, Binding>,
+    pub visual: BTreeMap<Key, Binding>,
     /// `[universal]` (docs/decisions/0015-windows.md, amendment
     /// 2026-12-12): the Alt class, valid in every state that falls
     /// through to `Machine::universal` (Insert/Visual/Review — not
     /// Sequential). A full `Binding`, not just `Action`: it also opens
     /// prefixes.
-    pub universal: HashMap<Key, Binding>,
+    pub universal: BTreeMap<Key, Binding>,
     /// `[review]` (docs/decisions/0008-modo-de-revisao.md §4): a
     /// camada do estado `Review`, consultada **antes** de `visual` —
     /// ver [`Keymap::review_resolution`]. Só declara o que é novo
     /// (unidades "trecho"/"arquivo", aceitar, rejeitar); nunca uma
     /// cópia de `visual`.
-    pub review: HashMap<Key, Binding>,
+    pub review: BTreeMap<Key, Binding>,
     /// `[replace]` and `[replace_step]` (docs/decisions/
     /// 0017-search-and-replace.md §1): the replace prompt's fields and
     /// its confirm step. Read by `ae` through
     /// `Machine::replace_action`, never by the modal state machine.
-    pub replace: HashMap<Key, ReplaceAction>,
-    pub replace_step: HashMap<Key, ReplaceAction>,
-    pub prefixes: HashMap<String, HashMap<Key, Binding>>,
+    pub replace: BTreeMap<Key, ReplaceAction>,
+    pub replace_step: BTreeMap<Key, ReplaceAction>,
+    pub prefixes: BTreeMap<String, BTreeMap<Key, Binding>>,
     /// Derivados do próprio `visual` (via
     /// `Action::as_horizontal_object`/`as_vertical_object`), não lidos
     /// de uma tabela `[objects.horizontal]`/`[objects.vertical]`
     /// separada — mudar a tecla de um movimento muda o objeto junto,
     /// sem precisar editar dois lugares. Ver `derive_movement_objects`.
-    objects_horizontal: HashMap<Key, Object>,
-    objects_vertical: HashMap<Key, Object>,
-    objects_word: HashMap<Key, Object>,
-    objects_paragraph: HashMap<Key, Object>,
-    objects_whole: HashMap<Key, Object>,
+    objects_horizontal: BTreeMap<Key, Object>,
+    objects_vertical: BTreeMap<Key, Object>,
+    objects_word: BTreeMap<Key, Object>,
+    objects_paragraph: BTreeMap<Key, Object>,
+    objects_whole: BTreeMap<Key, Object>,
     /// `[objects.line]`: the current line as an object of its own,
     /// besides the repeated verb (`d d`), which is grammar, not data.
-    objects_line: HashMap<Key, Object>,
+    objects_line: BTreeMap<Key, Object>,
     /// `[objects.hunk]`/`[objects.file]` — a direção (`k`/`l`) que
     /// completa as unidades "trecho"/"arquivo" de `[review]`.
-    objects_hunk: HashMap<Key, Object>,
-    objects_file: HashMap<Key, Object>,
+    objects_hunk: BTreeMap<Key, Object>,
+    objects_file: BTreeMap<Key, Object>,
     /// `[aliases]` (docs/decisions/0013-linha-de-comando.md): alias →
     /// real name, a name from `all_command_names()`. A synonym for
     /// searching/typing in the command line — never replaces the
     /// name, which the palette always shows alongside it
     /// (`Keymap::catalog`, `CatalogEntry::aliases`).
-    aliases: HashMap<String, String>,
+    aliases: BTreeMap<String, String>,
     /// `[former-names]` (crates/zigen/SPEC.md §5.15): the names
     /// commands had before, which the command line still runs. Hidden:
     /// unlike an alias, the palette neither shows nor searches them.
-    former_names: HashMap<String, String>,
-    system: HashMap<Key, SystemAction>,
+    former_names: BTreeMap<String, String>,
+    system: BTreeMap<Key, SystemAction>,
     /// `[explain]`: what the first key after `explain-keys` runs,
     /// instead of being explained.
-    explain: HashMap<Key, SystemAction>,
+    explain: BTreeMap<Key, SystemAction>,
     /// The keys of each prefix declared `{ action = ..., destructive =
     /// true }` (today only `@ z`, `history-delete`): the which-key hint
     /// and the palette show them apart, in the alarm colour. Keys in
     /// canonical qwerty, like every table.
-    destructive_keys: HashMap<String, HashSet<Key>>,
+    destructive_keys: BTreeMap<String, BTreeSet<Key>>,
     /// The keys that re-arm each prefix declared with `rearm = [...]`
     /// (docs/decisions/0018-multiple-selections.md §2, re-arm
     /// amendment) — a property of the prefix, wherever it is opened
     /// from. Keys in canonical qwerty, like every table.
-    rearm_keys: HashMap<String, HashSet<Key>>,
+    rearm_keys: BTreeMap<String, BTreeSet<Key>>,
     /// What each prefix declared with `selection = "..."` runs instead
     /// of opening, when a selection is active.
-    on_selection: HashMap<String, Binding>,
+    on_selection: BTreeMap<String, Binding>,
 }
 
 impl Keymap {
@@ -325,23 +327,23 @@ impl Keymap {
         raw.resolve()
     }
 
-    pub(crate) fn objects_horizontal(&self) -> &HashMap<Key, Object> {
+    pub(crate) fn objects_horizontal(&self) -> &BTreeMap<Key, Object> {
         &self.objects_horizontal
     }
 
-    pub(crate) fn objects_vertical(&self) -> &HashMap<Key, Object> {
+    pub(crate) fn objects_vertical(&self) -> &BTreeMap<Key, Object> {
         &self.objects_vertical
     }
 
-    pub(crate) fn objects_whole(&self) -> &HashMap<Key, Object> {
+    pub(crate) fn objects_whole(&self) -> &BTreeMap<Key, Object> {
         &self.objects_whole
     }
 
-    pub(crate) fn objects_line(&self) -> &HashMap<Key, Object> {
+    pub(crate) fn objects_line(&self) -> &BTreeMap<Key, Object> {
         &self.objects_line
     }
 
-    pub(crate) fn objects_for_unit(&self, unit: Unit) -> &HashMap<Key, Object> {
+    pub(crate) fn objects_for_unit(&self, unit: Unit) -> &BTreeMap<Key, Object> {
         match unit {
             Unit::Word => &self.objects_word,
             Unit::Paragraph => &self.objects_paragraph,
@@ -527,7 +529,7 @@ impl Keymap {
     /// The shortest way from `bindings` to prefix `name`, through other
     /// prefixes if need be. Ends because no prefix opens itself
     /// ([`KeymapError::PrefixLoop`]).
-    fn prefix_path(&self, bindings: &HashMap<Key, Binding>, name: &str) -> Option<Vec<Key>> {
+    fn prefix_path(&self, bindings: &BTreeMap<Key, Binding>, name: &str) -> Option<Vec<Key>> {
         bindings
             .iter()
             .filter_map(|(key, binding)| {
@@ -690,8 +692,7 @@ impl Keymap {
     /// this method) translates each name into a description.
     ///
     /// Builds a name → shortcut map from the keymap itself first
-    /// (`shortcut_map`, deterministic — `HashMap` doesn't guarantee
-    /// order, so the raw list is always sorted and deduplicated before
+    /// (`shortcut_map`: the raw list is sorted and deduplicated before
     /// becoming a map), then walks `all_command_names()` looking each
     /// one up in that map — never the other way around, which would
     /// leave out any name with no key at all. **Filtered by `state`**
@@ -710,10 +711,10 @@ impl Keymap {
         catalog: &ae_translations::Catalog,
     ) -> Vec<CatalogEntry> {
         let mut raw = self.global_shortcuts();
-        let global_names: HashSet<String> = raw.iter().map(|entry| entry.0.clone()).collect();
+        let global_names: BTreeSet<String> = raw.iter().map(|entry| entry.0.clone()).collect();
 
         let review_raw = self.review_shortcuts();
-        let review_only_names: HashSet<String> = review_raw
+        let review_only_names: BTreeSet<String> = review_raw
             .iter()
             .map(|entry| entry.0.clone())
             .filter(|name| !global_names.contains(name))
@@ -823,7 +824,7 @@ type RawCatalogEntry = (String, Vec<Key>, bool, bool);
 /// resolvida abaixo via `plain_motion_for` — a mesma conversão que
 /// `Machine::resolve_pending` já faz em tempo de tecla.
 fn collect_modal_catalog(
-    bindings: &HashMap<Key, Binding>,
+    bindings: &BTreeMap<Key, Binding>,
     prefix: &[Key],
     keymap: &Keymap,
     out: &mut Vec<RawCatalogEntry>,
@@ -834,7 +835,7 @@ fn collect_modal_catalog(
 /// [`collect_modal_catalog`], knowing which prefix `bindings` is
 /// (`None` at the top), so a destructive key is marked as such.
 fn collect_modal_catalog_in(
-    bindings: &HashMap<Key, Binding>,
+    bindings: &BTreeMap<Key, Binding>,
     prefix_name: Option<&str>,
     prefix: &[Key],
     keymap: &Keymap,
@@ -940,7 +941,7 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
     }
 }
 
-/// Determinismo sobre um `HashMap`: ordena por (nome, teclas
+/// Um atalho por comando: ordena por (nome, teclas
 /// renderizadas) e mantém só a primeira ocorrência de cada nome —
 /// alguns comandos têm mais de um caminho até eles no keymap padrão
 /// (`move-buffer-start` por `L` e por `g g`; `enter-insert` por `RET` e
@@ -953,7 +954,7 @@ fn collect_system_catalog(keymap: &Keymap, out: &mut Vec<RawCatalogEntry>) {
 /// Um nome ausente do mapa resultante (não deduplicado aqui, por
 /// construção) significa "sem atalho nenhum" — `Keymap::catalog` lê
 /// isso como `(Vec::new(), false, false)`.
-fn shortcut_map(mut raw: Vec<RawCatalogEntry>) -> HashMap<String, (Vec<Key>, bool, bool)> {
+fn shortcut_map(mut raw: Vec<RawCatalogEntry>) -> BTreeMap<String, (Vec<Key>, bool, bool)> {
     raw.sort_by(|a, b| {
         let needs_kitty = |entry: &RawCatalogEntry| {
             entry.2 && !matches!(entry.1.first(), Some(key) if matches!(key.code, KeyCode::Char(_)))
@@ -962,7 +963,7 @@ fn shortcut_map(mut raw: Vec<RawCatalogEntry>) -> HashMap<String, (Vec<Key>, boo
             .then_with(|| needs_kitty(a).cmp(&needs_kitty(b)))
             .then_with(|| render_keys(&a.1).cmp(&render_keys(&b.1)))
     });
-    let mut map: HashMap<String, (Vec<Key>, bool, bool)> = HashMap::new();
+    let mut map: BTreeMap<String, (Vec<Key>, bool, bool)> = BTreeMap::new();
     for (name, keys, ctrl, destructive) in raw {
         match map.get(&name) {
             None => {
@@ -1095,70 +1096,70 @@ enum RawBinding {
 #[derive(Debug, Default, Deserialize)]
 struct RawKeymap {
     #[serde(default)]
-    insert: HashMap<String, RawBinding>,
+    insert: BTreeMap<String, RawBinding>,
     #[serde(default)]
-    visual: HashMap<String, RawBinding>,
+    visual: BTreeMap<String, RawBinding>,
     /// `[review]` — docs/decisions/0008-modo-de-revisao.md §4.
     #[serde(default)]
-    review: HashMap<String, RawBinding>,
+    review: BTreeMap<String, RawBinding>,
     /// `[universal]` — docs/decisions/0015-windows.md, amendment
     /// 2026-12-12/i3 amendment.
     #[serde(default)]
-    universal: HashMap<String, RawBinding>,
+    universal: BTreeMap<String, RawBinding>,
     /// `[replace]`/`[replace_step]` — docs/decisions/
     /// 0017-search-and-replace.md §1.
     #[serde(default)]
-    replace: HashMap<String, String>,
+    replace: BTreeMap<String, String>,
     #[serde(default)]
-    replace_step: HashMap<String, String>,
+    replace_step: BTreeMap<String, String>,
     #[serde(default)]
-    prefixes: HashMap<String, HashMap<String, RawBinding>>,
+    prefixes: BTreeMap<String, BTreeMap<String, RawBinding>>,
     #[serde(default)]
     objects: RawObjects,
     #[serde(default)]
-    aliases: HashMap<String, String>,
+    aliases: BTreeMap<String, String>,
     /// `[former-names]`: former name → command, for names a command
     /// had before. See [`Keymap::resolve_alias`].
     #[serde(default, rename = "former-names")]
-    former_names: HashMap<String, String>,
+    former_names: BTreeMap<String, String>,
     /// `[system]`: Ctrl + key, straight to a command name. (The old
     /// `[system_prefixes]` table, `Ctrl+t`, is gone: the history keys
     /// moved to `[prefixes.time]`, `@`. A leftover one is ignored here
     /// and warned about by `ae-config`.)
     #[serde(default)]
-    system: HashMap<String, String>,
+    system: BTreeMap<String, String>,
     /// `[explain]`: the first key after `explain-keys`, straight to a
     /// command name of the system class.
     #[serde(default)]
-    explain: HashMap<String, String>,
+    explain: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct RawObjects {
     #[serde(default)]
-    word: HashMap<String, String>,
+    word: BTreeMap<String, String>,
     #[serde(default)]
-    paragraph: HashMap<String, String>,
+    paragraph: BTreeMap<String, String>,
     #[serde(default)]
-    whole: HashMap<String, String>,
+    whole: BTreeMap<String, String>,
     #[serde(default)]
-    line: HashMap<String, String>,
+    line: BTreeMap<String, String>,
     /// `[objects.hunk]`/`[objects.file]` — direção que completa as
     /// unidades de `[review]` (ADR 0008 §4).
     #[serde(default)]
-    hunk: HashMap<String, String>,
+    hunk: BTreeMap<String, String>,
     #[serde(default)]
-    file: HashMap<String, String>,
+    file: BTreeMap<String, String>,
 }
 
 impl RawKeymap {
     fn resolve(self) -> Result<Keymap, KeymapError> {
-        let mut rearm_keys: HashMap<String, HashSet<Key>> = HashMap::new();
-        let mut on_selection: HashMap<String, Binding> = HashMap::new();
+        let mut rearm_keys: BTreeMap<String, BTreeSet<Key>> = BTreeMap::new();
+        let mut on_selection: BTreeMap<String, Binding> = BTreeMap::new();
         for binding in [&self.insert, &self.visual, &self.review, &self.universal]
             .into_iter()
             .chain(self.prefixes.values())
-            .flat_map(HashMap::values)
+            .flat_map(BTreeMap::values)
         {
             if let RawBinding::Prefix {
                 prefix,
@@ -1180,7 +1181,7 @@ impl RawKeymap {
         }
         let visual = resolve_bindings(self.visual)?;
         let (objects_horizontal, objects_vertical) = derive_movement_objects(&visual);
-        let mut destructive_keys: HashMap<String, HashSet<Key>> = HashMap::new();
+        let mut destructive_keys: BTreeMap<String, BTreeSet<Key>> = BTreeMap::new();
         for (name, bindings) in &self.prefixes {
             for (spec, binding) in bindings {
                 if let RawBinding::Detailed {
@@ -1235,18 +1236,18 @@ impl RawKeymap {
 /// itself: the palette lists every key sequence, and one like that has
 /// no end.
 fn refuse_prefix_loops(
-    prefixes: &HashMap<String, HashMap<Key, Binding>>,
+    prefixes: &BTreeMap<String, BTreeMap<Key, Binding>>,
 ) -> Result<(), KeymapError> {
     fn visit<'a>(
         name: &'a str,
-        prefixes: &'a HashMap<String, HashMap<Key, Binding>>,
+        prefixes: &'a BTreeMap<String, BTreeMap<Key, Binding>>,
         path: &mut Vec<&'a str>,
     ) -> Result<(), KeymapError> {
         if path.contains(&name) {
             return Err(KeymapError::PrefixLoop(name.to_string()));
         }
         path.push(name);
-        for binding in prefixes.get(name).into_iter().flat_map(HashMap::values) {
+        for binding in prefixes.get(name).into_iter().flat_map(BTreeMap::values) {
             if let Binding::Prefix(next) = binding {
                 visit(next, prefixes, path)?;
             }
@@ -1266,8 +1267,8 @@ fn refuse_prefix_loops(
 /// names (docs/decisions/0016-i18n.md §2) — derived from the code's
 /// own actions/verbs/units/objects/system actions, no longer from a
 /// `[commands]` table of the keymap.
-fn validate_aliases(aliases: &HashMap<String, String>) -> Result<(), KeymapError> {
-    let commands: HashSet<&str> = all_command_names().into_iter().collect();
+fn validate_aliases(aliases: &BTreeMap<String, String>) -> Result<(), KeymapError> {
+    let commands: BTreeSet<&str> = all_command_names().into_iter().collect();
     for (alias, target) in aliases {
         if commands.contains(alias.as_str()) {
             return Err(KeymapError::AliasShadowsCommand(alias.clone()));
@@ -1287,10 +1288,10 @@ fn validate_aliases(aliases: &HashMap<String, String>) -> Result<(), KeymapError
 /// `[visual]` do TOML muda o objeto correspondente automaticamente —
 /// não há como os dois ficarem fora de sincronia.
 fn derive_movement_objects(
-    visual: &HashMap<Key, Binding>,
-) -> (HashMap<Key, Object>, HashMap<Key, Object>) {
-    let mut horizontal = HashMap::new();
-    let mut vertical = HashMap::new();
+    visual: &BTreeMap<Key, Binding>,
+) -> (BTreeMap<Key, Object>, BTreeMap<Key, Object>) {
+    let mut horizontal = BTreeMap::new();
+    let mut vertical = BTreeMap::new();
     for (key, binding) in visual {
         let Binding::Action(action) = binding else {
             continue;
@@ -1306,8 +1307,8 @@ fn derive_movement_objects(
 }
 
 fn resolve_bindings(
-    raw: HashMap<String, RawBinding>,
-) -> Result<HashMap<Key, Binding>, KeymapError> {
+    raw: BTreeMap<String, RawBinding>,
+) -> Result<BTreeMap<Key, Binding>, KeymapError> {
     raw.into_iter()
         .map(|(key_spec, raw_binding)| {
             let key = parse_key(&key_spec)?;
@@ -1337,9 +1338,9 @@ fn resolve_bindings(
 /// each value must be a [`ReplaceAction`] name that belongs in that
 /// table ([`ReplaceAction::is_step`]).
 fn resolve_replace_table(
-    raw: HashMap<String, String>,
+    raw: BTreeMap<String, String>,
     step: bool,
-) -> Result<HashMap<Key, ReplaceAction>, KeymapError> {
+) -> Result<BTreeMap<Key, ReplaceAction>, KeymapError> {
     raw.into_iter()
         .map(|(key_spec, name)| {
             let key = parse_key(&key_spec)?;
@@ -1351,7 +1352,7 @@ fn resolve_replace_table(
         .collect()
 }
 
-fn resolve_objects(raw: HashMap<String, String>) -> Result<HashMap<Key, Object>, KeymapError> {
+fn resolve_objects(raw: BTreeMap<String, String>) -> Result<BTreeMap<Key, Object>, KeymapError> {
     raw.into_iter()
         .map(|(key_spec, object_name)| {
             let key = parse_key(&key_spec)?;
@@ -1362,7 +1363,9 @@ fn resolve_objects(raw: HashMap<String, String>) -> Result<HashMap<Key, Object>,
 }
 
 /// `[system]` and `[explain]`: each key straight to a [`SystemAction`].
-fn resolve_system(raw: HashMap<String, String>) -> Result<HashMap<Key, SystemAction>, KeymapError> {
+fn resolve_system(
+    raw: BTreeMap<String, String>,
+) -> Result<BTreeMap<Key, SystemAction>, KeymapError> {
     raw.into_iter()
         .map(|(key_spec, name)| Ok((parse_key(&key_spec)?, parse_system_action(&name)?)))
         .collect()
@@ -1576,6 +1579,70 @@ mod tests {
     /// this one.
     fn english_catalog() -> ae_translations::Catalog {
         ae_translations::Catalog::load("en", None).0
+    }
+
+    /// Only one error is told: the first by key, not by a `HashMap`'s
+    /// order.
+    #[test]
+    fn of_several_errors_the_first_keys_is_told() {
+        let lines = |line: fn(char) -> String| -> String { ('a'..='h').rev().map(line).collect() };
+        for (source, told) in [
+            (
+                "[visual]\n".to_string() + &lines(|c| format!("{c} = \"no-{c}\"\n")),
+                "no-a",
+            ),
+            (
+                "[aliases]\n".to_string() + &lines(|c| format!("{c} = \"no-{c}\"\n")),
+                "no-a",
+            ),
+            (
+                lines(|c| format!("[prefixes.{c}]\nx = {{ prefix = \"{c}\" }}\n")),
+                "\"a\"",
+            ),
+        ] {
+            let error = Keymap::from_toml_str(&source).unwrap_err().to_string();
+            assert!(error.contains(told), "{error}");
+        }
+    }
+
+    #[test]
+    fn of_several_keys_the_first_is_shown() {
+        let binds = |to: &str| -> String {
+            let keys = ('a'..='h').rev();
+            keys.map(|c| format!("{c} = {to}\n")).collect()
+        };
+        let keymap = |to: &str| Keymap::from_toml_str(&format!("[visual]\n{}", binds(to))).unwrap();
+        let first = Some(Key::char('a'));
+        assert_eq!(
+            keymap("{ verb = \"delete\" }").key_for_verb(Verb::Delete),
+            first
+        );
+        assert_eq!(
+            keymap("{ unit = \"word\" }").key_for_unit(Unit::Word),
+            first
+        );
+    }
+
+    /// Of two keys that say what a prefix does with a selection, the last.
+    #[test]
+    fn a_prefix_opened_by_several_keys_does_one_thing_with_a_selection() {
+        let runs = [
+            "save",
+            "redo",
+            "undo-to-saved",
+            "redo-all",
+            "select-all",
+            "paste",
+        ];
+        let keys = ('a'..='f')
+            .zip(runs)
+            .map(|(key, runs)| format!("{key} = {{ prefix = \"p\", selection = \"{runs}\" }}\n"));
+        let source = "[visual]\n".to_string() + &keys.collect::<String>();
+        let keymap = Keymap::from_toml_str(&source).unwrap();
+        assert_eq!(
+            keymap.on_selection("p"),
+            Some(&Binding::Action(Action::Paste))
+        );
     }
 
     /// Exhaustive error coverage (docs/decisions/0016-i18n.md §5):

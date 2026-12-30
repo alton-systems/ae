@@ -540,16 +540,17 @@ impl App {
     /// Without the `Stop` hook nobody says when a turn ends: a while
     /// with no tool used does.
     fn tell_agents_gone_quiet(&mut self, history_dir: &Path, now: Instant) {
-        let quiet: Vec<String> = self
-            .agents
-            .active
-            .iter()
+        let quiet = self.agents.active.iter();
+        let mut quiet: Vec<_> = quiet
             .filter(|(_, (since, _))| now.saturating_duration_since(*since) >= FINISHED_AFTER)
-            .map(|(about, _)| about.clone())
             .collect();
         if quiet.is_empty() {
             return;
         }
+        // Who went quiet first is told first. What was read at once has
+        // one `since`, and its own `ts`.
+        quiet.sort_by_key(|(_, (since, last))| (*since, last.ts, &last.session, &last.agent));
+        let quiet: Vec<String> = quiet.into_iter().map(|(about, _)| about.clone()).collect();
         let stop_tells = self.stop_hook_is_installed();
         for about in quiet {
             let Some((_, last)) = self.agents.active.remove(&about) else {
@@ -1321,6 +1322,28 @@ mod tests {
         with_stop.check();
         with_stop.now += Duration::from_secs(600);
         assert_eq!(with_stop.shown(), [], "a long command; Stop will tell");
+    }
+
+    /// Told in the same check: by who went quiet first, then by session,
+    /// never in the order a `HashMap` has them.
+    #[test]
+    fn agents_gone_quiet_together_are_told_in_order() {
+        let mut desk = Desk::new();
+        desk.app.agents.installed = |_| vec!["PostToolUse"];
+        desk.edit_at(20, "z", "/z");
+        desk.check();
+        // Read at once, a moment later.
+        desk.now += Duration::from_secs(1);
+        for (ts, session) in [(12, "d"), (12, "b"), (11, "e"), (12, "c"), (12, "a")] {
+            desk.edit_at(ts, session, "/f");
+        }
+        desk.check();
+        desk.now += FINISHED_AFTER;
+        desk.check();
+        let told = desk.app.message_history().iter();
+        let told: Vec<&str> = told.map(|m| m.notice.key.as_deref().unwrap()).collect();
+        let order = ["z", "e", "a", "b", "c", "d"].map(|s| format!("agent claude-code {s}"));
+        assert_eq!(told, order);
     }
 
     #[test]

@@ -272,8 +272,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, lines: &[Line<'static>]) {
 /// is on the right. A destructive option comes last, in the colour of an
 /// error, on a line of its own once there are several.
 ///
-/// The entries come from a `HashMap`; they're sorted here, so the hint
-/// never depends on the hash's iteration order.
+/// The entries are sorted here, as they are shown.
 pub(crate) fn which_key_lines(
     app: &App,
     mut hint: PendingHint,
