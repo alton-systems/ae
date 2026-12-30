@@ -670,3 +670,40 @@ how long they live.
 How other languages do it and the measurements are in
 [the pull request that builds it](https://github.com/alton-systems/ashilla/pull/5). ae's pin doesn't move with this
 amendment, so ae doesn't have the fix until it does.
+
+## Amendment (2026-12-30): constructors from the host
+
+**A host can give a package constructors**: procedures it names, each with
+the number of arguments it takes. A call runs none of the host's code. The VM
+writes it down as a new kind of value, and the host reads it in the result.
+
+airsteel's front had to fake this. Its `bars`, `times`, `transpose` and
+`track` were Ashilla code that kept records in `state`, so a score could
+forge a pattern, change one, or erase a track.
+
+- **The value is opaque and immutable.** It holds the constructor's name, the
+  arguments and a serial number from the VM. A program can pass it around. It
+  can't open it, change it, or make one without calling the constructor.
+  Two calls never give equal values.
+- **It crosses to the host as `Data::Made`**, charged like any copy, and the
+  place of an argument can be asked for. It doesn't enter a package, neither
+  another nor its own.
+- **`eval-in` doesn't show constructors.** Code there still sees the base
+  library and what it is given.
+- **It is charged as a vector of its arguments**, before it is made, and burns
+  a unit of fuel for each.
+
+**It gives no authority**, and decision 9 is unchanged: no host function runs,
+so there is none that isn't behind an effect. There is no new syntax and no
+new builtin.
+
+What it can't do: give the program an answer, or refuse a wrong argument when
+it is called. Only the number of arguments is checked there, so `try` doesn't
+catch the rest.
+
+Not chosen: pure functions of the host's, which Ashilla can't check for being
+pure or for the memory they declare; and one gate through a capability, where
+even a pattern would need one. They are compared in
+[the survey](https://github.com/alton-systems/ashilla/pull/6), and the code
+is in [its pull request](https://github.com/alton-systems/ashilla/pull/7). ae's pin doesn't move
+with this amendment. When it does, a host gets one more kind of `Data`.
