@@ -698,6 +698,8 @@ fn open(root: &Path, start: &Start, way: Way, programs: &Arc<Fake>) -> App {
         |_| vec!["PostToolUse"]
     };
     app.agents.programs = programs.clone();
+    // A line's second is real time, and not the run's clock.
+    app.ashilla.without_clock = true;
     app.attach_history(Arc::new(Mutex::new(journal)));
     app.attach_config(config, Some(config_dir), Some(project));
     app.attach_theme(theme);

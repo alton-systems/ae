@@ -12,6 +12,8 @@ moving, a Claude Code hook, a file changing on disk, the config files too, a com
 page opened and closed. Keys come from `zigen`'s keymap, mostly behind a
 prefix. The clock is `ae_history::clock::SetClock`, so the same seed
 makes the same run on any machine.
+A `>(` line has its fuel and memory, and not its second of real time,
+which a busy machine could end in one pass and not in another.
 
 Each worker is a process of its own, with its home, project and history
 in a temporary folder. A path typed by chance that leaves that folder is
