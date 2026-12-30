@@ -8,14 +8,14 @@ Luau. Like the Steel spike, this is a test, not a feature: nothing in
 the `ae` binary changed. The code was in `spikes/luau-spike`, beside
 `spikes/steel-spike`, with Fennel vendored in it. Both were removed on
 2026-12-21, once ADR 0025 was decided and every test had a counterpart
-in `crates/ashilla` ([`lisp.md`](lisp.md) maps them). The paths
+in `crates/ashilla` ([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md) maps them). The paths
 below are in the repository's history up to that change; this report
 stays as the record.
 
 The decision this feeds is
 [ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md), decided
 after a third spike: a small Lisp VM of ae's own, in safe Rust
-([`lisp.md`](lisp.md)). On 2026-12-21 it chose that VM; Luau stays the
+([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md)). On 2026-12-21 it chose that VM; Luau stays the
 alternative already measured.
 
 ## Setup

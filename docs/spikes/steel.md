@@ -6,13 +6,13 @@ runaway package can be stopped, and what it costs. This was a test, not
 a feature: nothing in the `ae` binary changed. The code was in
 `spikes/steel-spike`. It was removed on 2026-12-21, once ADR 0025 was
 decided and every test had a counterpart in `crates/ashilla`
-([`lisp.md`](lisp.md) maps them); it is in the repository's history
+([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md) maps them); it is in the repository's history
 up to that change. This report stays as the record.
 
 The decision this feeds is
 [ADR 0025](../decisions/0025-ashilla-for-the-light-tier.md). A second
 spike asked the same questions of Luau ([`luau.md`](luau.md)), and a
-third of a Lisp VM of ae's own ([`lisp.md`](lisp.md)); the ADR compares
+third of a Lisp VM of ae's own ([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md)); the ADR compares
 all three, and on 2026-12-21 chose ae's own VM. Steel was rejected.
 
 ## Setup

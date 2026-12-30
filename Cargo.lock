@@ -180,6 +180,7 @@ dependencies = [
 [[package]]
 name = "ashilla"
 version = "0.0.0"
+source = "git+https://github.com/alton-systems/ashilla?rev=b3b8f30e248c9d975d30edc79d94e77eabe3d9db#b3b8f30e248c9d975d30edc79d94e77eabe3d9db"
 
 [[package]]
 name = "autocfg"

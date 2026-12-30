@@ -102,6 +102,36 @@ input, a place for windows, a mode, an agent event, a list, a kind of
 notification, or any other new state. A bug it finds is committed with
 its regression file.
 
+## Changing Ashilla
+
+The language of ae's packages lives in
+[alton-systems/ashilla](https://github.com/alton-systems/ashilla), and
+`crates/ae/Cargo.toml` pins a commit of its `main`. So a change to the
+language, its VM or its host API takes two pull requests, in this order:
+
+1. **In ashilla**, with its tests, its docs and its fuzzer. Its CI is
+   green and it is merged.
+2. **In ae**, one that moves the pin: put the merged commit's full hash
+   in `rev`, run `cargo check`, which updates `Cargo.lock`, and adapt
+   `crates/ae/src/ashilla_host.rs` and `docs/ashilla.md` if the change
+   reaches them. ae's whole suite and its fuzzer run against it.
+
+Never pin a commit that isn't on ashilla's `main`: a branch can go away.
+
+To work on both at once, point ae at your own checkout (here
+`~/work/alton/ashilla`, beside ae's) in `.cargo/config.toml`, which git
+ignores:
+
+```toml
+[patch."https://github.com/alton-systems/ashilla"]
+ashilla = { path = "../ashilla" }
+```
+
+**The patch is never committed**, nor what it does to `Cargo.lock`: the
+`ashilla` entry there loses its `source` line. Before committing, delete
+the patch and run `git restore Cargo.lock`, or `cargo check` if you moved
+the pin.
+
 ## O resto do fluxo
 
 Ver `CLAUDE.md` pelas regras de trabalho deste repositório — uma

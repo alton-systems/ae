@@ -24,18 +24,6 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
-  # Ashilla's cost benchmark (docs/spikes/lisp.md, question 3), quick
-  # mode: it checks the VM's minimap agrees with Rust's and prints the
-  # numbers. The crate's tests already run in `check`.
-  ashilla-bench:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: cargo bench (ashilla, quick)
-        run: cargo bench -p ashilla --bench cost -- --quick
-
   # ae's timings: the ignored bench_ tests, in a release build and one
   # at a time, alone on their runner. The suite checks what the same
   # scenarios do, never how long they take: under the whole suite in
@@ -59,25 +47,12 @@ jobs:
       - name: no panic = "abort" anywhere
         run: python3 .github/scripts/check-panic-unwind.py
 
-  # Ashilla never depends on ae (ADR 0025, amendment of 2026-12-22):
-  # the editor's buffers, history and permissions come in through its
-  # host. Fails if crates/ashilla gains a dependency on any ae crate.
-  ashilla-independence:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: ashilla depends on nothing of ae
-        run: python3 .github/scripts/check-ashilla-independence.py
-
-  # Licences in the repository: crates/ashilla is MPL-2.0, an SPDX
-  # line in every file (ADR 0025, amendment of 2026-12-22); everything
-  # else is GPL-3.0-or-later (ADR 0012).
+  # Everything in the repository is GPL-3.0-or-later (ADR 0012).
   spdx:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: ashilla is MPL-2.0, the rest GPL-3.0-or-later
+      - name: every crate and SPDX header says GPL-3.0-or-later
         run: python3 .github/scripts/check-spdx.py
 
   # The DCO (CONTRIBUTING.md): every commit of a pull request carries
