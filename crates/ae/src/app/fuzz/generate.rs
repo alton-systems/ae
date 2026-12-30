@@ -6,6 +6,7 @@ use ae_keys::ModalState;
 
 use super::action::{Action, AgentStep, Page, Start};
 use super::desk::Desk;
+use crate::app::PromptKind;
 
 /// SplitMix64: small, and the same on every machine.
 pub struct Random(u64);
@@ -56,6 +57,8 @@ impl Random {
 
 /// The project's files: the first is the one ae opens with.
 pub const FILES: [&str; 4] = ["a.txt", "b.md", "c.rs", "sub/d.txt"];
+/// A file in a folder that isn't there, which only you open.
+pub const IN_NO_FOLDER: &str = "gone/e.txt";
 pub const SESSIONS: [&str; 2] = ["one", "two"];
 
 const CONFIGS: [&str; 6] = [
@@ -487,9 +490,16 @@ impl Generator {
             }
             60..72 => self.key_from("universal"),
             72..75 => {
-                self.planned
-                    .extend(self.random.pick(&FILES).chars().map(char_key));
+                let in_no_folder = self.random.percent(20);
+                let file = match in_no_folder {
+                    true => IN_NO_FOLDER,
+                    false => self.random.pick(&FILES),
+                };
+                self.planned.extend(file.chars().map(char_key));
                 self.planned.push_back(key("RET"));
+                if in_no_folder && self.random.percent(50) {
+                    self.planned.push_back(key("C-s"));
+                }
                 key("C-o")
             }
             75..80 => key("RET"),
@@ -526,6 +536,13 @@ impl Generator {
                 return key("M-RET");
             }
             return self.key_from("replace");
+        }
+        let prompt = desk.app.prompt.as_ref();
+        if prompt.is_some_and(|prompt| prompt.kind == PromptKind::CreateFolder)
+            && self.random.percent(40)
+        {
+            self.planned.push_back(key("RET"));
+            return key(self.random.pick(&["y", "n"]));
         }
         match self.random.below(12) {
             0..4 => {

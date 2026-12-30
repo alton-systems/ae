@@ -1029,8 +1029,7 @@ fn confirmed_interactively(catalog: &ae_translations::Catalog, path: &Path) -> i
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
-    let answer = answer.trim().to_lowercase();
-    if answer != "s" && answer != "sim" && answer != "y" && answer != "yes" {
+    if !crate::app::is_yes(&answer) {
         println!("{}", tr!(catalog, "hooks-cancelled"));
         return Ok(false);
     }

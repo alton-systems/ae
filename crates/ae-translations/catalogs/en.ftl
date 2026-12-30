@@ -329,6 +329,7 @@ arg-name-pattern = pattern
 buffer-no-file-given = No file given.
 buffer-open-not-utf8 = '{ $path }' isn't valid UTF-8.
 buffer-open-error = Error opening '{ $path }': { $error }
+buffer-folder-missing = folder { $folder } doesn't exist
 buffer-selector-no-file-found = No file found.
 buffer-no-previous = No previous buffer in this window.
 list-title-list-buffers = buffers
@@ -344,6 +345,7 @@ buffer-save-overwrite-confirm = { $name } changed on disk since the last read �
 buffer-save-ok = Saved.
 buffer-save-no-name = No file name; nothing to save.
 buffer-save-error = Error saving: { $error }
+buffer-save-folder-missing = Not saved: folder { $folder } doesn't exist.
 buffer-save-permissions-not-kept = Its permissions couldn't be kept: { $original } became { $new }.
 buffer-save-permissions-refused = its permissions can't be kept, and the new file would be more open ({ $new }) than the original ({ $original })
 buffer-reload-confirm = { $name } has unsaved changes — { $reload } again discards them and reloads.
@@ -618,6 +620,7 @@ prompt-checkpoint-name = Checkpoint name
 prompt-restore-checkpoint = Restore checkpoint (name or id)
 prompt-delete-history-confirm = Delete this project's entire history — type "{ $word }" to confirm
 history-delete-confirm-word = delete
+prompt-create-folder = { $folder } doesn't exist — create it and save? [y/N]
 
 message-history-empty = No messages yet.
 

@@ -518,6 +518,10 @@ fn worker() {
     };
     let order: Order = serde_json::from_str(&order).unwrap();
     let root = std::env::current_dir().unwrap();
+    // ae starts in the project: a path typed is read from there, and what
+    // is saved there goes with the run.
+    fs::create_dir(root.join("project")).unwrap();
+    std::env::set_current_dir(root.join("project")).unwrap();
     let watched_root = root.clone();
     std::thread::spawn(move || watchdog(watched_root));
     std::panic::set_hook(Box::new(|info| {
@@ -808,6 +812,10 @@ fn every_invariant_can_break() {
                 let active = desk.app.active_window;
                 desk.app.arrangement.hide(active);
             }),
+        ),
+        (
+            FOLDER_ONLY_IF_ASKED,
+            Box::new(|desk| fs::create_dir(desk.no_folder()).unwrap()),
         ),
         (
             HOOK_WAIT_ENDS,

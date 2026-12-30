@@ -15,14 +15,14 @@ use ae_keys::Layout;
 use ae_text::Document;
 use ratatui::Terminal;
 use ratatui::backend::{Backend as _, TestBackend};
-use ratatui::crossterm::event::KeyEvent;
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::action::{Action, AgentStep, Page, Start};
-use super::generate::FILES;
+use super::generate::{FILES, IN_NO_FOLDER};
 use super::invariants::{self, Broken, HistoryWatch, Typing, Writers};
 use super::{Told, Way, real_now};
 use crate::agent_terminal::tests::Fake;
-use crate::app::{App, HOOK_WAIT, SystemAction, synthesize_key_event};
+use crate::app::{App, HOOK_WAIT, PromptKind, SystemAction, is_yes, synthesize_key_event};
 use crate::list::Opened;
 use crate::notices::Notice;
 use crate::pace::Checks;
@@ -71,6 +71,9 @@ pub struct Desk {
     pub(super) programs: Arc<Fake>,
     /// The sessions `@ a` could go to before the last step.
     pub(super) may_go_to: Vec<String>,
+    /// The folder that isn't there was, before the last step, or that step
+    /// says yes to creating it.
+    pub(super) folder_allowed: bool,
     begun: Vec<Begun>,
     turns: HashMap<String, Turn>,
     /// How many prompts there were, for a text of its own each.
@@ -114,6 +117,7 @@ impl Desk {
             app: open(root, start, way, &programs),
             programs,
             may_go_to: Vec::new(),
+            folder_allowed: false,
             root: root.to_path_buf(),
             start: start.clone(),
             clock,
@@ -136,6 +140,21 @@ impl Desk {
 
     pub fn project(&self) -> PathBuf {
         self.root.join("project")
+    }
+
+    /// The folder of [`IN_NO_FOLDER`].
+    pub(super) fn no_folder(&self) -> PathBuf {
+        let file = self.project().join(IN_NO_FOLDER);
+        file.parent().unwrap().to_path_buf()
+    }
+
+    /// `action` answers yes to creating a folder.
+    fn says_yes(&self, action: &Action) -> bool {
+        let prompt = self.app.prompt.as_ref();
+        matches!(action, Action::Key(name) if event(name).code == KeyCode::Enter)
+            && prompt.is_some_and(|prompt| {
+                prompt.kind == PromptKind::CreateFolder && is_yes(&prompt.input)
+            })
     }
 
     fn state(&self) -> PathBuf {
@@ -173,6 +192,7 @@ impl Desk {
         self.mute();
         self.list_before = self.app.list_room.opened();
         self.may_go_to = invariants::who_waits(&self.app);
+        self.folder_allowed = self.no_folder().exists() || self.says_yes(action);
         let acted = self.act(action);
         self.stay_inside();
         self.give_up_on_hooks();

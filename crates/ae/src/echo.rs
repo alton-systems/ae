@@ -18,7 +18,8 @@ use crate::command_line::{CommandLine, CommandLineMode};
 use crate::list;
 use crate::notices::Notice;
 use crate::ui::{
-    answer_lines, key_style, key_text, replace_prompt_lines, replace_tone_style, ui_scope_style,
+    answer_lines, key_style, key_text, replace_prompt_lines, replace_tone_style, truncate_left,
+    ui_scope_style,
 };
 
 /// Where the line's text starts, under the modeline's.
@@ -84,7 +85,7 @@ pub(crate) fn lines(app: &App, width: usize) -> Vec<Line<'static>> {
 
     if let Some(prompt) = &app.prompt {
         return vec![Line::from(vec![
-            Span::styled(prompt_label(app, prompt.kind), label_style(theme)),
+            Span::styled(prompt_label(app, prompt.kind, width), label_style(theme)),
             Span::raw(prompt.input.clone()),
         ])];
     }
@@ -192,16 +193,25 @@ pub(crate) fn message_line(app: &App, message: &StatusMessage, width: usize) -> 
     };
     left.extend(symbol.map(|(symbol, scope)| Span::styled(symbol, ui_scope_style(theme, scope))));
     // On one line, whatever it has: a value can have several.
-    let text = message.text.replace(['\n', '\r', '\t'], " ");
-    let text = list::clip(&text, width.saturating_sub(width_of(&left)));
-    match message
-        .name
-        .as_deref()
-        .and_then(|name| text.split_once(name))
+    let mut text = message.text.replace(['\n', '\r', '\t'], " ");
+    let room = width.saturating_sub(width_of(&left));
+    let mut name = message.name.clone();
+    if let Some(name) = &mut name
+        && let Some(around) = text.width().checked_sub(name.width())
+        && around < room
     {
-        Some((before, after)) => {
+        let shorter = truncate_left(name, room - around);
+        text = text.replacen(name.as_str(), &shorter, 1);
+        *name = shorter;
+    }
+    let text = list::clip(&text, room);
+    let parts = name.and_then(|name| {
+        let (before, after) = text.split_once(&name)?;
+        Some((before, name, after))
+    });
+    match parts {
+        Some((before, name, after)) => {
             let bold = Style::default().add_modifier(Modifier::BOLD);
-            let name = message.name.clone().unwrap_or_default();
             left.push(Span::raw(before.to_string()));
             left.push(Span::styled(name, bold));
             left.push(Span::raw(after.to_string()));
@@ -429,13 +439,15 @@ fn after(area: Rect, width: usize, y: u16) -> Position {
 /// então `echo_area.y` é sempre a linha certa.
 pub(crate) fn prompt_cursor(echo_area: Rect, app: &App) -> Option<Position> {
     let prompt = app.prompt.as_ref()?;
-    let before = prompt_label(app, prompt.kind).width() + prompt.input.width();
+    let label = prompt_label(app, prompt.kind, usize::from(echo_area.width));
+    let before = label.width() + prompt.input.width();
     Some(after(echo_area, before, echo_area.y))
 }
 
 /// Rótulo exibido na echo area enquanto um prompt está ativo, up to where
-/// the answer starts.
-fn prompt_label(app: &App, kind: PromptKind) -> String {
+/// the answer starts. A folder is cut so that the question, and room for
+/// an answer, fit in `width`.
+fn prompt_label(app: &App, kind: PromptKind, width: usize) -> String {
     let label = match kind {
         PromptKind::Search => tr!(app.catalog(), "prompt-search"),
         PromptKind::GotoLine => tr!(app.catalog(), "prompt-goto-line"),
@@ -444,6 +456,13 @@ fn prompt_label(app: &App, kind: PromptKind) -> String {
         PromptKind::DeleteHistoryConfirm => {
             let word = crate::app::history_delete_confirm_word(app.catalog());
             tr!(app.catalog(), "prompt-delete-history-confirm", "word" => word)
+        }
+        PromptKind::CreateFolder => {
+            let label =
+                |folder: String| tr!(app.catalog(), "prompt-create-folder", "folder" => folder);
+            let around = INDENT.width() + label(String::new()).width() + BETWEEN.width();
+            let room = width.saturating_sub(around + "yes ".width());
+            label(truncate_left(&app.folder_asked().unwrap_or_default(), room))
         }
     };
     format!("{INDENT}{label}{BETWEEN}")

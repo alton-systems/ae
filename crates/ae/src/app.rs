@@ -29,6 +29,8 @@ mod authorship;
 mod config_screen;
 #[cfg(test)]
 mod fuzz;
+mod missing_folder;
+pub(crate) use missing_folder::is_yes;
 mod notify;
 pub(crate) use notify::CONFIG;
 mod placement;
@@ -103,7 +105,8 @@ pub struct StatusMessage {
     pub text: String,
     /// The `undo` command takes back what it says was done.
     pub can_undo: bool,
-    /// What you typed, in the text: it stands out.
+    /// What you typed or a folder, in the text: it stands out, and is
+    /// what gets shorter when the line is too narrow.
     pub name: Option<String>,
 }
 
@@ -570,6 +573,9 @@ pub enum PromptKind {
     /// from the catalog ([`history_delete_confirm_word`]), or
     /// "delete" in any language.
     DeleteHistoryConfirm,
+    /// A save in a folder that doesn't exist: whether to create it
+    /// ([`App::folder_asked`]). Only a yes does.
+    CreateFolder,
 }
 
 /// Uma visualização somente-leitura de texto maior que uma linha —
@@ -935,6 +941,8 @@ pub struct App {
     /// `Ctrl+r` encontrou alterações locais não salvas no buffer atual
     /// — a mesma tecla de novo confirma descartá-las e recarregar.
     reload_confirm_pending: Option<AskedAbout>,
+    /// The folder [`PromptKind::CreateFolder`] asks about.
+    folder_asked: Option<PathBuf>,
     /// Uma visualização somente-leitura ativa (diff, lista de
     /// checkpoints, autoria) — ver [`Overlay`].
     pub overlay: Option<Overlay>,
@@ -1110,6 +1118,7 @@ impl App {
             restore_confirm_pending: None,
             external_overwrite_confirm_pending: None,
             reload_confirm_pending: None,
+            folder_asked: None,
             overlay: None,
             palette: None,
             command_line: None,
@@ -4870,6 +4879,7 @@ impl App {
             PromptKind::CheckpointName => self.checkpoint_new(&prompt.input),
             PromptKind::RestoreCheckpoint => self.restore_checkpoint(&prompt.input),
             PromptKind::DeleteHistoryConfirm => self.confirm_delete_history(&prompt.input),
+            PromptKind::CreateFolder => self.answer_create_folder(&prompt.input),
         }
     }
 
@@ -4880,6 +4890,9 @@ impl App {
         if let Some(origin) = prompt.search_origin {
             let (doc, cursor) = self.document_and_cursor_mut();
             doc.set_cursor(cursor, origin);
+        }
+        if prompt.kind == PromptKind::CreateFolder {
+            self.answer_create_folder("");
         }
     }
 
@@ -5626,6 +5639,7 @@ impl App {
             Ok(index) => {
                 self.set_active_buffer_index(index);
                 self.notify_external_change_active();
+                self.tell_missing_folder();
             }
             Err(err) => self.say(Said::Error, err),
         }
@@ -6122,6 +6136,15 @@ impl App {
                     "reload" => self.command_key_label("reload-buffer")
                 ),
             );
+            return;
+        }
+        // After the question above, whose answer is kept: a yes here
+        // saves again from the start.
+        if let Some(folder) = missing_folder::missing_folder(self.document()) {
+            if let Ok(Some(notice)) = found {
+                self.notify(notice);
+            }
+            self.ask_to_create_folder(folder);
             return;
         }
         self.external_overwrite_confirm_pending = None;
