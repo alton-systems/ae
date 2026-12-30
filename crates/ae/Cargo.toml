@@ -23,7 +23,9 @@ ae-translations = { path = "../ae-translations" }
 ae-keys = { path = "../ae-keys" }
 ae-mcp = { path = "../ae-mcp" }
 ae-syntax = { path = "../ae-syntax" }
-ashilla = { path = "../ashilla" }
+# Pinned to a commit of its main; moving it is a PR (CONTRIBUTING.md,
+# "Changing Ashilla").
+ashilla = { git = "https://github.com/alton-systems/ashilla", rev = "b3b8f30e248c9d975d30edc79d94e77eabe3d9db" }
 nucleo = "0.5.0"
 zigen = { path = "../zigen" }
 ratatui = "0.29.0"

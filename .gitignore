@@ -17,3 +17,5 @@
 
 __pycache__/
 .claude/settings.local.json
+# Yours: where a local [patch] goes (CONTRIBUTING.md, "Changing Ashilla").
+/.cargo/config.toml

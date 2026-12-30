@@ -55,12 +55,9 @@ uma ADR própria decida o contrário.
   GPL-compatível — `cargo deny check licenses` (CI) falha se entrar
   uma dependência fora da lista permitida em `deny.toml`. Ver
   `docs/decisions/0012-licenca-gpl.md` (substitui a 0002) e
-  `CONTRIBUTING.md` (DCO, sem CLA). **The exception is
-  `crates/ashilla`, which is MPL-2.0** (ADR 0025, amendment of
-  2026-12-22): every file in it, new ones included, starts with an
-  `SPDX-License-Identifier: MPL-2.0` line (`//`, `;;` or `#`). ae and
-  its packages stay GPL-3.0-or-later. CI checks both
-  (`.github/scripts/check-spdx.py`).
+  `CONTRIBUTING.md` (DCO, sem CLA). CI checks what each crate declares
+  (`.github/scripts/check-spdx.py`). Ashilla is MPL-2.0, in a repository
+  of its own: never copy ae's code into it.
 - **The key system is `zigen` (`crates/zigen`), a piece: data, no key
   logic.** The specification is `crates/zigen/SPEC.md` (roots and
   compounds, the rules, the whole table, what is missing), and
@@ -83,24 +80,28 @@ uma ADR própria decida o contrário.
   (`docs/decisions/0025-ashilla-for-the-light-tier.md`): ae's own small
   Lisp VM, in safe Rust, with source files ending in `.ashl`. ae's own
   packages may run in-process; third-party packages go to the heavy
-  tier until the ADR's decision 8 is met. The VM is the `ashilla`
-  crate (`crates/ashilla`), std only and `#![forbid(unsafe_code)]`;
-  `docs/ashilla.md` describes the language for people who write it.
-  ae embeds it through `crates/ae/src/ashilla_host.rs`, the one place
-  Ashilla meets ae's buffers, files and permissions; the `>(` line
+  tier until the ADR's decision 8 is met. The language and its VM
+  live in [alton-systems/ashilla](https://github.com/alton-systems/ashilla)
+  (std only, `#![forbid(unsafe_code)]`), a git dependency pinned to a
+  commit; `docs/ashilla.md` describes ae as its host. **A change to the
+  language lands there first, with its tests; then a PR here moves the
+  `rev`.** To work on both at once, a local `[patch]` that is never
+  committed (`CONTRIBUTING.md`, "Changing Ashilla"). Before writing
+  `.ashl`, read that repository's `skills/ashilla/SKILL.md`. ae embeds it
+  through `crates/ae/src/ashilla_host.rs`, the one place Ashilla meets
+  ae's buffers, files and permissions; the `>(` line
   and `,` (in `.ashl` buffers and `*scratch*`) evaluate in your
   session's engine, and `init.ashl` (your commands, loaded on first
   need) runs in an engine of its own. Official packages ship in
   `crates/ae/packages/<name>/` (Ashilla source and a `package.toml`
   manifest) and load on first use; the first is `lines`
-  (`move-line-down`/`move-line-up`). **`crates/ashilla` never depends
-  on ae** (no `ae` or `ae-*` crate, at any depth): the editor's
-  buffers, history and permissions come in through the host. CI checks
-  it (`.github/scripts/check-ashilla-independence.py`).
+  (`move-line-down`/`move-line-up`). **Ashilla never depends on ae**: the
+  editor's buffers, history and permissions come in through the host.
+  Its own CI refuses any dependency.
 - **The time is read in one place, `ae_history::clock`** (`now`,
   `system_now`, `now_unix`), so a test can set it (`SetClock`).
   `clippy.toml` refuses `Instant::now` and `SystemTime::now` anywhere
-  else; `ashilla`, which knows nothing of ae, is exempt.
+  else.
 - **The fuzzer (`docs/fuzzing.md`)** runs the whole App at random and
   checks named invariants after every step; `cargo test` does a short
   pass and replays `crates/ae/src/app/fuzz/regressions/`. A bug it finds
@@ -157,9 +158,11 @@ crates/
   ae-mcp/          # adaptador MCP (rmcp isolado) sobre ae-commands; ae --mcp (ADR 0006 §3)
   zigen/           # the default key system, a piece (no ae- prefix): keymap, palette groups, radicals, SPEC.md
   ae-syntax/       # símbolos (ADR 0006 §8) e destaque de sintaxe (ADR 0010) via Tree-sitter (tree-house-bindings isolado)
-  ashilla/         # Ashilla, the light tier's Lisp VM (ADR 0025), a piece; std only. ae's host for it is crates/ae/src/ashilla_host.rs
 docs/decisions/  # ADRs — uma nota curta por decisão importante
 ```
+
+Ashilla, the light tier's Lisp (ADR 0025), is outside: [alton-systems/ashilla](https://github.com/alton-systems/ashilla).
+ae's host for it is `crates/ae/src/ashilla_host.rs`.
 
 `nas-lisp`/`nas-ai`, do roteiro original do README, ficam sem data —
 a ADR 0006 adiou o Lisp embutido, não cancelou.

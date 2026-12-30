@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: MPL-2.0
-target/
-corpus/
-artifacts/
-coverage/
-Cargo.lock

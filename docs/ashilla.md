@@ -1,19 +1,15 @@
-# Ashilla
+# Ashilla in ae
 
 Ashilla is the small Lisp that ae's light packages are written in
-([ADR 0025](decisions/0025-ashilla-for-the-light-tier.md)). Source
-files end in `.ashl`. It looks like Scheme, and if you have written
-some Scheme or Clojure you can read it already. It is not trying to be
-a general Lisp, though: it is a language for packages that live inside
-an editor, can be stopped at any moment, and reach the outside world
-only through what they were given.
+([ADR 0025](decisions/0025-ashilla-for-the-light-tier.md)). It is a
+project of its own, [alton-systems/ashilla](https://github.com/alton-systems/ashilla),
+and any program may embed it (MPL-2.0). There you find
+[the language](https://github.com/alton-systems/ashilla/blob/main/docs/language.md):
+its data, its forms, capabilities, limits and edit transactions; and
+[how it was tested](https://github.com/alton-systems/ashilla/blob/main/docs/report.md).
 
-This page is for people writing Ashilla. The implementation is
-`crates/ashilla`; the reasons behind the design are in
-[the spike's report](spikes/lisp.md). The crate is MPL-2.0, unlike the rest
-of ae (GPL-3.0-or-later): any program may embed it, and changes to its
-own files stay open. It never depends on ae: whatever belongs to the
-editor comes in through its host.
+This page is about ae as its host: where you write Ashilla in ae, what
+your code holds there, and how packages ship.
 
 You can try it in ae right away: type `>` for the command line, then
 an expression starting with `(` (see "The `>(` line" below), or open
@@ -187,187 +183,11 @@ error while loading it (a syntax error, an error nothing caught,
 running out, a malformed `commands`) is a message, and ae runs on
 without your commands. Saving `init.ashl` from ae loads it again.
 
-## A first look
+## Capabilities in ae
 
-```scheme
-;; Count the lines of a buffer that are longer than `limit`.
-(define (long-lines text limit)
-  (let loop ((i 0) (start 0) (count 0))
-    (cond ((= i (string-length text))
-           (if (> (- i start) limit) (+ count 1) count))
-          ((= (string-ref text i) 10)            ; a newline
-           (loop (+ i 1) (+ i 1) (if (> (- i start) limit) (+ count 1) count)))
-          (else (loop (+ i 1) start count)))))
-
-(define (report)
-  (let ((text (car (cdr (buffer-read (map-ref caps 'buffer))))))
-    (long-lines text 80)))
-```
-
-Nothing here is unusual for a Lisp. What is particular to Ashilla is
-`caps`: the package didn't open the buffer, it was handed a capability
-for it.
-
-## Data
-
-| type | written | notes |
-|---|---|---|
-| booleans | `#t` `#f` (`#true` `#false`) | only `#f` is false: `0` and `'()` are true |
-| integers | `42` `-7` | 64-bit. Overflow is an error, never a wrap or a bignum |
-| strings | `"line\n"` | immutable UTF-8, indexed by byte |
-| symbols | `'name` | interned per package |
-| the empty list | `'()` | |
-| pairs and lists | `(cons 1 '())`, `'(1 2 3)` | dotted pairs too: `'(1 . 2)` |
-| vectors | `#(1 2 3)`, `(make-vector 8 0)` | fixed length, mutable slots |
-| maps | `(make-map)` | keys are booleans, integers, symbols or strings, compared by content |
-| procedures | `(lambda (x) x)`, `car` | |
-| capabilities | (none) | only the host makes them; see below |
-
-There are no floats, no characters and no bignums. A string is bytes:
-`(string-ref s i)` returns the byte at `i` as an integer,
-`(substring s start end)` refuses to cut a character in two, and
-`(codes->string '(104 105))` builds a string from code points.
-
-`eq?` is identity, `equal?` compares structure (lists, vectors, maps,
-strings). `repr` gives any value's written form as a string.
-
-The base library: arithmetic (`+ - * quotient remainder modulo min max
-abs`), comparison (`= < > <= >=`), bits (`bit-and bit-or bit-xor
-shift-left shift-right`), predicates (`null? pair? list? symbol?
-string? vector? map? procedure? boolean? number? capability? not`),
-lists (`cons car cdr list length reverse append list-ref map for-each
-filter fold`), vectors (`make-vector vector vector-ref vector-set!
-vector-length vector-fill! list->vector vector->list`), strings
-(`string-length string-ref substring string-append string=? string<?
-number->string string->number symbol->string string->symbol`), maps
-(`make-map map-ref map-set! map-delete! map-has? map-keys
-map-count`), and `apply`, `error`, `raise`, `eval-in`.
-
-## Special forms
-
-`quote` (and `'x`), `if`, `define`, `set!`, `lambda`, `let`, named
-`let`, `let*`, `letrec` (and `letrec*`), `begin`, `cond` (with
-`else`), `and`, `or`, `when`, `unless`, `define-syntax`, and `try`.
-Square brackets read like parentheses. Comments are `;` to the end of
-the line, or `#| ... |#`.
-
-Every call in tail position is a proper tail call, mutual recursion
-included, so a loop is a function that calls itself:
-
-```scheme
-(define (sum-to n)
-  (let loop ((i 0) (acc 0))
-    (if (> i n) acc (loop (+ i 1) (+ acc i)))))
-```
-
-Recursion that isn't in tail position works too, to whatever depth the
-package's memory allows; there is no fixed stack limit.
-
-**Errors.** `(error "message" irritant ...)` raises an error with a
-message, `(raise value)` raises any value. `(try expr handler)` runs
-`expr`, and if it raises, calls `handler` with the message string or
-the raised value:
-
-```scheme
-(try (car '()) (lambda (e) 'empty))          ; => empty
-(try (raise 'not-found) (lambda (e) e))      ; => not-found
-```
-
-Running out of fuel or memory, and the host's interrupt, are not
-errors in this sense: `try` can't catch them. They end the whole call.
-
-**Macros** are `syntax-rules`, defined at a module's top level, and
-hygienic: a name the template introduces can't capture the user's
-variables, and the user's variables can't capture the template's.
-
-```scheme
-(define-syntax swap!
-  (syntax-rules ()
-    ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
-```
-
-A macro is a template. Expanding it runs no code, so there is nothing
-at compile time a package could use to do something it couldn't do
-at run time. There is no quasiquote.
-
-## Modules, state and reloading
-
-A package's source is a module: its top-level `define`s are the
-module's globals. The host loads a chunk of source as a new version of
-the module, and can replace the whole module with a new one, while the
-package is in use. A function redefined this way changes for every
-caller, including closures saved earlier, which look globals up by
-name.
-
-So that a version is something the host swaps as a whole, globals
-can't be changed at run time: `(set! some-global ...)` is a compile
-error. A package keeps what must survive between calls, and between
-versions, in `state`, a map every chunk receives:
-
-```scheme
-(define (bump)
-  (map-set! state 'count (+ 1 (map-ref state 'count 0)))
-  (map-ref state 'count))
-```
-
-`set!` works on local variables, including ones a closure captured.
-
-## Capabilities
-
-A package can do nothing outside itself on its own. There is no
-`open`, no `require`, no environment variable, no way to name a file
-or a buffer and reach it. Every effect goes through a **capability**:
-an opaque value the host made, which stands for one permission (read
-files under one directory, edit one buffer). The only builtins that
-reach the host take one as their first argument:
-
-```scheme
-(read-file cap "notes/todo.txt")         ; a file under cap's directory
-(narrow cap "notes")                     ; a new capability, narrower
-(buffer-read cap)                        ; => (version text)
-(buffer-read cap start end)              ; => (version text), of those bytes
-(buffer-selections cap)                  ; => (version ((anchor head) ...))
-(buffer-line-count cap)                  ; => (version count)
-(buffer-line-of cap at)                  ; => (version line)
-(buffer-line cap line)                   ; => (version start content-end end)
-(buffer-edit cap version changes)        ; see "Edit transactions"
-(buffer-edit cap version changes selections)
-(buffer-open cap name text)              ; shows text in *name*
-```
-
-**Receiving.** A package declares the effects it needs, such as
-`fs.read` or `buffer.edit`. The host grants a capability for an effect
-the package declared, possibly narrower than the whole of it, and
-names it in `caps`, a map every chunk's top level receives:
-
-```scheme
-(define (fs) (map-ref caps 'fs))
-```
-
-Nothing in the language can make a capability: there is no
-constructor, an integer is not one, and printing one shows only
-`#<capability>`. A value that merely looks like one is refused by the
-host.
-
-**Narrowing.** `(narrow cap "dir")` returns a new capability for a
-subdirectory. It can't be widened back: `..`, absolute paths and
-symbolic links that lead out are all refused, and narrowing a
-narrowed one only goes further in. Use it to hand on less than you
-hold.
-
-**Passing on.** Inside a package a capability is an ordinary value:
-pass it to a function, keep it in `state`, close over it. To run code
-with only some of your authority, give it to `eval-in`, which compiles
-a string with nothing visible but the base library and the bindings
-you list:
-
-```scheme
-(eval-in (list (cons 'docs (narrow (fs) "docs")))
-         "(read-file docs \"index.txt\")")
-```
-
-That code can't see your globals, your locals, `caps` or `state`;
-only `docs`.
+What a capability is, and how one is narrowed or passed on, is in
+[the language's page](https://github.com/alton-systems/ashilla/blob/main/docs/language.md#capabilities).
+This is what ae adds.
 
 In ae, a capability can do only what its effect allows: `fs.read` is
 ae's `read-file`, `buffer.edit` and `buffer.open` are its
@@ -388,107 +208,25 @@ function takes no place. It opens when the call is over, even if the
 call failed later. A package has at most 8 buffers open, each with at
 most 8 MiB of text.
 
-Between packages, capabilities don't travel by themselves. Only plain
-data crosses from one package to another; a capability crosses only
-when the host passes it on, and only to a package that declared its
-effect. The host records every grant, narrowing, hand-over and use
-(and keeps the newest 10,000 of them), and when it revokes a capability, everything narrowed or passed on
-from it stops working too.
+## Edits in ae
 
-## Limits
+How an edit works is in
+[the language's page](https://github.com/alton-systems/ashilla/blob/main/docs/language.md#edit-transactions):
+against the version read, all or nothing. In ae:
 
-Each package runs under limits the host sets, and none of them can be
-caught or lifted from inside:
-
-- **Memory.** Each package has its own budget (64 MiB by default),
-  and everything it makes is charged to it before it is allocated:
-  values, symbols, compiled code, the call stack, the compiler's
-  work. Going over it ends the call with "out of memory"; nothing is
-  allocated past it, and other packages aren't affected. A file or a
-  buffer that wouldn't fit is refused before it is read.
-- **Fuel.** Each call from the host gets a number of instructions
-  (a billion by default), and builtins burn fuel in proportion to
-  their work. Compiling and macro expansion burn it too.
-- **The interrupt.** The host can stop a call at any time, from
-  another thread, such as when a command takes too long. The VM
-  notices within 64 instructions, about a microsecond.
-- **Shapes.** Source can nest at most 200 deep, a call written in the
-  source takes at most 65,535 arguments and a function at most 65,535
-  variables, and data handed to the host nests at most 64 deep.
-
-After any of these, the package is still usable; only the call ended.
-
-## Edit transactions
-
-A package edits a buffer the way ae records edits: as a transaction
-with an author, against the version it read.
-
-```scheme
-(define (buf) (map-ref caps 'buffer))
-
-;; Put `text` at the start of the buffer.
-(define (prepend text)
-  (let* ((snapshot (buffer-read (buf)))
-         (version (car snapshot)))
-    (buffer-edit (buf) version (list (list 0 0 text)))))
-```
-
-- `buffer-read` returns `(version text)`. Given a byte range,
-  `(buffer-read cap start end)`, it returns that part of the text only;
-  a range out of the text, or cutting a character, is an error.
-- **Lines.** A line ends after a `"\n"`, and the `"\r"` before it, if
-  there is one, is part of its break; the last line has none, and is
-  empty when the text ends in a break. `(buffer-line-count cap)`
-  returns `(version count)`. `(buffer-line-of cap at)` returns
-  `(version line)`, the line (from 0) byte `at` is in. `(buffer-line
-  cap line)` returns `(version start content-end end)`: where the line
-  starts, where its content ends before its break, and where it ends
-  after it. In ae they come from the buffer's own index of lines, so
-  they cost the same in a long buffer as in a short one: a command that
-  works on a few lines reads those, not the whole text. They are reads,
-  like `buffer-read`.
-- `buffer-selections` returns `(version selections)`: the buffer's
-  selections in that version, each `(anchor head)` in bytes, the
-  primary first and the rest in the order they come in the text. A
-  cursor with nothing selected has its anchor at its head. In ae these
-  are the active window's, for its buffer; another buffer gives the one
-  place its cursor was left. It is a read, like `buffer-read`: the
-  `buffer` capability allows it, and needs no effect of its own.
-- `buffer-edit` takes the version the package read and a list of
-  changes, each `(start end text)`: replace bytes `start` to `end` of
-  that version with `text`. It returns the buffer's new version.
-- `buffer-edit` may take a fourth argument: where the selections land,
-  in the same shape `buffer-selections` gives them, as bytes into the
-  new version. ae puts the active window's cursors there, and undo
-  brings them back to where they were. Given as many as were read, each
-  takes the place of the one it was read as, and stays a selection even
-  where its anchor meets its head. Selections out of range, or cutting
-  a character, refuse the whole edit. Without it, the cursors follow
-  the edit as they follow any.
-- **All or nothing.** The changes apply together, or not at all: if
-  any overlaps another, is out of range or cuts a character, the
-  buffer doesn't change.
-- **Against the version read.** If the buffer changed since, the edit
-  is refused as stale. Reading again and retrying is the package's
-  job:
-
-  ```scheme
-  (define (append-line text)
-    (let retry ((tries 0))
-      (let* ((s (buffer-read (buf)))
-             (end (string-length (car (cdr s)))))
-        (try (buffer-edit (buf) (car s) (list (list end end text)))
-             (lambda (e) (if (< tries 3) (retry (+ tries 1)) (raise e)))))))
-  ```
-
-- **The author is who holds the capability.** The host records the
-  edit as made by the package that holds the capability it went
-  through, not by anything the package says. A package that was handed
-  a capability by another edits as itself. In ae's history, a package's
-  edits are by the package, and the `>(` line's are yours.
-
-One `buffer-edit` is one entry in the buffer's history, however many
-changes it carries, and in ae one undo step.
+- One `buffer-edit` is one entry in the buffer's history and one undo
+  step, however many changes it carries. A package's edits are by the
+  package, and the `>(` line's are yours.
+- The line reads (`buffer-line-count`, `buffer-line-of`, `buffer-line`)
+  come from the buffer's own index of lines, so they cost the same in a
+  long buffer as in a short one.
+- `buffer-selections` gives the active window's selections, for its
+  buffer; another buffer gives the one place its cursor was left.
+- The selections given to `buffer-edit` are where the active window's
+  cursors go, and undo brings them back to where they were. Given as many
+  as were read, each takes the place of the one it was read as, and stays
+  a selection even where its anchor meets its head. Without them, the
+  cursors follow the edit as they follow any.
 
 ## Packages
 

@@ -40,7 +40,7 @@ attacks, the same runaway code and the same 10,000-line minimap:
 - [`docs/spikes/luau.md`](../spikes/luau.md): Luau 0.748 through mlua
   0.12.3, with Fennel 1.6.1 on top (PR #88), plus capabilities as
   objects, a REPL inside ae, and tail calls;
-- [`docs/spikes/lisp.md`](../spikes/lisp.md): a small Lisp VM of ae's
+- [`docs/spikes/lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md): a small Lisp VM of ae's
   own, in safe Rust with no dependencies. Every test of the other two
   was ported to it. It adds revocation, edits as transactions, and
   live reloading.
@@ -204,7 +204,7 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    - The accounting is closed by construction for objects, symbols,
      compiled code, frames and the capability list: one gate in the
      heap charges them, and any other way fails to compile
-     ([`lisp.md`](../spikes/lisp.md), "The accounting, closed by
+     ([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md), "The accounting, closed by
      construction").
    - The real-heap check runs in CI as a test, with a stated
      tolerance.
@@ -216,7 +216,7 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    can't be closed by types, since nothing in Rust denies a module the
    allocator; they stay a rule, kept by a test that reads the builtins'
    source and one that measures the real heap at its peak
-   ([`lisp.md`](../spikes/lisp.md), "Working memory").
+   ([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md), "Working memory").
 
    Still open:
    - the audit of the accounting itself: closing it is not auditing it;
@@ -242,7 +242,7 @@ Rust, grown from `spikes/lisp-spike`. The language is Ashilla.**
    the value stack, captured ones through Lua-style upvalues, so a call
    allocates nothing; fuel and the interrupt are checked once per 64
    instructions. The minimap went from 184 to 88 ms, and an interrupt
-   still lands in about a microsecond ([`lisp.md`](../spikes/lisp.md),
+   still lands in about a microsecond ([`lisp.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md),
    "The two costs, attacked").
 
 **Progress (2026-12-21, phase 6a, part 2).** ae embeds Ashilla.
@@ -518,3 +518,45 @@ while it runs. In ae, the `>(` line and `init.ashl` may use it too, each
 as a package of its own. In the `ashilla` crate it is one more method of
 `Effects`, for any host: what a name may be, and the limits, are the
 editor's.
+
+## Amendment (2026-12-30): Ashilla has its own repository
+
+**Ashilla lives in [alton-systems/ashilla](https://github.com/alton-systems/ashilla).**
+ae takes it as a git dependency, pinned to a commit of its `main`
+(`crates/ae/Cargo.toml`), and `crates/ashilla` is gone from here. "The
+name", above, said it would come.
+
+Why:
+
+- **It is a piece for any program** (ADR 0024, and the amendment on
+  MPL-2.0). In its own repository its licence is the whole repository's,
+  and one can read, build and embed it without ae.
+- **Its rule is now its shape.** It can't depend on ae by accident: its
+  `cargo deny` refuses any dependency, which is stricter than the check
+  that was here.
+- **Its scrutiny has a place of its own** (decision 8): the attacks, the
+  limits, the memory accounting and the cost bench run in its CI, and
+  libFuzzer runs on the reader and the evaluator every night, which ae's
+  CI never did. The condition on continuous fuzzing is begun by that.
+  Decision 8 is otherwise as it was: third-party packages still go to the
+  heavy tier.
+
+What moved, with the history of `crates/ashilla`: the crate, its tests,
+bench and fuzz targets; the language's guide, now
+[`docs/language.md`](https://github.com/alton-systems/ashilla/blob/main/docs/language.md);
+and the spike's report, `docs/spikes/lisp.md`, now
+[`docs/report.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md).
+Paths in this ADR that start with `crates/ashilla/` are relative to that
+repository's root now. What the crate was before 2026-12-21, in
+`spikes/lisp-spike`, is in ae's history only.
+
+What stayed: ae as a host (`crates/ae/src/ashilla_host.rs`,
+`docs/ashilla.md`), the official packages, the check that ae unwinds on
+panic (decision 3), and this ADR, which still decides how the language
+grows (decision 7).
+
+What it costs: a change that reaches both takes two pull requests, the
+language's first (`CONTRIBUTING.md`, "Changing Ashilla"). It supersedes,
+in the amendments of 2026-12-22, the `ashilla-independence` job and its
+script, and the part of `check-spdx.py` about the crate: both are now
+that repository's CI.

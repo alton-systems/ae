@@ -163,11 +163,10 @@ and the theme live in `~/.config/ae/` (`config.toml`, `keymap.toml`,
 
 ## Licence
 
-GPL-3.0-or-later (see [`LICENSE`](LICENSE)), except Ashilla, the
-`ashilla` crate, which is MPL-2.0 (see
-[`crates/ashilla/LICENSE`](crates/ashilla/LICENSE)): any program may
-embed it, and changes to its own files stay open
-([ADR 0025](docs/decisions/0025-ashilla-for-the-light-tier.md)).
+GPL-3.0-or-later (see [`LICENSE`](LICENSE)). Ashilla, the Lisp of ae's
+packages, is a project of its own, [alton-systems/ashilla](https://github.com/alton-systems/ashilla),
+under MPL-2.0: any program may embed it, and changes to its own files
+stay open ([ADR 0025](docs/decisions/0025-ashilla-for-the-light-tier.md)).
 Permissive dependencies
 (MIT, Apache-2.0, BSD, MPL-2.0) are compatible; anything that runs
 inside the ae process must be GPL-compatible
