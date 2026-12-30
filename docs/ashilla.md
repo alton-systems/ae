@@ -37,6 +37,18 @@ line:
 "hi!"
 ```
 
+A number is an integer or an exact rational, and a rational shows as a
+fraction, however it was written. `number->decimal` gives it as a decimal,
+in a string
+([numbers](https://github.com/alton-systems/ashilla/blob/main/docs/language.md#numbers)):
+
+```
+> (+ 0.1 0.2)
+3/10
+> (number->decimal 0.53)
+"0.53"
+```
+
 The value goes to the echo area. One too wide for it, or a string with
 several lines, goes to the read-only `*ashilla*` buffer instead, in the window along
 the bottom; the focus stays where you were (docs/config.md, "Window
@@ -61,7 +73,10 @@ What you edit from here is yours: it appears in the history as your
 edit, named `ashilla`, and `u` undoes it.
 
 A line has a second and 50 million units of fuel, and the engine has
-32 MiB. Running out of any of them, or an error nothing caught, ends
+32 MiB. ae gets a copy of the value, which counts too: it has to fit in
+what is left, with a part that is in several places copied for each
+([limits](https://github.com/alton-systems/ashilla/blob/main/docs/language.md#limits)).
+Running out of any of them, or an error nothing caught, ends
 that line with a message, and your definitions stay. If the VM itself
 hits a bug, the message says so and your session starts over; ae
 keeps running either way.
@@ -164,7 +179,7 @@ run is over. What a command edits is yours, as on the `>(` line, and
 A command speaks only on purpose: the string it returns is its
 message, shown in the echo area (or in `*ashilla*` when it has several
 lines or doesn't fit). Any other value it returns shows nothing: a
-number, a list, or the version `buffer-edit` returns, so a command that
+number (an integer or a rational), a list, or the version `buffer-edit` returns, so a command that
 ends with its edit is quiet. An error still says what went wrong.
 
 ```scheme
@@ -182,6 +197,27 @@ seconds and 200 million units of fuel for loading and for each run. An
 error while loading it (a syntax error, an error nothing caught,
 running out, a malformed `commands`) is a message, and ae runs on
 without your commands. Saving `init.ashl` from ae loads it again.
+
+## Values in ae's Rust
+
+A value reaches ae as an `ashilla::Data`, in
+`crates/ae/src/ashilla_host.rs`. Two things to know when you write code
+that takes one:
+
+- **A number may be `Data::Ratio`**, not only `Data::Int`. It is always in
+  lowest terms and never an integer: `4/2` arrives as `Data::Int(2)`. So
+  where only an integer will do, match `Data::Int` and refuse the rest, and
+  where any number will, match both.
+- **The engine can say where a string or a number was written.** After a
+  call, `Package::place(&[1])` gives the place of item 1 of the result, and
+  `Package::error_place()` that of the value the error is about: a byte
+  range, and which source it is in, counted as `Package::source()` does.
+  Ask before the next call, which forgets them. What was computed has no
+  place, nor has what ae passed in. The
+  [README](https://github.com/alton-systems/ashilla#where-a-value-was-written)
+  has an example.
+
+ae doesn't use places yet: an error is a message, without its place.
 
 ## Capabilities in ae
 

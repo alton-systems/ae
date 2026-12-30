@@ -19611,6 +19611,33 @@ mod tests {
     }
 
     #[test]
+    fn an_ashilla_line_shows_an_exact_rational() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        eval_line(&mut app, "(+ 0.1 0.2)");
+        assert_eq!(app.status_message(), Some("3/10"));
+        eval_line(&mut app, "(list '1/2 '4/2 (number->decimal 0.53))");
+        assert_eq!(app.status_message(), Some("(1/2 2 \"0.53\")"));
+        eval_line(&mut app, "(+ .5 1)");
+        let message = app.status_message().map(str::to_string).unwrap();
+        assert!(message.contains("write 0.5"), "{message}");
+    }
+
+    /// A few objects for the engine, and 2^40 for whoever shows them.
+    #[test]
+    fn an_ashilla_value_too_large_to_hand_over_is_refused() {
+        let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
+        eval_line(&mut app, "(define n 5)");
+        eval_line(
+            &mut app,
+            "(let loop ((i 0) (v n)) (if (= i 40) v (loop (+ i 1) (list v v))))",
+        );
+        let message = app.status_message().map(str::to_string).unwrap();
+        assert!(message.contains("out of memory"), "{message}");
+        eval_line(&mut app, "(+ n 1)");
+        assert_eq!(app.status_message(), Some("6"));
+    }
+
+    #[test]
     fn a_long_ashilla_value_goes_to_its_buffer() {
         let mut app = App::with_layout(Document::empty(), Layout::Qwerty);
         eval_line(&mut app, "(vector->list (make-vector 60 12))");
