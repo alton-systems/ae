@@ -13,6 +13,7 @@ shared (/p/.claude/settings.json):
 hook_pending/: 1 pending
 
 {
+  "schema": 1,
   "user_folder": {
     "path": "/home/you/.claude",
     "from": "default"
@@ -22,12 +23,14 @@ hook_pending/: 1 pending
       "scope": "personal",
       "path": "/p/.claude/settings.local.json",
       "state": "invalid-json",
+      "error": "expected `,` at line 3 column 5",
       "events": []
     },
     {
       "scope": "shared",
       "path": "/p/.claude/settings.json",
       "state": "unexpected-structure",
+      "error": null,
       "events": []
     }
   ],

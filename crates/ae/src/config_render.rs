@@ -24,6 +24,29 @@ pub(crate) fn render_config_error(
     rendered
 }
 
+/// The name of a kind of error in `--json`, from its catalog key.
+pub(crate) fn kind_of(catalog_key: &str) -> String {
+    match catalog_key.strip_prefix("keymap-error-") {
+        Some(kind) => format!("keymap-{kind}"),
+        None => catalog_key.replacen("config-error-", "", 1),
+    }
+}
+
+/// [`render_config_error`], for `--json` (docs/json.md).
+pub(crate) fn config_error_json(
+    catalog: &ae_translations::Catalog,
+    error: &ae_config::ConfigError,
+) -> serde_json::Value {
+    serde_json::json!({
+        "file": error.file.display().to_string(),
+        "line": error.line,
+        "column": error.column,
+        "kind": kind_of(error.catalog_key()),
+        "message": config_message(catalog, error),
+        "suggestion": error.suggestion,
+    })
+}
+
 /// What the error is, on one line, without where it is.
 pub(crate) fn config_message(
     catalog: &ae_translations::Catalog,

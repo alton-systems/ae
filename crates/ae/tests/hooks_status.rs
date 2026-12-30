@@ -1,6 +1,5 @@
 //! `ae hooks` with Claude Code's folder moved by `CLAUDE_CONFIG_DIR`,
-//! and `ae hooks status --json` (docs/observacao.md, "Output for
-//! programs"), with the real binary: both are about its environment.
+//! and `ae hooks status --json` (docs/json.md), with the real binary: both are about its environment.
 
 use std::process::{Command, Output, Stdio};
 
@@ -97,7 +96,9 @@ fn json_is_alone_on_stdout_the_same_in_any_language_and_exits_the_same() {
     let text = home.hooks("status", None, EN);
     let json = home.hooks("status --json", None, EN);
     assert_eq!(json.status.code(), text.status.code());
-    assert_eq!(json.stderr, text.stderr);
+    let said = String::from_utf8_lossy(&text.stderr);
+    assert!(said.contains("settings.json"), "{said}");
+    assert!(json.stderr.is_empty(), "{json:?}");
     assert_eq!(user_state(&stdout(&json)), "invalid-json");
     let in_portuguese = home.hooks("status --json", None, "pt_BR.UTF-8");
     assert_eq!(in_portuguese.stdout, json.stdout);

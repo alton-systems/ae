@@ -13,6 +13,7 @@ mod file_selector;
 mod history_cli;
 mod hook;
 mod hooks_install;
+mod json_output;
 #[cfg(all(test, unix))]
 mod key_encoding_tests;
 mod last_commit;
@@ -114,7 +115,10 @@ async fn main() -> io::Result<()> {
     // Verificado antes de qualquer outra coisa — `--check-config`
     // nunca abre terminal nenhum (docs/decisions/0007 §3, Parte 2).
     if std::env::args().any(|arg| arg == "--check-config") {
-        return check_config();
+        return match args_ask_for_json() {
+            true => json_output::finish(check_config_json()),
+            false => check_config(),
+        };
     }
 
     // `--mcp` também sai antes de qualquer coisa que toque o
@@ -131,7 +135,10 @@ async fn main() -> io::Result<()> {
     // (ou cria) o arquivo de política de permissões deste projeto
     // (ADR 0006-ia-trabalha-pelo-nas.md §5, etapa 3d).
     if std::env::args().any(|arg| arg == "--permissions") {
-        return show_permissions();
+        return match args_ask_for_json() {
+            true => json_output::finish(show_permissions(true)),
+            false => show_permissions(false),
+        };
     }
 
     // Criado antes de qualquer outra coisa (até do log) pra que o
@@ -299,13 +306,32 @@ fn run_hook() -> io::Result<()> {
 /// com quem está rodando o comando (stdout/stderr, pede confirmação,
 /// código de saída) — não é um hook do Claude Code.
 fn run_hooks_command() -> io::Result<()> {
-    let catalog = start_command();
     let args: Vec<String> = std::env::args().skip(2).collect();
-    hooks_install::run(&catalog, args)
+    if json_output::asked(&args) {
+        return json_output::finish(hooks_install::run(&start_json_command(), args));
+    }
+    hooks_install::run(&start_command(), args)
+}
+
+fn args_ask_for_json() -> bool {
+    json_output::asked(&std::env::args().collect::<Vec<_>>())
+}
+
+/// [`start_command`] for one that prints JSON. What the rename moved is
+/// kept for a command that a person reads.
+fn start_json_command() -> ae_translations::Catalog {
+    let renamed = rename::migrate(rename::Scope::Everything);
+    let _ = logging::init();
+    log_notices(&renamed);
+    rename::keep_for_later(renamed);
+    json_output::catalog()
 }
 
 fn run_history_command() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(2).collect();
+    if json_output::asked(&args) {
+        return json_output::finish(history_cli::run(&start_json_command(), args));
+    }
     let catalog = if args.first().is_some_and(|arg| arg == "prune") {
         // A hook may have started it, with nobody to read the notices:
         // they are kept, as in `run_hook`.
@@ -344,15 +370,15 @@ fn log_notices(renamed: &[rename::Notice]) {
     }
 }
 
-/// `ae --check-config`: valida as duas camadas de dados
-/// (docs/decisions/0007) sem abrir nenhum terminal — imprime os
-/// erros (se houver) e sai com código diferente de zero. Traduzido
-/// pelo próprio catálogo de interface que a abertura normal
-/// carregaria (docs/decisions/0016-i18n.md §2) — nunca
-/// `ConfigError`/`KeymapError`'s próprio `Display`, que só existe pra
-/// log e teste.
-fn check_config() -> io::Result<()> {
-    let renamed = rename::migrate(rename::Scope::Everything);
+/// All that `ae --check-config` looks at.
+struct Checked {
+    key_system: KeySystem,
+    config_result: Result<ae_config::Loaded, Vec<ae_config::ConfigError>>,
+    catalog: ae_translations::Catalog,
+    catalog_warnings: Vec<ae_translations::CatalogWarning>,
+}
+
+fn load_to_check() -> Checked {
     let project_root = discover_project().map(|(project, _)| project.root().to_path_buf());
     let user_config_dir = ae_config::user_config_dir().ok();
     let key_system = load_key_system();
@@ -364,8 +390,31 @@ fn check_config() -> io::Result<()> {
     let language = config_result
         .as_ref()
         .ok()
-        .and_then(|loaded| loaded.config.language.clone());
-    let (catalog, catalog_warnings) = load_catalog(language.as_deref(), user_config_dir.as_deref());
+        .and_then(|loaded| loaded.config.language.as_deref());
+    let (catalog, catalog_warnings) = load_catalog(language, user_config_dir.as_deref());
+    Checked {
+        key_system,
+        config_result,
+        catalog,
+        catalog_warnings,
+    }
+}
+
+/// `ae --check-config`: valida as duas camadas de dados
+/// (docs/decisions/0007) sem abrir nenhum terminal — imprime os
+/// erros (se houver) e sai com código diferente de zero. Traduzido
+/// pelo próprio catálogo de interface que a abertura normal
+/// carregaria (docs/decisions/0016-i18n.md §2) — nunca
+/// `ConfigError`/`KeymapError`'s próprio `Display`, que só existe pra
+/// log e teste.
+fn check_config() -> io::Result<()> {
+    let renamed = rename::migrate(rename::Scope::Everything);
+    let Checked {
+        key_system,
+        config_result,
+        catalog,
+        catalog_warnings,
+    } = load_to_check();
     print_notices(&catalog, renamed);
     if let Some(message) = emergency_message(&catalog, &key_system) {
         eprintln!("{message}");
@@ -397,6 +446,58 @@ fn check_config() -> io::Result<()> {
             Err(io::Error::other("configuração inválida"))
         }
     }
+}
+
+/// `ae --check-config --json`: the same check, for a program
+/// (docs/json.md). A configuration with errors is an answer, on stdout;
+/// only the exit code is that of a failure, as with the text.
+fn check_config_json() -> io::Result<()> {
+    let catalog = start_json_command();
+    // Of your own catalog, only the warnings: all here is in English.
+    let checked = load_to_check();
+    let answer = config_check_json(
+        &catalog,
+        &checked.config_result,
+        &checked.catalog_warnings,
+        emergency_message(&catalog, &checked.key_system),
+    );
+    print!("{}", json_output::document(answer));
+    if checked.config_result.is_err() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn config_check_json(
+    catalog: &ae_translations::Catalog,
+    result: &Result<ae_config::Loaded, Vec<ae_config::ConfigError>>,
+    catalog_warnings: &[ae_translations::CatalogWarning],
+    key_system_error: Option<String>,
+) -> serde_json::Value {
+    let (errors, warnings) = match result {
+        Ok(loaded) => (&[][..], &loaded.warnings[..]),
+        Err(errors) => (&errors[..], &[][..]),
+    };
+    let render = |error| config_render::config_error_json(catalog, error);
+    let of_catalog = |warning: &ae_translations::CatalogWarning| {
+        serde_json::json!({
+            "file": warning.file.display().to_string(),
+            "line": null,
+            "column": null,
+            "kind": "interface-catalog",
+            "message": warning.message,
+            "suggestion": null,
+        })
+    };
+    let warnings = warnings.iter().map(render);
+    serde_json::json!({
+        "valid": result.is_ok(),
+        "errors": errors.iter().map(render).collect::<Vec<_>>(),
+        "warnings": warnings
+            .chain(catalog_warnings.iter().map(of_catalog))
+            .collect::<Vec<_>>(),
+        "key_system_error": key_system_error,
+    })
 }
 
 /// The key system ae comes with.
@@ -536,15 +637,33 @@ fn cli_catalog() -> ae_translations::Catalog {
 /// arquivo de permissões deste projeto (ADR 0006 §5, etapa 3d) — cria
 /// um modelo comentado, com tudo negado, se ainda não existir. Nunca
 /// abre terminal.
-fn show_permissions() -> io::Result<()> {
-    let catalog = start_command();
+fn show_permissions(in_json: bool) -> io::Result<()> {
+    let catalog = match in_json {
+        true => start_json_command(),
+        false => start_command(),
+    };
     let Some((project, state_home)) = discover_project() else {
-        eprintln!("{}", tr!(catalog, "permissions-project-not-identified"));
+        let message = tr!(catalog, "permissions-project-not-identified");
+        if in_json {
+            return Err(json_output::failure("project-not-identified", message));
+        }
+        eprintln!("{message}");
         return Err(io::Error::other("projeto não identificado"));
     };
     let history_dir = project.ensure_history_dir(&state_home)?;
     let already_existed = ae_history::permissions_path(&history_dir).exists();
     let path = ae_history::ensure_permissions_template(&history_dir)?;
+
+    if in_json {
+        let policy = ae_history::load_permissions(&history_dir).map_err(|err| {
+            let error = err.to_string();
+            let message = tr!(catalog, "permissions-file-invalid", "error" => error);
+            json_output::failure("invalid-policy", message)
+        })?;
+        let shown = permissions_json(&path, !already_existed, &policy);
+        print!("{}", json_output::document(shown));
+        return Ok(());
+    }
 
     println!(
         "{}",
@@ -570,6 +689,22 @@ fn show_permissions() -> io::Result<()> {
             Err(io::Error::other("política de permissões inválida"))
         }
     }
+}
+
+fn permissions_json(
+    path: &std::path::Path,
+    created: bool,
+    policy: &ae_history::PermissionsPolicy,
+) -> serde_json::Value {
+    serde_json::json!({
+        "path": path.display().to_string(),
+        "created": created,
+        "policy": {
+            "write_file": policy.write_file,
+            "shell": policy.shell,
+            "network": policy.network,
+        },
+    })
 }
 
 /// Abre o documento passado na linha de comando — o primeiro
@@ -900,6 +1035,40 @@ mod tests {
 
     use super::*;
     use crate::notices::Kind;
+
+    #[test]
+    fn a_configuration_with_errors_is_as_documented() {
+        let error = ae_config::ConfigError::at(
+            "/home/you/.config/ae/config.toml",
+            3,
+            1,
+            ae_config::ConfigErrorKind::UnknownKey {
+                key: "tabwidth".to_string(),
+            },
+        )
+        .with_suggestion("tab_width");
+        let warning = ae_translations::CatalogWarning {
+            file: "/home/you/.config/ae/i18n/en.ftl".into(),
+            message: "not a valid catalog".to_string(),
+        };
+        let catalog = json_output::catalog();
+        let checked = config_check_json(&catalog, &Err(vec![error]), &[warning], None);
+        let written = json_output::document(checked);
+        json_output::tests::assert_documented("ae --check-config --json", &written);
+    }
+
+    #[test]
+    fn the_permissions_are_as_documented() {
+        let path = "/home/you/.local/state/ae/history/3f2a/permissions.toml";
+        let policy = ae_history::PermissionsPolicy {
+            write_file: true,
+            shell: false,
+            network: false,
+        };
+        let shown = permissions_json(std::path::Path::new(path), false, &policy);
+        let written = json_output::document(shown);
+        json_output::tests::assert_documented("ae --permissions --json", &written);
+    }
 
     #[test]
     fn try_flush_history_desiste_sem_travar_se_o_lock_estiver_ocupado() {

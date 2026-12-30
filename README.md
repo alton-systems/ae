@@ -105,6 +105,7 @@ Other entry points:
 | `ae --check-config` | checks the configuration files and exits |
 | `ae --no-config` | starts with the built-in defaults only |
 | `ae --permissions` | shows (or creates) this project's permission policy |
+| `ae hooks status --json` | where the hooks are installed, for a program; the other commands with `--json` are in [`docs/json.md`](docs/json.md) |
 | `ae --mcp` | runs the MCP server over stdio ([`docs/mcp.md`](docs/mcp.md)) |
 
 ## Keys in short

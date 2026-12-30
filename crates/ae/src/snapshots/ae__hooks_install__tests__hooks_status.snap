@@ -19,6 +19,7 @@ user (/home/you/.claude-two/settings.json):
 hook_pending/: 1 pending
 
 {
+  "schema": 1,
   "user_folder": {
     "path": "/home/you/.claude-two",
     "from": "CLAUDE_CONFIG_DIR"
@@ -28,6 +29,7 @@ hook_pending/: 1 pending
       "scope": "personal",
       "path": "/p/.claude/settings.local.json",
       "state": "installed",
+      "error": null,
       "events": [
         {
           "name": "SessionStart",
@@ -59,12 +61,14 @@ hook_pending/: 1 pending
       "scope": "shared",
       "path": "/p/.claude/settings.json",
       "state": "no-ae-hooks",
+      "error": null,
       "events": []
     },
     {
       "scope": "user",
       "path": "/home/you/.claude-two/settings.json",
       "state": "not-found",
+      "error": null,
       "events": []
     }
   ],
