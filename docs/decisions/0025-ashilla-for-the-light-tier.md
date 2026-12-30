@@ -541,14 +541,14 @@ Why:
   Decision 8 is otherwise as it was: third-party packages still go to the
   heavy tier.
 
-What moved, with the history of `crates/ashilla`: the crate, its tests,
-bench and fuzz targets; the language's guide, now
+What moved, with its whole history, from its first commit in
+`spikes/lisp-spike` through `crates/ashilla`: the crate, its tests, bench
+and fuzz targets; the language's guide, now
 [`docs/language.md`](https://github.com/alton-systems/ashilla/blob/main/docs/language.md);
 and the spike's report, `docs/spikes/lisp.md`, now
 [`docs/report.md`](https://github.com/alton-systems/ashilla/blob/main/docs/report.md).
 Paths in this ADR that start with `crates/ashilla/` are relative to that
-repository's root now. What the crate was before 2026-12-21, in
-`spikes/lisp-spike`, is in ae's history only.
+repository's root now.
 
 What stayed: ae as a host (`crates/ae/src/ashilla_host.rs`,
 `docs/ashilla.md`), the official packages, the check that ae unwinds on
