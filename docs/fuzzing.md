@@ -43,6 +43,7 @@ dropped before `Enter`.
 | `notice-said-once` | the echo line says nothing that a notification on the screen does: that the same agent waits, or the key to the review |
 | `count-is-fresh` | what ae remembers of each open file's hunks to review is what counting them again gives |
 | `list-keeps-its-box` | typing in a list, or moving in it, never moves or resizes its box |
+| `folder-only-if-asked` | a folder for your file is created only by a yes to the question, which names it |
 | `config-screen-true` | `*config*` says what is in use, and that is what the files say since they were read; a number is typed only there, and nothing is chosen while they have an error |
 | `theme-is-chosen` | the colours in use are, whole, those of the theme that `theme` names |
 | `typed-as-sent` | a character typed in Insert or in any line of text goes in as the terminal sent it, on ABNT2 too |

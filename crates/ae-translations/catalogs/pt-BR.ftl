@@ -305,6 +305,7 @@ arg-name-pattern = padrão
 buffer-no-file-given = Nenhum arquivo informado.
 buffer-open-not-utf8 = '{ $path }' não é UTF-8 válido.
 buffer-open-error = Erro ao abrir '{ $path }': { $error }
+buffer-folder-missing = a pasta { $folder } não existe
 buffer-selector-no-file-found = Nenhum arquivo encontrado.
 buffer-no-previous = Nenhum buffer anterior nesta janela.
 list-title-list-buffers = buffers
@@ -320,6 +321,7 @@ buffer-save-overwrite-confirm = { $name } mudou no disco desde a última leitura
 buffer-save-ok = Salvo.
 buffer-save-no-name = Sem nome de arquivo; nada para salvar.
 buffer-save-error = Erro ao salvar: { $error }
+buffer-save-folder-missing = Não salvo: a pasta { $folder } não existe.
 buffer-save-permissions-not-kept = Não foi possível manter as permissões: { $original } virou { $new }.
 buffer-save-permissions-refused = não é possível manter as permissões, e o arquivo novo ficaria mais aberto ({ $new }) que o original ({ $original })
 buffer-reload-confirm = { $name } tem alterações não salvas — { $reload } de novo descarta e recarrega.
@@ -592,6 +594,7 @@ prompt-checkpoint-name = Nome do checkpoint
 prompt-restore-checkpoint = Restaurar checkpoint (nome ou id)
 prompt-delete-history-confirm = Apagar todo o histórico deste projeto — digite "{ $word }" para confirmar
 history-delete-confirm-word = apagar
+prompt-create-folder = { $folder } não existe — criar e salvar? [s/N]
 
 message-history-empty = Nenhuma mensagem ainda.
 

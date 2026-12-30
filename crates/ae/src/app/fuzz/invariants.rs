@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
 use super::generate::SESSIONS;
-use crate::app::{AgentState, App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, ReviewCursor, Said};
+use crate::app::{
+    AgentState, App, BufferUid, DiffSign, HOOK_WAIT, MESSAGES, PromptKind, ReviewCursor, Said,
+};
 use crate::command_line::{CommandLine, CommandLineMode};
 use crate::hook::AGENT;
 use crate::replace::ReplaceField;
@@ -49,6 +51,7 @@ pub const CONFIG_SCREEN_TRUE: &str = "config-screen-true";
 pub const HISTORY_READABLE: &str = "history-readable";
 pub const THEME_IS_CHOSEN: &str = "theme-is-chosen";
 pub const NOTICE_SAID_ONCE: &str = "notice-said-once";
+pub const FOLDER_ONLY_IF_ASKED: &str = "folder-only-if-asked";
 /// Not about ae: without it the others can't be trusted or shrunk.
 pub const SAME_RUN_TWICE: &str = "same-run-twice";
 
@@ -93,9 +96,30 @@ pub fn check(desk: &mut Desk) -> Result<(), Broken> {
     count_is_fresh(&mut desk.app)?;
     config_screen_true(&desk.app)?;
     list_keeps_its_box(desk)?;
+    folder_only_if_asked(desk)?;
     theme_is_chosen(&desk.app)?;
     let history_dir = desk.history_dir();
     desk.history.check(&history_dir, &desk.writers)
+}
+
+/// A folder for your file is there only after you said yes.
+fn folder_only_if_asked(desk: &Desk) -> Result<(), Broken> {
+    let folder = desk.no_folder();
+    ensure!(
+        FOLDER_ONLY_IF_ASKED,
+        desk.folder_allowed || !folder.exists(),
+        "{} was created with no yes",
+        folder.display()
+    );
+    let prompt = desk.app.prompt.as_ref();
+    let asks = prompt.is_some_and(|prompt| prompt.kind == PromptKind::CreateFolder);
+    ensure!(
+        FOLDER_ONLY_IF_ASKED,
+        asks == desk.app.folder_asked().is_some(),
+        "the question is there: {asks}, and its folder: {:?}",
+        desk.app.folder_asked()
+    );
+    Ok(())
 }
 
 /// Typing in a list and moving in it change what is in its box, and never

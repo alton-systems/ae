@@ -372,6 +372,12 @@ byte for it as for `Enter`, so ae sees a plain `Enter`: in Insert that
 is a new line, not a save. `Ctrl+s` works everywhere, and is the key
 the palette shows.
 
+**A folder that doesn't exist.** Opening a file in one (a path in a
+worktree that was removed, for example) says so on the echo line and
+shows an empty buffer. Saving it asks whether to create the folder,
+with those above it, `[y/N]`: only a yes does, and `Enter` alone is a
+no. ae never creates a folder for your file without asking.
+
 **Closing a buffer has no key.** `close-buffer` is in the palette and
 on the command line (`>close-buffer`). It asks if there are unsaved
 changes; running it again on the same buffer closes. `Delete` in the
