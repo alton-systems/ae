@@ -602,3 +602,41 @@ How other languages do it, what they regret, and the measurements are in
 [the pull request that builds it](https://github.com/alton-systems/ashilla/pull/3). ae's
 pin doesn't move with this amendment. When it does, `docs/ashilla.md` here
 needs a look: a host now gets one more kind of `Data`.
+
+## Amendment (2026-12-30): a value knows where it was written
+
+**A string or a number read from source keeps its place there**, a byte
+range, and the host can ask for it. airsteel's studio goes from a word of a
+score to its notes and back
+([its decision 13](https://github.com/alton-systems/airsteel/blob/main/docs/decisions/0004-score-language.md)),
+and for that its front needs the place of each string it receives, through a
+`define` too.
+
+- **The value carries it.** `define`, `let`, a call or a list pass the same
+  value on, with its place. What is computed has none, even when it is equal
+  to something written: `(string-append "a")`, `(+ 1)`. Nor has what
+  `eval-in` reads, what the host passes in, or a key of a map.
+- **Two functions for the host.** `Package::place` gives the place of the
+  value at a position in the last result, and `Package::error_place` that of
+  the value the last error is about. A place says which of the package's
+  sources it is in, since a definition or the state outlives a reload.
+- **`Data`, `Error` and the messages are as they were.** A host that doesn't
+  ask sees no difference.
+
+**It gives no authority, and the language doesn't grow.** There is no new
+builtin, form or kind of value. A program can't see a place or make one, and
+equality ignores it: two equal values are equal wherever they were written.
+
+**It takes no memory of its own to charge.** The place fits in bytes that a
+value and an object already had free. There is no table beside the heap, to
+collect or to grow at each reload. Two things do take a little: source being
+compiled, whose data is larger and is charged as such; and the last result,
+which stays in the package, charged, until the next call.
+
+What was left out: places for symbols, lists and calls, so an error still
+doesn't say which call failed; and places for errors of syntax or
+compilation.
+
+How other languages do it, what they regret, and the measurements are in
+[the pull request that builds it](https://github.com/alton-systems/ashilla/pull/4). ae's pin doesn't move with
+this amendment.
