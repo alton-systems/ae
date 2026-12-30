@@ -1059,6 +1059,19 @@ fn an_edit_by(session: &str) -> ae_history::JournalEntry {
     }
 }
 
+/// The largest value a run builds is refused for its memory, as in every
+/// other pass: on a busy machine, a line's second could end in one of them
+/// and not in another.
+#[test]
+fn a_line_ends_the_same_on_a_busy_machine() {
+    let root = tempfile::tempdir().unwrap();
+    let mut desk = Desk::new(root.path(), &a_start(), Way::First);
+    desk.app.press_keys(">");
+    desk.app.handle_paste(crate::ashilla_host::shared(30));
+    desk.app.press_keys("RET");
+    assert_eq!(desk.app.status_message(), Some("Ashilla: out of memory"));
+}
+
 /// Without this no seed could be run again.
 #[test]
 fn a_seed_makes_the_same_run_twice() {
