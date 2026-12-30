@@ -640,3 +640,33 @@ compilation.
 How other languages do it, what they regret, and the measurements are in
 [the pull request that builds it](https://github.com/alton-systems/ashilla/pull/4). ae's pin doesn't move with
 this amendment.
+
+## Amendment (2026-12-30): what crosses to the host is charged
+
+**The copy of a result is charged to the package that returns it**, in
+memory and in fuel, as it is made. If it doesn't fit in what the package has
+left, the call ends with "out of memory" or "out of fuel".
+
+The host gets plain data, a tree, so a part the package shares is copied once
+for each place it is in. A list that holds another twice, 22 times over, was
+charged 25 KB and became 4 million items for the host, in 0.9 s, and each
+doubling doubled that. It was a way around decision 3: neither
+the budget, the fuel nor the interrupt stopped it.
+
+- **The limit is the budget the package already has**, not a new number. The
+  charge is given back when the copy is handed over: from then on it is the
+  host's.
+- **There is no new kind of error**, and what a host receives has the same
+  shape.
+- **A result can be smaller than before.** It and its copy have to fit
+  together: at the default 64 MiB, a flat vector of 1.4 million numbers, or
+  a list of 700,000.
+
+Not chosen: keeping the sharing in what the host gets, since the host's own
+walk of it would still visit every copy; and handing out references to the
+package's objects, as Lua and Guile do, since every host would then manage
+how long they live.
+
+How other languages do it and the measurements are in
+[the pull request that builds it](https://github.com/alton-systems/ashilla/pull/5). ae's pin doesn't move with this
+amendment, so ae doesn't have the fix until it does.
